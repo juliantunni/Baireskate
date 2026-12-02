@@ -1,0 +1,248 @@
+import { TILE } from "../constants";
+import { WORLD_H as PARK_H, WORLD_W as PARK_W } from "../world";
+import { clamp, wrapAngle } from "../math";
+
+/**
+ * High Ragnarena-style camera (v03): up above and behind, looking down at
+ * about 45 degrees, far enough to see the lines around you. It still turns to
+ * follow where you ride, but slowly, so the view stays calm.
+ */
+/**
+ * The two views: high (Ragnarena: up above and behind at about 45 degrees,
+ * turning slowly) and the low chase cam (THPS / Skate: just above head height,
+ * swinging round quickly behind you, seen through a fisheye).
+ */
+export const CAMERA_VIEWS = {
+  alta: { pitch: (46 * Math.PI) / 180, fov: (42 * Math.PI) / 180, distance: 250, lead: 26, yawGround: 1.1, yawAir: 0.35 },
+  seguir: { pitch: (16 * Math.PI) / 180, fov: (62 * Math.PI) / 180, distance: 112, lead: 30, yawGround: 2.6, yawAir: 0.9 },
+} as const;
+export type CameraView = keyof typeof CAMERA_VIEWS;
+const FOLLOW_EASE_MS = 140;
+const SNAP_DISTANCE = TILE * 14;
+/** Anything closer to the eye than this (world units along the view) is culled. */
+export const NEAR_DEPTH = 14;
+/** The focus never gets closer than this to the park edge. */
+const EDGE_INSET = TILE * 2.5;
+
+/** Below this speed the direction of travel is too noisy to follow. */
+const YAW_MIN_SPEED = 22;
+const YAW_FULL_SPEED = 90;
+const RECENTER_RATE = 9;
+/** How fast the camera height follows the skater (1/s). */
+const Z_RATE_GROUND = 5;
+const Z_RATE_AIR = 1.2;
+
+
+export interface Projected {
+  x: number;
+  y: number;
+  /** Screen pixels per world unit at this depth (billboard scale). */
+  scale: number;
+  depth: number;
+}
+
+/**
+ * Chase camera, THPS / Skate style: a tilted perspective camera that sits
+ * behind the skater and swings around to look where they're rolling. Floor
+ * points are rotated into camera space (right / back), then projected; sprites
+ * stay upright billboards. `yaw` is the world angle the camera looks along.
+ */
+export class Camera {
+  /** World angle the camera faces (same convention as the skater heading; -PI/2 = north). */
+  yaw = -Math.PI / 2;
+  private viewW = 1;
+  private viewH = 1;
+  private focal = 1;
+  private view: (typeof CAMERA_VIEWS)[CameraView] = CAMERA_VIEWS.alta;
+  private fovYRad: number = CAMERA_VIEWS.alta.fov;
+  private sin = Math.sin(CAMERA_VIEWS.alta.pitch);
+  private cos = Math.cos(CAMERA_VIEWS.alta.pitch);
+  private focusX = PARK_W / 2;
+  private focusY = PARK_H / 2;
+  /** Height the camera rides at: follows the skater up onto boxes, slowly in the air. */
+  private focusZ = 0;
+  /** Double-tap recenter: swing to this yaw quickly, then go back to normal following. */
+  private recenterYaw: number | null = null;
+  private hasFocus = false;
+  private lastDtMs = 16;
+  private shakeUntil = 0;
+  private shakeX = 0;
+  private shakeY = 0;
+  /** Forward and right unit vectors on the floor. */
+  private fx = 0;
+  private fy = -1;
+  private rx = 1;
+  private ry = 0;
+
+  constructor() {
+    this.setYaw(this.yaw);
+  }
+
+  /** Switch between the high view and the low chase cam. */
+  setView(name: CameraView): void {
+    const v = CAMERA_VIEWS[name];
+    if (v === this.view) return;
+    this.view = v;
+    this.sin = Math.sin(v.pitch);
+    this.cos = Math.cos(v.pitch);
+    this.resize(this.viewW, this.viewH);
+  }
+
+  resize(width: number, height: number): void {
+    this.viewW = Math.max(1, width);
+    this.viewH = Math.max(1, height);
+    // Portrait screens get the same horizontal coverage as a 4:3 one, not a keyhole.
+    const FOV_Y = this.view.fov;
+    const fovY = this.viewH > this.viewW ? 2 * Math.atan(Math.tan(FOV_Y / 2) * Math.min(1.6, this.viewH / this.viewW)) : FOV_Y;
+    this.focal = this.viewH / (2 * Math.tan(fovY / 2));
+    this.fovYRad = fovY;
+  }
+
+  /** Vertical field of view in degrees (for a 3D renderer's camera). */
+  get fovYDegrees(): number {
+    return (this.fovYRad * 180) / Math.PI;
+  }
+
+  /** The point the camera looks at, in world units (x, y on the floor, z up). */
+  focusPoint(): { x: number; y: number; z: number } {
+    return { x: this.focusX, y: this.focusY, z: this.focusZ };
+  }
+
+  /** Screen y of the horizon (where the sky meets the far ground). */
+  horizonY(): number {
+    return this.viewH / 2 - this.focal * Math.tan(this.view.pitch) + this.shakeY;
+  }
+
+  get width(): number {
+    return this.viewW;
+  }
+
+  get height(): number {
+    return this.viewH;
+  }
+
+  update(dtMs: number): void {
+    this.lastDtMs = dtMs;
+    const now = performance.now();
+    if (now < this.shakeUntil) {
+      const strength = ((this.shakeUntil - now) / 220) * 3;
+      this.shakeX = (Math.random() - 0.5) * strength;
+      this.shakeY = (Math.random() - 0.5) * strength;
+    } else {
+      this.shakeX = 0;
+      this.shakeY = 0;
+    }
+  }
+
+  shake(): void {
+    this.shakeUntil = performance.now() + 220;
+  }
+
+  /** Snaps the camera behind a heading (new run). */
+  snapYaw(angle: number): void {
+    this.setYaw(angle);
+  }
+
+  /**
+   * Swings the camera toward the direction of travel. Slow speeds barely turn
+   * it; in the air it lags so spins and airs don't whip the view around.
+   */
+  steer(vx: number, vy: number, airborne: boolean, hold: boolean): void {
+    if (this.recenterYaw !== null) {
+      const diff = wrapAngle(this.recenterYaw - this.yaw);
+      if (Math.abs(diff) < 0.01) {
+        this.setYaw(this.recenterYaw);
+        this.recenterYaw = null;
+      } else {
+        const k = 1 - Math.exp((-this.lastDtMs / 1000) * RECENTER_RATE);
+        this.setYaw(this.yaw + diff * k);
+        return;
+      }
+    }
+    const speed = Math.hypot(vx, vy);
+    if (hold || speed < YAW_MIN_SPEED) return;
+    const target = Math.atan2(vy, vx);
+    const weight = clamp((speed - YAW_MIN_SPEED) / (YAW_FULL_SPEED - YAW_MIN_SPEED), 0, 1);
+    const rate = (airborne ? this.view.yawAir : this.view.yawGround) * weight;
+    const k = 1 - Math.exp((-this.lastDtMs / 1000) * rate);
+    this.setYaw(this.yaw + wrapAngle(target - this.yaw) * k);
+  }
+
+  /** Swing around behind this heading (double tap), e.g. after stopping and turning to face the camera. */
+  recenter(heading: number): void {
+    this.recenterYaw = wrapAngle(heading);
+  }
+
+  private setYaw(angle: number): void {
+    this.yaw = wrapAngle(angle);
+    this.fx = Math.cos(this.yaw);
+    this.fy = Math.sin(this.yaw);
+    // Right of the view direction (screen y grows down, so this is a clockwise quarter turn).
+    this.rx = -this.fy;
+    this.ry = this.fx;
+  }
+
+  /** Eases the focus toward the tracked point (raised a bit toward the view for airs), kept inside the park. */
+  follow(worldX: number, worldY: number, height = 0, airborne = false): void {
+    const kz = 1 - Math.exp((-this.lastDtMs / 1000) * (airborne ? Z_RATE_AIR : Z_RATE_GROUND));
+    this.focusZ = this.hasFocus ? this.focusZ + (height - this.focusZ) * kz : height;
+    const cx = clamp(worldX + this.fx * this.view.lead, EDGE_INSET, PARK_W - EDGE_INSET);
+    const cy = clamp(worldY + this.fy * this.view.lead, EDGE_INSET, PARK_H - EDGE_INSET);
+    if (!this.hasFocus || Math.hypot(cx - this.focusX, cy - this.focusY) > SNAP_DISTANCE) {
+      this.focusX = cx;
+      this.focusY = cy;
+      this.hasFocus = true;
+      return;
+    }
+    const k = 1 - Math.exp(-this.lastDtMs / FOLLOW_EASE_MS);
+    this.focusX += (cx - this.focusX) * k;
+    this.focusY += (cy - this.focusY) * k;
+  }
+
+  /** Distance toward the camera along the floor: larger = nearer the viewer, drawn later. */
+  sortKey(x: number, y: number): number {
+    return -((x - this.focusX) * this.fx + (y - this.focusY) * this.fy);
+  }
+
+  /** A skater heading seen from this camera, in the fixed-camera convention the sprites were drawn for. */
+  screenHeading(heading: number): number {
+    return wrapAngle(heading - this.yaw - Math.PI / 2);
+  }
+
+  /** World position of the eye, for back-face culling. */
+  eye(): { x: number; y: number; z: number } {
+    const d = this.eyeDistance();
+    return { x: this.focusX - this.fx * d * this.cos, y: this.focusY - this.fy * d * this.cos, z: d * this.sin + this.focusZ };
+  }
+
+  /**
+   * Projects a world point (`h` = height above the floor) into `out`.
+   * `depth` is the true distance along the view; below NEAR_DEPTH callers cull.
+   */
+  projectInto(x: number, y: number, h: number, out: Projected): Projected {
+    const distance = this.view.distance;
+    const wx = x - this.focusX;
+    const wy = y - this.focusY;
+    const right = wx * this.rx + wy * this.ry;
+    const back = -(wx * this.fx + wy * this.fy);
+    const hz = h - this.focusZ;
+    const camY = -back * this.sin + hz * this.cos;
+    const depth = distance - back * this.cos - hz * this.sin;
+    const scale = this.focal / Math.max(NEAR_DEPTH * 0.5, depth);
+    out.x = this.viewW / 2 + right * scale + this.shakeX;
+    out.y = this.viewH / 2 - camY * scale + this.shakeY;
+    out.scale = scale;
+    out.depth = depth;
+    return out;
+  }
+
+  /** Distance along the view of a world point (below NEAR_DEPTH it's behind or too close to draw). */
+  depthAt(x: number, y: number, h: number): number {
+    const back = -((x - this.focusX) * this.fx + (y - this.focusY) * this.fy);
+    return this.view.distance - back * this.cos - (h - this.focusZ) * this.sin;
+  }
+
+  private eyeDistance(): number {
+    return this.view.distance;
+  }
+}

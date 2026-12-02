@@ -1,0 +1,245 @@
+"use client";
+
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { TrickTable } from "./controls-help";
+import { GyroToggle } from "./gyro-toggle";
+import { GbcPanel, PanelTitle } from "./ui/pixel";
+
+interface Slide {
+  title: string;
+  body: ReactNode;
+}
+
+/** One control: what to press (with its keyboard key) and what it does. */
+function Row({ input, keys, children }: { input: string; keys?: string; children: ReactNode }) {
+  return (
+    <li className="flex flex-col gap-0.5">
+      <span className="font-display text-[9px] uppercase leading-relaxed">
+        {input}
+        {keys ? <span className="ml-1 text-muted-foreground">({keys})</span> : null}
+      </span>
+      <span className="text-sm leading-snug">{children}</span>
+    </li>
+  );
+}
+
+const SLIDES: readonly Slide[] = [
+  {
+    title: "Moverse",
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Botón de patada" keys="W">
+          Cada toque empuja. Tocalo seguido y rápido para tomar velocidad.
+        </Row>
+        <Row input="Stick izq. a los lados" keys="A / D">
+          Gira.
+        </Row>
+        <Row input="Stick izq. atrás" keys="S">
+          Frena. Si vas rápido, powerslide.
+        </Row>
+        <Row input="Stick izq. en círculo" keys="C">
+          Cambia a switch.
+        </Row>
+      </ul>
+    ),
+  },
+  {
+    title: "Solo con mouse",
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Click derecho">
+          Empuja. Clickeá seguido y rápido para tomar velocidad.
+        </Row>
+        <Row input="Click derecho mantenido + arrastrar">
+          Es el stick izquierdo: a los lados gira, hacia atrás frena, hacia adelante salís por el borde, en círculo cambia a switch.
+        </Row>
+        <Row input="Click izquierdo + arrastrar">
+          Es el stick derecho: flips, grabs, grinds y manuals, con los mismos gestos.
+        </Row>
+        <Row input="Doble click">
+          Centra la cámara detrás del skater.
+        </Row>
+      </ul>
+    ),
+  },
+  {
+    title: "Trucos",
+    body: (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm leading-snug">Deslizá el stick derecho (o arrastrá con click izquierdo) con estos gestos:</p>
+        <TrickTable />
+      </div>
+    ),
+  },
+  {
+    title: "En el aire",
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Stick izq. a los lados" keys="A / D">
+          Girás: 180, 360, 540…
+        </Row>
+        <Row input="Stick der. mantenido hacia un lado" keys="F">
+          Grab. Cada dirección es uno distinto.
+        </Row>
+        <Row input="Botón O / N" keys="Q">
+          Con N, los trucos salen nollie.
+        </Row>
+      </ul>
+    ),
+  },
+  {
+    title: "Manuals",
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Stick der. un poco abajo" keys="Z">
+          Manual.
+        </Row>
+        <Row input="Stick der. un poco arriba" keys="X">
+          Nose manual.
+        </Row>
+        <Row input="Equilibrio">Dosificá cuánto lo inclinás para no caerte.</Row>
+      </ul>
+    ),
+  },
+  {
+    title: "Grinds y slides",
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Stick der. apretado al tocar" keys="Shift / click">
+          Justo al caer sobre un rail o ledge, y mantenelo.
+        </Row>
+        <Row input="Ángulo de la tabla">Alineada: grind. Cruzada: slide.</Row>
+        <Row input="Stick un poco abajo / arriba">De cola (5-0, tailslide) o de nariz (nosegrind, noseslide).</Row>
+        <Row input="Soltar o flickear">Te bajás o salís saltando.</Row>
+      </ul>
+    ),
+  },
+  {
+    title: "Bowls y quarters",
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Bajar una transición">Da más velocidad que patear.</Row>
+        <Row input="Llegar al borde">Saltás derecho para arriba y volvés a la pared.</Row>
+        <Row input="Stick izq. adelante en el borde" keys="W">
+          Salís por encima.
+        </Row>
+        <Row input="Stick der. en el borde">En ángulo grindeás el coping. Derecho, stall.</Row>
+      </ul>
+    ),
+  },
+  {
+    title: "Cámara y equilibrio",
+    body: (
+      <div className="flex flex-col gap-4">
+        <ul className="flex flex-col gap-3">
+          <Row input="Doble tap en la pantalla" keys="R">
+            La cámara vuelve detrás del ratón.
+          </Row>
+          <Row input="Grinds">Equilibrá con el stick izq. o inclinando el teléfono.</Row>
+        </ul>
+        <GyroToggle />
+      </div>
+    ),
+  },
+];
+
+/**
+ * How to play, one topic per slide: arrows, dots, swipe or the keyboard's
+ * arrow keys to move, Esc to close.
+ */
+export function HowToPlay({ onClose }: { onClose: () => void }) {
+  const [index, setIndex] = useState(0);
+  const swipeFrom = useRef<number | null>(null);
+  const slide = SLIDES[index] ?? SLIDES[0];
+  const last = SLIDES.length - 1;
+  const go = (next: number) => setIndex(Math.max(0, Math.min(last, next)));
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight") setIndex((i) => Math.min(last, i + 1));
+      else if (event.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
+      else if (event.key === "Escape") onClose();
+      else return;
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [last, onClose]);
+
+  if (!slide) return null;
+
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-4">
+      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="howto-title" className="flex w-full max-w-sm flex-col gap-4 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="font-display text-[8px] uppercase text-muted-foreground">
+              Cómo jugar · {index + 1}/{SLIDES.length}
+            </span>
+            <PanelTitle id="howto-title">{slide.title}</PanelTitle>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar"
+            className="flex size-9 shrink-0 items-center justify-center rounded-sm border-4 border-ink bg-card focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          aria-live="polite"
+          className="min-h-56 touch-pan-y select-none"
+          onPointerDown={(event) => {
+            swipeFrom.current = event.clientX;
+          }}
+          onPointerUp={(event) => {
+            if (swipeFrom.current === null) return;
+            const dx = event.clientX - swipeFrom.current;
+            swipeFrom.current = null;
+            if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1));
+          }}
+        >
+          {slide.body}
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => go(index - 1)}
+            disabled={index === 0}
+            aria-label="Anterior"
+            className="flex size-10 items-center justify-center rounded-sm border-4 border-ink bg-card shadow-[0_3px_0_0_var(--ink)] enabled:active:translate-y-0.5 enabled:active:shadow-none disabled:opacity-30"
+          >
+            <ChevronLeft className="size-5" aria-hidden="true" />
+          </button>
+          <div className="flex gap-1.5" role="tablist" aria-label="Temas">
+            {SLIDES.map((s, i) => (
+              <button
+                key={s.title}
+                type="button"
+                role="tab"
+                aria-selected={i === index}
+                aria-label={s.title}
+                onClick={() => go(i)}
+                className={cn("size-2.5 rounded-full border-2 border-ink", i === index ? "bg-ink" : "bg-card")}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => (index === last ? onClose() : go(index + 1))}
+            aria-label={index === last ? "Listo" : "Siguiente"}
+            className="flex h-10 min-w-10 items-center justify-center rounded-sm border-4 border-ink bg-primary px-2 font-display text-[9px] uppercase shadow-[0_3px_0_0_var(--ink)] active:translate-y-0.5 active:shadow-none"
+          >
+            {index === last ? "Listo" : <ChevronRight className="size-5" aria-hidden="true" />}
+          </button>
+        </div>
+      </GbcPanel>
+    </div>
+  );
+}

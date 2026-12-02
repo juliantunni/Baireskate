@@ -1,0 +1,276 @@
+import * as THREE from "three";
+
+/**
+ * Toon look (cel shading), after the Shopify BFCM skate game: flat warm
+ * colours, two or three hard shading steps, lavender shadows and thin dark ink
+ * lines where surfaces fold or end.
+ *
+ *   - Materials: MeshToonMaterial with a 3-step ramp (shared).
+ *   - Light: a warm sun with hard shadows, and a lavender ambient that is all
+ *     a shadowed surface gets, so shadows read as soft purple, not black.
+ *   - Ink: a post pass that finds edges in the depth and normals (ToonPost).
+ */
+
+let ramp: THREE.DataTexture | null = null;
+
+/** Three hard steps: shade, mid, lit. */
+function toonRamp(): THREE.DataTexture {
+  if (ramp) return ramp;
+  const data = new Uint8Array([88, 88, 88, 255, 128, 128, 128, 255, 168, 168, 168, 255, 208, 208, 208, 255, 240, 240, 240, 255, 255, 255, 255, 255]);
+  ramp = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
+  ramp.minFilter = THREE.NearestFilter;
+  ramp.magFilter = THREE.NearestFilter;
+  ramp.generateMipmaps = false;
+  ramp.needsUpdate = true;
+  return ramp;
+}
+
+export function toonMaterial(color: number, options: { vertexColors?: boolean; transparent?: boolean; opacity?: number; side?: THREE.Side; map?: THREE.Texture } = {}): THREE.MeshToonMaterial {
+  return new THREE.MeshToonMaterial({
+    color,
+    map: options.map ?? null,
+    gradientMap: toonRamp(),
+    vertexColors: options.vertexColors ?? false,
+    transparent: options.transparent ?? false,
+    opacity: options.opacity ?? 1,
+    side: options.side ?? THREE.FrontSide,
+    depthWrite: !(options.transparent ?? false),
+  });
+}
+
+/** Sun direction (from the target toward the sun), in three space (x, up, z). */
+const SUN_DIR = new THREE.Vector3(-0.72, 0.8, 0.5).normalize();
+const SHADOW_RANGE = 230;
+
+export interface ToonLights {
+  sun: THREE.DirectionalLight;
+  /** Keep the shadow map centred on the action. */
+  follow(x: number, h: number, y: number): void;
+}
+
+export function addToonLights(scene: THREE.Scene): ToonLights {
+  // Light levels are in three's physical units (pi = full strength on a white surface).
+  // What a surface in shadow still gets: a light lavender, like the reference's shadows.
+  // Concrete under a highway: a modest ambient, a raking sun and a cool fill from the other side,
+  // so every wall and transition shades from light to dark across its curve.
+  scene.add(new THREE.AmbientLight(0xc8cad6, Math.PI * 0.46));
+  const fill = new THREE.DirectionalLight(0xc4d2ff, Math.PI * 0.2);
+  fill.position.set(0.75, 0.55, -0.6);
+  scene.add(fill);
+  const sun = new THREE.DirectionalLight(0xfff4e6, Math.PI * 0.62);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const cam = sun.shadow.camera as THREE.OrthographicCamera;
+  cam.left = -SHADOW_RANGE;
+  cam.right = SHADOW_RANGE;
+  cam.top = SHADOW_RANGE;
+  cam.bottom = -SHADOW_RANGE;
+  cam.near = 10;
+  cam.far = 1400;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.6;
+  scene.add(sun);
+  scene.add(sun.target);
+  return {
+    sun,
+    follow(x, h, y) {
+      // Snap to shadow-map texels so the shadows don't shimmer as the camera moves.
+      const texel = (SHADOW_RANGE * 2) / 2048;
+      const sx = Math.round(x / texel) * texel;
+      const sy = Math.round(y / texel) * texel;
+      sun.target.position.set(sx, h, sy);
+      sun.position.set(sx + SUN_DIR.x * 600, h + SUN_DIR.y * 600, sy + SUN_DIR.z * 600);
+      sun.target.updateMatrixWorld();
+    },
+  };
+}
+
+/** Layer for see-through things (glass, the mezzanine): drawn, but left out of the ink lines. */
+export const NO_INK_LAYER = 1;
+
+/** Keeps glass and other see-through things out of the ink pass. */
+export function noInk(object: THREE.Object3D): THREE.Object3D {
+  object.traverse((child: THREE.Object3D) => child.layers.set(NO_INK_LAYER));
+  return object;
+}
+
+/** Everything in the group casts and receives shadows. */
+export function shadows(object: THREE.Object3D, cast = true, receive = true): THREE.Object3D {
+  object.traverse((child: THREE.Object3D) => {
+    child.castShadow = cast;
+    child.receiveShadow = receive;
+  });
+  return object;
+}
+
+// --- Ink lines ---------------------------------------------------------------------
+
+const vertexShader = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+const fragmentShader = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform sampler2D tNormal;
+uniform sampler2D tDepth;
+uniform vec2 uTexel;
+uniform float uNear;
+uniform float uFar;
+uniform vec3 uInk;
+uniform float uHit;
+uniform float uFisheye;
+uniform float uAspect;
+varying vec2 vUv;
+
+float viewZ(vec2 uv) {
+  float d = texture2D(tDepth, uv).x;
+  float z = d * 2.0 - 1.0;
+  return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
+}
+
+void main() {
+  // Fisheye (chase cam): gentle barrel distortion, the lens rim darkening the corners.
+  vec2 suv = vUv;
+  float lens = 1.0;
+  float shade = 1.0;
+  if (uFisheye > 0.5) {
+    vec2 aspect = vec2(uAspect, 1.0);
+    float diag = length(aspect);
+    vec2 q = (vUv - 0.5) * 2.0;
+    float r2 = dot(q * aspect, q * aspect) / (diag * diag);
+    float edge = max(aspect.x, aspect.y) / diag;
+    const float strength = 0.22;
+    vec2 src = q * (1.0 + strength * r2) / (1.0 + strength * edge * edge);
+    suv = src * 0.5 + 0.5;
+    float r = sqrt(r2);
+    const float lensR = 0.97;
+    lens = 1.0 - smoothstep(lensR - 0.03, lensR, r);
+    shade = 1.0 - smoothstep(lensR - 0.45, lensR, r) * 0.35;
+  }
+  vec3 color = texture2D(tColor, suv).rgb;
+  float z = viewZ(suv);
+  vec3 n = texture2D(tNormal, suv).xyz * 2.0 - 1.0;
+  float depthEdge = 0.0;
+  float normalEdge = 0.0;
+  // Thicker lines up close, thinner far away.
+  float w = mix(1.4, 0.8, smoothstep(150.0, 900.0, z));
+  for (int i = 0; i < 4; i++) {
+    vec2 o = i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
+    vec2 uv = suv + o * uTexel * w;
+    float zn = viewZ(uv);
+    // Relative depth jump: silhouettes and the edges of boxes, rails, coping.
+    depthEdge = max(depthEdge, (zn - z) / z);
+    vec3 nn = texture2D(tNormal, uv).xyz * 2.0 - 1.0;
+    normalEdge = max(normalEdge, 1.0 - dot(n, nn));
+  }
+  float ink = max(smoothstep(0.035, 0.09, depthEdge), smoothstep(0.22, 0.5, normalEdge));
+  // Fade the lines out into the distance and on the sky.
+  ink *= 1.0 - smoothstep(1100.0, 2200.0, z);
+  color = mix(color, uInk, ink * 0.85);
+  // Bail flash.
+  color = mix(color, vec3(1.0, 0.45, 0.4), uHit * 0.35);
+  color = mix(vec3(0.07, 0.07, 0.09), color * shade, lens);
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+/**
+ * Draws the scene, then its normals, then a full-screen pass that inks the
+ * edges (same interface as the old pixel-art PostPass).
+ */
+export class ToonPost {
+  private readonly color: THREE.WebGLRenderTarget;
+  private readonly normal: THREE.WebGLRenderTarget;
+  private readonly normalMaterial = new THREE.MeshNormalMaterial();
+  private readonly quadScene = new THREE.Scene();
+  private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly material: THREE.ShaderMaterial;
+  private hitAt = -10;
+
+  constructor() {
+    const depth = new THREE.DepthTexture(1, 1);
+    this.color = new THREE.WebGLRenderTarget(1, 1, { depthTexture: depth, samples: 0 });
+    this.normal = new THREE.WebGLRenderTarget(1, 1);
+    this.material = new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms: {
+        tColor: { value: this.color.texture },
+        tNormal: { value: this.normal.texture },
+        tDepth: { value: depth },
+        uTexel: { value: new THREE.Vector2(1, 1) },
+        uNear: { value: 3 },
+        uFar: { value: 4000 },
+        uInk: { value: new THREE.Color(0x2c2546) },
+        uHit: { value: 0 },
+        uFisheye: { value: 0 },
+        uAspect: { value: 1 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material));
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    const w = Math.max(1, Math.round(width * pixelRatio));
+    const h = Math.max(1, Math.round(height * pixelRatio));
+    this.color.setSize(w, h);
+    this.normal.setSize(w, h);
+    (this.material.uniforms.uTexel?.value as THREE.Vector2).set(1 / w, 1 / h);
+    if (this.material.uniforms.uAspect) this.material.uniforms.uAspect.value = w / h;
+  }
+
+  /** Lens on or off (the chase cam looks through a fisheye). */
+  setFisheye(on: boolean): void {
+    if (this.material.uniforms.uFisheye) this.material.uniforms.uFisheye.value = on ? 1 : 0;
+  }
+
+  hit(now: number): void {
+    this.hitAt = now;
+  }
+
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number): void {
+    const u = this.material.uniforms;
+    if (u.uNear) u.uNear.value = camera.near;
+    if (u.uFar) u.uFar.value = camera.far;
+    if (u.uHit) u.uHit.value = Math.max(0, 1 - (now - this.hitAt) / 0.35);
+
+    renderer.setRenderTarget(this.color);
+    renderer.render(scene, camera);
+
+    // Normals pass: no sky, no shadows, transparent things left out.
+    const background = scene.background;
+    const fog = scene.fog;
+    scene.background = null;
+    scene.fog = null;
+    scene.overrideMaterial = this.normalMaterial;
+    camera.layers.disable(NO_INK_LAYER);
+    const shadowsOn = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(this.normal);
+    renderer.setClearColor(0x8080ff, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.shadowMap.autoUpdate = shadowsOn;
+    camera.layers.enable(NO_INK_LAYER);
+    scene.overrideMaterial = null;
+    scene.background = background;
+    scene.fog = fog;
+
+    renderer.setRenderTarget(null);
+    renderer.render(this.quadScene, this.quadCamera);
+  }
+
+  dispose(): void {
+    this.color.dispose();
+    this.normal.dispose();
+    this.material.dispose();
+    this.normalMaterial.dispose();
+  }
+}

@@ -1,0 +1,104 @@
+/** World units are texels: one tile is 16 wide, like the Ragnarena arena. */
+export const TILE = 16;
+export const PARK_COLS = 56;
+export const PARK_ROWS = 44;
+export const PARK_W = PARK_COLS * TILE;
+export const PARK_H = PARK_ROWS * TILE;
+/** Lawn and trees painted around the plaza so the tilted camera never sees the void. */
+export const MARGIN_TILES = 20;
+
+export const SESSION_SECONDS = 180;
+export const SKATER_NAME = "nesk";
+
+/**
+ * Riding feel, tuned in the skate 2.5 prototype: pushing gives speed only up
+ * to a cruising cap, letting go of the stick coasts and slowly stops, and
+ * carving never adds speed. Only gravity (ramps) can take you past the cap.
+ */
+export const PHYS = {
+  /**
+   * Pulls you along slopes and transitions: kept strong so riding down a
+   * bowl wall or a bank feels heavy and pumps speed, like Skate 3.
+   */
+  gravity: 470,
+  /**
+   * In the air gravity is lighter: airs float longer (more time for tricks
+   * and a feeling of control) while launches are scaled down to keep the
+   * heights in check.
+   */
+  airGravity: 170,
+  /** Riding a full pipe or cradle: low enough that a fast line goes all the way round. */
+  shellGravity: 160,
+  /** Share of a ramp, lip or transition's throw that becomes vertical speed (ramp airs lower, much longer). */
+  launchScale: 0.55,
+  /** Speed kept when landing flat; landing on a down-slope also turns part of the fall into speed. */
+  landKeep: 0.96,
+  /** Up a wall ride the climb tops out here (before the wall takes its share). */
+  wallRideMaxClimb: 170,
+  /** One kick (button above the left stick): a single tap rolls you off slowly... */
+  kickGain: 36,
+  /** ...and kicks in quick succession (within kickCadence) build speed fast. */
+  kickGainFast: 45,
+  kickCadence: 0.55,
+  /** Each kick's speed is added over this long (also the kick animation). */
+  kickSeconds: 0.28,
+  /** Kicking can't take you past this; ramps and transitions can. */
+  pushTopSpeed: 125,
+  /** Absolute speed cap, so the mouse stays controllable. */
+  maxSpeed: 205,
+  /** Smooth floor tiles: speed holds a good while and bleeds off gently. */
+  rollFriction: 10,
+  /** Riding down a quarter pipe or bowl wall pulls harder than a flat ramp (pumping). */
+  transitionPump: 1.9,
+  /** Most vertical speed a lip can throw you up with. */
+  maxLaunch: 120,
+  grassFriction: 210,
+  /** Quadratic drag so very fast lines bleed speed. */
+  drag: 0.0011,
+  /** Left stick held all the way down: foot brake when slow, powerslide when fast. */
+  footBrakeDecel: 190,
+  powerslideDecel: 290,
+  /** Above this speed the brake is a powerslide. */
+  powerslideMinSpeed: 85,
+  /** Turn rate (rad/s) standing still vs at cruising speed. */
+  turnRateSlow: 5.2,
+  turnRateFast: 2.5,
+  /** Share of the velocity that follows the board when it turns; the rest is scrubbed by the wheels. */
+  carveKeep: 0.96,
+  /** How fast the wheels kill sideways sliding. */
+  grip: 11,
+  /** In-air spin rate when steering: a 540 fits in a good quarter-pipe air. */
+  spinRate: 12,
+  /** Ollie a bit lower than before (1.4 m) but hanging about a second. */
+  ollieSpeed: 85,
+  nollieSpeed: 80,
+  /** Height you can roll up without popping (bricks, low curbs). */
+  step: 3,
+  /** Impact speed into a wall that knocks you off the board. */
+  bailImpact: 165,
+  /** Falling faster than this hurts. */
+  bailFall: 230,
+  /** Landing with the board this far off the direction of travel is a bail (radians). */
+  bailLandAngle: (55 * Math.PI) / 180,
+  bailSeconds: 1.35,
+
+  grindSnap: 6.5,
+  grindFriction: 16,
+  slideFriction: 42,
+  grindMinSpeed: 22,
+  /** Grind vs slide: board within this of the line is a grind, past slideAngle it slides (radians). */
+  grindAngle: (32 * Math.PI) / 180,
+  slideAngle: (58 * Math.PI) / 180,
+  /** Balance drift that grows the longer you hold the grind. */
+  balanceDrift: 1.25,
+  balanceGrowth: 0.32,
+  balanceControl: 3.4,
+  regrindCooldown: 0.3,
+  /** The right stick must be pressed at most this long before touching the obstacle to lock in. */
+  grindPressWindow: 0.35,
+
+  /** Manuals: same unstable pendulum as grinds, a little calmer. */
+  manualDrift: 1.0,
+  manualGrowth: 0.22,
+  manualControl: 3.0,
+} as const;

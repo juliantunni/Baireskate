@@ -1,0 +1,181 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-pixelify), 'Pixelify Sans', ui-monospace, monospace;
+  --font-display: var(--font-press-start), 'Press Start 2P', ui-monospace, monospace;
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+
+  --color-ink: var(--ink);
+  --color-hp-warn: var(--hp-warn);
+  --color-trim: var(--trim);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/*
+ * Ragnarena's Game Boy Color palette (every value a 15-bit GBC color):
+ * Johto-night slate, paper text boxes framed in ink, the warning yellow,
+ * and the skater's orange hoodie as the brand color.
+ */
+:root {
+  color-scheme: dark;
+  --background: #304060;
+  --foreground: #f8f8f0;
+  --card: #f8f8f0;
+  --card-foreground: #181820;
+  --popover: #f8f8f0;
+  --popover-foreground: #181820;
+  --primary: #e87818;
+  --primary-foreground: #181820;
+  --secondary: #ebebbb;
+  --secondary-foreground: #181820;
+  --muted: #d8d8d0;
+  --muted-foreground: #585860;
+  --accent: #f8b800;
+  --accent-foreground: #181820;
+  --destructive: #e81818;
+  --border: #181820;
+  --input: #181820;
+  --ring: #a8b0c8;
+
+  --ink: #181820;
+  --hp-warn: #f8b800;
+  --trim: #a8b0c8;
+  --radius: 0.25rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    -webkit-font-smoothing: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  canvas,
+  .pixelated {
+    image-rendering: pixelated;
+  }
+}
+
+/* Ragnarena's CRT layer for the whole screen (HUD included). */
+@layer components {
+  .crt-scanlines {
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 2px,
+      color-mix(in srgb, var(--ink) 24%, transparent) 2px,
+      color-mix(in srgb, var(--ink) 24%, transparent) 3px
+    );
+  }
+  .crt-vignette {
+    background: radial-gradient(ellipse at center, transparent 58%, color-mix(in srgb, var(--ink) 60%, transparent) 100%);
+    box-shadow: inset 0 0 5rem color-mix(in srgb, var(--ink) 45%, transparent);
+  }
+  .crt-roll {
+    height: 22vh;
+    background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--foreground) 5%, transparent) 50%, transparent);
+    animation: crt-roll 9s linear infinite;
+  }
+  .crt-flicker {
+    background: var(--foreground);
+    animation: crt-flicker 0.16s steps(2, jump-none) infinite;
+  }
+  .combo-pop {
+    animation: combo-pop 0.28s steps(4, end) 1;
+  }
+  .bail-shake {
+    animation: bail-shake 0.36s steps(1, end) 1;
+  }
+}
+
+@keyframes crt-roll {
+  from {
+    transform: translateY(-25vh);
+  }
+  to {
+    transform: translateY(105vh);
+  }
+}
+
+@keyframes crt-flicker {
+  from {
+    opacity: 0.012;
+  }
+  to {
+    opacity: 0.028;
+  }
+}
+
+@keyframes combo-pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes bail-shake {
+  0% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crt-roll,
+  .crt-flicker,
+  .combo-pop,
+  .bail-shake {
+    animation: none;
+  }
+}

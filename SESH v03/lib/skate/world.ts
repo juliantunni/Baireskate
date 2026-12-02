@@ -1,0 +1,883 @@
+import { clamp, type Vec2 } from "./math";
+import { ACTIVE_MAP } from "./maps";
+import { WALL_H, type BowlObstacle, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
+
+export type { BoxObstacle, BowlObstacle, Lobe, Material, MapDef, Obstacle, PoolObstacle, Rail, RampDir, RampObstacle } from "./maps/types";
+
+export type GrindKind = "ledge" | "rail" | "coping";
+
+export interface GrindLine {
+  id: string;
+  kind: GrindKind;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  /** Height at a; at b it is hb (sloped rails and hubbas). */
+  h: number;
+  hb: number;
+  length: number;
+  /** Unit direction a -> b. */
+  dx: number;
+  dy: number;
+  /** For coping: the uphill direction of the ramp it caps, so you can drop back in. */
+  rampDir?: RampDir;
+  /** Lines that continue this one at b (next) and at a (prev): round rims are chains of segments. */
+  next?: string;
+  prev?: string;
+  /** Drawn as a metal bar (rails, coping); a ceramic rim is part of its bowl. */
+  bar: boolean;
+  /** Coping only: horizontal direction out of the transition (toward the deck). */
+  out?: Vec2;
+  /** Coping only: the bowl it rims, if any. */
+  bowlId?: string;
+  /** Top of a transition that runs into a wall: ride up the wall instead of airing out or grinding. */
+  wall?: boolean;
+}
+
+/** The active map's contents (see maps/). */
+export const WORLD_W = ACTIVE_MAP.width;
+export const WORLD_H = ACTIVE_MAP.height;
+export const THEME = ACTIVE_MAP.theme;
+export const OBSTACLES: readonly Obstacle[] = ACTIVE_MAP.obstacles;
+export const RAILS: readonly Rail[] = ACTIVE_MAP.rails;
+
+// --- Spatial grid ------------------------------------------------------------------
+// Every lookup below only needs the obstacles under one point; a map can have
+// hundreds (the Villa Luro fence alone is ~400 posts), so they're bucketed by area.
+const GRID_CELL = 32;
+/** Bigger than any query's padding (isBlocked's radius). */
+const GRID_PAD = 8;
+const GRID_COLS = Math.ceil(ACTIVE_MAP.width / GRID_CELL) + 1;
+const GRID_ROWS = Math.ceil(ACTIVE_MAP.height / GRID_CELL) + 1;
+const GRID: Obstacle[][] = Array.from({ length: GRID_COLS * GRID_ROWS }, () => []);
+const NOTHING: readonly Obstacle[] = [];
+for (const o of ACTIVE_MAP.obstacles) {
+  const c0 = Math.max(0, Math.floor((o.x0 - GRID_PAD) / GRID_CELL));
+  const c1 = Math.min(GRID_COLS - 1, Math.floor((o.x1 + GRID_PAD) / GRID_CELL));
+  const r0 = Math.max(0, Math.floor((o.y0 - GRID_PAD) / GRID_CELL));
+  const r1 = Math.min(GRID_ROWS - 1, Math.floor((o.y1 + GRID_PAD) / GRID_CELL));
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) GRID[r * GRID_COLS + c]!.push(o);
+}
+/** Obstacles whose box (grown by up to GRID_PAD) may contain this point. */
+function obstaclesNear(x: number, y: number): readonly Obstacle[] {
+  const c = Math.floor(x / GRID_CELL);
+  const r = Math.floor(y / GRID_CELL);
+  if (c < 0 || r < 0 || c >= GRID_COLS || r >= GRID_ROWS) return NOTHING;
+  return GRID[r * GRID_COLS + c]!;
+}
+export const TOWEL_ZONES: readonly Rect[] = ACTIVE_MAP.slowZones;
+export const SPAWN = ACTIVE_MAP.spawn;
+export const TUBES = ACTIVE_MAP.tubes ?? [];
+export const SHELLS = ACTIVE_MAP.shells ?? [];
+export const ENTREPISOS = ACTIVE_MAP.entrepisos ?? [];
+
+/** Distance from a point to a segment. */
+function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+}
+
+/** Distance from a point to a rectangle: positive outside, negative inside (depth to the nearest side). */
+function rectDistance(r: Rect & { quad?: readonly { x: number; y: number }[] }, x: number, y: number): number {
+  if (r.quad) return quadDistance(r.quad, x, y);
+  const dx = Math.max(r.x0 - x, x - r.x1);
+  const dy = Math.max(r.y0 - y, y - r.y1);
+  if (dx <= 0 && dy <= 0) return Math.max(dx, dy);
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+}
+
+function inside(rect: Rect & { quad?: readonly { x: number; y: number }[] }, x: number, y: number, pad = 0): boolean {
+  if (!(x >= rect.x0 - pad && x < rect.x1 + pad && y >= rect.y0 - pad && y < rect.y1 + pad)) return false;
+  return !rect.quad || quadDistance(rect.quad, x, y) < pad;
+}
+
+/** Signed distance to a convex quad (corners in order, either winding): negative inside. */
+export function quadDistance(q: readonly { x: number; y: number }[], x: number, y: number): number {
+  let inside = true;
+  let edge = Infinity;
+  let worst = -Infinity;
+  // Winding sign from the first corner's cross product.
+  const a0 = q[0]!;
+  const a1 = q[1]!;
+  const a2 = q[2]!;
+  const wind = Math.sign((a1.x - a0.x) * (a2.y - a1.y) - (a1.y - a0.y) * (a2.x - a1.x)) || 1;
+  for (let i = 0; i < q.length; i++) {
+    const a = q[i]!;
+    const b = q[(i + 1) % q.length]!;
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const len = Math.hypot(ex, ey) || 1;
+    // Outward distance from this edge's line.
+    const out = (-(ex * (y - a.y) - ey * (x - a.x)) * wind) / len;
+    if (out > 0) inside = false;
+    worst = Math.max(worst, out);
+    edge = Math.min(edge, segmentDistance(x, y, a.x, a.y, b.x, b.y));
+  }
+  return inside ? worst : edge;
+}
+
+/** Distance from the ramp's low edge along the rising direction, and the ramp's full depth. */
+function rampAxis(r: RampObstacle, x: number, y: number): { s: number; depth: number } {
+  switch (r.dir) {
+    case "n":
+      return { s: r.y1 - y, depth: r.y1 - r.y0 };
+    case "s":
+      return { s: y - r.y0, depth: r.y1 - r.y0 };
+    case "w":
+      return { s: r.x1 - x, depth: r.x1 - r.x0 };
+    case "e":
+      return { s: x - r.x0, depth: r.x1 - r.x0 };
+  }
+}
+
+export function rampHeight(r: RampObstacle, x: number, y: number): number {
+  const { s, depth } = rampAxis(r, x, y);
+  const slopeLength = depth - r.deck;
+  const u = clamp(s / slopeLength, 0, 1);
+  const base = r.onFloor ? terrainAt(x, y) : r.base;
+  return base + (r.h - base) * (r.curve === "quarter" ? u * u : u);
+}
+
+export function bowlHeight(b: BowlObstacle, x: number, y: number): number {
+  const r = Math.hypot(x - b.cx, y - b.cy);
+  // A mound with a base stands on whatever floor is under it (a pool's floor may be curved or inclined).
+  const base = b.base === undefined ? 0 : terrainAt(x, y);
+  if (r >= b.outer) return base;
+  return base + bowlShape(b, r);
+}
+
+function bowlShape(b: BowlObstacle, r: number): number {
+  const edge = b.rim + b.deck;
+  if (r >= edge) return (b.h * (b.outer - r)) / (b.outer - edge);
+  if (r >= b.rim) return b.h;
+  if (r <= b.bottom) return b.floor;
+  // Steepens toward the coping (about 62 degrees at the lip), like a real bowl.
+  const u = (r - b.bottom) / (b.rim - b.bottom);
+  return b.floor + (b.h - b.floor) * (0.35 * u * u + 0.65 * u * u * u);
+}
+
+/** The bowl whose inside (transition) you're in, if any. */
+export function bowlAt(x: number, y: number): BowlObstacle | null {
+  for (const o of obstaclesNear(x, y)) {
+    if (o.kind !== "bowl" || o.deck <= 0) continue;
+    if (Math.hypot(x - o.cx, y - o.cy) < o.rim) return o;
+  }
+  return null;
+}
+
+/** On a curved transition (quarter pipe or inside a bowl): these pump speed when you ride down them. */
+export function onTransition(x: number, y: number): boolean {
+  for (const o of obstaclesNear(x, y)) {
+    if (!inside(o, x, y)) continue;
+    if (o.kind === "bowl") {
+      const r = Math.hypot(x - o.cx, y - o.cy);
+      if (r > o.bottom && r < o.rim) return true;
+    } else if (o.kind === "pool") {
+      const h = poolHeight(o, x, y);
+      // On a wall unless you're on some lobe's floor (floors may be inclined, so go by distance from the rim).
+      const onFloor = o.lobes.some((l) => l.depth >= 0 && l.r - lobeDistance(l, x, y).d >= l.transition);
+      if (h < -0.01 && !onFloor) return true;
+    } else if (o.kind === "ramp" && o.curve === "quarter") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Polygon lobes answer in the capsule's terms: d = r - (distance in from the
+ * edge), and (cx, cy) sits d behind the point along the outward normal, so
+ * "out" = (point - c) / d is the outward direction everywhere.
+ */
+/**
+ * Polygon lobes answer from a smoothed signed-distance field (see polyField):
+ * d = r - (distance in from the edge), and (cx, cy) sits d behind the point
+ * along the outward normal (the field's gradient), so "out" = (point - c) / d.
+ */
+function polyDistance(l: Lobe, poly: readonly { x: number; y: number }[], x: number, y: number): { d: number; cx: number; cy: number } {
+  const f = polyField(l, poly);
+  const gx = (x - f.x0) / FIELD_RES;
+  const gy = (y - f.y0) / FIELD_RES;
+  if (gx < 0 || gy < 0 || gx >= f.cols - 1 || gy >= f.rows - 1) {
+    // Outside the field: well away from the pool.
+    const d = l.r + f.reach;
+    return { d, cx: x - d, cy: y };
+  }
+  const c = Math.floor(gx);
+  const r = Math.floor(gy);
+  const u = gx - c;
+  const v = gy - r;
+  const at = (cc: number, rr: number) => f.values[rr * f.cols + cc]!;
+  const s00 = at(c, r);
+  const s10 = at(c + 1, r);
+  const s01 = at(c, r + 1);
+  const s11 = at(c + 1, r + 1);
+  const inside = s00 * (1 - u) * (1 - v) + s10 * u * (1 - v) + s01 * (1 - u) * v + s11 * u * v;
+  // Outward normal: down the field's gradient (the field grows inward).
+  let ox = -((s10 - s00) * (1 - v) + (s11 - s01) * v);
+  let oy = -((s01 - s00) * (1 - u) + (s11 - s10) * u);
+  const len = Math.hypot(ox, oy);
+  if (len > 1e-6) {
+    ox /= len;
+    oy /= len;
+  } else {
+    ox = 1;
+    oy = 0;
+  }
+  const d = l.r - inside;
+  return { d, cx: x - ox * d, cy: y - oy * d };
+}
+
+/** Field cell size (world units) and the blur that rounds off creases where the distance field folds. */
+const FIELD_RES = 1.5;
+const FIELD_BLUR = 3;
+
+interface PolyField {
+  x0: number;
+  y0: number;
+  cols: number;
+  rows: number;
+  /** Signed distance from the edge, positive inside, blurred. */
+  values: Float32Array;
+  reach: number;
+}
+const POLY_FIELD = new WeakMap<Lobe, PolyField>();
+
+/**
+ * The exact distance to a polygon has creases: ridges along the middle of
+ * every narrow part and kinks off every corner, which show as folds in the
+ * transitions. Sampling it onto a fine grid and blurring it a little rounds
+ * those off while the rim stays where it is.
+ */
+function polyField(l: Lobe, poly: readonly { x: number; y: number }[]): PolyField {
+  const cached = POLY_FIELD.get(l);
+  if (cached) return cached;
+  const reach = l.transition + 8;
+  const margin = reach + 6;
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y);
+  const x0 = Math.min(...xs) - margin;
+  const y0 = Math.min(...ys) - margin;
+  const cols = Math.ceil((Math.max(...xs) + margin - x0) / FIELD_RES) + 1;
+  const rows = Math.ceil((Math.max(...ys) + margin - y0) / FIELD_RES) + 1;
+  const raw = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const d = polyDistanceExact(l, poly, x0 + c * FIELD_RES, y0 + r * FIELD_RES).d;
+      // Past the transition nothing changes: clamp so the blur doesn't drag the floor around.
+      raw[r * cols + c] = clamp(l.r - d, -reach, reach);
+    }
+  }
+  // Separable gaussian blur.
+  const k = Math.ceil((FIELD_BLUR * 2.5) / FIELD_RES);
+  const weights: number[] = [];
+  for (let i = -k; i <= k; i++) weights.push(Math.exp(-((i * FIELD_RES) ** 2) / (2 * FIELD_BLUR * FIELD_BLUR)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  const tmp = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let sum = 0;
+      for (let i = -k; i <= k; i++) sum += raw[r * cols + clamp(c + i, 0, cols - 1)]! * weights[i + k]!;
+      tmp[r * cols + c] = sum / total;
+    }
+  }
+  const values = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let sum = 0;
+      for (let i = -k; i <= k; i++) sum += tmp[clamp(r + i, 0, rows - 1) * cols + c]! * weights[i + k]!;
+      values[r * cols + c] = sum / total;
+    }
+  }
+  const field = { x0, y0, cols, rows, values, reach };
+  POLY_FIELD.set(l, field);
+  return field;
+}
+
+/** Exact distance to the polygon (used to build the field). */
+function polyDistanceExact(l: Lobe, poly: readonly { x: number; y: number }[], x: number, y: number): { d: number; cx: number; cy: number } {
+  const acc = polyAccel(l, poly);
+  // Inside or out: count crossings to the left, using only the edges spanning this row.
+  let inside = false;
+  const band = acc.bands[clamp(Math.floor((y - acc.y0) / BAND), 0, acc.bands.length - 1)] ?? [];
+  for (const i of band) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  // Nearest edge, among those that can be within reach of this cell.
+  const col = Math.floor((x - acc.x0) / CELL);
+  const row = Math.floor((y - acc.y0) / CELL);
+  const near = col >= 0 && row >= 0 && col < acc.cols && row < acc.rows ? acc.near[row * acc.cols + col]! : null;
+  if (!near || near.length === 0) {
+    // Nothing close: at least `reach` from the edge, which is all heights need (deep floor or plain deck).
+    const d = l.r - (inside ? acc.reach : -acc.reach);
+    return { d, cx: x - d, cy: y };
+  }
+  let best = Infinity;
+  let ex = x;
+  let ey = y;
+  let nx = 0;
+  let ny = 0;
+  for (const i of near) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy || 1;
+    const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / len2, 0, 1);
+    const px = a.x + dx * t;
+    const py = a.y + dy * t;
+    const dist = Math.hypot(x - px, y - py);
+    if (dist < best) {
+      best = dist;
+      ex = px;
+      ey = py;
+      const len = Math.sqrt(len2);
+      nx = dy / len;
+      ny = -dx / len;
+    }
+  }
+  // Outward normal: away from the edge point when outside, toward it when inside.
+  let ox: number;
+  let oy: number;
+  if (best > 1e-4) {
+    ox = (x - ex) / best;
+    oy = (y - ey) / best;
+    if (inside) {
+      ox = -ox;
+      oy = -oy;
+    }
+  } else {
+    // On the edge: the edge's own normal, flipped to point out.
+    const probeInside = pointInPoly(poly, x + nx * 0.5, y + ny * 0.5);
+    ox = probeInside ? -nx : nx;
+    oy = probeInside ? -ny : ny;
+  }
+  const signed = inside ? best : -best;
+  const d = l.r - signed;
+  return { d, cx: x - ox * d, cy: y - oy * d };
+}
+
+/** Polygon lookup tables: edges by row band (inside test) and edges within reach of each cell (distance). */
+interface PolyAccel {
+  x0: number;
+  y0: number;
+  cols: number;
+  rows: number;
+  /** Edge indices within `reach` of some point of each cell. */
+  near: number[][];
+  bands: number[][];
+  /** Beyond this from the edge nothing changes: the whole transition plus a margin. */
+  reach: number;
+}
+const CELL = 12;
+const BAND = 4;
+const POLY_ACCEL = new WeakMap<Lobe, PolyAccel>();
+function polyAccel(l: Lobe, poly: readonly { x: number; y: number }[]): PolyAccel {
+  const cached = POLY_ACCEL.get(l);
+  if (cached) return cached;
+  const reach = l.transition + 8;
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y);
+  const x0 = Math.min(...xs) - reach - CELL;
+  const y0 = Math.min(...ys) - reach - CELL;
+  const cols = Math.ceil((Math.max(...xs) + reach + CELL - x0) / CELL);
+  const rows = Math.ceil((Math.max(...ys) + reach + CELL - y0) / CELL);
+  const half = (CELL / 2) * Math.SQRT2;
+  const near: number[][] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + (c + 0.5) * CELL;
+      const cy = y0 + (r + 0.5) * CELL;
+      const list: number[] = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i]!;
+        const b = poly[(i + 1) % poly.length]!;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy || 1;
+        const t = clamp(((cx - a.x) * dx + (cy - a.y) * dy) / len2, 0, 1);
+        if (Math.hypot(cx - a.x - dx * t, cy - a.y - dy * t) <= reach + half) list.push(i);
+      }
+      near.push(list);
+    }
+  }
+  const bandCount = Math.ceil((Math.max(...ys) + reach + CELL - y0) / BAND);
+  const bands: number[][] = Array.from({ length: bandCount }, () => []);
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const b0 = clamp(Math.floor((Math.min(a.y, b.y) - y0) / BAND), 0, bandCount - 1);
+    const b1 = clamp(Math.floor((Math.max(a.y, b.y) - y0) / BAND), 0, bandCount - 1);
+    for (let k = b0; k <= b1; k++) bands[k]!.push(i);
+  }
+  const acc = { x0, y0, cols, rows, near, bands, reach };
+  POLY_ACCEL.set(l, acc);
+  return acc;
+}
+
+function pointInPoly(poly: readonly { x: number; y: number }[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j]!;
+    const b = poly[i]!;
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** Distance from a point to a lobe's center segment, and the closest point on it. */
+export function lobeDistance(l: Lobe, x: number, y: number): { d: number; cx: number; cy: number } {
+  if (l.poly) return polyDistance(l, l.poly, x, y);
+  const dx = l.bx - l.ax;
+  const dy = l.by - l.ay;
+  const len = dx * dx + dy * dy;
+  const t = len > 0 ? clamp(((x - l.ax) * dx + (y - l.ay) * dy) / len, 0, 1) : 0;
+  const cx = l.ax + dx * t;
+  const cy = l.ay + dy * t;
+  return { d: Math.hypot(x - cx, y - cy), cx, cy };
+}
+
+function lobeHeight(l: Lobe, profile: PoolObstacle["profile"], x: number, y: number): number {
+  const { d } = lobeDistance(l, x, y);
+  if (d >= l.r) return 0;
+  if (l.depth < 0) {
+    // Raised: rises from its edge to its full height `transition` in.
+    const t = clamp((l.r - d) / l.transition, 0, 1);
+    const f =
+      l.shape === "quarter" ? t * t : l.shape === "arch" ? Math.sqrt(1 - (1 - t) * (1 - t)) : l.shape === "dome" || l.shape === "lip" ? 0.5 - 0.5 * Math.cos(Math.PI * t) : t * t * (3 - 2 * t) * 0.5 + t * 0.5;
+    return -l.depth * f;
+  }
+  if (l.shape === "circle") {
+    // Round channel: the bottom of a ring of radius r, its lowest point `depth` down.
+    const depth = lobeDepth(l, x, y);
+    return Math.min(0, -depth + l.r - Math.sqrt(Math.max(0, l.r * l.r - d * d)));
+  }
+  if (l.shape === "sphere") return Math.max(-lobeDepth(l, x, y), -Math.sqrt(Math.max(0, l.r * l.r - d * d)));
+  const u = clamp(1 - (l.r - d) / l.transition, 0, 1);
+  const f = profile === "curve" ? 0.35 * u * u + 0.65 * u * u * u : u;
+  return -lobeDepth(l, x, y) * (1 - f);
+}
+
+/** Depth of a lobe's floor here: constant, or inclined. */
+function lobeDepth(l: Lobe, x: number, y: number): number {
+  if (!l.slope) return l.depth;
+  const k = l.slope;
+  return Math.max(l.depth / 6, l.depth + k.gx * (x - k.x0) + k.gy * (y - k.y0));
+}
+
+/** How far down a wall a lip (a hump on the rim) carries on before it's gone. */
+const LIP_FADE = 16;
+
+/** Height inside a sunken pool (0 on the deck, negative inside): the deepest of its lobes, so overlaps make hips. */
+export function poolHeight(p: PoolObstacle, x: number, y: number): number {
+  let h = 0;
+  // Lobes with a negative depth are raised (a pyramid on the pool's floor): they stand on the deepest floor.
+  let raised = 0;
+  for (const l of p.lobes) if (l.depth >= 0) h = Math.min(h, lobeHeight(l, p.profile, x, y));
+  for (const l of p.lobes) {
+    if (l.depth >= 0) continue;
+    // A lip rises off the deck and the top of the walls, fading out down into the pool.
+    const fade = l.shape === "lip" ? clamp(1 + h / LIP_FADE, 0, 1) : 1;
+    if (fade > 0) raised = Math.max(raised, lobeHeight(l, p.profile, x, y) * fade);
+  }
+  return h + raised;
+}
+
+/** Inside any of the pool's lobes. */
+export function inPool(p: PoolObstacle, x: number, y: number): boolean {
+  return p.lobes.some((l) => l.depth >= 0 && lobeDistance(l, x, y).d < l.r);
+}
+
+export function obstacleHeight(o: Obstacle, x: number, y: number): number {
+  if (o.kind === "box") return o.h;
+  if (o.kind === "bowl") return bowlHeight(o, x, y);
+  if (o.kind === "pool") return poolHeight(o, x, y);
+  return rampHeight(o, x, y);
+}
+
+/** Bottom of an obstacle's walls: the floor, or the pool bottom it stands in. */
+export function obstacleFloor(o: Obstacle): number {
+  return o.kind === "box" ? (o.floor ?? 0) : o.kind === "ramp" ? Math.min(0, o.base) : o.kind === "bowl" ? Math.min(0, o.base ?? 0) : 0;
+}
+
+/** The floor itself: 0, or below it inside a sunken pool. */
+export function terrainAt(x: number, y: number): number {
+  let h = 0;
+  for (const o of obstaclesNear(x, y)) {
+    if (o.kind !== "pool" || !inside(o, x, y)) continue;
+    const ph = poolHeight(o, x, y);
+    h = ph > 0 ? Math.max(h, ph) : Math.min(h, ph);
+  }
+  return h;
+}
+
+/** The sunken pool you're in (curved ones only: banks are just slopes), if any. */
+export function poolAt(x: number, y: number): PoolObstacle | null {
+  for (const o of obstaclesNear(x, y)) {
+    if (o.kind === "pool" && o.profile === "curve" && inside(o, x, y) && inPool(o, x, y)) return o;
+  }
+  return null;
+}
+
+/** Uphill unit vector of a ramp. */
+export function rampUphill(dir: RampDir): Vec2 {
+  switch (dir) {
+    case "n":
+      return { x: 0, y: -1 };
+    case "s":
+      return { x: 0, y: 1 };
+    case "w":
+      return { x: -1, y: 0 };
+    case "e":
+      return { x: 1, y: 0 };
+  }
+}
+
+/** Ground height under a point: the floor, a box top or a ramp surface. Outside the park counts as a wall. */
+export function heightAt(x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return WALL_H;
+  // Pools carve the floor; everything else stands on whatever is there.
+  let h = terrainAt(x, y);
+  for (const o of obstaclesNear(x, y)) {
+    if (o.kind === "pool" || !inside(o, x, y)) continue;
+    const top = obstacleHeight(o, x, y);
+    // A round bowl/mound is flat floor in the corners of its square: that must not fill in a pool next to it.
+    if (o.kind === "bowl" && Math.hypot(x - o.cx, y - o.cy) >= o.outer) continue;
+    h = Math.max(h, top);
+  }
+  return h;
+}
+
+/** Surface gradient (dh/dx, dh/dy) from central differences. */
+export function slopeAt(x: number, y: number): Vec2 {
+  const e = 1;
+  const h = heightAt(x, y);
+  // One-sided differences, keeping the gentler one (zero if they disagree): a step or the edge
+  // of a box beside you is not a slope, but a smooth ramp or curve reads the same either way.
+  const minmod = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
+  const hx = minmod((heightAt(x + e, y) - h) / e, (h - heightAt(x - e, y)) / e);
+  const hy = minmod((heightAt(x, y + e) - h) / e, (h - heightAt(x, y - e)) / e);
+  // Box edges look like cliffs to a finite difference; only ramps have real slopes.
+  return { x: Math.abs(hx) > 2.5 ? 0 : hx, y: Math.abs(hy) > 2.5 ? 0 : hy };
+}
+
+/** On a dish towel: slow. */
+export function isSlow(x: number, y: number): boolean {
+  return TOWEL_ZONES.some((zone) => inside(zone, x, y));
+}
+
+/**
+ * Can you move from (fx, fy) into (x, y) at height z? Boxes block unless you
+ * clear their top; ramps can only be entered from their low edge unless you
+ * are above the surface. Rails block at ankle height.
+ */
+export function isBlocked(fx: number, fy: number, x: number, y: number, z: number, radius = 3): boolean {
+  if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return true;
+  for (const o of obstaclesNear(x, y)) {
+    // Bowls and pools are smooth all the way round: you just roll over them.
+    if (o.kind === "bowl" || o.kind === "pool") continue;
+    const to = rectDistance(o, x, y);
+    if (to >= radius) continue;
+    const from = rectDistance(o, fx, fy);
+    // Already on it (riding a box top or a ramp), or moving along / away from its side: free.
+    // (Skipping only when the start was within the padding let a rider grazing a
+    // column slip into it and get thrown up onto its top.)
+    if (from < 0 || to >= from - 1e-6) continue;
+    if (o.kind === "box") {
+      if (z < o.h - 3) return true;
+      continue;
+    }
+    // A ramp sitting on something can't be climbed into from below its base.
+    if (z < (o.onFloor ? terrainAt(x, y) : o.base) - 3) return true;
+    if (enteredFromLowEdge(o, fx, fy, radius)) continue;
+    const surface = rampHeight(o, clamp(x, o.x0, o.x1 - 0.01), clamp(y, o.y0, o.y1 - 0.01));
+    if (z < surface - 3) return true;
+  }
+  for (const rail of RAILS) {
+    if (z >= railHeightAt(rail, x, y) - 2) continue;
+    const before = distanceToRail(rail, fx, fy);
+    const after = distanceToRail(rail, x, y);
+    if (after < 3 && after < before) return true;
+  }
+  return false;
+}
+
+function distanceToRail(rail: Rail, x: number, y: number): number {
+  const dx = rail.bx - rail.ax;
+  const dy = rail.by - rail.ay;
+  const len = dx * dx + dy * dy;
+  const u = clamp(((x - rail.ax) * dx + (y - rail.ay) * dy) / len, 0, 1);
+  return Math.hypot(x - (rail.ax + dx * u), y - (rail.ay + dy * u));
+}
+
+function enteredFromLowEdge(r: RampObstacle, fx: number, fy: number, radius: number): boolean {
+  const withinX = fx >= r.x0 - radius && fx < r.x1 + radius;
+  const withinY = fy >= r.y0 - radius && fy < r.y1 + radius;
+  switch (r.dir) {
+    case "n":
+      return fy >= r.y1 && withinX;
+    case "s":
+      return fy < r.y0 && withinX;
+    case "w":
+      return fx >= r.x1 && withinY;
+    case "e":
+      return fx < r.x0 && withinY;
+  }
+}
+
+function line(id: string, kind: GrindKind, ax: number, ay: number, bx: number, by: number, h: number, rampDir?: RampDir, hb = h): GrindLine {
+  const length = Math.hypot(bx - ax, by - ay);
+  return { id, kind, ax, ay, bx, by, h, hb, length, dx: (bx - ax) / length, dy: (by - ay) / length, rampDir, bar: kind !== "ledge" };
+}
+
+/** Height of a grind line `along` units from its a end. */
+export function lineHeight(l: GrindLine, along: number): number {
+  return l.h + ((l.hb - l.h) * clamp(along / (l.length || 1), 0, 1));
+}
+
+/** Height of a rail over the point of it nearest to (x, y). */
+function railHeightAt(rail: Rail, x: number, y: number): number {
+  const hb = rail.hb ?? rail.h;
+  if (hb === rail.h) return rail.h;
+  const dx = rail.bx - rail.ax;
+  const dy = rail.by - rail.ay;
+  const t = clamp(((x - rail.ax) * dx + (y - rail.ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return rail.h + (hb - rail.h) * t;
+}
+
+const RIM_SEGMENTS = 28;
+
+/** A bowl rim as a closed chain of short coping segments, so a grind follows it all the way round. */
+function rimLines(b: BowlObstacle): GrindLine[] {
+  const id = (i: number) => `${b.id}-rim-${(i + RIM_SEGMENTS) % RIM_SEGMENTS}`;
+  const at = (i: number) => {
+    const a = (i / RIM_SEGMENTS) * Math.PI * 2;
+    return { x: b.cx + Math.cos(a) * b.rim, y: b.cy + Math.sin(a) * b.rim };
+  };
+  return Array.from({ length: RIM_SEGMENTS }, (_, i) => {
+    const p = at(i);
+    const q = at(i + 1);
+    const mid = ((i + 0.5) / RIM_SEGMENTS) * Math.PI * 2;
+    // A mound standing in a pool: its rim is that high above the pool's floor.
+    return { ...line(id(i), "coping", p.x, p.y, q.x, q.y, (b.base ?? 0) + b.h), next: id(i + 1), prev: id(i - 1), bar: true, out: { x: Math.cos(mid), y: Math.sin(mid) }, bowlId: b.id };
+  });
+}
+
+function copingLine(r: RampObstacle): GrindLine {
+  const l = copingSegment(r);
+  if (!r.wall) return l;
+  // The wall stops you a body-width short of the top: the wall ride starts there.
+  const up = rampUphill(r.dir);
+  const k = 4;
+  return { ...l, ax: l.ax - up.x * k, ay: l.ay - up.y * k, bx: l.bx - up.x * k, by: l.by - up.y * k, wall: true, bar: false };
+}
+
+function copingSegment(r: RampObstacle): GrindLine {
+  const id = `${r.id}-coping`;
+  switch (r.dir) {
+    case "n":
+      return line(id, "coping", r.x0, r.y0 + r.deck, r.x1, r.y0 + r.deck, r.h, r.dir);
+    case "s":
+      return line(id, "coping", r.x0, r.y1 - r.deck, r.x1, r.y1 - r.deck, r.h, r.dir);
+    case "w":
+      return line(id, "coping", r.x0 + r.deck, r.y0, r.x0 + r.deck, r.y1, r.h, r.dir);
+    case "e":
+      return line(id, "coping", r.x1 - r.deck, r.y0, r.x1 - r.deck, r.y1, r.h, r.dir);
+  }
+}
+
+/** Points around a lobe's outline, counter-clockwise, about `step` apart. */
+function lobeOutline(l: Lobe, step: number): Array<{ x: number; y: number }> {
+  if (l.poly) {
+    // The polygon walked at about `step` spacing (long edges split, dense runs thinned).
+    const pts: Array<{ x: number; y: number }> = [];
+    let carried = step;
+    for (let i = 0; i < l.poly.length; i++) {
+      const a = l.poly[i]!;
+      const b = l.poly[(i + 1) % l.poly.length]!;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      let t = step - carried;
+      while (t < len) {
+        const u = len > 0 ? t / len : 0;
+        pts.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+        t += step;
+      }
+      carried = len - (t - step);
+    }
+    return pts;
+  }
+  const dx = l.bx - l.ax;
+  const dy = l.by - l.ay;
+  const len = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx);
+  const arcSteps = Math.max(6, Math.round((Math.PI * l.r) / step));
+  const points: Array<{ x: number; y: number }> = [];
+  if (len < 0.01) {
+    const n = arcSteps * 2;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      points.push({ x: l.ax + Math.cos(a) * l.r, y: l.ay + Math.sin(a) * l.r });
+    }
+    return points;
+  }
+  const side = Math.max(1, Math.round(len / step));
+  // Around the b end, back along one side, around the a end, along the other side.
+  for (let i = 0; i < arcSteps; i++) {
+    const a = angle - Math.PI / 2 + (i / arcSteps) * Math.PI;
+    points.push({ x: l.bx + Math.cos(a) * l.r, y: l.by + Math.sin(a) * l.r });
+  }
+  for (let i = 0; i < side; i++) {
+    const t = i / side;
+    const a = angle + Math.PI / 2;
+    points.push({ x: l.bx - dx * t + Math.cos(a) * l.r, y: l.by - dy * t + Math.sin(a) * l.r });
+  }
+  for (let i = 0; i < arcSteps; i++) {
+    const a = angle + Math.PI / 2 + (i / arcSteps) * Math.PI;
+    points.push({ x: l.ax + Math.cos(a) * l.r, y: l.ay + Math.sin(a) * l.r });
+  }
+  for (let i = 0; i < side; i++) {
+    const t = i / side;
+    const a = angle - Math.PI / 2;
+    points.push({ x: l.ax + dx * t + Math.cos(a) * l.r, y: l.ay + dy * t + Math.sin(a) * l.r });
+  }
+  return points;
+}
+
+/** Outline polygon of each lobe, for drawing (the pool is their union). */
+export function poolOutlines(p: PoolObstacle, step = 10): Array<Array<{ x: number; y: number }>> {
+  return p.lobes.map((l) => lobeOutline(l, step));
+}
+
+/**
+ * Coping around a pool: each lobe's outline, minus the parts inside another
+ * lobe (where they merge into hips), as chained segments.
+ */
+function poolCoping(p: PoolObstacle): GrindLine[] {
+  const lines: GrindLine[] = [];
+  const lipped = p.lobes.some((l) => l.shape === "lip");
+  p.lobes.forEach((l, li) => {
+    if (l.depth < 0) {
+      if (l.coping) lines.push(...raisedRim(p, l, li));
+      return;
+    }
+    if (l.tunnel || !p.coping) return;
+    const pts = lobeOutline(l, 5);
+    const n = pts.length;
+    const keep = pts.map((a, i) => {
+      const b = pts[(i + 1) % n] ?? a;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      // No coping where a full pipe's shell rises out of the rim.
+      if (TUBES.some((t) => segmentDistance(mx, my, t.ax, t.ay, t.bx, t.by) <= t.r + 3)) return false;
+      if (SHELLS.some((sh) => (sh.kind === "pipe" ? !sh.bridge && segmentDistance(mx, my, sh.ax, sh.ay, sh.bx, sh.by) <= sh.r + 3 : underHood(sh, mx, my)))) return false;
+      return p.lobes.every((other, oi) => oi === li || other.depth < 0 || other.tunnel || lobeDistance(other, mx, my).d > other.r + 1);
+    });
+    const allKept = keep.every(Boolean);
+    const id = (i: number) => `${p.id}-coping-${li}-${(i + n) % n}`;
+    pts.forEach((a, i) => {
+      if (!keep[i]) return;
+      const b = pts[(i + 1) % n] ?? a;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const c = lobeDistance(l, mx, my);
+      const out = { x: (mx - c.cx) / (c.d || 1), y: (my - c.cy) / (c.d || 1) };
+      const next = allKept || keep[(i + 1) % n] ? id(i + 1) : undefined;
+      const prev = allKept || keep[(i - 1 + n) % n] ? id(i - 1) : undefined;
+      // On the deck just outside: 0, or the top of a lip (the crail's hump) the coping runs over.
+      const ha = lipped ? lipTop(p, a.x, a.y) : 0;
+      const hb = lipped ? lipTop(p, b.x, b.y) : 0;
+      lines.push({ ...line(id(i), "coping", a.x, a.y, b.x, b.y, ha, undefined, hb), next, prev, bar: true, out, bowlId: p.id });
+    });
+  });
+  return lines;
+}
+
+function buildGrindLines(): GrindLine[] {
+  const lines: GrindLine[] = [];
+  for (const o of OBSTACLES) {
+    if (o.kind === "box" && o.grindable && o.quad) {
+      o.quad.forEach((a, i) => {
+        const b = o.quad![(i + 1) % o.quad!.length]!;
+        lines.push(line(`${o.id}-${i}`, "ledge", a.x, a.y, b.x, b.y, o.h));
+      });
+    } else if (o.kind === "box" && o.grindable) {
+      lines.push(line(`${o.id}-n`, "ledge", o.x0, o.y0, o.x1, o.y0, o.h));
+      lines.push(line(`${o.id}-s`, "ledge", o.x0, o.y1, o.x1, o.y1, o.h));
+      lines.push(line(`${o.id}-w`, "ledge", o.x0, o.y0, o.x0, o.y1, o.h));
+      lines.push(line(`${o.id}-e`, "ledge", o.x1, o.y0, o.x1, o.y1, o.h));
+    } else if (o.kind === "ramp" && o.curve === "quarter") {
+      lines.push({ ...copingLine(o), out: rampUphill(o.dir) });
+    } else if (o.kind === "bowl" && o.deck > 0) {
+      lines.push(...rimLines(o));
+    } else if (o.kind === "pool" && (o.coping || o.lobes.some((l) => l.coping))) {
+      lines.push(...poolCoping(o));
+    }
+  }
+  const railLines = RAILS.map((rail) => {
+    const l = line(rail.id, rail.material === "concrete" ? "ledge" : "rail", rail.ax, rail.ay, rail.bx, rail.by, rail.h, undefined, rail.hb ?? rail.h);
+    return rail.material === "concrete" ? l : { ...l, bar: true };
+  });
+  // Rails that end where another starts (a hubba up a bank, across, and down) grind straight through.
+  for (const a of railLines) {
+    for (const b of railLines) {
+      if (a !== b && Math.hypot(a.bx - b.ax, a.by - b.ay) < 0.5 && Math.abs(a.hb - b.h) < 0.5) {
+        a.next = b.id;
+        b.prev = a.id;
+      }
+    }
+  }
+  lines.push(...railLines);
+  return lines;
+}
+
+export const GRIND_LINES: readonly GrindLine[] = buildGrindLines();
+export const GRIND_LINE_BY_ID: ReadonlyMap<string, GrindLine> = new Map(GRIND_LINES.map((l) => [l.id, l]));
+
+/** Is this point inside the obstacle that owns a coping line (used to drop back into the ramp)? */
+export function rampForCoping(lineId: string): RampObstacle | null {
+  const found = OBSTACLES.find((o) => o.kind === "ramp" && `${o.id}-coping` === lineId);
+  return found && found.kind === "ramp" ? found : null;
+}
+
+/** Under a cradle's hood: the rim stretch it rises from (no coping there). */
+export function underHood(sh: Shell, x: number, y: number): boolean {
+  if (sh.kind !== "sphere") return false;
+  const dx = x - sh.cx;
+  const dy = y - sh.cy;
+  const r = Math.hypot(dx, dy);
+  if (r < sh.r - 6 || r > sh.r + 6) return false;
+  return (dx * sh.dx + dy * sh.dy) / (r || 1) >= Math.cos(sh.spread);
+}
+
+/**
+ * A raised lobe's rim (a volcano's lip): its outline walked `transition` in
+ * from the edge, at the height of its top, as a closed chain of coping.
+ */
+function raisedRim(p: PoolObstacle, l: Lobe, li: number): GrindLine[] {
+  const pts = lobeOutline(l, 4).map((a) => {
+    const c = lobeDistance(l, a.x, a.y);
+    const nx = (a.x - c.cx) / (c.d || 1);
+    const ny = (a.y - c.cy) / (c.d || 1);
+    return { x: a.x - nx * l.transition, y: a.y - ny * l.transition, nx, ny };
+  });
+  const n = pts.length;
+  const id = (i: number) => `${p.id}-rim-${li}-${(i + n) % n}`;
+  return pts.map((a, i) => {
+    const b = pts[(i + 1) % n]!;
+    const h = poolHeight(p, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    return { ...line(id(i), "coping", a.x, a.y, b.x, b.y, h), next: id(i + 1), prev: id(i - 1), bar: true, out: { x: -a.nx, y: -a.ny }, bowlId: p.id };
+  });
+}
+
+/** Top of a pool's lips (humps on its rim) at a point: what the coping rides up over. */
+function lipTop(p: PoolObstacle, x: number, y: number): number {
+  let h = 0;
+  for (const l of p.lobes) if (l.shape === "lip") h = Math.max(h, lobeHeight(l, p.profile, x, y));
+  return h;
+}

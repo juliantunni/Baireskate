@@ -1,0 +1,38 @@
+import { sfx } from "./audio/sfx";
+import { hud } from "./hud-store";
+import { controls } from "./input";
+
+let resetRequested = true;
+
+/** Commands from the React HUD to the game loop; the HUD store's phase is the single source of truth. */
+export const session = {
+  start(): void {
+    sfx.unlock();
+    sfx.play("go");
+    resetRequested = true;
+    hud.reset("playing");
+  },
+  pause(): void {
+    if (hud.getSnapshot().phase !== "playing") return;
+    controls.releaseAll();
+    sfx.silenceLoops();
+    hud.update({ phase: "paused" });
+  },
+  resume(): void {
+    if (hud.getSnapshot().phase !== "paused") return;
+    sfx.unlock();
+    hud.update({ phase: "playing" });
+  },
+  quit(): void {
+    controls.releaseAll();
+    sfx.silenceLoops();
+    resetRequested = true;
+    hud.reset("intro");
+  },
+  /** The loop calls this once per frame and resets the run when it returns true. */
+  consumeReset(): boolean {
+    const value = resetRequested;
+    resetRequested = false;
+    return value;
+  },
+};

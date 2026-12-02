@@ -1,0 +1,179 @@
+export type TrickId =
+  | "ollie"
+  | "nollie"
+  | "kickflip"
+  | "heelflip"
+  | "pop_shuvit"
+  | "fs_shuvit"
+  | "tre_flip"
+  | "hardflip"
+  | "nollie_kickflip"
+  | "nollie_heelflip";
+
+export interface TrickDef {
+  id: TrickId;
+  name: string;
+  points: number;
+  /** Board turns around its long axis (kickflip +, heelflip -). */
+  roll: number;
+  /** Board turns around the vertical axis, in full turns (0.5 = shuvit). */
+  yaw: number;
+  /** Seconds the board needs to finish its rotation; land before that and you bail. */
+  duration: number;
+  /** Nose pop: slightly lower, but it counts as harder. */
+  nose: boolean;
+}
+
+export const TRICKS: Readonly<Record<TrickId, TrickDef>> = {
+  ollie: { id: "ollie", name: "Ollie", points: 100, roll: 0, yaw: 0, duration: 0.22, nose: false },
+  nollie: { id: "nollie", name: "Nollie", points: 160, roll: 0, yaw: 0, duration: 0.22, nose: true },
+  kickflip: { id: "kickflip", name: "Kickflip", points: 300, roll: 1, yaw: 0, duration: 0.4, nose: false },
+  heelflip: { id: "heelflip", name: "Heelflip", points: 300, roll: -1, yaw: 0, duration: 0.4, nose: false },
+  pop_shuvit: { id: "pop_shuvit", name: "Pop Shuvit", points: 250, roll: 0, yaw: 0.5, duration: 0.36, nose: false },
+  fs_shuvit: { id: "fs_shuvit", name: "FS Pop Shuvit", points: 260, roll: 0, yaw: -0.5, duration: 0.36, nose: false },
+  tre_flip: { id: "tre_flip", name: "360 Flip", points: 650, roll: 1, yaw: 1, duration: 0.52, nose: false },
+  hardflip: { id: "hardflip", name: "Hardflip", points: 520, roll: -1, yaw: -0.5, duration: 0.48, nose: false },
+  nollie_kickflip: { id: "nollie_kickflip", name: "Nollie Kickflip", points: 420, roll: 1, yaw: 0, duration: 0.42, nose: true },
+  nollie_heelflip: { id: "nollie_heelflip", name: "Nollie Heelflip", points: 420, roll: -1, yaw: 0, duration: 0.42, nose: true },
+};
+
+/** Tricks that don't need a pop (you're already airborne) are every flip/shuv; the plain ollie only pops. */
+export const POP_ONLY: ReadonlySet<TrickId> = new Set(["ollie", "nollie"]);
+
+/** Stick positions, quantized to 8 directions (screen space: up is forward). */
+export type Token = "U" | "UR" | "R" | "DR" | "D" | "DL" | "L" | "UL";
+
+const TOKENS: readonly Token[] = ["R", "DR", "D", "DL", "L", "UL", "U", "UR"];
+/** Share of the stick travel the knob must reach to register a direction. */
+const TOKEN_RADIUS = 0.55;
+
+export function tokenFor(x: number, y: number): Token | null {
+  if (Math.hypot(x, y) < TOKEN_RADIUS) return null;
+  // Screen y grows downward, so atan2(y, x) runs clockwise from the right.
+  const index = Math.round(Math.atan2(y, x) / (Math.PI / 4));
+  return TOKENS[(index + 8) % 8] ?? null;
+}
+
+const isDown = (t: Token | undefined) => t === "D" || t === "DL" || t === "DR";
+const isUp = (t: Token | undefined) => t === "U" || t === "UL" || t === "UR";
+
+/**
+ * Skate-style flick-it: the stick is pulled into the tail (down) and flicked
+ * toward the nose. Where the flick ends picks the flip; swinging around the
+ * left or right side on the way up adds a shuv (360 flip / hardflip).
+ */
+export function recognize(tokens: readonly Token[]): TrickId | null {
+  if (tokens.length === 0) return null;
+  const first = tokens[0];
+  const last = tokens[tokens.length - 1];
+  const viaLeft = tokens.some((t, i) => i > 0 && i < tokens.length - 1 && (t === "L" || t === "UL" || t === "DL"));
+  const viaRight = tokens.some((t, i) => i > 0 && i < tokens.length - 1 && (t === "R" || t === "UR" || t === "DR"));
+
+  if (isUp(first) && tokens.length > 1 && isDown(last)) {
+    if (last === "DL") return "nollie_kickflip";
+    if (last === "DR") return "nollie_heelflip";
+    return "nollie";
+  }
+
+  if (isDown(first) && tokens.length > 1) {
+    if (last === "U") {
+      if (viaLeft && tokens.length >= 3) return "tre_flip";
+      if (viaRight && tokens.length >= 3) return "hardflip";
+      return "ollie";
+    }
+    if (last === "UL") return viaLeft && tokens.length >= 3 ? "tre_flip" : "kickflip";
+    if (last === "UR") return viaRight && tokens.length >= 3 ? "hardflip" : "heelflip";
+    if (last === "L" || last === "DL") return "pop_shuvit";
+    if (last === "R" || last === "DR") return "fs_shuvit";
+    return null;
+  }
+
+  // Forgiving single flicks (no pull-down first).
+  switch (last) {
+    case "U":
+      return "ollie";
+    case "UL":
+      return "kickflip";
+    case "UR":
+      return "heelflip";
+    case "L":
+      return "pop_shuvit";
+    case "R":
+      return "fs_shuvit";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Collects one gesture from a virtual stick (-1..1 on each axis). Fires when
+ * the stick is released, or as soon as a pulled-back stick reaches the nose
+ * so the pop feels instant.
+ */
+export class FlickRecognizer {
+  private tokens: Token[] = [];
+  private active = false;
+  private fired = false;
+
+  begin(): void {
+    this.tokens = [];
+    this.active = true;
+    this.fired = false;
+  }
+
+  /** Returns a trick when the gesture completes mid-drag. */
+  move(x: number, y: number): TrickId | null {
+    if (!this.active || this.fired) return null;
+    const token = tokenFor(x, y);
+    if (!token || this.tokens[this.tokens.length - 1] === token) return null;
+    this.tokens.push(token);
+    const last = token;
+    // Pulled back and now at the nose: pop right away.
+    if (this.tokens.length >= 2 && isDown(this.tokens[0]) && isUp(last)) {
+      this.fired = true;
+      return recognize(this.tokens);
+    }
+    return null;
+  }
+
+  end(): TrickId | null {
+    if (!this.active) return null;
+    this.active = false;
+    if (this.fired) return null;
+    return recognize(this.tokens);
+  }
+
+  get isActive(): boolean {
+    return this.active;
+  }
+}
+
+const NOLLIE_OF: Partial<Record<TrickId, TrickId>> = {
+  ollie: "nollie",
+  kickflip: "nollie_kickflip",
+  heelflip: "nollie_heelflip",
+};
+
+/**
+ * In nollie position (left stick flicked all the way up) every flick pops off
+ * the nose: the named nollie tricks where they exist, otherwise a nollie
+ * version of the same trick worth a bit more.
+ */
+export function inNollieStance(def: TrickDef): TrickDef {
+  if (def.nose) return def;
+  const mapped = NOLLIE_OF[def.id];
+  if (mapped) return TRICKS[mapped];
+  return { ...def, name: `Nollie ${def.name}`, points: Math.round(def.points * 1.35), nose: true };
+}
+
+/** Grabs by the direction the right stick is held (screen space, up = nose). */
+export const GRABS: Readonly<Record<Token, string>> = {
+  U: "Nosegrab",
+  D: "Tailgrab",
+  L: "Melon",
+  R: "Indy",
+  UL: "Japan",
+  UR: "Airwalk",
+  DL: "Stalefish",
+  DR: "Benihana",
+};
