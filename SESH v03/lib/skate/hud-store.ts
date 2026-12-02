@@ -18,6 +18,8 @@ export interface HudSnapshot {
   banked: { points: number; id: number } | null;
   bail: { text: string; id: number } | null;
   bestLine: number;
+  /** The best combo of the session in detail: its tricks, base points, multiplier and total. */
+  bestCombo: { names: readonly string[]; base: number; multiplier: number; points: number } | null;
   /** Clean landings that carried at least one trick, for the results screen. */
   landedTricks: number;
   /** On a rail/ledge right now: the HUD shows how to balance. */
@@ -37,6 +39,7 @@ const INITIAL: HudSnapshot = {
   banked: null,
   bail: null,
   bestLine: 0,
+  bestCombo: null,
   landedTricks: 0,
   grinding: false,
   manualing: false,

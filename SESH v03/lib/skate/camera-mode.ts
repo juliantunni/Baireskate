@@ -1,13 +1,13 @@
 /**
- * Which camera the player picked: the high view (default) or the low chase
- * cam with the fisheye lens. Kept in localStorage; the HUD button and the
+ * Which camera the player picked: the low chase cam with the fisheye lens
+ * (default) or the high view. Kept in localStorage; the HUD button and the
  * renderer both read it.
  */
 export type CameraMode = "alta" | "seguir";
 
-const KEY = "sesh-camera";
+const KEY = "sesh-camera-2";
 const listeners = new Set<() => void>();
-let mode: CameraMode = "alta";
+let mode: CameraMode = "seguir";
 if (typeof window !== "undefined") {
   try {
     const saved = window.localStorage.getItem(KEY);

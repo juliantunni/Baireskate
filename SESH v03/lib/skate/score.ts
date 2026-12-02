@@ -1,8 +1,11 @@
 import { hud } from "./hud-store";
 import type { SkateEvent, SkaterMode } from "./physics";
 
-/** After a clean landing, a new trick within this window keeps the line alive. */
-const LINE_GRACE_S = 1.1;
+/**
+ * After landing, a new trick (or a manual, grind or stall) within this window
+ * keeps the combo going; roll away clean past it and the combo is banked.
+ */
+const LINE_GRACE_S = 0.6;
 const GRIND_ENTRY_POINTS = { grind: 150, crooked: 180, slide: 200, stall: 220 } as const;
 const GRIND_POINTS_PER_S = 240;
 const MANUAL_ENTRY_POINTS = 120;
@@ -21,9 +24,10 @@ interface Holding {
 }
 
 /**
- * Lines (combos): every trick, grind and spin until you ride away clean adds
- * its points; the total is multiplied by how many pieces the line had. A bail
- * throws the whole line away.
+ * Combos, THPS style: every trick, grind, stall, manual, grab and spin you
+ * chain adds its points; the total is multiplied by how many pieces it had.
+ * It's banked when you stop doing tricks and roll away clean; a bail throws
+ * the whole combo away. The best one is kept in detail for the results.
  */
 export class ComboTracker {
   private entries: Entry[] = [];
@@ -45,7 +49,7 @@ export class ComboTracker {
     this.score = 0;
     this.bestLine = 0;
     this.landed = 0;
-    hud.update({ score: 0, combo: null, banked: null, bail: null, bestLine: 0, landedTricks: 0 });
+    hud.update({ score: 0, combo: null, banked: null, bail: null, bestLine: 0, bestCombo: null, landedTricks: 0 });
   }
 
   handle(event: SkateEvent): void {
@@ -72,7 +76,9 @@ export class ComboTracker {
         break;
       }
       case "grindEnd":
+        // Off a grind or stall: chain the next trick soon or the combo is banked once you roll away.
         this.holding = null;
+        this.graceLeft = LINE_GRACE_S;
         break;
       case "manualEnd":
         // Rolling away from a manual on four wheels: the line can still be linked.
@@ -139,6 +145,7 @@ export class ComboTracker {
     const { base, multiplier } = this.totals();
     const points = base * multiplier;
     this.score += points;
+    const best = points > this.bestLine ? { names: this.entries.map((e) => e.name), base, multiplier, points } : null;
     this.bestLine = Math.max(this.bestLine, points);
     this.bankId += 1;
     this.entries = [];
@@ -149,6 +156,7 @@ export class ComboTracker {
       combo: null,
       banked: { points, id: this.bankId },
       bestLine: this.bestLine,
+      ...(best ? { bestCombo: best } : {}),
       landedTricks: this.landed,
     });
   }

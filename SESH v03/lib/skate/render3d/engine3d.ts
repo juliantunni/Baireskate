@@ -3,6 +3,8 @@ import { attachPlayfieldInput } from "../playfield-input";
 import { sfx } from "../audio/sfx";
 import { SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
+// Saved physics test values (the sliders) apply from the start.
+import "../tuning";
 import { hud } from "../hud-store";
 import { controls } from "../input";
 import { clamp } from "../math";

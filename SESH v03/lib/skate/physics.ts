@@ -611,6 +611,15 @@ export class SkaterSim {
   /** Square onto the coping with the right stick held: a stall until you let go. */
   private lockStall(line: GrindLine, along: number, out: { x: number; y: number }): void {
     const s = this.s;
+    // No stalling on a slope (a hubba, a sloped rail): it slides (tail/nose stall) or grinds (axle stall) down it instead.
+    if (Math.abs(line.hb - line.h) / (line.length || 1) > 0.08) {
+      const down = line.hb < line.h ? 1 : -1;
+      const lineAngle = Math.atan2(line.dy, line.dx);
+      const end = controls.boardEnd();
+      s.heading = wrapAngle(end === "center" ? lineAngle + (down > 0 ? 0 : Math.PI) : lineAngle + Math.PI / 2);
+      const start = PHYS.grindMinSpeed + 12;
+      if (this.lockGrind(line, along, down * start, start)) return;
+    }
     s.mode = "grind";
     s.x = line.ax + line.dx * along;
     s.y = line.ay + line.dy * along;
@@ -679,6 +688,15 @@ export class SkaterSim {
     s.trick = { def, t: 0 };
     this.events.push({ type: "pop", nose: def.nose });
     this.events.push({ type: "trick", trick: def });
+    this.backToOllie();
+  }
+
+  /** After a nollie trick the feet go back to ollie position (regular or switch, whichever you're riding). */
+  private backToOllie(): void {
+    const s = this.s;
+    if (s.stance !== "nollie") return;
+    s.stance = "ollie";
+    this.events.push({ type: "stance", stance: s.stance, switchStance: s.switchStance });
   }
 
   private enterAir(vz: number): void {
@@ -1335,6 +1353,7 @@ export class SkaterSim {
         s.trick = { def, t: 0 };
         this.events.push({ type: "pop", nose: def.nose });
         this.events.push({ type: "trick", trick: def });
+        this.backToOllie();
       }
     } else {
       s.airTime += dt;

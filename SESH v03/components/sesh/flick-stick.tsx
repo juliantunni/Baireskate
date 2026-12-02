@@ -5,8 +5,9 @@ import { sfx } from "@/lib/skate/audio/sfx";
 import { controls } from "@/lib/skate/input";
 import { cn } from "@/lib/utils";
 
-const TRAVEL = 38;
-const SIZE = 112;
+/** Knob travel, in CSS px: a big stick gives fine control for manuals and grinds. */
+const TRAVEL = 54;
+const SIZE = 152;
 const TRAIL_MS = 320;
 
 interface TrailPoint {
@@ -88,11 +89,11 @@ export function FlickStick({ active }: { active: boolean }) {
       onPointerUp={release}
       onPointerCancel={release}
       className={cn(
-        "pointer-events-auto relative flex size-28 shrink-0 touch-none items-center justify-center rounded-full border-4 border-ink bg-muted",
+        "pointer-events-auto relative flex size-38 shrink-0 touch-none items-center justify-center rounded-full border-4 border-ink bg-muted",
         !active && "opacity-50",
       )}
     >
-      <span aria-hidden="true" className="absolute inset-3 rounded-full border-2 border-dashed border-ink/30" />
+      <span aria-hidden="true" className="absolute inset-4 rounded-full border-2 border-dashed border-ink/30" />
       {trail.length > 1 ? (
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible" viewBox={`0 0 ${SIZE - 8} ${SIZE - 8}`}>
           <polyline points={path} fill="none" stroke="var(--ink)" strokeWidth={14} strokeLinecap="round" strokeLinejoin="round" opacity={0.25} />
@@ -101,7 +102,7 @@ export function FlickStick({ active }: { active: boolean }) {
       ) : null}
       <span
         aria-hidden="true"
-        className="relative size-12 rounded-full border-4 border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
+        className="relative size-16 rounded-full border-4 border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
       <span className="sr-only">Stick derecho: deslizá para trucos, mantené un poco abajo o arriba para manual, mantené una dirección en el aire para grabs, apretá y mantené al tocar un obstáculo para grindar</span>

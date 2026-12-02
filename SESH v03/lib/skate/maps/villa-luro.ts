@@ -13,8 +13,9 @@ import { ALTO_TRANSICION, INTERMEDIO_A, INTERMEDIO_B, PARK, PILETON_ALTO, PILETO
  *     beginner bowl; a bump in the middle; vert with an extension on its
  *     left wall; the cradle (half a ball, riding over the top) in its far
  *     corner; the tube out of its other corner.
- *   Tubo (violet): a full pipe into the intermediate bowl, loopable.
- *   Bowl intermedio (orange, 1.5 m): two bowls joined by the crail, an arch
+ *   Tubo (violet): a full pipe into the intermediate bowl, loopable, level
+ *     (its floor at the pro bowl's depth there).
+ *   Bowl intermedio (orange, as deep as the tube's floor): two bowls joined by the crail, an arch
  *     through the spine between them with the coping running over it.
  *   Bowl principiante (green, 70 cm), with a wall ride into a column.
  *   Piletón alto (teal): inclined floor, 1 m to 2 m by the stairs; the
@@ -157,7 +158,10 @@ const cradleLobe = (): Lobe => ({ ...lobe(CRADLE_C.x, CRADLE_C.y, CRADLE_C.x, CR
 const TUBE_RIM_A = [1035.2, 676.0] as const;
 const TUBE_RIM_B = [1080.8, 767.8] as const;
 const TUBE_R = 45 * S;
-const TUBE_FLOOR = m(1.5);
+/** Level all the way: its floor is the pro bowl's where it starts, and the intermediate bowl is sunk to the same depth. */
+const TUBE_FLOOR = Math.round(depthAt(PRO_LOBE, 1035.2 - 0.445 * 45, 676 - 0.896 * 45));
+/** The intermediate bowls: as deep as the tube's floor, so it runs level from bowl to bowl. */
+const INTERMEDIO_DEPTH = TUBE_FLOOR;
 const TUBE_DIR = (() => {
   const dx = TUBE_RIM_B[0] - TUBE_RIM_A[0];
   const dy = TUBE_RIM_B[1] - TUBE_RIM_A[1];
@@ -190,7 +194,7 @@ function tubeSides(): BoxObstacle[] {
 const CRAIL_X = 964.5;
 const CRAIL_Y = 1000;
 const CRAIL_R = 15;
-const CRAIL_FLOOR = m(1.5);
+const CRAIL_FLOOR = INTERMEDIO_DEPTH;
 /** The spine rises in a hump over the arch, the coping following it up and down. */
 const CRAIL_LIP = m(0.85);
 const CRAIL_REACH = 34;
@@ -287,7 +291,7 @@ const obstacles: readonly Obstacle[] = [
   pool(
     "bowls",
     "curve",
-    [PRO_LOBE, cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, m(1.5), 34), polyLobe(INTERMEDIO_B, m(1.5), 32), crailChannel(), crailHump(), bump(918.5, 466.2, 56.4)],
+    [PRO_LOBE, cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, INTERMEDIO_DEPTH, 32), polyLobe(INTERMEDIO_B, INTERMEDIO_DEPTH, 32), crailChannel(), crailHump(), bump(918.5, 466.2, 56.4)],
     true,
     "tagged",
   ),

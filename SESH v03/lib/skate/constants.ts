@@ -101,4 +101,4 @@ export const PHYS = {
   manualDrift: 1.0,
   manualGrowth: 0.22,
   manualControl: 3.0,
-} as const;
+};

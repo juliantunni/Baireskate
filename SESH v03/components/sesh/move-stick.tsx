@@ -6,7 +6,8 @@ import { controls } from "@/lib/skate/input";
 import { cn } from "@/lib/utils";
 
 /** How far the knob travels from the center, in CSS px. */
-const TRAVEL = 38;
+/** Knob travel, in CSS px: a big stick gives fine control for manuals and grinds. */
+const TRAVEL = 54;
 const DEAD_ZONE = 0.18;
 
 /**
@@ -63,14 +64,14 @@ export function MoveStick({ active }: { active: boolean }) {
       onPointerUp={release}
       onPointerCancel={release}
       className={cn(
-        "pointer-events-auto relative flex size-28 shrink-0 touch-none items-center justify-center rounded-full border-4 border-ink bg-muted",
+        "pointer-events-auto relative flex size-38 shrink-0 touch-none items-center justify-center rounded-full border-4 border-ink bg-muted",
         !active && "opacity-50",
       )}
     >
-      <span aria-hidden="true" className="absolute inset-3 rounded-full border-2 border-dashed border-ink/30" />
+      <span aria-hidden="true" className="absolute inset-4 rounded-full border-2 border-dashed border-ink/30" />
       <span
         aria-hidden="true"
-        className="relative size-12 rounded-full border-4 border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
+        className="relative size-16 rounded-full border-4 border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
       <span className="sr-only">Stick izquierdo: a los lados gira, atrás frena, adelante sale de una transición; giralo en círculo para cambiar a switch</span>
