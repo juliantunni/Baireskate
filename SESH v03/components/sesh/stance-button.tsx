@@ -18,7 +18,7 @@ function Foot({ y, popping }: { y: number; popping: boolean }) {
 /**
  * The board with your feet on it, next to the kick button: tap it to switch
  * between ollie (back foot on the tail) and nollie (front foot on the nose).
- * Riding switch shows it mirrored. After a nollie trick it goes back to ollie.
+ * Riding switch shows a red SW tag. After a nollie trick it goes back to ollie.
  */
 export function StanceButton({ active }: { active: boolean }) {
   const { stance, switchStance } = useHud();
@@ -41,16 +41,16 @@ export function StanceButton({ active }: { active: boolean }) {
       }}
       aria-label={`Posición: ${nollie ? "nollie" : "ollie"}${switchStance ? ", switch" : ""}. Tocá para cambiar.`}
       aria-pressed={nollie}
-      className={cn("pointer-events-auto relative flex h-24 w-10 touch-none select-none items-center justify-center active:translate-y-0.5", !active && "opacity-50")}
+      className={cn("pointer-events-auto relative flex h-14 w-6 touch-none select-none items-center justify-center active:translate-y-0.5", !active && "opacity-50")}
     >
-      <svg viewBox="0 0 40 96" className="size-full overflow-visible" aria-hidden="true" style={{ transform: switchStance ? "scaleY(-1)" : undefined }}>
+      <svg viewBox="0 0 40 96" className="size-full overflow-visible" aria-hidden="true">
         <rect x={8} y={2} width={24} height={92} rx={12} fill="#3a3550" stroke="var(--ink)" strokeWidth={3} />
         <line x1={20} y1={14} x2={20} y2={82} stroke="#ffffff" strokeOpacity={0.12} strokeWidth={2} />
         <Foot y={front} popping={nollie} />
         <Foot y={back} popping={!nollie} />
       </svg>
       {switchStance ? (
-        <span className="absolute -right-3 -top-2 rounded-sm border-2 border-ink bg-destructive px-0.5 font-display text-[7px] leading-tight text-white">SW</span>
+        <span className="absolute -right-3 -top-2 rounded-sm border border-ink bg-destructive px-0.5 font-display text-[6px] leading-tight text-white">SW</span>
       ) : null}
     </button>
   );

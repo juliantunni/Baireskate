@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { clamp, mulberry32 } from "../math";
-import { ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, lobeDistance, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
+import { ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, hoodPlane, lobeDistance, moundExtent, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
@@ -113,6 +113,158 @@ function groundTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/** Inside a slot (euro gap) lobe. */
+function slotAt(x: number, y: number): boolean {
+  for (const o of OBSTACLES) {
+    if (o.kind !== "pool") continue;
+    for (const l of o.lobes) if (l.slot && lobeDistance(l, x, y).d < l.r + 0.2) return true;
+  }
+  return false;
+}
+
+type VertRing = { cx: number; cy: number; r: number; inner: number; outer: number };
+
+/** Vert lobes (round ones): the band round each rim that the fine ring mesh draws. */
+function vertRings(): VertRing[] {
+  const out: VertRing[] = [];
+  for (const o of OBSTACLES) {
+    if (o.kind !== "pool") continue;
+    for (const l of o.lobes) {
+      if (!l.vert || l.ax !== l.bx || l.ay !== l.by) continue;
+      out.push({ cx: l.ax, cy: l.ay, r: l.r, inner: l.r - VERT_LIP - 14, outer: l.r + 6 });
+    }
+  }
+  return out;
+}
+
+/** How much darker a vert wall is than the deck at its steepest (it faces away from the sun's rake). */
+const VERT_SHADE = 0.42;
+
+/**
+ * The top of a vert wall as its own fine ring: rings of vertices close together
+ * down the curve, and the rim ring doubled (one copy for the deck, one for the
+ * wall) so the edge stays a sharp crease instead of being smoothed. Steep parts
+ * are shaded darker so the drop reads against the deck.
+ */
+function vertRingMesh(rings: VertRing[], base: number): MeshData {
+  const out: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
+  const tint = new THREE.Color();
+  for (const v of rings) {
+    // Radii: wall rings (inner → rim), then deck rings (rim → outer). The rim is in both.
+    const wall: number[] = [];
+    for (let d = v.inner; d < v.r - VERT_LIP - 0.01; d += 1) wall.push(d);
+    for (let k = 0; k <= 4; k++) wall.push(v.r - VERT_LIP + (VERT_LIP * k) / 4);
+    const deck: number[] = [v.r];
+    for (let d = v.r + 0.6; d < v.outer; d += 1.4) deck.push(d);
+    deck.push(v.outer);
+    const segs = Math.ceil((Math.PI * 2 * v.r) / 0.9);
+    for (const [radii, isWall] of [[wall, true], [deck, false]] as const) {
+      const start = base + out.positions.length / 3;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const ux = Math.cos(a);
+        const uy = Math.sin(a);
+        for (let j = 0; j < radii.length; j++) {
+          const d = radii[j] ?? 0;
+          const x = v.cx + ux * d;
+          const y = v.cy + uy * d;
+          const h = terrainAt(x, y);
+          out.positions.push(x, h, y);
+          out.uvs.push(clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1));
+          tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+          if (isWall) {
+            // Steepness from the neighbouring rings (the rim takes the wall's last stretch).
+            const d0 = radii[Math.max(0, j - 1)] ?? d;
+            const d1 = radii[Math.min(radii.length - 1, j + 1)] ?? d;
+            const h0 = terrainAt(v.cx + ux * d0, v.cy + uy * d0);
+            const h1 = terrainAt(v.cx + ux * d1, v.cy + uy * d1);
+            const slope = d1 > d0 ? Math.abs(h1 - h0) / (d1 - d0) : 0;
+            tint.multiplyScalar(1 - VERT_SHADE * clamp((slope - 1.2) / 4, 0, 1));
+          }
+          if (!isConcreteMap) tint.setHex(0xe8cba0);
+          out.colors.push(tint.r, tint.g, tint.b);
+        }
+      }
+      const n = radii.length;
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < n - 1; j++) {
+          const a = start + i * n + j;
+          const b = a + 1;
+          const c = a + n;
+          const e = c + 1;
+          out.indices.push(a, c, b, b, c, e);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+type CradleZone = { cx: number; cy: number; dx: number; dy: number; rim: number; meet: number; outer: number };
+
+/** Cradles with concrete filled in behind them: the round patch of ground each one's mesh draws. */
+function cradleZones(): CradleZone[] {
+  const out: CradleZone[] = [];
+  for (const o of OBSTACLES) {
+    if (o.kind !== "pool") continue;
+    for (const l of o.lobes) {
+      if (!l.sphere?.mound) continue;
+      out.push({ cx: l.ax, cy: l.ay, dx: l.sphere.dx, dy: l.sphere.dy, rim: l.r, meet: l.sphere.mound.at, outer: moundExtent(l) + 5 });
+    }
+  }
+  return out;
+}
+
+/**
+ * The ground round a cradle, as rings round its centre: fine at its rim and
+ * over its fill, so the rim is a clean circle and the fill a smooth hill. The
+ * band between the rim and where the fill meets the ball (behind it) is left
+ * out: the hood's shell is there, and its outside is drawn as the ball itself.
+ */
+function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
+  const out: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
+  const tint = new THREE.Color();
+  for (const z of zones) {
+    const radii: number[] = [];
+    for (let d = 0; d < z.rim - 6; d += 2.5) radii.push(d);
+    for (let d = z.rim - 6; d < z.rim - 0.05; d += 0.75) radii.push(d);
+    radii.push(z.rim - 0.02);
+    for (let d = z.rim + 1; d < z.meet; d += 1) radii.push(d);
+    for (let d = z.meet; d < z.outer; d += 1.2) radii.push(d);
+    radii.push(z.outer);
+    const segs = Math.ceil((Math.PI * 2 * z.outer) / 1.4);
+    const n = radii.length;
+    const start = base + out.positions.length / 3;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      for (const d of radii) {
+        const x = z.cx + Math.cos(a) * d;
+        const y = z.cy + Math.sin(a) * d;
+        const h = terrainAt(x, y);
+        out.positions.push(x, h, y);
+        out.uvs.push(clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1));
+        tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+        if (!isConcreteMap) tint.setHex(0xe8cba0);
+        out.colors.push(tint.r, tint.g, tint.b);
+      }
+    }
+    for (let i = 0; i < segs; i++) {
+      const mid = ((i + 0.5) / segs) * Math.PI * 2;
+      const behind = Math.cos(mid) * z.dx + Math.sin(mid) * z.dy > -0.02;
+      for (let j = 0; j < n - 1; j++) {
+        // Under the shell, behind the mouth: the ball draws this.
+        if (behind && (radii[j] ?? 0) >= z.rim - 0.05 && (radii[j + 1] ?? 0) <= z.meet + 0.01) continue;
+        const a = start + i * n + j;
+        const b = a + 1;
+        const c = a + n;
+        const e = c + 1;
+        out.indices.push(a, c, b, b, c, e);
+      }
+    }
+  }
+  return out;
+}
+
 export function buildGround(): THREE.Mesh {
   // Fine grid over the park (smooth transitions and round rims), coarse over the margin outside it.
   const axis = (size: number) => {
@@ -124,8 +276,22 @@ export function buildGround(): THREE.Mesh {
     out.push(size + GROUND_MARGIN);
     return out;
   };
-  const xs = axis(WORLD_W);
-  const ys = axis(WORLD_H);
+  // Extra grid lines along slots (the euro gap), so their edges come out sharp instead of as a soft dip.
+  const extraX: number[] = [];
+  const extraY: number[] = [];
+  for (const o of OBSTACLES) {
+    if (o.kind !== "pool") continue;
+    for (const l of o.lobes) {
+      if (!l.slot) continue;
+      for (const d of [-l.r - 0.1, -l.r + 0.35, l.r - 0.35, l.r + 0.1]) {
+        extraX.push(Math.min(l.ax, l.bx) + (d < 0 ? d : 0) + (d > 0 ? Math.max(l.ax, l.bx) - Math.min(l.ax, l.bx) + d : 0));
+        extraY.push(Math.min(l.ay, l.by) + (d < 0 ? d : 0) + (d > 0 ? Math.max(l.ay, l.by) - Math.min(l.ay, l.by) + d : 0));
+      }
+    }
+  }
+  const merge = (base: number[], extra: number[]) => [...new Set([...base, ...extra].map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
+  const xs = merge(axis(WORLD_W), extraX);
+  const ys = merge(axis(WORLD_H), extraY);
   const cols = xs.length - 1;
   const rows = ys.length - 1;
   const positions = new Float32Array((cols + 1) * (rows + 1) * 3);
@@ -143,10 +309,26 @@ export function buildGround(): THREE.Mesh {
       uvs.set([clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1)], i * 2);
       if (!inside) tint.copy(GROUND_OUT);
       else tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+      // The inside of a slot is in its own shadow.
+      if (inside && h < -1 && slotAt(x, y)) tint.multiplyScalar(0.62);
       if (!isConcreteMap) tint.setHex(inside ? 0xe8cba0 : 0xc9b28c);
       colors.set([tint.r, tint.g, tint.b], i * 3);
     }
   }
+  // Vert walls get their own fine ring of geometry (below); the grid leaves out the cells it covers.
+  const verts = vertRings();
+  // Cradles with fill behind them get a fine round patch of their own too.
+  const cradles = cradleZones();
+  const covered = (i: number) => {
+    const x = positions[i * 3] ?? 0;
+    const y = positions[i * 3 + 2] ?? 0;
+    return (
+      verts.some((v) => {
+        const d = Math.hypot(x - v.cx, y - v.cy);
+        return d > v.inner && d < v.outer;
+      }) || cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer)
+    );
+  };
   const indices: number[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -154,13 +336,30 @@ export function buildGround(): THREE.Mesh {
       const b = a + 1;
       const d = a + cols + 1;
       const e = d + 1;
+      if ((verts.length || cradles.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
       indices.push(a, d, b, b, d, e);
     }
   }
+  const vring = vertRingMesh(verts, (cols + 1) * (rows + 1));
+  const patch = cradlePatchMesh(cradles, (cols + 1) * (rows + 1) + vring.positions.length / 3);
+  // (concat, not spread: these run to hundreds of thousands of numbers)
+  const ring: MeshData = {
+    positions: vring.positions.concat(patch.positions),
+    colors: vring.colors.concat(patch.colors),
+    uvs: vring.uvs.concat(patch.uvs),
+    indices: vring.indices.concat(patch.indices),
+  };
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  const join = (a: Float32Array, b: number[]) => {
+    const out = new Float32Array(a.length + b.length);
+    out.set(a);
+    out.set(b, a.length);
+    return out;
+  };
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(join(positions, ring.positions), 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(join(colors, ring.colors), 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(join(uvs, ring.uvs), 2));
+  for (const i of ring.indices) indices.push(i);
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: isConcreteMap ? groundTexture() : undefined }));
@@ -436,7 +635,9 @@ export function buildObstacles(): THREE.Group {
     const mat = toonMaterial(0xb8bec8, { side: THREE.DoubleSide, map: chainLink() });
     mat.alphaTest = 0.45;
     const mesh = new THREE.Mesh(fg, mat);
-    mesh.castShadow = true;
+    // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
+    // and big solid blots across the park. The posts still cast theirs.
+    mesh.castShadow = false;
     g.add(noInk(mesh));
     g.add(pieces(fenceRuns.posts, toonMaterial(0x8e959f)));
   }
@@ -614,15 +815,20 @@ function buildFloorPaint(): THREE.Mesh | null {
         if (!a || !b) continue;
         const mx = (a.x + b.x) / 2;
         const my = (a.y + b.y) / 2;
-        if (o.lobes.some((other, oi) => oi !== li && lobeDistance(other, mx, my).d < other.r + 5)) continue;
+        if (!l.paintWide && o.lobes.some((other, oi) => oi !== li && lobeDistance(other, mx, my).d < other.r + 5)) continue;
         // Outward normal from the lobe's centre line.
         const c = lobeDistance(l, mx, my);
         const len = Math.hypot(mx - c.cx, my - c.cy) || 1;
         const nx = (mx - c.cx) / len;
         const ny = (my - c.cy) / len;
+        // Not over a slot (the euro gap) cut next to the rim.
+        if ([a, b].some((p) => slotAt(p.x + nx * 3, p.y + ny * 3) || slotAt(p.x + nx * 5.5, p.y + ny * 5.5))) continue;
+        const offsets = l.paintWide ? [0.5, 8] : [3, 5.5];
+        // Only on the deck (never floating over a bowl next to it).
+        if ([a, b].some((p) => offsets.some((off) => terrainAt(clamp(p.x + nx * off, 0, WORLD_W - 1), clamp(p.y + ny * off, 0, WORLD_H - 1)) < -0.4))) continue;
         const base = positions.length / 3;
         for (const p of [a, b]) {
-          for (const off of [3, 5.5]) positions.push(p.x + nx * off, 0.25, p.y + ny * off);
+          for (const off of offsets) positions.push(p.x + nx * off, 0.25, p.y + ny * off);
         }
         for (let k = 0; k < 4; k++) colors.push(color.r, color.g, color.b);
         indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
@@ -771,6 +977,130 @@ function buildArch(sh: { ax: number; ay: number; bx: number; by: number; cz: num
   return g;
 }
 
+
+/**
+ * A cradle whose round mouth leans back: the ball behind the mouth's plane,
+ * above the deck (the ground draws the ball's wall below it), inside and out,
+ * and a flat lip round the mouth closing the shell. Built row by row so its
+ * edges land exactly on the deck and on the mouth (no ragged triangles).
+ */
+function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }>, thick: number, outside: THREE.Material): THREE.Group {
+  const g = new THREE.Group();
+  const rim = Math.sqrt(Math.max(0, sh.r * sh.r - sh.cz * sh.cz));
+  const pl = hoodPlane(sh, rim);
+  // World frame (x, y on the plan, z up). The cap is round the axis A pointing away from the mouth.
+  const A = new THREE.Vector3(-pl.nx, -pl.ny, -pl.nz);
+  const e1 = new THREE.Vector3().crossVectors(A, new THREE.Vector3(0, 0, 1)).normalize();
+  const e2 = new THREE.Vector3().crossVectors(A, e1).normalize();
+  const C = new THREE.Vector3(sh.cx, sh.cy, sh.cz);
+  const PHI = 192;
+  // Height over the ground (the bowl's wall at its sides, the fill behind it), a hair under so it tucks in.
+  // Over the cradle's own floor that's the deck: below it the ground already draws the ball.
+  const above = (p: THREE.Vector3) => p.z - (Math.hypot(p.x - sh.cx, p.y - sh.cy) < rim - 0.3 ? 0 : terrainAt(p.x, p.y)) + 0.4;
+  const ROWS = 40;
+  const at = (radius: number, alpha: number, phi: number) =>
+    C.clone()
+      .addScaledVector(A, radius * Math.cos(alpha))
+      .addScaledVector(e1, radius * Math.sin(alpha) * Math.cos(phi))
+      .addScaledVector(e2, radius * Math.sin(alpha) * Math.sin(phi));
+  for (const [radius, material] of [
+    [sh.r, SHELL_SOLID],
+    [sh.r + thick, outside],
+  ] as const) {
+    const cap = Math.acos(clamp(-pl.k / radius, -1, 1));
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const valid: boolean[] = [];
+    for (let i = 0; i <= PHI; i++) {
+      const phi = (i / PHI) * Math.PI * 2;
+      // Where this meridian comes up out of the deck (it starts below it, round the axis).
+      let lo = cap;
+      valid.push(above(at(radius, cap, phi)) > -0.01);
+      const z = (alpha: number) => above(at(radius, alpha, phi));
+      for (let k = 0; k <= 240; k++) {
+        const alpha = (cap * k) / 240;
+        if (z(alpha) >= 0) {
+          let a0 = k === 0 ? 0 : (cap * (k - 1)) / 240;
+          let a1 = alpha;
+          for (let it = 0; it < 30 && k > 0; it++) {
+            const m = (a0 + a1) / 2;
+            if (z(m) >= 0) a1 = m;
+            else a0 = m;
+          }
+          lo = a1;
+          break;
+        }
+      }
+      for (let r = 0; r <= ROWS; r++) {
+        const alpha = lo + ((cap - lo) * r) / ROWS;
+        const p = at(radius, alpha, phi);
+        positions.push(p.x, p.z, p.y);
+        uvs.push(i / PHI, r / ROWS);
+      }
+    }
+    for (let i = 0; i < PHI; i++) {
+      // A meridian entirely under the deck has nothing to draw.
+      if (!valid[i] || !valid[i + 1]) continue;
+      for (let r = 0; r < ROWS; r++) {
+        const a = i * (ROWS + 1) + r;
+        const b = a + 1;
+        const c = a + ROWS + 1;
+        const e = c + 1;
+        indices.push(a, b, c, b, e, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, material);
+    // Its own curve shades it: a shadow of the hood inside itself only comes out as blocky steps.
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    g.add(mesh);
+    shellMeshes.push(mesh);
+  }
+  // The lip: a flat ring in the mouth's plane between the shell's inside and outside, cut off at the deck.
+  const n = new THREE.Vector3(pl.nx, pl.ny, pl.nz);
+  const centre = C.clone().addScaledVector(n, pl.k);
+  const u1 = new THREE.Vector3().crossVectors(n, new THREE.Vector3(0, 0, 1)).normalize();
+  const u2 = new THREE.Vector3().crossVectors(n, u1).normalize();
+  const ri = Math.sqrt(Math.max(0, sh.r * sh.r - pl.k * pl.k));
+  const ro = Math.sqrt(Math.max(0, (sh.r + thick) ** 2 - pl.k * pl.k));
+  const lipPos: number[] = [];
+  const lipIdx: number[] = [];
+  const lipOk: boolean[] = [];
+  const SEG = 192;
+  for (let i = 0; i <= SEG; i++) {
+    const psi = (i / SEG) * Math.PI * 2;
+    const dir = u1.clone().multiplyScalar(Math.cos(psi)).addScaledVector(u2, Math.sin(psi));
+    let pi = centre.clone().addScaledVector(dir, ri);
+    let po = centre.clone().addScaledVector(dir, ro);
+    // Under the ground: pull that end in to where it comes out of it (both under: nothing here).
+    const hi = above(pi);
+    const ho = above(po);
+    lipOk.push(hi > 0 || ho > 0);
+    if (hi < 0 && ho >= 0) pi = pi.clone().lerp(po, -hi / (ho - hi));
+    else if (ho < 0 && hi >= 0) po = po.clone().lerp(pi, -ho / (hi - ho));
+    lipPos.push(pi.x, pi.z, pi.y, po.x, po.z, po.y);
+  }
+  for (let i = 0; i < SEG; i++) {
+    if (!lipOk[i] || !lipOk[i + 1]) continue;
+    const a = i * 2;
+    lipIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const lipGeo = new THREE.BufferGeometry();
+  lipGeo.setAttribute("position", new THREE.Float32BufferAttribute(lipPos, 3));
+  lipGeo.setIndex(lipIdx);
+  lipGeo.computeVertexNormals();
+  const lip = new THREE.Mesh(lipGeo, SHELL_SOLID);
+  g.add(lip);
+  shellMeshes.push(lip);
+  return g;
+}
+
 /** Full pipes (the part above the floor; the ground draws the bottom) and cradle hoods, inside and out. */
 function buildShells(): THREE.Group {
   const g = new THREE.Group();
@@ -815,6 +1145,8 @@ function buildShells(): THREE.Group {
         g.add(ring);
         shellMeshes.push(ring);
       }
+    } else if (sh.tilt) {
+      g.add(buildTiltedHood(sh, THICK, outside));
     } else {
       // The hood: the ball's surface above its centre, facing (dx, dy).
       const a = Math.atan2(sh.dy, sh.dx);
@@ -822,7 +1154,10 @@ function buildShells(): THREE.Group {
         [sh.r, SHELL_SOLID],
         [sh.r + THICK, outside],
       ] as const) {
-        const geo = new THREE.SphereGeometry(radius, 40, 20, Math.PI - a - sh.spread, sh.spread * 2, Math.PI / 2 - sh.top, sh.top);
+        // From its top down to where the ball meets the deck (the ground draws the rest).
+        const thetaStart = Math.PI / 2 - sh.top;
+        const thetaDeck = Math.acos(clamp(-sh.cz / sh.r, -1, 1));
+        const geo = new THREE.SphereGeometry(radius, 40, 20, Math.PI - a - sh.spread, sh.spread * 2, thetaStart, thetaDeck - thetaStart);
         const hood = new THREE.Mesh(geo, material);
         hood.position.set(sh.cx, sh.cz, sh.cy);
         hood.castShadow = true;
@@ -1037,3 +1372,34 @@ export const ATMOSPHERE =
     ? { background: 0xeee4d0, fog: 0xeee4d0, near: 420, far: 1700 }
     : { background: 0x9fd4f3, fog: 0xc8e6f6, near: 1100, far: 3200 };
 
+
+/**
+ * The park's lights for the night: lamps hung under the highway, each a warm
+ * pool of light on the concrete. Hidden in the day.
+ */
+export function buildParkLamps(): THREE.Group {
+  const g = new THREE.Group();
+  if (THEME !== "underpass") return g;
+  const spots: [number, number][] = [
+    [150, 170],
+    [330, 390],
+    [520, 180],
+    [700, 400],
+    [880, 190],
+    [1060, 390],
+    [1220, 230],
+  ];
+  const fixture = new THREE.MeshBasicMaterial({ color: 0xfff1c8 });
+  const housing = toonMaterial(0x5a5e66);
+  for (const [x, y] of spots) {
+    const light = new THREE.PointLight(0xffdca8, Math.PI * 0.62, 320, 0);
+    light.position.set(x, 98, y);
+    g.add(light);
+    g.add(block(x - 7, y - 2.5, x + 7, y + 2.5, 100, 103, housing));
+    g.add(block(x - 6, y - 1.8, x + 6, y + 1.8, 99.4, 100, fixture));
+    // Hanger up to the deck.
+    g.add(block(x - 0.5, y - 0.5, x + 0.5, y + 0.5, 103, 115, housing));
+  }
+  g.visible = false;
+  return g;
+}

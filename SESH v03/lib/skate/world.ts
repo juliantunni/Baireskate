@@ -27,6 +27,8 @@ export interface GrindLine {
   prev?: string;
   /** Drawn as a metal bar (rails, coping); a ceramic rim is part of its bowl. */
   bar: boolean;
+  /** Pool coping: rounded concrete blocks along the rim instead of a steel bar (still grindable). */
+  pool?: boolean;
   /** Coping only: horizontal direction out of the transition (toward the deck). */
   out?: Vec2;
   /** Coping only: the bowl it rims, if any. */
@@ -443,14 +445,22 @@ export function lobeDistance(l: Lobe, x: number, y: number): { d: number; cx: nu
   return { d: Math.hypot(x - cx, y - cy), cx, cy };
 }
 
-function lobeHeight(l: Lobe, profile: PoolObstacle["profile"], x: number, y: number): number {
+/** Width of a vert wall's sheer top (world units). */
+export const VERT_LIP = 1.2;
+/** How far past a vert rim it decides the deck's height (other lobes' soft edges are flattened). */
+const VERT_OWN = 8;
+/** Where a vert lobe meets another lobe's floor, the share of its radius the way down into it takes. */
+const VERT_ENTRY = 0.9;
+
+function lobeHeight(l: Lobe, profile: PoolObstacle["profile"], x: number, y: number, vert = !!l.vert): number {
   const { d } = lobeDistance(l, x, y);
   if (d >= l.r) return 0;
   if (l.depth < 0) {
+    if (l.cut && l.cut.nx * x + l.cut.ny * y > l.cut.c) return 0;
     // Raised: rises from its edge to its full height `transition` in.
     const t = clamp((l.r - d) / l.transition, 0, 1);
     const f =
-      l.shape === "quarter" ? t * t : l.shape === "arch" ? Math.sqrt(1 - (1 - t) * (1 - t)) : l.shape === "dome" || l.shape === "lip" ? 0.5 - 0.5 * Math.cos(Math.PI * t) : t * t * (3 - 2 * t) * 0.5 + t * 0.5;
+      l.shape === "plateau" ? t * t * (3 - 2 * t) : l.shape === "quarter" ? t * t : l.shape === "arch" ? Math.sqrt(1 - (1 - t) * (1 - t)) : l.shape === "dome" || l.shape === "lip" ? 0.5 - 0.5 * Math.cos(Math.PI * t) : t * t * (3 - 2 * t) * 0.5 + t * 0.5;
     return -l.depth * f;
   }
   if (l.shape === "circle") {
@@ -458,7 +468,18 @@ function lobeHeight(l: Lobe, profile: PoolObstacle["profile"], x: number, y: num
     const depth = lobeDepth(l, x, y);
     return Math.min(0, -depth + l.r - Math.sqrt(Math.max(0, l.r * l.r - d * d)));
   }
-  if (l.shape === "sphere") return Math.max(-lobeDepth(l, x, y), -Math.sqrt(Math.max(0, l.r * l.r - d * d)));
+  if (l.shape === "sphere") return l.sphere ? Math.min(0, Math.max(-l.depth, l.sphere.cz - Math.sqrt(Math.max(0, l.sphere.R ** 2 - d * d)))) : Math.max(-lobeDepth(l, x, y), -Math.sqrt(Math.max(0, l.r * l.r - d * d)));
+  if (vert) {
+    // Vert: a quarter circle (radius transition − VERT_LIP) that ends straight up, then a short sheer
+    // drop to the rim, so the wall reads as a wall and the edge is sharp.
+    const D = lobeDepth(l, x, y);
+    const R = Math.min(D, l.transition - VERT_LIP);
+    const V = D - R;
+    const s = l.r - d;
+    if (s <= VERT_LIP) return -V * (s / VERT_LIP);
+    const t = s - VERT_LIP;
+    return t >= R ? -D : -V - Math.sqrt(Math.max(0, R * R - (R - t) * (R - t)));
+  }
   const u = clamp(1 - (l.r - d) / l.transition, 0, 1);
   const f = profile === "curve" ? 0.35 * u * u + 0.65 * u * u * u : u;
   return -lobeDepth(l, x, y) * (1 - f);
@@ -474,22 +495,134 @@ function lobeDepth(l: Lobe, x: number, y: number): number {
 /** How far down a wall a lip (a hump on the rim) carries on before it's gone. */
 const LIP_FADE = 16;
 
+/**
+ * A tilted cradle's mouth: the plane its hood is cut by. Above a ball point the
+ * hood is there when it's behind the plane: q . n < k, with q from the ball's
+ * centre and n the mouth's normal (into the bowl, leaning up by tilt). k puts
+ * the plane through the deck rim `spread` either side of facing.
+ */
+export function hoodPlane(b: { cz: number; dx: number; dy: number; spread: number; tilt?: number }, rim: number): { nx: number; ny: number; nz: number; k: number } {
+  const t = b.tilt ?? 0;
+  const ct = Math.cos(t);
+  const st = Math.sin(t);
+  return { nx: -b.dx * ct, ny: -b.dy * ct, nz: st, k: -rim * Math.cos(b.spread) * ct - b.cz * st };
+}
+
+/** Height of a cradle's fill behind it: the ball's outside above the deck, a concave transition down to it, cut by its mouth's plane. */
+/** Round a cradle's sides (cosine of the angle from facing) its fill starts to taper, and where it's gone. */
+const MOUND_SIDE_START = Math.cos((40 * Math.PI) / 180);
+const MOUND_SIDE_END = Math.cos((72 * Math.PI) / 180);
+
+/** How far from a cradle's centre its fill reaches (where its transition meets the deck). */
+export function moundExtent(l: Lobe): number {
+  const b = l.sphere;
+  if (!b?.mound) return 0;
+  const top0 = Math.sqrt(Math.max(0, b.mound.outer ** 2 - b.mound.at ** 2));
+  return b.mound.at + (2 * (b.cz + top0) * top0) / b.mound.at;
+}
+
+function moundHeight(l: Lobe, x: number, y: number): number {
+  const b = l.sphere;
+  if (!b?.mound) return 0;
+  const qx = x - l.ax;
+  const qy = y - l.ay;
+  const d = Math.hypot(qx, qy);
+  if (d < l.r) return 0;
+  const Ro = b.mound.outer;
+  const d0 = b.mound.at;
+  const top0 = Math.sqrt(Math.max(0, Ro * Ro - d0 * d0));
+  const Hf = b.cz + top0;
+  // Concave transition whose top is tangent to the ball where it meets it.
+  const T = (2 * Hf * top0) / d0;
+  let z = d < d0 ? b.cz + Math.sqrt(Math.max(0, Ro * Ro - d * d)) : d < d0 + T ? Hf * ((d0 + T - d) / T) ** 2 : 0;
+  if (z <= 0) return 0;
+  const pl = hoodPlane(b, l.r);
+  if (pl.nz > 1e-3) z = Math.min(z, b.cz + (pl.k - (qx * pl.nx + qy * pl.ny)) / pl.nz);
+  // The fill is behind the ball: it tapers away round its sides, clear of the bowl's rim either side.
+  const facing = (qx * b.dx + qy * b.dy) / (d || 1);
+  const t = clamp((facing - MOUND_SIDE_END) / (MOUND_SIDE_START - MOUND_SIDE_END), 0, 1);
+  return Math.max(0, z) * t * t * (3 - 2 * t);
+}
+
 /** Height inside a sunken pool (0 on the deck, negative inside): the deepest of its lobes, so overlaps make hips. */
 export function poolHeight(p: PoolObstacle, x: number, y: number): number {
   let h = 0;
   // Lobes with a negative depth are raised (a pyramid on the pool's floor): they stand on the deepest floor.
   let raised = 0;
-  for (const l of p.lobes) if (l.depth >= 0) h = Math.min(h, lobeHeight(l, p.profile, x, y));
+  for (const l of p.lobes) if (l.depth >= 0 && !l.sphere && !l.vert) h = Math.min(h, lobeHeight(l, p.profile, x, y));
+  // Vert lobes: sheer where their rim meets the deck, a smooth transition where it runs into another lobe (a hip).
+  // On the deck side they also own the rim: other lobes' soft edges round it no further.
+  for (const l of p.lobes) {
+    if (l.depth < 0 || l.sphere || !l.vert) continue;
+    const { d, cx, cy } = lobeDistance(l, x, y);
+    if (d >= l.r + VERT_OWN) continue;
+    const k = d > 0.01 ? (l.r + VERT_OWN) / d : 0;
+    const rx = cx + (x - cx) * k;
+    const ry = cy + (y - cy) * k;
+    let other = 0;
+    for (const o of p.lobes) if (o !== l && o.depth >= 0 && !o.sphere) other = Math.min(other, lobeHeight(o, p.profile, rx, ry));
+    const w = clamp(1 + other / 3, 0, 1);
+    let hl = lobeHeight(l, p.profile, x, y);
+    if (w < 1) {
+      // Into it from the other lobe's floor (a hip, not a rim): a long, even slope from that floor down to its bottom.
+      const D = lobeDepth(l, x, y);
+      const u = clamp((l.r - d) / (l.r * VERT_ENTRY), 0, 1);
+      const entry = Math.min(0, other) + (-D - Math.min(0, other)) * (0.5 - 0.5 * Math.cos(Math.PI * u));
+      hl += (entry - hl) * (1 - w);
+    }
+    h = Math.min(h * (1 - w), hl);
+  }
+  // A cradle's ball takes over the bowl's wall in the direction it faces (blending in at its sides).
+  for (const l of p.lobes) {
+    const b = l.sphere;
+    if (!b) continue;
+    const dx = x - l.ax;
+    const dy = y - l.ay;
+    const d = Math.hypot(dx, dy);
+    if (d >= l.r) continue;
+    const facing = d > 0.01 ? (dx * b.dx + dy * b.dy) / d : 1;
+    const edge = Math.cos(b.spread + 0.3);
+    const w = d < l.r * 0.35 ? 1 : clamp((facing - edge) / (Math.cos(b.spread) - edge), 0, 1);
+    if (w <= 0) continue;
+    const hs = Math.min(0, Math.max(-l.depth, b.cz - Math.sqrt(Math.max(0, b.R * b.R - d * d))));
+    h += (hs - h) * w;
+  }
+  // A cradle's fill behind it, on the deck.
+  for (const l of p.lobes) {
+    if (!l.sphere?.mound) continue;
+    const z = moundHeight(l, x, y) * clamp(1 + h / 4, 0, 1);
+    if (z > raised) raised = z;
+  }
   for (const l of p.lobes) {
     if (l.depth >= 0) continue;
     // A lip rises off the deck and the top of the walls, fading out down into the pool.
-    const fade = l.shape === "lip" ? clamp(1 + h / LIP_FADE, 0, 1) : 1;
+    const fade = l.shape === "lip" || l.shape === "plateau" ? clamp(1 + h / LIP_FADE, 0, 1) : 1;
     if (fade > 0) raised = Math.max(raised, lobeHeight(l, p.profile, x, y) * fade);
   }
   return h + raised;
 }
 
 /** Inside any of the pool's lobes. */
+/** The vert lobe whose steep upper wall (or rim) this is on, if any: the ground drops away fast there, but it's still ground. */
+function vertWallAt(x: number, y: number): Lobe | null {
+  for (const o of OBSTACLES) {
+    if (o.kind !== "pool") continue;
+    for (const l of o.lobes) {
+      if (!l.vert || l.depth <= 0) continue;
+      const d = lobeDistance(l, x, y).d;
+      if (d < l.r + 1 && d > l.r - l.transition * 0.7) return l;
+    }
+  }
+  return null;
+}
+
+export function onVertWall(x: number, y: number): boolean {
+  return vertWallAt(x, y) !== null;
+}
+
+/** Steepest a vert wall reads to the riding physics (enough to pull you back down it, never a "cliff"). */
+const VERT_MAX_SLOPE = 4;
+
 export function inPool(p: PoolObstacle, x: number, y: number): boolean {
   return p.lobes.some((l) => l.depth >= 0 && lobeDistance(l, x, y).d < l.r);
 }
@@ -556,6 +689,18 @@ export function heightAt(x: number, y: number): number {
 
 /** Surface gradient (dh/dx, dh/dy) from central differences. */
 export function slopeAt(x: number, y: number): Vec2 {
+  // Vert walls: straight up the wall (radially), measured close in, capped: steep is real there, not a box edge.
+  const v = vertWallAt(x, y);
+  if (v) {
+    const c = lobeDistance(v, x, y);
+    if (c.d > 0.01) {
+      const ox = (x - c.cx) / c.d;
+      const oy = (y - c.cy) / c.d;
+      const k = 0.25;
+      const g = clamp((heightAt(x + ox * k, y + oy * k) - heightAt(x - ox * k, y - oy * k)) / (2 * k), -VERT_MAX_SLOPE, VERT_MAX_SLOPE);
+      return { x: ox * g, y: oy * g };
+    }
+  }
   const e = 1;
   const h = heightAt(x, y);
   // One-sided differences, keeping the gentler one (zero if they disagree): a step or the edge
@@ -760,13 +905,13 @@ export function poolOutlines(p: PoolObstacle, step = 10): Array<Array<{ x: numbe
  */
 function poolCoping(p: PoolObstacle): GrindLine[] {
   const lines: GrindLine[] = [];
-  const lipped = p.lobes.some((l) => l.shape === "lip");
+  const lipped = p.lobes.some((l) => l.shape === "lip" || l.shape === "plateau");
   p.lobes.forEach((l, li) => {
     if (l.depth < 0) {
       if (l.coping) lines.push(...raisedRim(p, l, li));
       return;
     }
-    if (l.tunnel || !p.coping) return;
+    if (l.tunnel || l.sphere || l.noCoping || !p.coping) return;
     const pts = lobeOutline(l, 5);
     const n = pts.length;
     const keep = pts.map((a, i) => {
@@ -776,7 +921,14 @@ function poolCoping(p: PoolObstacle): GrindLine[] {
       // No coping where a full pipe's shell rises out of the rim.
       if (TUBES.some((t) => segmentDistance(mx, my, t.ax, t.ay, t.bx, t.by) <= t.r + 3)) return false;
       if (SHELLS.some((sh) => (sh.kind === "pipe" ? !sh.bridge && segmentDistance(mx, my, sh.ax, sh.ay, sh.bx, sh.by) <= sh.r + 3 : underHood(sh, mx, my)))) return false;
-      return p.lobes.every((other, oi) => oi === li || other.depth < 0 || other.tunnel || lobeDistance(other, mx, my).d > other.r + 1);
+      // A vert lobe owns its rim on the deck side: other lobes' outlines there give way to its own.
+      if (!l.vert && p.lobes.some((v) => v.vert && v.depth > 0 && lobeDistance(v, mx, my).d < v.r + VERT_OWN)) return false;
+      if (l.vert) {
+        const c = lobeDistance(l, mx, my);
+        const k = c.d > 0.01 ? (l.r + VERT_OWN + 0.5) / c.d : 0;
+        return poolHeight(p, c.cx + (mx - c.cx) * k, c.cy + (my - c.cy) * k) > -1;
+      }
+      return p.lobes.every((other, oi) => oi === li || other.depth < 0 || other.tunnel || other.sphere || lobeDistance(other, mx, my).d > other.r + 1);
     });
     const allKept = keep.every(Boolean);
     const id = (i: number) => `${p.id}-coping-${li}-${(i + n) % n}`;
@@ -790,9 +942,13 @@ function poolCoping(p: PoolObstacle): GrindLine[] {
       const next = allKept || keep[(i + 1) % n] ? id(i + 1) : undefined;
       const prev = allKept || keep[(i - 1 + n) % n] ? id(i - 1) : undefined;
       // On the deck just outside: 0, or the top of a lip (the crail's hump) the coping runs over.
-      const ha = lipped ? lipTop(p, a.x, a.y) : 0;
-      const hb = lipped ? lipTop(p, b.x, b.y) : 0;
-      lines.push({ ...line(id(i), "coping", a.x, a.y, b.x, b.y, ha, undefined, hb), next, prev, bar: true, out, bowlId: p.id });
+      // On the deck just outside: 0, the top of a lip (the crail's hump) the coping runs over,
+      // or lower where the deck itself steps down (a corner set lower than the rest).
+      const ha = (lipped ? lipTop(p, a.x, a.y) : 0) + deckDrop(p, a.x + out.x * 2, a.y + out.y * 2);
+      const hb = (lipped ? lipTop(p, b.x, b.y) : 0) + deckDrop(p, b.x + out.x * 2, b.y + out.y * 2);
+      // Round a deep end the rim is pool coping (concrete blocks), not a steel bar.
+      const pool = p.lobes.some((d) => d.poolRim && lobeDistance(d, mx, my).d < d.r + 14);
+      lines.push({ ...line(id(i), "coping", a.x, a.y, b.x, b.y, ha, undefined, hb), next, prev, bar: !pool, pool, out, bowlId: p.id });
     });
   });
   return lines;
@@ -851,7 +1007,9 @@ export function underHood(sh: Shell, x: number, y: number): boolean {
   const dx = x - sh.cx;
   const dy = y - sh.cy;
   const r = Math.hypot(dx, dy);
-  if (r < sh.r - 6 || r > sh.r + 6) return false;
+  // Where the ball meets the deck.
+  const rim = Math.sqrt(Math.max(0, sh.r * sh.r - sh.cz * sh.cz));
+  if (r < rim - 8 || r > rim + 8) return false;
   return (dx * sh.dx + dy * sh.dy) / (r || 1) >= Math.cos(sh.spread);
 }
 
@@ -860,24 +1018,43 @@ export function underHood(sh: Shell, x: number, y: number): boolean {
  * from the edge, at the height of its top, as a closed chain of coping.
  */
 function raisedRim(p: PoolObstacle, l: Lobe, li: number): GrindLine[] {
-  const pts = lobeOutline(l, 4).map((a) => {
+  const all = lobeOutline(l, 4).map((a) => {
     const c = lobeDistance(l, a.x, a.y);
     const nx = (a.x - c.cx) / (c.d || 1);
     const ny = (a.y - c.cy) / (c.d || 1);
-    return { x: a.x - nx * l.transition, y: a.y - ny * l.transition, nx, ny };
+    const x = a.x - nx * l.transition;
+    const y = a.y - ny * l.transition;
+    // Not on a cut-off side (the volcano's open side by its column).
+    const keep = !l.cut || l.cut.nx * x + l.cut.ny * y <= l.cut.c - 0.5;
+    return { x, y, nx, ny, keep };
   });
-  const n = pts.length;
+  const n = all.length;
   const id = (i: number) => `${p.id}-rim-${li}-${(i + n) % n}`;
-  return pts.map((a, i) => {
-    const b = pts[(i + 1) % n]!;
+  const lines: GrindLine[] = [];
+  all.forEach((a, i) => {
+    const b = all[(i + 1) % n]!;
+    if (!a.keep || !b.keep) return;
     const h = poolHeight(p, (a.x + b.x) / 2, (a.y + b.y) / 2);
-    return { ...line(id(i), "coping", a.x, a.y, b.x, b.y, h), next: id(i + 1), prev: id(i - 1), bar: true, out: { x: -a.nx, y: -a.ny }, bowlId: p.id };
+    const prevKept = all[(i - 1 + n) % n]!.keep;
+    const nextKept = all[(i + 2) % n]!.keep;
+    lines.push({ ...line(id(i), "coping", a.x, a.y, b.x, b.y, h), next: nextKept ? id(i + 1) : undefined, prev: prevKept ? id(i - 1) : undefined, bar: true, out: { x: -a.nx, y: -a.ny }, bowlId: p.id });
   });
+  return lines;
 }
 
 /** Top of a pool's lips (humps on its rim) at a point: what the coping rides up over. */
 function lipTop(p: PoolObstacle, x: number, y: number): number {
   let h = 0;
-  for (const l of p.lobes) if (l.shape === "lip") h = Math.max(h, lobeHeight(l, p.profile, x, y));
+  for (const l of p.lobes) if (l.shape === "lip" || l.shape === "plateau") h = Math.max(h, lobeHeight(l, p.profile, x, y));
+  return h;
+}
+
+/** How far other pools sink the deck at a point just outside a pool's rim (a lowered corner): 0 or negative. */
+function deckDrop(p: PoolObstacle, x: number, y: number): number {
+  let h = 0;
+  for (const q of OBSTACLES) {
+    if (q === p || q.kind !== "pool" || !inside(q, x, y)) continue;
+    h = Math.min(h, poolHeight(q, x, y));
+  }
   return h;
 }

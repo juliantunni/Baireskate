@@ -1,4 +1,5 @@
 import { PHYS } from "./constants";
+import { prefs } from "./prefs";
 import { controls, type BoardEnd, type Stance } from "./input";
 import { TAU, angleDiff, clamp, lerp, projectOnSegment, wrapAngle } from "./math";
 import { GRABS, POP_ONLY, TRICKS, inNollieStance, type TrickDef, type TrickId } from "./tricks";
@@ -12,6 +13,8 @@ import {
   bowlAt,
   heightAt,
   inPool,
+  onVertWall,
+  hoodPlane,
   lobeDistance,
   poolAt,
   isBlocked,
@@ -121,6 +124,10 @@ export interface Skater {
   lastKickAt: number;
   /** Riding a shell (full pipe or cradle): its index in SHELLS, and whether the wheels touch it. (vx, vy, vz) is then the full 3D velocity. */
   shell: { id: number; contact: boolean } | null;
+  /** Tic-tacs: seconds left of the nose lifted for a turn at a crawl, and which way the last one went. */
+  ticTac: number;
+  ticTacSide: number;
+  ticTacNose: boolean;
   /** Board frame on a shell (forward and up, unit vectors in world x, y, z); null on the heightfield. */
   frame: { fx: number; fy: number; fz: number; ux: number; uy: number; uz: number } | null;
 }
@@ -159,6 +166,9 @@ export function createSkater(): Skater {
     vertLock: null,
     shell: null,
     frame: null,
+    ticTac: 0,
+    ticTacSide: 0,
+    ticTacNose: false,
   };
 }
 
@@ -167,16 +177,53 @@ export function horizontalSpeed(s: Skater): number {
   return Math.hypot(s.vx, s.vy);
 }
 
+/** A cradle carries you from this height up (below it the bowl's own floor does). */
+const SHELL_FLOOR = -12;
+
+/** Tic-tacs top out at a slow roll; each swing adds this much. */
+const TIC_TAC_MAX_SPEED = 55;
+const TIC_TAC_GAIN = 13;
+
+export type StallKind = "axle" | "tail" | "nose" | "rock" | "invert";
+
+/** Which stall you're holding, if any (from its name: the right stick picked it as you locked on). */
+export function stallKind(s: Skater): StallKind | null {
+  if (s.mode !== "grind" || !s.grind || s.grind.style !== "stall") return null;
+  const n = s.grind.name;
+  return n.includes("Invert") ? "invert" : n.includes("Rock") ? "rock" : n.includes("Tail") ? "tail" : n.includes("Nose") ? "nose" : "axle";
+}
+
 /** Board yaw/roll for the renderer, including the trick rotations in progress. */
-export function boardPose(s: Skater): { yaw: number; roll: number; lift: number; pitch: number } {
+export function boardPose(s: Skater): { yaw: number; roll: number; lift: number; pitch: number; along: number } {
   let yaw = s.heading;
+  /** Board (and rider) moved along the heading: a tail stall sits forward of its tail. */
+  let along = 0;
   let roll = 0;
   let lift = 0;
   let pitch = 0;
   if (s.mode === "grind" && s.grind) yaw += s.grind.boardOffset;
   if (s.mode === "ride" && s.powerslide) yaw += Math.PI / 2;
   if (s.mode === "ride" && s.manual) pitch = s.manual.nose ? -1 : 1;
+  // Tic-tac: nose up, pivoting on the back wheels.
+  else if (s.mode === "ride" && s.ticTacNose) pitch = 1.1;
   if (s.mode === "air" && s.grab) lift = 5;
+  // Stalls: the board sits differently on the coping for each.
+  const stall = stallKind(s);
+  if (stall === "tail") {
+    // Tail on the edge, the board tipped up nose-first over the ramp: its middle sits forward and up.
+    pitch = 1.7;
+    along = 4.3;
+    lift = 2.5;
+  }
+  else if (stall === "nose") pitch = -1.7;
+  else if (stall === "rock") {
+    // Like a boardslide: the board across the edge, its middle on it, flat.
+    pitch = 0;
+    lift = 0.6;
+  } else if (stall === "invert") {
+    roll = Math.PI;
+    lift = 12;
+  }
   if (s.trick) {
     const p = clamp(s.trick.t / s.trick.def.duration, 0, 1);
     const eased = p < 1 ? 1 - (1 - p) * (1 - p) : 1;
@@ -184,7 +231,7 @@ export function boardPose(s: Skater): { yaw: number; roll: number; lift: number;
     yaw += s.trick.def.yaw * TAU * eased;
     lift = Math.max(lift, Math.sin(Math.min(1, p) * Math.PI) * 4);
   }
-  return { yaw, roll, lift, pitch };
+  return { yaw, roll, lift, pitch, along };
 }
 
 /**
@@ -230,6 +277,13 @@ const SPIN_POINTS: ReadonlyArray<readonly [number, string, number]> = [
  * to a cruising speed, coasting friction when you let go, and gravity along
  * ramp slopes. Grinds snap on automatically when you come down on an edge.
  */
+/** Climb rate per unit of speed off a vert lip (what a lip as steep as a regular bowl's would give). */
+const VERT_LAUNCH_SLOPE = 3;
+/** Share of gravity along a sloped coping while grinding it (rails and hubbas get all of it). */
+const COPING_GRAVITY = 0.15;
+/** Share of the vertical speed kept flying off a cradle's edge. */
+const CRADLE_EXIT = 0.6;
+
 export class SkaterSim {
   readonly s: Skater = createSkater();
   private events: SkateEvent[] = [];
@@ -247,8 +301,12 @@ export class SkaterSim {
     this.events = [];
   }
 
+  /** Whether the player's input counts this step (land() needs it to catch a manual). */
+  private acceptInput = false;
+
   step(dt: number, acceptInput: boolean): void {
     const s = this.s;
+    this.acceptInput = acceptInput;
     this.time += dt;
     controls.tick(dt);
     const trick = acceptInput ? controls.takeTrick() : null;
@@ -290,21 +348,21 @@ export class SkaterSim {
     let speed = Math.hypot(s.vx, s.vy);
     s.pushing = false;
 
-    // Manual: hold the right stick a little up or down.
-    const manualIntent = acceptInput ? controls.manual() : null;
-    if (manualIntent && (!s.manual || s.manual.nose !== manualIntent.nose)) {
-      if (s.manual) this.events.push({ type: "manualEnd" });
-      s.manual = { nose: manualIntent.nose, balance: (Math.random() - 0.5) * 0.12, balanceVel: (Math.random() - 0.5) * 0.3, time: 0 };
-      this.events.push({ type: "manualStart", name: manualIntent.nose ? "Nose Manual" : "Manual" });
-    } else if (!manualIntent && s.manual) {
+    // Manual: hold the right stick a little up or down on the ground, or catch one on landing
+    // (pressing it as the wheels touch, see land). Nose manuals need the nollie position.
+    const intent = acceptInput ? controls.manual() : null;
+    const hold = acceptInput ? controls.manualHold() : null;
+    if (!s.manual && intent) this.startManual();
+    if (s.manual && !intent && !(hold && hold.held)) {
       s.manual = null;
       this.events.push({ type: "manualEnd" });
     }
-    if (s.manual && manualIntent) {
+    if (s.manual) {
       const m = s.manual;
+      const lean = intent ? intent.lean : (hold?.lean ?? 0);
       m.time += dt;
       const instability = PHYS.manualDrift + m.time * PHYS.manualGrowth;
-      m.balanceVel += (m.balance * instability * 2.2 + (Math.random() - 0.5) * instability * 1.6 + manualIntent.lean * PHYS.manualControl) * dt;
+      m.balanceVel += (m.balance * instability * 2.2 + (Math.random() - 0.5) * instability * 1.6 + lean * PHYS.manualControl) * dt;
       m.balanceVel *= Math.exp(-dt * 2.4);
       m.balance += m.balanceVel * dt;
       if (Math.abs(m.balance) >= 1) {
@@ -321,6 +379,27 @@ export class SkaterSim {
 
     // Left stick: sideways turns the board (carving never adds speed), forward pushes.
     const steer = acceptInput ? controls.steer() : 0;
+    // Tic-tacs: turning at a crawl lifts the nose and pivots on the back wheels; swinging
+    // left-right-left like that scoots you forward, a little more each swing up to a slow roll.
+    // ticTac: how long the swing window stays open after a turn (alternating inside it scoots you);
+    // the nose is up only while you're actually turning (ticTacNose).
+    s.ticTac = Math.max(0, s.ticTac - dt);
+    s.ticTacNose = false;
+    if (!s.manual && Math.abs(steer) > 0.35 && speed < TIC_TAC_MAX_SPEED) {
+      s.ticTac = 0.3;
+      s.ticTacNose = true;
+      const side = Math.sign(steer);
+      if (s.ticTacSide !== 0 && side !== s.ticTacSide) {
+        const forward = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+        const gain = Math.min(TIC_TAC_GAIN, Math.max(0, TIC_TAC_MAX_SPEED - Math.max(0, forward)));
+        s.vx += Math.cos(s.heading) * gain;
+        s.vy += Math.sin(s.heading) * gain;
+        this.events.push({ type: "kick" });
+      }
+      s.ticTacSide = side;
+    } else if (speed >= TIC_TAC_MAX_SPEED || s.ticTac === 0) {
+      s.ticTacSide = 0;
+    }
     if (steer !== 0) {
       const rate = lerp(PHYS.turnRateSlow, PHYS.turnRateFast, clamp(speed / PHYS.pushTopSpeed, 0, 1)) * (s.powerslide ? 0.35 : 1);
       const turn = steer * rate * dt;
@@ -421,7 +500,9 @@ export class SkaterSim {
     const predicted = s.z + s.groundVz * dt;
     // Up against a wall the ground stops rising because you stopped, not because you passed a lip.
     if (impact > 0) s.groundVz = Math.min(s.groundVz, 0);
-    if (ground < s.z - PHYS.step || (s.groundVz > 35 && ground < predicted - 1.2)) {
+    // Down a vert wall the ground falls away steeply but it's one surface: follow it (rolling up it is handled at the lip).
+    const vertWall = onVertWall(prevX, prevY) && onVertWall(s.x, s.y) && ground < s.z;
+    if (!vertWall && (ground < s.z - PHYS.step || (s.groundVz > 35 && ground < predicted - 1.2))) {
       // Rolled off an edge or a kicker lip.
       this.enterAir(clamp(s.groundVz * 0.95 * PHYS.launchScale, 0, PHYS.maxLaunch));
       return;
@@ -503,11 +584,14 @@ export class SkaterSim {
     }
     // Sunken pools: leaving the union of its lobes through the rim.
     const pool = poolAt(prevX, prevY);
-    if (pool && !inPool(pool, s.x, s.y)) {
+    // Out through the rim onto the deck (not just from one pool into another's floor, as where two overlap).
+    // A vert lobe's rim counts on its own: other lobes' soft edges can reach past it onto the deck.
+    const vertLobe = pool?.lobes.find((l) => l.vert && l.depth > 0 && lobeDistance(l, prevX, prevY).d < l.r && lobeDistance(l, s.x, s.y).d >= l.r);
+    if (pool && (vertLobe || !inPool(pool, s.x, s.y)) && heightAt(s.x, s.y) > -2) {
       // The lobe whose wall you were riding: the one you were deepest inside.
-      let best = pool.lobes[0];
+      let best = vertLobe ?? pool.lobes[0];
       let bestInside = -Infinity;
-      for (const l of pool.lobes) {
+      for (const l of vertLobe ? [] : pool.lobes) {
         const inside = l.r - lobeDistance(l, prevX, prevY).d;
         if (inside > bestInside) {
           bestInside = inside;
@@ -519,8 +603,13 @@ export class SkaterSim {
       const out = { x: (s.x - c.cx) / (c.d || 1), y: (s.y - c.cy) / (c.d || 1) };
       const uphill = s.vx * out.x + s.vy * out.y;
       if (acceptInput && controls.exitIntent()) return false;
-      s.x = c.cx + out.x * (best.r - 1);
-      s.y = c.cy + out.y * (best.r - 1);
+      // Up a vert wall the ground's climb rate means nothing (it's near vertical): launch from the speed instead,
+      // the way a transition as steep as the others' lips would.
+      if (vertLobe) s.groundVz = Math.max(0, uphill) * VERT_LAUNCH_SLOPE;
+      // Back just inside the rim (on a vert, only a hair: a unit in is already well down the sheer top).
+      const back = best.vert ? 0.25 : 1;
+      s.x = c.cx + out.x * (best.r - back);
+      s.y = c.cy + out.y * (best.r - back);
       const stallIntent = acceptInput && controls.grindHeld();
       if (uphill < 30 && !stallIntent) return this.peakAtLip(out);
       let line: GrindLine | null = null;
@@ -627,10 +716,22 @@ export class SkaterSim {
     s.vx = 0;
     s.vy = 0;
     s.vz = 0;
-    s.heading = Math.atan2(out.y, out.x);
+    // Inverts need a coping (a quarter's, a bowl's): anywhere else it's an axle stall.
+    let picked = controls.stallName();
+    if (picked === "Invert" && line.kind !== "coping") picked = "Axle Stall";
+    const lineAngle = Math.atan2(line.dy, line.dx);
+    if (picked === "Axle Stall") {
+      // Both trucks on the edge, like a 50-50: the board lies along it.
+      s.heading = Math.abs(angleDiff(lineAngle, s.heading)) <= Math.PI / 2 ? lineAngle : lineAngle + Math.PI;
+    } else if (picked === "Tail Stall") {
+      // Tail hooked on the edge, the nose up over the ramp.
+      s.heading = Math.atan2(-out.y, -out.x);
+    } else {
+      s.heading = Math.atan2(out.y, out.x);
+    }
     s.trick = null;
     s.grab = null;
-    const name = `${s.switchStance ? "Switch " : ""}${controls.stallName()}`;
+    const name = `${s.switchStance ? "Switch " : ""}${picked}`;
     s.grind = { line, s: along, dir: 1, speed: 0, style: "stall", name, balance: 0, balanceVel: 0, time: 0, boardOffset: 0 };
     this.events.push({ type: "grindStart", name, style: "stall", kind: line.kind });
   }
@@ -689,6 +790,15 @@ export class SkaterSim {
     this.events.push({ type: "pop", nose: def.nose });
     this.events.push({ type: "trick", trick: def });
     this.backToOllie();
+  }
+
+  /** Into a manual: a nose manual in nollie position, otherwise a manual. */
+  private startManual(): void {
+    const s = this.s;
+    const nose = s.stance === "nollie";
+    s.manual = { nose, balance: (Math.random() - 0.5) * 0.12, balanceVel: (Math.random() - 0.5) * 0.3, time: 0 };
+    controls.manualStarted();
+    this.events.push({ type: "manualStart", name: `${s.switchStance ? "Switch " : ""}${nose ? "Nose Manual" : "Manual"}` });
   }
 
   /** After a nollie trick the feet go back to ollie position (regular or switch, whichever you're riding). */
@@ -867,6 +977,8 @@ export class SkaterSim {
     s.vertLock = null;
     s.groundVz = 0;
     this.events.push({ type: "land", hard: fall < -170, spin });
+    // Pressing the right stick (or a manual key) just as the wheels touch catches a manual, to keep the combo going.
+    if (this.acceptInput && controls.manualPressedWithin(PHYS.grindPressWindow)) this.startManual();
   }
 
   // --- Grinds ---------------------------------------------------------------
@@ -883,7 +995,7 @@ export class SkaterSim {
       // Ledges are a full block: landing on a thin one's top still catches its edge.
       if (proj.distance > (line.kind === "ledge" ? PHYS.grindSnap + 3 : PHYS.grindSnap)) continue;
       const along = proj.t * line.length;
-      if (along < 2 || line.length - along < 2) continue;
+      if (along < (line.prev ? 0 : 2) || line.length - along < (line.next ? 0 : 2)) continue;
       const alongSpeed = s.vx * line.dx + s.vy * line.dy;
       if (s.vert && line.kind === "coping" && Math.abs(alongSpeed) < 40) continue;
       if (this.lockGrind(line, along, alongSpeed, hs)) return true;
@@ -906,7 +1018,7 @@ export class SkaterSim {
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
       if (proj.distance > PHYS.grindSnap) continue;
       const along = proj.t * line.length;
-      if (along < 1 || line.length - along < 1) continue;
+      if (along < (line.prev ? 0 : 1) || line.length - along < (line.next ? 0 : 1)) continue;
       const lineZ = lineHeight(line, along);
       // Level with the wheels: copings on the deck, low ledges (a curb you roll up against).
       if (Math.abs(s.z - lineZ) > 4) continue;
@@ -939,7 +1051,7 @@ export class SkaterSim {
       if (line.wall || (line.id === s.lastLineId && s.regrindCooldown > 0)) continue;
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
       const along = proj.t * line.length;
-      if (along < 1 || line.length - along < 1) continue;
+      if (along < (line.prev ? 0 : 1) || line.length - along < (line.next ? 0 : 1)) continue;
       const lineZ = lineHeight(line, along);
       if (s.z < lineZ - 3 || s.z > lineZ + 9 || proj.distance > PHYS.grindSnap) continue;
       const nx = -line.dy;
@@ -975,7 +1087,8 @@ export class SkaterSim {
       const toeX = -Math.sin(s.heading);
       const toeY = Math.cos(s.heading);
       // Switch: the other foot leads, so toes and heels swap sides.
-      const frontside = (nx * toeX + ny * toeY) * towardSign * (s.switchStance ? -1 : 1) > 0;
+      // Goofy riders' toes point the other way (and switch flips it again).
+      const frontside = (nx * toeX + ny * toeY) * towardSign * (s.switchStance !== prefs.goofy() ? -1 : 1) > 0;
       const speed = style === "slide" ? Math.max(Math.abs(alongSpeed), hs * 0.7) : Math.abs(alongSpeed);
 
       s.mode = "grind";
@@ -1046,7 +1159,9 @@ export class SkaterSim {
     g.speed -= (g.style === "slide" ? PHYS.slideFriction : PHYS.grindFriction) * dt;
     // Down a sloped rail or hubba gravity pulls you along it; up one it slows you.
     const rise = (g.line.hb - g.line.h) / (g.line.length || 1);
-    if (rise !== 0) g.speed -= g.dir * PHYS.gravity * (rise / Math.hypot(1, rise)) * dt;
+    // Copings that hump (the crail's, over its arch) pull far less: a grind carries up and over it.
+    const pull = g.line.kind === "coping" ? COPING_GRAVITY : 1;
+    if (rise !== 0) g.speed -= g.dir * PHYS.gravity * pull * (rise / Math.hypot(1, rise)) * dt;
     if (g.speed < 0) {
       g.speed = -g.speed;
       g.dir = g.dir === 1 ? -1 : 1;
@@ -1225,7 +1340,11 @@ export class SkaterSim {
     const facing = (qx * sh.dx + qy * sh.dy) / flat;
     const elevation = Math.atan2(qz, flat);
     // The hood above the rim, and the ball's wall below it (the bowl's floor takes over further down).
-    const within = qz >= -sh.r * 0.5 && facing >= Math.cos(sh.spread) && elevation <= sh.top;
+    // A tilted mouth: above the deck the hood is the ball behind its plane (the sides come down to the deck).
+    const rim = Math.sqrt(Math.max(0, sh.r * sh.r - sh.cz * sh.cz));
+    const pl = sh.tilt ? hoodPlane(sh, rim) : null;
+    const hood = pl ? (z <= 0 ? facing >= Math.cos(sh.spread) : qx * pl.nx + qy * pl.ny + qz * pl.nz < pl.k) : facing >= Math.cos(sh.spread) && elevation <= sh.top;
+    const within = z >= SHELL_FLOOR && hood;
     return { nx: qx / dist, ny: qy / dist, nz: qz / dist, dist, within, cx: sh.cx, cy: sh.cy, cz: sh.cz };
   }
 
@@ -1250,12 +1369,13 @@ export class SkaterSim {
         const flat = Math.hypot(s.x - sh.cx, s.y - sh.cy) || 1;
         const outward = (s.vx * (s.x - sh.cx) + s.vy * (s.y - sh.cy)) / flat;
         // On the ball's own wall (not the bowl's floor past it), heading out.
-        if (flat < sh.r * 0.86 || Math.abs(at.dist - sh.r) > 2.5 || outward < 15) continue;
+        if (Math.abs(at.dist - sh.r) > 2.5 || outward < 15) continue;
         // Climbing the ball's wall: the climb the heightfield gave becomes the vertical speed.
         this.startShell(id, false, Math.max(0, s.groundVz) * 0.92);
         return true;
       }
-      if (s.mode === "air" && at.dist >= sh.r - 0.5 && at.nz > 0) {
+      // Flying into the hood from inside (not landing on the fill over its outside).
+      if (s.mode === "air" && at.dist >= sh.r - 0.5 && at.dist <= sh.r + 2 && at.nz > 0) {
         this.startShell(id, true, s.vz);
         return true;
       }
@@ -1285,15 +1405,24 @@ export class SkaterSim {
     const s = this.s;
     const sh = SHELLS[s.shell!.id]!;
     const at = this.shellAt(s.shell!.id, s.x, s.y, s.z);
-    if (at.dist < sh.r - (snap ? 6 : 0)) return -1;
+    if (at.dist < sh.r - (snap ? 6 : s.shell?.contact ? 0.6 : 0)) return -1;
     s.x = at.cx + at.nx * sh.r + (sh.kind === "pipe" ? 0 : 0);
     s.y = at.cy + at.ny * sh.r;
     s.z = at.cz + at.nz * sh.r;
     const vn = s.vx * at.nx + s.vy * at.ny + s.vz * at.nz;
     if (vn > 0) {
+      const speed = Math.hypot(s.vx, s.vy, s.vz);
       s.vx -= at.nx * vn;
       s.vy -= at.ny * vn;
       s.vz -= at.nz * vn;
+      // Rolling round the curve (not hitting it): turn the velocity along the wall without losing speed,
+      // or the step-by-step projection would bleed energy on every frame.
+      if (s.shell?.contact && vn < speed * 0.2) {
+        const left = Math.hypot(s.vx, s.vy, s.vz) || 1;
+        s.vx *= speed / left;
+        s.vy *= speed / left;
+        s.vz *= speed / left;
+      }
     }
     return Math.max(0, vn);
   }
@@ -1443,7 +1572,8 @@ export class SkaterSim {
         if (Math.hypot(s.vx, s.vy) > 5) s.heading = Math.atan2(s.vy, s.vx);
         return;
       }
-      // Flying out of it.
+      // Flying out of it. Off a cradle's edge the climb is scaled like any other lip's (a pipe keeps it all: that's the loop).
+      if (SHELLS[shell.id]?.kind === "sphere" && s.vz > 0) s.vz *= CRADLE_EXIT;
       s.mode = "air";
       s.vert = false;
       s.vertLock = null;

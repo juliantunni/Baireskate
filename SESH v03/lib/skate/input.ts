@@ -99,6 +99,8 @@ class Controls {
   private rightToken: Token | null = null;
   private rightTokenSince = 0;
   private manualZoneSince: number | null = null;
+  /** This right-stick press is holding a manual: letting go ends it, it isn't a flick. */
+  private manualThisPress = false;
   private trickQueue: TrickId[] = [];
   private flick = new FlickRecognizer();
 
@@ -235,6 +237,38 @@ class Controls {
     return { nose: MANUAL_ON_DOWN ? !down : down, lean };
   }
 
+  /**
+   * Holding a manual started on landing: still held (right stick down, or the
+   * manual keys), and how you're leaning (-1 tail .. 1 nose side): the stick's
+   * up/down, or the up/down keys.
+   */
+  manualHold(): { held: boolean; lean: number; nose: boolean } {
+    const key = this.keyManual();
+    if (key) {
+      let lean = 0;
+      if ([...UP_KEYS].some((k) => this.keys.has(k))) lean += 1;
+      if ([...DOWN_KEYS].some((k) => this.keys.has(k))) lean -= 1;
+      return { held: true, lean, nose: key === "nose" };
+    }
+    const held = this.grindHeld();
+    if (held && this.rightDown) this.manualThisPress = true;
+    const lean = held ? clamp(-this.rightPos.y * 1.6, -1, 1) : 0;
+    return { held, lean, nose: this.boardEnd() === "nose" };
+  }
+
+  /** A manual just started: the flick gesture starts over from here (so a flip out of it reads cleanly). */
+  manualStarted(): void {
+    if (this.rightDown) {
+      this.flick.begin();
+      this.manualThisPress = true;
+    }
+  }
+
+  /** The manual button (right stick, or a manual key) was pressed just now: catching a landing. */
+  manualPressedWithin(window: number): boolean {
+    return this.keyManual() !== null || this.grindPressedWithin(window);
+  }
+
   private keyManual(): "tail" | "nose" | null {
     if (this.keys.has(MANUAL_KEY)) return "tail";
     if (this.keys.has(NOSE_MANUAL_KEY)) return "nose";
@@ -245,7 +279,7 @@ class Controls {
   stallName(): string {
     const token = this.rightDown ? this.rightToken : null;
     if (token === "L" || token === "UL" || token === "DL") return "Invert";
-    if (token === "R" || token === "UR" || token === "DR") return "Rock to Fakie";
+    if (token === "R" || token === "UR" || token === "DR") return "Rock and Roll";
     const end = this.boardEnd();
     return end === "tail" ? "Tail Stall" : end === "nose" ? "Nose Stall" : "Axle Stall";
   }
@@ -262,6 +296,7 @@ class Controls {
 
   flickBegin(): void {
     this.flick.begin();
+    this.manualThisPress = false;
     this.rightDown = true;
     this.rightPressAt = this.clock;
     this.rightPos = { x: 0, y: 0 };
@@ -282,13 +317,20 @@ class Controls {
 
   flickEnd(): void {
     const heldGrab = this.rightToken !== null && this.clock - this.rightTokenSince >= GRAB_HOLD_S;
-    const wasManual = this.manualZoneSince !== null && this.clock - this.manualZoneSince >= MANUAL_DELAY_S;
+    const releasedToken = this.rightToken;
+    const wasManual = this.manualThisPress || (this.manualZoneSince !== null && this.clock - this.manualZoneSince >= MANUAL_DELAY_S);
+    this.manualThisPress = false;
     this.rightDown = false;
     this.rightToken = null;
     this.rightPos = { x: 0, y: 0 };
     this.manualZoneSince = null;
     const trick = this.flick.end();
-    if (wasManual) return;
+    // Out of a manual: letting go with the stick centred (or just pulled back) only ends it;
+    // flicking it somewhere as you let go (up-left, say) pops a flip out of it.
+    if (wasManual) {
+      if (trick && releasedToken !== null && releasedToken !== "D") this.trickQueue.push(trick);
+      return;
+    }
     // Letting go of a held direction (a grab, or holding a grind) is not a flick.
     if (trick && !heldGrab) this.trickQueue.push(trick);
   }

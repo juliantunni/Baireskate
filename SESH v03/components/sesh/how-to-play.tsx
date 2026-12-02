@@ -93,13 +93,13 @@ const SLIDES: readonly Slide[] = [
     title: "Manuals",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Stick der. un poco abajo" keys="Z">
-          Manual.
+        <Row input="Stick der. un poco abajo o arriba" keys="Z">
+          Manual, rodando.
         </Row>
-        <Row input="Stick der. un poco arriba" keys="X">
-          Nose manual.
-        </Row>
-        <Row input="Equilibrio">Dosificá cuánto lo inclinás para no caerte.</Row>
+        <Row input="Stick der. apretado al caer">Manual justo al tocar el piso, para seguir el combo.</Row>
+        <Row input="Posición nollie">El manual sale nose manual.</Row>
+        <Row input="Soltar flickeando">Salís del manual con un flip.</Row>
+        <Row input="Equilibrio">Inclinalo arriba o abajo para no caerte. Soltalo para terminar.</Row>
       </ul>
     ),
   },
@@ -126,6 +126,7 @@ const SLIDES: readonly Slide[] = [
           Salís por encima.
         </Row>
         <Row input="Stick der. en el borde">En ángulo grindeás el coping. Derecho, stall.</Row>
+        <Row input="Stalls">Stick abajo: tail stall. Arriba: nose stall. Izquierda: invert (solo en copings). Derecha: rock and roll. Centro: axle stall.</Row>
       </ul>
     ),
   },

@@ -113,9 +113,37 @@ export interface Lobe {
    * and for raised lobes (negative depth): how they rise from their edge,
    *   bank (eased straight bank), dome (a bump), quarter (a transition up into a column), arch (a rounded ridge).
    */
-  shape?: "circle" | "sphere" | "bank" | "dome" | "quarter" | "arch" | "lip";
+  shape?: "circle" | "sphere" | "bank" | "dome" | "quarter" | "arch" | "lip" | "plateau";
   /** Runs under the deck (a tunnel through a spine): the other lobes' coping carries on over it, and it has none of its own. */
   tunnel?: boolean;
+  /**
+   * A cradle's ball (shape "sphere"): radius R, centre cz above the deck, its
+   * wall replacing the pool's within `spread` of facing (dx, dy). The lobe's
+   * own r is where the ball meets the deck.
+   */
+  sphere?: {
+    cz: number;
+    R: number;
+    dx: number;
+    dy: number;
+    spread: number;
+    /** Opening tilted back by this (radians): the hood is the ball behind a plane leaning that far from vertical. */
+    tilt?: number;
+    /** Concrete filled in behind it: the outside of the ball down to the deck, through a concave transition meeting it at this distance from its centre. */
+    mound?: { outer: number; at: number };
+  };
+  /** Cut off past a line: nothing of it where nx * x + ny * y > c (a volcano's open side, flush with its column). */
+  cut?: { nx: number; ny: number; c: number };
+  /** The bowl's rim round it is pool coping (concrete blocks), like a swimming pool's. */
+  poolRim?: boolean;
+  /** Vert wall: a circular transition that goes (almost) straight up at the rim, so the edge is sharp. */
+  vert?: boolean;
+  /** Its painted line is a wide band (a roll-in's edge), drawn even close to other lobes. */
+  paintWide?: boolean;
+  /** No coping along its rim (a roll-in: the deck just bends down into the bowl). */
+  noCoping?: boolean;
+  /** A narrow slot cut into the deck (a euro gap): drawn with sharp edges. */
+  slot?: boolean;
   /** A raised lobe's top edge carries a coping (a volcano's rim). */
   coping?: boolean;
 }
@@ -219,7 +247,7 @@ export interface Rail {
  */
 export type Shell =
   | { kind: "pipe"; ax: number; ay: number; bx: number; by: number; cz: number; r: number; bridge?: { lip: number; reach: number } }
-  | { kind: "sphere"; cx: number; cy: number; cz: number; r: number; dx: number; dy: number; spread: number; top: number };
+  | { kind: "sphere"; cx: number; cy: number; cz: number; r: number; dx: number; dy: number; spread: number; top: number; tilt?: number };
 
 /** A short full pipe over a channel, its axis from (ax, ay) to (bx, by), centre height cz. Drawn only (the channel below is what you ride). */
 export interface Tube {
@@ -323,7 +351,8 @@ export function lobe(ax: number, ay: number, bx: number, by: number, r: number, 
 
 export function pool(id: string, profile: PoolObstacle["profile"], lobes: readonly Lobe[], coping: boolean, material: Material = "concrete"): PoolObstacle {
   // Polygon lobes keep their bounding box in (ax, ay)-(bx, by).
-  const pad = (l: Lobe) => (l.poly ? 0 : l.r);
+  // A cradle's fill reaches well past its rim (its transition runs out onto the deck).
+  const pad = (l: Lobe) => (l.poly ? 0 : l.sphere?.mound ? l.sphere.mound.outer * 2.2 : l.r);
   const x0 = Math.min(...lobes.map((l) => Math.min(l.ax, l.bx) - pad(l))) - 2;
   const y0 = Math.min(...lobes.map((l) => Math.min(l.ay, l.by) - pad(l))) - 2;
   const x1 = Math.max(...lobes.map((l) => Math.max(l.ax, l.bx) + pad(l))) + 2;

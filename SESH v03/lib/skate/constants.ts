@@ -20,36 +20,36 @@ export const PHYS = {
    * Pulls you along slopes and transitions: kept strong so riding down a
    * bowl wall or a bank feels heavy and pumps speed, like Skate 3.
    */
-  gravity: 470,
+  gravity: 630,
   /**
    * In the air gravity is lighter: airs float longer (more time for tricks
    * and a feeling of control) while launches are scaled down to keep the
    * heights in check.
    */
-  airGravity: 170,
-  /** Riding a full pipe or cradle: low enough that a fast line goes all the way round. */
-  shellGravity: 160,
+  airGravity: 165,
+  /** Riding a full pipe or cradle: the most it can be and still let a fast line (about top speed) loop the tube. */
+  shellGravity: 155,
   /** Share of a ramp, lip or transition's throw that becomes vertical speed (ramp airs lower, much longer). */
-  launchScale: 0.55,
+  launchScale: 0.45,
   /** Speed kept when landing flat; landing on a down-slope also turns part of the fall into speed. */
   landKeep: 0.96,
   /** Up a wall ride the climb tops out here (before the wall takes its share). */
   wallRideMaxClimb: 170,
   /** One kick (button above the left stick): a single tap rolls you off slowly... */
-  kickGain: 36,
+  kickGain: 29,
   /** ...and kicks in quick succession (within kickCadence) build speed fast. */
   kickGainFast: 45,
   kickCadence: 0.55,
   /** Each kick's speed is added over this long (also the kick animation). */
   kickSeconds: 0.28,
   /** Kicking can't take you past this; ramps and transitions can. */
-  pushTopSpeed: 125,
+  pushTopSpeed: 140,
   /** Absolute speed cap, so the mouse stays controllable. */
-  maxSpeed: 205,
+  maxSpeed: 160,
   /** Smooth floor tiles: speed holds a good while and bleeds off gently. */
   rollFriction: 10,
   /** Riding down a quarter pipe or bowl wall pulls harder than a flat ramp (pumping). */
-  transitionPump: 1.9,
+  transitionPump: 1.4,
   /** Most vertical speed a lip can throw you up with. */
   maxLaunch: 120,
   grassFriction: 210,
@@ -68,10 +68,10 @@ export const PHYS = {
   /** How fast the wheels kill sideways sliding. */
   grip: 11,
   /** In-air spin rate when steering: a 540 fits in a good quarter-pipe air. */
-  spinRate: 12,
+  spinRate: 8,
   /** Ollie a bit lower than before (1.4 m) but hanging about a second. */
-  ollieSpeed: 85,
-  nollieSpeed: 80,
+  ollieSpeed: 78,
+  nollieSpeed: 70,
   /** Height you can roll up without popping (bricks, low curbs). */
   step: 3,
   /** Impact speed into a wall that knocks you off the board. */

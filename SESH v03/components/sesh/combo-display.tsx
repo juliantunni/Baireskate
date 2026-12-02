@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useGyro, formatPoints, useHud } from "./use-hud";
+import { formatPoints, useHud } from "./use-hud";
 
 const FLASH_MS = 1400;
 
@@ -22,8 +22,7 @@ function useFlash<T extends { id: number }>(value: T | null): T | null {
  * points and the multiplier; then the banked total, or the bail that lost it.
  */
 export function ComboDisplay() {
-  const { combo, banked, bail, grinding, manualing, phase } = useHud();
-  const gyro = useGyro();
+  const { combo, banked, bail, phase } = useHud();
   const bankedFlash = useFlash(banked);
   const bailFlash = useFlash(bail);
   if (phase !== "playing") return null;
@@ -50,15 +49,6 @@ export function ComboDisplay() {
         </p>
       ) : null}
 
-      {grinding ? (
-        <p className="rounded-sm border-2 border-ink bg-card px-2 py-1 font-display text-[8px] uppercase leading-relaxed text-card-foreground">
-          {gyro === "on" ? "Inclina el teléfono para equilibrar · soltá el stick der. para bajarte" : "Equilibrá con el stick izq. o A / D · soltá el stick der. para bajarte"}
-        </p>
-      ) : manualing ? (
-        <p className="rounded-sm border-2 border-ink bg-card px-2 py-1 font-display text-[8px] uppercase leading-relaxed text-card-foreground">
-          Manual: dosificá cuánto inclinás el stick der. (o W / S)
-        </p>
-      ) : null}
     </div>
   );
 }

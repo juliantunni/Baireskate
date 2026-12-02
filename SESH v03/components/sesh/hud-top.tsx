@@ -1,7 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { Menu, SlidersHorizontal, SwitchCamera, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Maximize, Menu, Minimize, SlidersHorizontal, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { cameraMode } from "@/lib/skate/camera-mode";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { session } from "@/lib/skate/session";
@@ -31,11 +31,37 @@ export function HudClock() {
   );
 }
 
-/** Top right: menu, sound, camera and the physics test sliders. */
+/** Full screen on or off (mobile browsers hide their bars; iPhone Safari doesn't allow it for pages). */
+function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void } {
+  const [supported, setSupported] = useState(false);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    setSupported(typeof document !== "undefined" && document.fullscreenEnabled === true);
+    const sync = () => setOn(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  const toggle = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else
+      void document.documentElement
+        .requestFullscreen({ navigationUI: "hide" })
+        .then(() => {
+          // Landscape when the device lets a page lock it (Android).
+          const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+          return orientation.lock?.("landscape").catch(() => undefined);
+        })
+        .catch(() => undefined);
+  };
+  return { supported, on, toggle };
+}
+
+/** Top right: menu, sound, camera, full screen and the physics test sliders. */
 export function HudButtons({ onPhysics, physicsOpen }: { onPhysics: () => void; physicsOpen: boolean }) {
   const { phase } = useHud();
   const muted = useMuted();
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
+  const fullscreen = useFullscreen();
   return (
     <div className="flex flex-col items-end gap-2">
       <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" disabled={phase !== "playing"}>
@@ -62,6 +88,17 @@ export function HudButtons({ onPhysics, physicsOpen }: { onPhysics: () => void; 
       >
         <SwitchCamera className="size-5" aria-hidden="true" />
       </button>
+      {fullscreen.supported ? (
+        <button
+          type="button"
+          className={SQUARE_BUTTON}
+          onClick={fullscreen.toggle}
+          aria-label={fullscreen.on ? "Salir de pantalla completa" : "Pantalla completa"}
+          aria-pressed={fullscreen.on}
+        >
+          {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
+        </button>
+      ) : null}
       <button type="button" className={SQUARE_BUTTON} onClick={onPhysics} aria-label="Ajustes de física (prueba)" aria-pressed={physicsOpen} title="Física">
         <SlidersHorizontal className="size-5" aria-hidden="true" />
       </button>

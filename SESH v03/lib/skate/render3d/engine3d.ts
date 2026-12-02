@@ -3,18 +3,19 @@ import { attachPlayfieldInput } from "../playfield-input";
 import { sfx } from "../audio/sfx";
 import { SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
+import { prefs, type TimeOfDay } from "../prefs";
 // Saved physics test values (the sliders) apply from the start.
 import "../tuning";
 import { hud } from "../hud-store";
 import { controls } from "../input";
 import { clamp } from "../math";
-import { SkaterSim, boardPose, horizontalSpeed, type SkateEvent } from "../physics";
+import { SkaterSim, boardPose, horizontalSpeed, stallKind, type SkateEvent } from "../physics";
 import { ComboTracker } from "../score";
 import { session } from "../session";
 import { heightAt, isSlow } from "../world";
 import { Camera } from "../render/camera";
 import { Overlay2D, WARN, type Projector } from "./overlay";
-import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildScenery, setCeilingVisible, setShellsSeeThrough } from "./scenery";
+import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, setShellsSeeThrough } from "./scenery";
 import { buildSkater, poseSkater } from "./skater3d";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 
@@ -131,7 +132,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const canvas = renderer.domElement;
   Object.assign(canvas.style, { display: "block", width: "100%", height: "100%", touchAction: "none" });
   canvas.setAttribute("role", "img");
@@ -149,9 +150,64 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   scene.add(buildBars());
   scene.add(buildScenery());
   const lights = addToonLights(scene);
+  const lamps = buildParkLamps();
+  scene.add(lamps);
+  const fog = scene.fog as THREE.Fog;
+  const background = scene.background as THREE.Color;
 
-  const rig = buildSkater();
+  /** Morning (the default light), sunset (low warm sun) or night (dim moonlight, the park's lamps on). */
+  const applyTime = (time: TimeOfDay) => {
+    if (time === "atardecer") {
+      background.setHex(0xf2a77a);
+      fog.color.setHex(0xe9b08e);
+      lights.ambient.color.setHex(0xb79ec8);
+      lights.ambient.intensity = Math.PI * 0.5;
+      lights.fill.color.setHex(0x8f8ce0);
+      lights.fill.intensity = Math.PI * 0.2;
+      lights.sun.color.setHex(0xffa25a);
+      lights.sun.intensity = Math.PI * 0.66;
+      lights.sunDir.set(-0.92, 0.6, 0.3).normalize();
+      lamps.visible = false;
+    } else if (time === "noche") {
+      background.setHex(0x121830);
+      fog.color.setHex(0x161c34);
+      lights.ambient.color.setHex(0x55608c);
+      lights.ambient.intensity = Math.PI * 0.32;
+      lights.fill.color.setHex(0x3c58a0);
+      lights.fill.intensity = Math.PI * 0.1;
+      lights.sun.color.setHex(0xa8b8ff);
+      lights.sun.intensity = Math.PI * 0.12;
+      lights.sunDir.set(0.4, 0.9, -0.3).normalize();
+      lamps.visible = true;
+    } else {
+      background.setHex(ATMOSPHERE.background);
+      fog.color.setHex(ATMOSPHERE.fog);
+      lights.ambient.color.setHex(0xcfd0da);
+      lights.ambient.intensity = Math.PI * 0.56;
+      lights.fill.color.setHex(0xc4d2ff);
+      lights.fill.intensity = Math.PI * 0.2;
+      lights.sun.color.setHex(0xfff4e6);
+      lights.sun.intensity = Math.PI * 0.5;
+      lights.sunDir.set(-0.62, 1.15, 0.45).normalize();
+      lamps.visible = false;
+    }
+  };
+
+  let rig = buildSkater(prefs.get().character);
   scene.add(rig.root);
+  let riderKind = prefs.get().character;
+  applyTime(prefs.get().time);
+  // Picks on the start screen: a new rider, a new light.
+  const unsubscribePrefs = prefs.subscribe(() => {
+    const p = prefs.get();
+    if (p.character !== riderKind) {
+      scene.remove(rig.root);
+      rig = buildSkater(p.character);
+      riderKind = p.character;
+      scene.add(rig.root);
+    }
+    applyTime(p.time);
+  });
   const board = buildBoard();
   board.rotation.order = "YXZ";
   scene.add(board);
@@ -192,6 +248,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
   };
   if (process.env.NODE_ENV !== "production") window.addEventListener("sesh:teleport", onTeleport);
+  // Dev-only: the last few seconds of physics, one line per step; fire "sesh:dump" to copy it into <body data-sesh-trace>.
+  const debugTrace: string[] | null = process.env.NODE_ENV !== "production" ? [] : null;
+  const onDump = () => {
+    if (debugTrace) document.body.dataset.seshTrace = debugTrace.join("\n");
+  };
+  if (debugTrace) window.addEventListener("sesh:dump", onDump);
   let timeLeft = SESSION_SECONDS;
   let accumulator = 0;
   let elapsed = 0;
@@ -320,6 +382,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const updateSkater = () => {
     const s = sim.s;
     const pose = boardPose(s);
+    const stall = stallKind(s);
     const bailing = s.mode === "bail";
     if (bailing && !wasBailing) bailStarted = elapsed;
     wasBailing = bailing;
@@ -327,11 +390,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     poseSkater(
       rig,
       {
-        x: s.x,
-        y: s.y,
+        x: s.x + Math.cos(s.heading) * pose.along,
+        y: s.y + Math.sin(s.heading) * pose.along,
         z: s.z,
         heading: s.heading,
-        switchStance: s.switchStance,
+        // Goofy riders stand the other way round (mirrored), like riding switch for a regular.
+        switchStance: s.switchStance !== prefs.goofy(),
         crouch: s.crouch,
         pushing: s.mode === "ride" && s.pushing && !s.manual,
         pushClock: s.pushClock,
@@ -339,19 +403,24 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         grabbing: s.grab !== null,
         airborne: s.mode === "air",
         bail: bailing ? elapsed - bailStarted : null,
-        lift: pose.lift * 0.4,
+        lift: stall === "invert" ? 0 : stall === "tail" ? pose.lift : pose.lift * 0.4,
+        stall,
+        speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
+        ticTac: s.mode === "ride" && s.ticTacNose,
         time: elapsed,
       },
       (BOARD_STANDOFF - 1.2) * BOARD_SCALE,
       SKATER_SCALE,
     );
 
-    board.position.set(s.x, s.z + 1.3 * BOARD_SCALE + pose.lift, s.y);
+    const ax = Math.cos(s.heading) * pose.along;
+    const ay = Math.sin(s.heading) * pose.along;
+    board.position.set(s.x + ax, s.z + 1.3 * BOARD_SCALE + pose.lift, s.y + ay);
     board.rotation.set(0, -pose.yaw, 0);
     // Roll around the board's long axis (kickflips): the deck's length runs along local x.
     board.rotateX(pose.roll);
     // Manuals: nose (local +x) up, or tail up for a nose manual.
-    if (pose.pitch !== 0) board.rotateZ(pose.pitch > 0 ? 0.32 : -0.32);
+    if (pose.pitch !== 0) board.rotateZ(pose.pitch * 0.32);
     if (bailing) {
       board.rotation.set(Math.PI, -s.heading, 0);
       board.position.y = s.z + 1;
@@ -401,6 +470,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
         sim.step(STEP, playing);
+        if (debugTrace) {
+          const t = sim.s;
+          debugTrace.push(`${(now / 1000).toFixed(2)} ${t.mode} ${t.x.toFixed(1)},${t.y.toFixed(1)},${t.z.toFixed(1)} v${t.vx.toFixed(0)},${t.vy.toFixed(0)},${(t.vz ?? 0).toFixed(0)} g${heightAt(t.x, t.y).toFixed(1)}`);
+          if (debugTrace.length > 1200) debugTrace.splice(0, 200);
+        }
         for (const event of sim.drain()) handle(event);
         combo.tick(STEP, sim.s.mode);
         accumulator -= STEP;
@@ -473,7 +547,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     destroy() {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      unsubscribePrefs();
       window.removeEventListener("sesh:teleport", onTeleport);
+      window.removeEventListener("sesh:dump", onDump);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);

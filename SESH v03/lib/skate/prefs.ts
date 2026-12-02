@@ -1,0 +1,73 @@
+/**
+ * The player's choices on the start screen: who rides (squirrel, rat, cat or
+ * cockroach), their natural stance (regular or goofy) and the time of day
+ * (morning, sunset or night under the park's lights). Kept on the device.
+ */
+export type CharacterId = "ardilla" | "rata" | "gato" | "cucaracha";
+export type NaturalStance = "regular" | "goofy";
+export type TimeOfDay = "manana" | "atardecer" | "noche";
+
+export interface Prefs {
+  character: CharacterId;
+  stance: NaturalStance;
+  time: TimeOfDay;
+}
+
+export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
+  { id: "ardilla", name: "Ardilla" },
+  { id: "rata", name: "Rata" },
+  { id: "gato", name: "Gato" },
+  { id: "cucaracha", name: "Cucaracha" },
+];
+export const STANCES: readonly { id: NaturalStance; name: string }[] = [
+  { id: "regular", name: "Regular" },
+  { id: "goofy", name: "Goofy" },
+];
+export const TIMES: readonly { id: TimeOfDay; name: string }[] = [
+  { id: "manana", name: "Mañana" },
+  { id: "atardecer", name: "Atardecer" },
+  { id: "noche", name: "Noche" },
+];
+
+const KEY = "sesh-prefs";
+const DEFAULTS: Prefs = { character: "ardilla", stance: "regular", time: "manana" };
+let current: Prefs = DEFAULTS;
+const listeners = new Set<() => void>();
+
+if (typeof window !== "undefined") {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>;
+    current = {
+      character: CHARACTERS.some((c) => c.id === saved.character) ? saved.character! : DEFAULTS.character,
+      stance: STANCES.some((c) => c.id === saved.stance) ? saved.stance! : DEFAULTS.stance,
+      time: TIMES.some((c) => c.id === saved.time) ? saved.time! : DEFAULTS.time,
+    };
+  } catch {
+    // Nothing saved: defaults.
+  }
+}
+
+export const prefs = {
+  get(): Prefs {
+    return current;
+  },
+  set(patch: Partial<Prefs>): void {
+    current = { ...current, ...patch };
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify(current));
+    } catch {
+      // Not saved; still applies now.
+    }
+    for (const l of listeners) l();
+  },
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  /** Goofy: right foot forward, so the figure is mirrored and frontside / backside swap. */
+  goofy(): boolean {
+    return current.stance === "goofy";
+  },
+};
+
+export const DEFAULT_PREFS = DEFAULTS;

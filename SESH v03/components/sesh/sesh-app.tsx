@@ -45,7 +45,7 @@ export function SeshApp() {
         <div className="absolute inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] flex items-end justify-between px-[max(1rem,7vw)]">
           <MoveStick active={playing} />
           <div className="relative">
-            <div className="absolute bottom-full right-full mb-1 mr-[-1.5rem] flex items-end gap-3">
+            <div className="absolute bottom-full right-[4.25rem] mb-3 flex items-end gap-3">
               <KickButton active={playing} />
               <StanceButton active={playing} />
             </div>

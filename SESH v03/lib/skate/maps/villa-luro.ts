@@ -9,16 +9,16 @@ import { ALTO_TRANSICION, INTERMEDIO_A, INTERMEDIO_B, PARK, PILETON_ALTO, PILETO
  * (Luro-OK.jpg): every outline in villa-luro-shapes.ts is one of the plan's
  * own paths; everything else is placed here in plan units (the SVG's).
  *
- *   Bowl pro (red): 3 m at the far side, the deep end (4.5 m) by the
- *     beginner bowl; a bump in the middle; vert with an extension on its
- *     left wall; the cradle (half a ball, riding over the top) in its far
- *     corner; the tube out of its other corner.
- *   Tubo (violet): a full pipe into the intermediate bowl, loopable, level
- *     (its floor at the pro bowl's depth there).
- *   Bowl intermedio (orange, as deep as the tube's floor): two bowls joined by the crail, an arch
+ *   Bowl pro (red): a level floor at 1.5 m (with the tube and the
+ *     intermediate bowl), the deep end (4 m) in its round lobe by the beginner
+ *     bowl; a bump in the middle; vert with an extension on its
+ *     left wall; the cradle (a ball you ride up and over your head) in its
+ *     biggest curve, on the far side; the tube out of its other corner.
+ *   Tubo (violet): a full pipe into the intermediate bowl, loopable, level.
+ *   Bowl intermedio (orange, 1.5 m): two bowls joined by the crail, an arch
  *     through the spine between them with the coping running over it.
  *   Bowl principiante (green, 70 cm), with a wall ride into a column.
- *   Piletón alto (teal): inclined floor, 1 m to 2 m by the stairs; the
+ *   Piletón alto (teal): level floor, 1.5 m; the
  *     pyramid ("San Francisco") with two hubbas and a round bar over it; a
  *     hubba down its bank; a half volcano round the column in it; its right
  *     wall a curved transition; the euro gap at its corner.
@@ -44,8 +44,9 @@ const HEIGHT = 560;
 /** Highway deck height (the columns reach it). */
 const CEILING = 115;
 
-/** The red line painted on the deck round the pro bowl. */
-const RED_LINE = 0xc0262e;
+/** The level colours painted on the deck round each bowl and piletón. */
+const LEVEL = { principiante: 0x3bb1f1, amateur: 0x4da673, intermedio: 0xfad36b, profesional: 0xe83c3c } as const;
+const RED_LINE = LEVEL.profesional;
 
 /** Game rectangle from a plan rectangle (either corner order). */
 function rect(px0: number, py0: number, px1: number, py1: number): [number, number, number, number] {
@@ -143,25 +144,68 @@ function gradas(id: string, a: readonly [number, number], b: readonly [number, n
 }
 
 // --- Bowl pro, the tube, the intermediate bowls ------------------------------------
-/** 3 m on the far side, down to the deep end (4.5 m) by the beginner bowl. */
-const PRO_LOBE = { ...incline(polyLobe(PRO, m(3), 56), [1010, 320], m(3), [720, 630], m(4.5)), paint: RED_LINE };
+/**
+ * Its floor is a tilted plane: level with the tube and the intermediate bowl
+ * (1.5 m) where the tube leaves it, 3 m on the far side, down to the deep end
+ * (4.5 m) by the beginner bowl.
+ */
+const PRO_LOBE = { ...polyLobe(PRO, m(1.5), 56), paint: RED_LINE };
+/**
+ * The roll-in on the bowl's lower rim (toward the beginner bowl): along most
+ * of that straight rim, the deck bends down into the bowl in one long, even
+ * transition (2.6 m) instead of a coping, starting just past the rim. A
+ * capsule: its cross-section is the same all along (no dip to pump in), its
+ * rounded ends blend into the bowl's wall. The red line runs along its edge.
+ */
+const ROLL_IN_EDGE = 652;
+const ROLL_IN_REACH = 60;
+const rollIn = (): Lobe => {
+  const y = ROLL_IN_EDGE - ROLL_IN_REACH / S;
+  const a = P(830, y);
+  const b = P(985, y);
+  return { ...lobe(a.x, a.y, b.x, b.y, ROLL_IN_REACH, m(1.5), ROLL_IN_REACH), noCoping: true, paint: RED_LINE, paintWide: true };
+};
 
-/** The cradle: half a ball in the bowl's far corner, its wall going vertical at the rim and on over your head. */
-const CRADLE_C = P(1067.9, 379.9);
-const CRADLE_R = 42.4 * S;
-/** Facing out of the bowl (plan -35.6 degrees), its hood spreading 70 degrees each way. */
-const CRADLE_DIR = { x: -0.582, y: -0.813 };
-const CRADLE: Shell = { kind: "sphere", cx: CRADLE_C.x, cy: CRADLE_C.y, cz: 0, r: CRADLE_R, dx: CRADLE_DIR.x, dy: CRADLE_DIR.y, spread: (70 * Math.PI) / 180, top: (72 * Math.PI) / 180 };
-const cradleLobe = (): Lobe => ({ ...lobe(CRADLE_C.x, CRADLE_C.y, CRADLE_C.x, CRADLE_C.y, CRADLE_R, m(3), CRADLE_R), shape: "sphere" });
+/** The deep end: the round lobe by the beginner bowl, sunk to 4 m (a hip down from the level floor), its rim pool coping. */
+const DEEP_C = P(698.9, 635);
+const deepEnd = (): Lobe => ({ ...lobe(DEEP_C.x, DEEP_C.y, DEEP_C.x, DEEP_C.y, 60, m(4), 49.2), poolRim: true, vert: true });
+
+/**
+ * The cradle: a ball 3 m in radius whose bottom is the bowl's floor, set in
+ * the pro bowl's biggest curve (its far side, plan centre 946, 347). Its wall
+ * takes over the bowl's there, goes vertical a metre and a half above the deck
+ * and carries on over your head up to 3 m, facing out of the bowl (plan up).
+ */
+const CRADLE_R = m(3);
+const CRADLE_CZ = CRADLE_R - m(1.5);
+/** Its rim on the deck sits on the curve's rim: the curve is 52 across, the rim circle 39, so the centre moves 13 out. */
+const CRADLE_RIM = Math.sqrt(CRADLE_R ** 2 - CRADLE_CZ ** 2);
+const CRADLE_DIR = { x: -1, y: 0 };
+const CRADLE_C = (() => {
+  const c = P(946.1, 346.6);
+  const out = 78.9 * S - CRADLE_RIM;
+  return { x: c.x + CRADLE_DIR.x * out, y: c.y + CRADLE_DIR.y * out };
+})();
+/** A half ball: its hood reaches the deck 90 degrees either side of facing, its round mouth leaning back. */
+const CRADLE_SPREAD = Math.PI / 2;
+const CRADLE_TILT = (35 * Math.PI) / 180;
+/** Its shell's outside (3 thick), and where the concrete filled in behind it meets it (the fill's concave transition ends there). */
+const CRADLE_MOUND = { outer: CRADLE_R + 3, at: CRADLE_R - 1 };
+const CRADLE: Shell = { kind: "sphere", cx: CRADLE_C.x, cy: CRADLE_C.y, cz: CRADLE_CZ, r: CRADLE_R, dx: CRADLE_DIR.x, dy: CRADLE_DIR.y, spread: CRADLE_SPREAD, top: (40 * Math.PI) / 180, tilt: CRADLE_TILT };
+const cradleLobe = (): Lobe => ({
+  ...lobe(CRADLE_C.x, CRADLE_C.y, CRADLE_C.x, CRADLE_C.y, CRADLE_RIM, m(1.5), CRADLE_RIM),
+  shape: "sphere",
+  sphere: { cz: CRADLE_CZ, R: CRADLE_R, dx: CRADLE_DIR.x, dy: CRADLE_DIR.y, spread: CRADLE_SPREAD, tilt: CRADLE_TILT, mound: CRADLE_MOUND },
+});
 
 /** The tube: a full pipe from the pro bowl's rim to the intermediate bowl's, its floor level with the intermediate bowl's. */
 const TUBE_RIM_A = [1035.2, 676.0] as const;
 const TUBE_RIM_B = [1080.8, 767.8] as const;
 const TUBE_R = 45 * S;
-/** Level all the way: its floor is the pro bowl's where it starts, and the intermediate bowl is sunk to the same depth. */
-const TUBE_FLOOR = Math.round(depthAt(PRO_LOBE, 1035.2 - 0.445 * 45, 676 - 0.896 * 45));
-/** The intermediate bowls: as deep as the tube's floor, so it runs level from bowl to bowl. */
-const INTERMEDIO_DEPTH = TUBE_FLOOR;
+/** Level all the way, at the intermediate bowl's depth (the pro bowl's floor rises to meet it there). */
+const TUBE_FLOOR = m(1.5);
+/** The intermediate bowls (1.5 m): the tube runs level into them. */
+const INTERMEDIO_DEPTH = m(1.5);
 const TUBE_DIR = (() => {
   const dx = TUBE_RIM_B[0] - TUBE_RIM_A[0];
   const dy = TUBE_RIM_B[1] - TUBE_RIM_A[1];
@@ -210,10 +254,8 @@ function crailHump(): Lobe {
 const CRAIL: Shell = { kind: "pipe", ax: gx(986), ay: gy(CRAIL_X), bx: gx(1014), by: gy(CRAIL_X), cz: -CRAIL_FLOOR + CRAIL_R, r: CRAIL_R, bridge: { lip: CRAIL_LIP, reach: CRAIL_REACH } };
 
 // --- Piletón alto ----------------------------------------------------------------
-const ALTO_TOP: readonly [number, number] = [900, 1130];
-const ALTO_LOW: readonly [number, number] = [900, 1540];
-/** Inclined: 1 m deep at its top end, 2 m down by the stairs. */
-const ALTO = incline(polyLobe(PILETON_ALTO, m(1), 40), ALTO_TOP, m(1), ALTO_LOW, m(2));
+/** Level, 1.5 m deep. */
+const ALTO = polyLobe(PILETON_ALTO, m(1.5), 40);
 const altoFloor = (px: number, py: number) => -depthAt(ALTO, px, py);
 /** The pyramid on its floor (San Francisco): 80 cm, banks all round, flat top. */
 const PYRAMID_H = m(0.8);
@@ -222,7 +264,7 @@ const PYRAMID_BANK = 22;
 const STAIR_FLOOR = depthAt(ALTO, 1128, 1466);
 /** The four steps' plan corners, from the deck down. */
 const STAIRS: readonly (readonly (readonly [number, number])[])[] = [
-  [[1103.5, 1519.3], [1156.7, 1512.8], [1159.5, 1540], [1106.3, 1546.5]],
+  [[1103.5, 1519.3], [1156.7, 1512.8], [1160.5, 1548], [1107.3, 1554.5]],
   [[1101.6, 1503.9], [1154.9, 1497.4], [1156.7, 1512.8], [1103.5, 1519.3]],
   [[1099.7, 1488.6], [1153.0, 1482.1], [1154.9, 1497.4], [1101.6, 1503.9]],
   [[1097.9, 1473.3], [1151.1, 1466.8], [1153.0, 1482.1], [1099.8, 1488.6]],
@@ -273,6 +315,30 @@ function entrepisoPosts(): BoxObstacle[] {
   return out;
 }
 
+/**
+ * The euro gap: a narrow slot, about 1.8 m long, 60 cm wide and 45 cm deep, cut
+ * into the deck a little back from the piletón alto's rim at its corner (the
+ * plan's red mark, along the rim).
+ */
+function euroGap(): Lobe {
+  // A capsule (exact edges; the ground mesh adds grid lines along them so the slot reads as a sharp, inverted step).
+  const c = P(1143, 1146);
+  return { ...lobe(c.x, c.y - 9, c.x, c.y + 9, 4.5, m(0.45), 0.25), slot: true };
+}
+
+/**
+ * The volcano by the left wall: a quarter pipe rising toward the column on its
+ * three open sides (the plan's U), with coping and a little deck round the
+ * column at the top. The side facing the barandas and the fence has none: it
+ * stops flush with the column. Its outline runs on past that side and is cut
+ * off there, so no quarter rises from it.
+ */
+function volcano(): Lobe {
+  const openSide = gy(535.3);
+  const outline = VOLCAN_COLUMNA.map((p) => (p.y > openSide - 0.5 ? { x: p.x, y: openSide + 20 } : p));
+  return { ...polyLobe(outline, -m(0.9), 12), shape: "quarter", coping: true, cut: { nx: 0, ny: 1, c: openSide } };
+}
+
 /** A bump: a smooth mound 60 cm high (plan circle centre and radius). */
 const bump = (px: number, py: number, r: number): Lobe => {
   const c = P(px, py);
@@ -291,17 +357,16 @@ const obstacles: readonly Obstacle[] = [
   pool(
     "bowls",
     "curve",
-    [PRO_LOBE, cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, INTERMEDIO_DEPTH, 32), polyLobe(INTERMEDIO_B, INTERMEDIO_DEPTH, 32), crailChannel(), crailHump(), bump(918.5, 466.2, 56.4)],
+    [PRO_LOBE, deepEnd(), rollIn(), cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, INTERMEDIO_DEPTH, 34, LEVEL.intermedio), polyLobe(INTERMEDIO_B, INTERMEDIO_DEPTH, 32, LEVEL.intermedio), crailChannel(), crailHump(), bump(918.5, 466.2, 56.4)],
     true,
     "tagged",
   ),
   ...tubeSides(),
-  // Extensions behind the vert: the left wall, and along the bowl's lower rim.
+  // Extension behind the vert on the left wall.
   { ...B("extension-vert", 686, 456, 706, 509, m(1), "concrete", "graffiti", true), tags: true },
-  { ...B("extension-low", 854, 645, 947, 664, m(0.8), "concrete", "graffiti", true), tags: true },
 
   // Bowl principiante (70 cm).
-  pool("bowl-principiante", "curve", [polyLobe(PRINCIPIANTE, m(0.7), 24)], true, "tagged"),
+  pool("bowl-principiante", "curve", [polyLobe(PRINCIPIANTE, m(0.7), 24, LEVEL.amateur)], true, "tagged"),
 
   // Wall rides: a transition at the foot of a column (by the pro bowl), and the beginner bowl's wall into its column.
   column("column-wallride", 526.3, 599, 569.5, 615.7),
@@ -309,9 +374,9 @@ const obstacles: readonly Obstacle[] = [
   { ...quadBox("column-principiante", [[891.6, 687.5], [934.7, 691.4], [933.2, 708], [890.1, 704.1]], CEILING, "pillar", false, -m(2)), tags: true },
   { ...R("wallride-principiante", 891, 707, 934, 726, 16, "up", "quarter", "concrete", -m(0.62)), wall: true },
 
-  // Volcano: banks all round a column (the blue U by the left wall), shaped as on the plan, a flat lip with coping on top.
+  // Volcano: a quarter pipe round three sides of a column (the blue U by the left wall), with coping and a little deck on top.
   column("column-volcano", 535.8, 995.8, 579, 1012.4),
-  pool("volcano", "bank", [{ ...polyLobe(VOLCAN_COLUMNA, -m(0.9), 12), shape: "bank", coping: true }], false, "concrete"),
+  pool("volcano", "bank", [volcano()], false, "concrete"),
 
   // Two steps with a transition down from the higher one.
   { ...B("step-low", 673.4, 960.8, 700.4, 1101.8, m(0.3), "concrete", "graffiti", true), tags: true },
@@ -323,26 +388,26 @@ const obstacles: readonly Obstacle[] = [
     "piletón-alto",
     "bank",
     [
-      ALTO,
+      { ...ALTO, paint: LEVEL.amateur },
       // Where the stairs come down, the floor runs right up to the edge.
-      polyLobe([P(1094, 1462), P(1160, 1455), P(1166, 1545), P(1098, 1548)], STAIR_FLOOR, 2),
+      polyLobe([P(1100, 1464), P(1152, 1458), P(1157, 1538), P(1105, 1544)], STAIR_FLOOR, 2),
       // The pyramid: a raised lobe standing on the inclined floor.
       { ...polyLobe(PIRAMIDE, -PYRAMID_H, PYRAMID_BANK), shape: "bank" },
       // The volcano round the column standing in it.
-      { ...polyLobe(VOLCAN_ALTO, -m(0.8), 11), shape: "bank", coping: true },
+      { ...polyLobe(VOLCAN_ALTO, -m(0.8), 11), shape: "quarter", coping: true },
     ],
     false,
     "concrete",
   ),
-  pool("piletón-alto-transición", "curve", [incline(polyLobe(ALTO_TRANSICION, m(1), 34), ALTO_TOP, m(1), ALTO_LOW, m(2))], false, "concrete"),
+  pool("piletón-alto-transición", "curve", [polyLobe(ALTO_TRANSICION, m(1.5), 34)], false, "concrete"),
   // Stairs down into it (turned a little, as on the plan).
   ...STAIRS.map((q, i) => quadBox(`stair-${i + 1}`, q, (-STAIR_FLOOR * (i + 1)) / 5, "concrete", false, -STAIR_FLOOR)),
   column("column-alto", 718.6, 1369.2, 761.9, 1385.8, -m(2.5)),
-  // Euro gap: a lip at its corner, kicking out over the bank.
-  R("euro-gap", 1131, 1150, 1153, 1166, m(0.35), "down", "kicker", "concrete"),
+  // Euro gap: a slot cut into the deck along the corner's rim; ollie over it from the deck onto the bank.
+  pool("euro-gap", "bank", [euroGap()], false, "concrete"),
 
   // Piletón bajo: inclined, 1 m at its deep end.
-  pool("piletón-bajo", "bank", [incline(polyLobe(PILETON_BAJO, m(1), 34), [640, 1690], m(1), [1140, 1690], m(0.4))], false, "concrete"),
+  pool("piletón-bajo", "bank", [{ ...incline(polyLobe(PILETON_BAJO, m(1), 34), [640, 1690], m(1), [1140, 1690], m(0.4)), paint: LEVEL.principiante }], false, "concrete"),
 
   // Bump at the end.
   pool("bump", "bank", [bump(1108.1, 1845, 56.4)], false, "concrete"),

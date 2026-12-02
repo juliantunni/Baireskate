@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
 
 /**
@@ -51,7 +52,8 @@ function ball(r: number, color: number, x: number, y: number, z: number, sx = 1,
   return m;
 }
 
-export function buildSkater(): SkaterRig {
+/** The squirrel. */
+function buildSquirrel(): SkaterRig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -132,6 +134,169 @@ export function buildSkater(): SkaterRig {
   return { root, body, head, frontLeg, backLeg, frontArm, backArm, tail };
 }
 
+/** A tube along a smooth curve through `points` (tails, antennae, whiskers). */
+function tube(points: readonly [number, number, number][], radius: number, color: number, segments = 24): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, segments, radius, 8, false), mat(color));
+}
+
+/** Shared frame: legs, arms, a body group and the parts list, for the other riders. */
+function frame(legColor: number, footColor: number, armColor: number, pawColor: number): Omit<SkaterRig, "head" | "tail"> {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const frontLeg = limb(0.7, 1.3, legColor);
+  frontLeg.position.set(1.9, 2.9, 0.2);
+  const backLeg = limb(0.7, 1.3, legColor);
+  backLeg.position.set(-1.9, 2.9, 0.2);
+  for (const leg of [frontLeg, backLeg]) leg.add(ball(0.9, footColor, 0.35, -2.55, 0.3, 1.45, 0.6, 1.1));
+  body.add(frontLeg, backLeg);
+  const frontArm = limb(0.45, 1.5, armColor);
+  frontArm.position.set(1.1, 6.2, 1.2);
+  frontArm.rotation.z = 1.25;
+  const backArm = limb(0.45, 1.5, armColor);
+  backArm.position.set(-1.1, 6.2, 1.2);
+  backArm.rotation.z = -1.25;
+  for (const arm of [frontArm, backArm]) arm.add(ball(0.55, pawColor, 0, -2.2, 0));
+  body.add(frontArm, backArm);
+  return { root, body, frontLeg, backLeg, frontArm, backArm };
+}
+
+function finish(parts: Omit<SkaterRig, "head" | "tail">, head: THREE.Group, tail: THREE.Group): SkaterRig {
+  parts.body.add(head, tail);
+  parts.root.traverse((child: THREE.Object3D) => {
+    child.castShadow = true;
+    child.receiveShadow = true;
+  });
+  return { ...parts, head, tail };
+}
+
+/** Big round cartoon eyes on a head (looking along +x), with highlights. */
+function eyes(head: THREE.Group, x: number, y: number, spread: number, r: number, iris = INK, white = false): void {
+  for (const side of [-1, 1]) {
+    if (white) head.add(ball(r * 1.25, WHITE, x - 0.15, y, side * spread, 0.6, 1.1, 1));
+    head.add(ball(r, iris, x, y, side * spread, 0.7, 1.12, 0.9));
+    head.add(ball(r * 0.33, WHITE, x + r * 0.6, y + r * 0.4, side * (spread - r * 0.2)));
+  }
+}
+
+/** The rat: grey, a long pointed snout, big round pink ears, whiskers and a long bare pink tail. */
+function buildRat(): SkaterRig {
+  const GREY = 0x8e8b96;
+  const GREY_DARK = 0x6c6974;
+  const LIGHT = 0xe2dde0;
+  const PINK = 0xf2a3b3;
+  const parts = frame(GREY, PINK, GREY, PINK);
+  parts.body.add(ball(2.25, GREY, 0, 4.6, 0, 1, 1.12, 0.92));
+  parts.body.add(ball(1.75, LIGHT, 0.15, 4.4, 0.85, 0.95, 1.05, 0.62));
+  const head = new THREE.Group();
+  head.position.set(0.3, 8.2, 0.2);
+  head.rotation.y = -0.45;
+  head.add(ball(2.6, GREY, 0, 0, 0, 1.05, 0.92, 0.98));
+  // Snout: long and pointed, a pink nose at its tip.
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(1.35, 3.2, 14), mat(LIGHT));
+  snout.rotation.z = -Math.PI / 2;
+  snout.position.set(2.9, -0.7, 0);
+  head.add(snout);
+  head.add(ball(0.42, PINK, 4.45, -0.7, 0));
+  eyes(head, 1.9, 0.5, 1.15, 0.6);
+  for (const side of [-1, 1]) {
+    // Big round ears.
+    head.add(ball(1.45, GREY_DARK, -0.4, 2.3, side * 1.8, 0.35, 1, 1));
+    head.add(ball(1.05, PINK, -0.25, 2.3, side * 1.82, 0.3, 0.9, 0.9));
+    // Whiskers.
+    for (const k of [-1, 1]) head.add(tube([[3.6, -0.6, side * 0.6], [4.2, -0.5 + k * 0.25, side * 1.8], [4.6, -0.4 + k * 0.5, side * 2.8]], 0.05, INK, 6));
+  }
+  // Long bare tail: out behind, sweeping down and curling up at the end.
+  const tail = new THREE.Group();
+  tail.position.set(-1.6, 3.2, -1.4);
+  tail.add(tube([[0, 0, 0], [-2, -0.8, -1.5], [-4.5, -1.8, -2.2], [-7, -1.6, -1.8], [-8.8, -0.4, -0.8], [-9.4, 1.2, 0.2]], 0.32, PINK, 32));
+  return finish(parts, head, tail);
+}
+
+/** The cat: black and white (a tuxedo), pointed ears, green eyes, whiskers and a tall curving tail. */
+function buildCat(): SkaterRig {
+  const BLACK = 0x34323d;
+  const WHITE_FUR = 0xf3f1ec;
+  const PINK = 0xf0a0a8;
+  const parts = frame(BLACK, WHITE_FUR, BLACK, WHITE_FUR);
+  parts.body.add(ball(2.3, BLACK, 0, 4.6, 0, 1, 1.12, 0.92));
+  parts.body.add(ball(1.8, WHITE_FUR, 0.15, 4.5, 0.85, 0.95, 1.05, 0.62));
+  const head = new THREE.Group();
+  head.position.set(0.3, 8.3, 0.2);
+  head.rotation.y = -0.45;
+  head.add(ball(2.85, BLACK, 0, 0, 0, 1, 0.9, 1.05));
+  head.add(ball(1.35, WHITE_FUR, 2.05, -0.95, 0, 0.75, 0.7, 1.25));
+  head.add(ball(0.35, PINK, 3.05, -0.45, 0, 1, 0.75, 1.2));
+  eyes(head, 2.05, 0.45, 1.2, 0.72, 0x58c060, true);
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.4, 4), mat(BLACK));
+    ear.position.set(-0.2, 2.45, side * 1.45);
+    ear.rotation.set(side * 0.35, Math.PI / 4, 0);
+    head.add(ear);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.4, 4), mat(PINK));
+    inner.position.set(0.25, 2.25, side * 1.5);
+    inner.rotation.set(side * 0.35, Math.PI / 4, 0);
+    head.add(inner);
+    for (const k of [-1, 1]) head.add(tube([[2.9, -0.8, side * 0.7], [3.4, -0.7 + k * 0.2, side * 1.9], [3.7, -0.6 + k * 0.45, side * 3]], 0.05, WHITE_FUR, 6));
+  }
+  // Tail up behind, curving over at the top, white-tipped.
+  const tail = new THREE.Group();
+  tail.position.set(-1.4, 3.4, -1.5);
+  tail.add(tube([[0, 0, 0], [-1.2, 1.4, -1.2], [-1.6, 4, -1.8], [-1, 6.6, -1.5], [0.2, 8, -0.8], [1.2, 8.2, 0]], 0.55, BLACK, 32));
+  tail.add(ball(0.62, WHITE_FUR, 1.25, 8.2, 0));
+  return finish(parts, head, tail);
+}
+
+/** The cockroach: glossy brown shell and wing cases, six legs (two on the board), long antennae, big cartoon eyes. */
+function buildCockroach(): SkaterRig {
+  const SHELL = 0x6e3a1c;
+  const SHELL_LIGHT = 0x9a5a2c;
+  const LEG = 0x3e2412;
+  const parts = frame(LEG, LEG, LEG, LEG);
+  // Long oval body leaning back a little, belly segments in front.
+  parts.body.add(ball(2.3, SHELL_LIGHT, 0, 5, 0, 1, 1.45, 0.9));
+  for (let k = 0; k < 4; k++) parts.body.add(ball(1.5 - k * 0.12, 0xb87a46, 0.15, 3.6 + k * 1.05, 0.9, 1, 0.32, 0.55));
+  // Middle pair of legs, out to the sides.
+  for (const [x, rot] of [
+    [0.8, 0.9],
+    [-0.8, -0.9],
+  ] as const) {
+    const leg = limb(0.3, 2.6, LEG);
+    leg.position.set(x, 5.2, 0.9);
+    leg.rotation.set(-0.6, 0, rot);
+    parts.body.add(leg);
+  }
+  // Wing cases down the back (the tail group, so they twitch).
+  const tail = new THREE.Group();
+  tail.position.set(0, 7.2, -1.2);
+  for (const side of [-1, 1]) {
+    const wing = ball(1.9, SHELL, side * 0.85, -2.2, -0.5, 0.75, 2.1, 0.35);
+    wing.rotation.z = side * 0.1;
+    tail.add(wing);
+  }
+  const head = new THREE.Group();
+  head.position.set(0.3, 8.8, 0.3);
+  head.rotation.y = -0.45;
+  // Shield over the head, then the head itself.
+  head.add(ball(2.2, SHELL, -0.6, 0.7, 0, 1, 0.55, 1.15));
+  head.add(ball(1.9, SHELL_LIGHT, 0.4, -0.2, 0, 1.05, 0.95, 1));
+  eyes(head, 1.75, 0.25, 0.95, 0.62, INK, true);
+  // Mandibles.
+  for (const side of [-1, 1]) head.add(ball(0.32, LEG, 2.1, -1.35, side * 0.4));
+  // Long antennae sweeping back over the head.
+  for (const side of [-1, 1]) head.add(tube([[1.6, 0.9, side * 0.5], [2.6, 3.2, side * 1.2], [1.4, 5.6, side * 2], [-1.2, 6.8, side * 2.6], [-3.4, 6.4, side * 3]], 0.09, LEG, 24));
+  return finish(parts, head, tail);
+}
+
+/** The rider for a character pick. */
+export function buildSkater(kind: CharacterId = "ardilla"): SkaterRig {
+  if (kind === "rata") return buildRat();
+  if (kind === "gato") return buildCat();
+  if (kind === "cucaracha") return buildCockroach();
+  return buildSquirrel();
+}
+
 export interface SkaterPoseInput {
   x: number;
   y: number;
@@ -150,6 +315,12 @@ export interface SkaterPoseInput {
   bail: number | null;
   /** Board lift (pops, manuals). */
   lift: number;
+  /** Rolling speed (the tail streams out with it). */
+  speed: number;
+  /** Turning at a crawl with the nose up (tic-tacs). */
+  ticTac: boolean;
+  /** Holding a stall: each one has its own body position. */
+  stall: "axle" | "tail" | "nose" | "rock" | "invert" | null;
   time: number;
 }
 
@@ -189,6 +360,40 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
   head.rotation.x = p.lean * 0.15;
   head.rotation.y = -0.45;
   tail.rotation.x = 0.15 + Math.sin(p.time * 3) * 0.06 + (p.airborne ? 0.2 : 0);
+
+  // Stalls (and tic-tacs: weight back over the tail).
+  body.rotation.z = p.ticTac ? 0.14 : 0;
+  body.position.x = 0;
+  if (p.stall === "tail") {
+    // Standing on the tipped-up board, weight back over the tail on the edge, arms forward.
+    body.rotation.z = 0.42;
+    body.position.x = -1.2;
+    frontArm.rotation.z = 1.7;
+  } else if (p.stall === "nose") {
+    // Leaning over the nose, back arm up behind.
+    body.rotation.z = -0.32;
+    body.position.x = 0.8;
+    backArm.rotation.z = -2.1;
+  } else if (p.stall === "rock") {
+    // Straddling the edge like a boardslide: centred, knees bent, arms out wide.
+    body.position.y -= 0.7;
+    frontArm.rotation.z = 1.6;
+    backArm.rotation.z = -1.6;
+  } else if (p.stall === "invert") {
+    // Handplant: upside down on one hand, the board held up over the feet.
+    body.rotation.z = Math.PI * 0.94;
+    body.position.y = 12;
+    body.position.x = 0.6;
+    frontArm.rotation.z = 0.15;
+    backArm.rotation.z = -2.6;
+    frontLeg.rotation.z = 0.25;
+    backLeg.rotation.z = -0.25;
+  } else if (p.stall === "axle") {
+    // Like a 50-50: centred over both trucks on the edge, knees bent, arms out.
+    body.position.y -= 0.5;
+    frontArm.rotation.z = 1.35;
+    backArm.rotation.z = -1.35;
+  }
 
   if (p.bail !== null) {
     // Topple sideways, then lie there.

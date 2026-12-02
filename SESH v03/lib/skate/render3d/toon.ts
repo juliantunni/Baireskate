@@ -39,11 +39,15 @@ export function toonMaterial(color: number, options: { vertexColors?: boolean; t
 }
 
 /** Sun direction (from the target toward the sun), in three space (x, up, z). */
-const SUN_DIR = new THREE.Vector3(-0.72, 0.8, 0.5).normalize();
+const SUN_DIR = new THREE.Vector3(-0.62, 1.15, 0.45).normalize();
 const SHADOW_RANGE = 230;
 
 export interface ToonLights {
   sun: THREE.DirectionalLight;
+  ambient: THREE.AmbientLight;
+  fill: THREE.DirectionalLight;
+  /** Where the sun comes from (unit vector in three space, toward the sun). */
+  sunDir: THREE.Vector3;
   /** Keep the shadow map centred on the action. */
   follow(x: number, h: number, y: number): void;
 }
@@ -53,11 +57,13 @@ export function addToonLights(scene: THREE.Scene): ToonLights {
   // What a surface in shadow still gets: a light lavender, like the reference's shadows.
   // Concrete under a highway: a modest ambient, a raking sun and a cool fill from the other side,
   // so every wall and transition shades from light to dark across its curve.
-  scene.add(new THREE.AmbientLight(0xc8cad6, Math.PI * 0.46));
+  const ambient = new THREE.AmbientLight(0xcfd0da, Math.PI * 0.56);
+  scene.add(ambient);
+  const sunDir = SUN_DIR.clone();
   const fill = new THREE.DirectionalLight(0xc4d2ff, Math.PI * 0.2);
   fill.position.set(0.75, 0.55, -0.6);
   scene.add(fill);
-  const sun = new THREE.DirectionalLight(0xfff4e6, Math.PI * 0.62);
+  const sun = new THREE.DirectionalLight(0xfff4e6, Math.PI * 0.5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const cam = sun.shadow.camera as THREE.OrthographicCamera;
@@ -67,19 +73,24 @@ export function addToonLights(scene: THREE.Scene): ToonLights {
   cam.bottom = -SHADOW_RANGE;
   cam.near = 10;
   cam.far = 1400;
-  sun.shadow.bias = -0.0008;
-  sun.shadow.normalBias = 0.6;
+  // Enough offset that curved concrete never shades itself in stripes (shadow acne).
+  sun.shadow.bias = -0.0015;
+  sun.shadow.normalBias = 1.2;
+  sun.shadow.radius = 3;
   scene.add(sun);
   scene.add(sun.target);
   return {
     sun,
+    ambient,
+    fill,
+    sunDir,
     follow(x, h, y) {
       // Snap to shadow-map texels so the shadows don't shimmer as the camera moves.
       const texel = (SHADOW_RANGE * 2) / 2048;
       const sx = Math.round(x / texel) * texel;
       const sy = Math.round(y / texel) * texel;
       sun.target.position.set(sx, h, sy);
-      sun.position.set(sx + SUN_DIR.x * 600, h + SUN_DIR.y * 600, sy + SUN_DIR.z * 600);
+      sun.position.set(sx + sunDir.x * 600, h + sunDir.y * 600, sy + sunDir.z * 600);
       sun.target.updateMatrixWorld();
     },
   };
