@@ -1,0 +1,173 @@
+/**
+ * SESH live server: who's in the park right now, where they ride, what they
+ * say, and the graffiti they paint as it happens. One room (the park); it keeps
+ * nothing on disk (graffiti, wear and coins live in the game's own database).
+ *
+ * Deployed on Render (see render.yaml); locally `node realtime/server.mjs`
+ * listens on 2567 and the game's dev server proxies /mp to it.
+ */
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { WebSocketServer } from "ws";
+
+const PORT = Number(process.env.PORT ?? 2567);
+const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 32);
+// Comma-separated; `*` matches anything inside a host (https://*.vercel.app). Empty: any origin.
+const ORIGINS = (process.env.ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean)
+  .map((o) => new RegExp(`^${o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`));
+
+const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha"]);
+const HEX = /^#[0-9a-f]{6}$/i;
+const ID = /^[\w-]{4,64}$/;
+const STATE_LEN = 32;
+const CHAT_MAX = 120;
+const CHAT_GAP_MS = 700;
+
+/** Same as the game's server: what others see instead of a player's private id. */
+const authorTag = (player) => createHash("sha256").update(player).digest("hex").slice(0, 16);
+
+const cleanText = (value, max) =>
+  String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+
+const cleanLook = (msg) => ({
+  name: cleanText(msg.name, 16) || "Skater",
+  char: CHARACTERS.has(msg.char) ? msg.char : "ardilla",
+  board: {
+    deck: HEX.test(msg.board?.deck) ? msg.board.deck : "#f0662a",
+    grip: HEX.test(msg.board?.grip) ? msg.board.grip : "#34303e",
+    wheels: HEX.test(msg.board?.wheels) ? msg.board.wheels : "#f8f0d0",
+  },
+});
+
+/** @type {Map<string, { ws: import("ws").WebSocket, id: string, tag: string, name: string, char: string, board: object, p: number[] | null, chatAt: number, alive: boolean, budget: number }>} */
+const players = new Map();
+let nextId = 1;
+
+const send = (ws, msg) => {
+  if (ws.readyState === ws.OPEN) ws.send(typeof msg === "string" ? msg : JSON.stringify(msg));
+};
+const broadcast = (msg, except) => {
+  const data = JSON.stringify(msg);
+  for (const p of players.values()) if (p.id !== except) send(p.ws, data);
+};
+const publicPlayer = (p) => ({ id: p.id, name: p.name, char: p.char, board: p.board, p: p.p });
+
+const http = createServer((req, res) => {
+  if (req.url === "/" || req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify({ ok: true, players: players.size }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+
+const wss = new WebSocketServer({
+  server: http,
+  maxPayload: 256 * 1024,
+  verifyClient: ({ origin }) => ORIGINS.length === 0 || ORIGINS.some((re) => re.test(origin ?? "")),
+});
+
+wss.on("connection", (ws) => {
+  if (players.size >= MAX_PLAYERS) {
+    send(ws, { t: "full" });
+    ws.close(4001, "full");
+    return;
+  }
+  /** @type {ReturnType<typeof players.get> | null} */
+  let me = null;
+  const hello = setTimeout(() => ws.close(4000, "hello"), 8000);
+
+  ws.on("pong", () => {
+    if (me) me.alive = true;
+  });
+
+  ws.on("message", (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg !== "object") return;
+
+    if (!me) {
+      if (msg.t !== "hello" || !ID.test(String(msg.player ?? ""))) return;
+      clearTimeout(hello);
+      me = { ws, id: `s${nextId++}`, tag: authorTag(msg.player), ...cleanLook(msg), p: null, chatAt: 0, alive: true, budget: 40 };
+      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer) });
+      players.set(me.id, me);
+      broadcast({ t: "join", ...publicPlayer(me) }, me.id);
+      return;
+    }
+
+    switch (msg.t) {
+      case "s": {
+        // Where you ride, ~12 times a second (refilled once a second, so a runaway client gets cut off).
+        if (me.budget <= 0 || !Array.isArray(msg.p) || msg.p.length > STATE_LEN) return;
+        if (!msg.p.every((v) => typeof v === "number" && Number.isFinite(v))) return;
+        me.budget -= 1;
+        me.p = msg.p;
+        broadcast({ t: "s", id: me.id, p: msg.p }, me.id);
+        return;
+      }
+      case "look": {
+        Object.assign(me, cleanLook(msg));
+        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board }, me.id);
+        return;
+      }
+      case "chat": {
+        const text = cleanText(msg.text, CHAT_MAX);
+        const now = Date.now();
+        if (!text || now - me.chatAt < CHAT_GAP_MS) return;
+        me.chatAt = now;
+        broadcast({ t: "chat", id: me.id, text });
+        return;
+      }
+      case "stroke": {
+        const k = msg.stroke;
+        if (!k || !ID.test(String(k.id ?? "")) || !Array.isArray(k.pts)) return;
+        broadcast({ t: "stroke", stroke: { ...k, author: me.tag } }, me.id);
+        return;
+      }
+      case "erase": {
+        if (!Array.isArray(msg.ids)) return;
+        const ids = msg.ids.slice(0, 500).map(String);
+        if (ids.length) broadcast({ t: "erase", ids, by: me.tag }, me.id);
+        return;
+      }
+    }
+  });
+
+  ws.on("close", () => {
+    clearTimeout(hello);
+    if (!me) return;
+    players.delete(me.id);
+    broadcast({ t: "leave", id: me.id });
+  });
+  ws.on("error", () => ws.terminate());
+});
+
+// Drop connections that stopped answering, and refill each player's message budget.
+setInterval(() => {
+  for (const p of players.values()) {
+    if (!p.alive) {
+      p.ws.terminate();
+      continue;
+    }
+    p.alive = false;
+    p.ws.ping();
+  }
+}, 25_000);
+setInterval(() => {
+  for (const p of players.values()) p.budget = 40;
+}, 1000);
+
+http.listen(PORT, () => console.log(`SESH live server on :${PORT}${ORIGINS.length ? "" : " (any origin)"}`));

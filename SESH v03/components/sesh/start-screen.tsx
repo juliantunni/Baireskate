@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { legacy } from "@/lib/legacy/client";
 import { controls } from "@/lib/skate/input";
-import { CHARACTERS, DEFAULT_PREFS, STANCES, START_AREAS, TIMES, prefs, type Prefs } from "@/lib/skate/prefs";
+import { CHARACTERS, DEFAULT_PREFS, NAME_MAX, STANCES, START_AREAS, TIMES, prefs, type Prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { BoardTuner } from "./board-tuner";
@@ -54,12 +54,27 @@ export function StartScreen() {
       <GbcPanel className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-4 overflow-y-auto p-5">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="font-display text-3xl leading-none tracking-wider text-primary [text-shadow:3px_3px_0_var(--ink)]">SESH</h1>
-          <p className="text-sm leading-snug">Villa Luro. Sesión libre: armá las mejores líneas.</p>
+          <p className="text-sm leading-snug">Villa Luro. Sesión libre online: armá las mejores líneas con los que estén patinando.</p>
         </div>
 
         <RiderPreview character={current.character} board={board} className="-my-1 h-44" />
 
         <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="sesh-name" className="font-display text-[8px] uppercase leading-none text-muted-foreground">
+              Tu nombre
+            </label>
+            <input
+              id="sesh-name"
+              value={current.name}
+              maxLength={NAME_MAX}
+              autoComplete="nickname"
+              placeholder="Skater"
+              onChange={(event) => prefs.set({ name: event.target.value })}
+              onBlur={() => prefs.set({ name: current.name.trim() })}
+              className="rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-sm leading-relaxed text-card-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+            />
+          </div>
           <Choice label="Personaje" field="character" options={CHARACTERS} value={current.character} />
           <Choice label="Stance" field="stance" options={STANCES} value={current.stance} />
           <Choice label="Horario" field="time" options={TIMES} value={current.time} />

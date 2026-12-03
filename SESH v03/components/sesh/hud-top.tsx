@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Coins, Maximize, Menu, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
+import { Coins, Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { cameraMode } from "@/lib/skate/camera-mode";
 import { legacy } from "@/lib/legacy/client";
+import { net } from "@/lib/multiplayer/net";
+import { chatPanel } from "./chat-box";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { session } from "@/lib/skate/session";
 import { formatPoints, useHud, useMuted } from "./use-hud";
@@ -67,6 +69,7 @@ export function HudButtons() {
   const muted = useMuted();
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
   const fullscreen = useFullscreen();
+  const live = useSyncExternalStore(net.subscribe, net.get, net.get);
   return (
     <div className="flex flex-col items-end gap-2">
       <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" disabled={phase !== "playing"}>
@@ -82,6 +85,18 @@ export function HudButtons() {
       >
         <SprayCan className="size-5" aria-hidden="true" />
       </button>
+      {live.status !== "off" ? (
+        <button
+          type="button"
+          className={SQUARE_BUTTON}
+          onClick={() => chatPanel.set(true)}
+          aria-label="Chat: hablarle al parque"
+          title="Chat (T)"
+          disabled={phase !== "playing" || live.status !== "online"}
+        >
+          <MessageCircle className="size-5" aria-hidden="true" />
+        </button>
+      ) : null}
       <button
         type="button"
         className={SQUARE_BUTTON}

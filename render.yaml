@@ -1,0 +1,16 @@
+# SESH live server (players, chat, live graffiti). In Render: New > Blueprint > pick this repo.
+# Then set NEXT_PUBLIC_SESH_SERVER_URL=wss://<service>.onrender.com in the Vercel project.
+services:
+  - type: web
+    name: sesh-realtime
+    runtime: node
+    plan: free
+    rootDir: realtime
+    buildCommand: npm install
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://*.vercel.app,https://*.v0.build,http://localhost:3000
+      - key: MAX_PLAYERS
+        value: "32"

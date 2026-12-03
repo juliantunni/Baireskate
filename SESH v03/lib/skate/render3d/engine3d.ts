@@ -20,6 +20,8 @@ import { WearLayer } from "./wear";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { GraffitiPainter } from "./graffiti-paint";
 import { legacy } from "../../legacy/client";
+import { net } from "../../multiplayer/net";
+import { RemoteSkaters, encodeState, type PoseState } from "./remote-skaters";
 
 const STEP = 1 / 120;
 const MAX_STEPS = 8;
@@ -154,6 +156,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     board = boardModel.group;
     dressBoard();
   });
+  // Other players riding the park right now.
+  const remotes = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF });
+  net.start();
   const camera = new Camera();
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   camera3.layers.enable(NO_INK_LAYER);
@@ -353,6 +358,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const riderAt = new THREE.Vector3();
   let bailStarted = 0;
   let wasBailing = false;
+  /** This frame's pose, also sent to the other players. */
+  let lastPose: PoseState | null = null;
 
   const updateSkater = () => {
     const s = sim.s;
@@ -362,9 +369,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (bailing && !wasBailing) bailStarted = elapsed;
     wasBailing = bailing;
 
-    poseSkater(
-      rig,
-      {
+    const input = {
         x: s.x + Math.cos(s.heading) * pose.along,
         y: s.y + Math.sin(s.heading) * pose.along,
         z: s.z,
@@ -384,10 +389,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
         time: elapsed,
-      },
-      (BOARD_STANDOFF - 1.2) * BOARD_SCALE,
-      SKATER_SCALE,
-    );
+      };
+    lastPose = input;
+    poseSkater(rig, input, (BOARD_STANDOFF - 1.2) * BOARD_SCALE, SKATER_SCALE);
 
     const ax = Math.cos(s.heading) * pose.along;
     const ay = Math.sin(s.heading) * pose.along;
@@ -458,6 +462,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const DEEP_CAM_FLOOR = -12;
   /** Graffiti camera: below this height the highway's underside stays in view. */
   const CEILING_VIEW = 100;
+  let wasShown = false;
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const dtMs = Math.min(100, now - last);
@@ -572,17 +577,24 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
 
     updateSkater();
+    // You, for the others (hidden on the start screen); then them.
+    const shown = phase !== "intro";
+    if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown), shown !== wasShown);
+    wasShown = shown;
+    const tags = remotes.update(net.players, now, elapsed);
     lights.follow(s.x, s.z, s.y);
     post.render(renderer, scene, camera3, elapsed);
 
     while (trail.length > 0 && elapsed - (trail[0]?.t ?? elapsed) > 0.35) trail.shift();
     const grindBalance = s.mode === "grind" && s.grind && s.grind.style !== "stall" ? s.grind.balance : null;
     const manualBalance = s.mode === "ride" && s.manual ? s.manual.balance : null;
+    const ownChat = net.ownChat && net.ownChat.until > Date.now() && shown ? net.ownChat.text : null;
     overlay.update(
       dtMs / 1000,
       project,
-      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance },
+      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
+      tags,
     );
   };
   raf = requestAnimationFrame(frame);
@@ -592,6 +604,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       cancelAnimationFrame(raf);
       observer.disconnect();
       painter.dispose();
+      remotes.dispose();
       wear.dispose();
       unsubscribeBoard();
       boardModel.dispose();

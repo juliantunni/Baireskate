@@ -1,0 +1,16 @@
+{
+  "name": "sesh-realtime",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "SESH live server: players, chat and live graffiti (WebSocket).",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

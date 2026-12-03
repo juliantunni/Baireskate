@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatInput, ChatLog } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
 import { FlickStick } from "./flick-stick";
 import { GameCanvas } from "./game-canvas";
@@ -32,14 +33,16 @@ export function SeshApp() {
       <GameCanvas />
 
       <div className={painting ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
-        <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
+          <ChatLog />
         </div>
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">
           <HudButtons />
         </div>
-        <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex justify-center">
+        <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-center gap-3">
           <ComboDisplay />
+          <ChatInput />
         </div>
 
         <div className="absolute inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] flex items-end justify-between px-[max(1rem,7vw)]">

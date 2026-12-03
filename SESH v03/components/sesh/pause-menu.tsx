@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { legacy } from "@/lib/legacy/client";
 import { session } from "@/lib/skate/session";
 import { HowToPlay } from "./how-to-play";
@@ -18,6 +18,8 @@ export function PauseMenu() {
   const [help, setHelp] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [confirm, setConfirm] = useState<Clean | null>(null);
+  // Online the park is everyone's: you can only take your own graffiti down, and the floor stays as ridden.
+  const { shared } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
 
   const clean = (what: Clean) => {
     if (what !== "wear") legacy.clearGraffiti();
@@ -34,9 +36,11 @@ export function PauseMenu() {
         </PanelTitle>
         {confirm ? (
           <div className="flex flex-col gap-3">
-            <p className="text-sm leading-snug">{CLEAN_TEXT[confirm]} Es para todos los que juegan este parque y no se puede deshacer.</p>
+            <p className="text-sm leading-snug">
+              {shared ? "Se borran todos los graffitis que pintaste vos. Los de los demás quedan. No se puede deshacer." : `${CLEAN_TEXT[confirm]} Es para todos los que juegan este parque y no se puede deshacer.`}
+            </p>
             <PixelButton autoFocus onClick={() => clean(confirm)}>
-              Sí, limpiar
+              Sí, borrar
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setConfirm(null)}>
               No
@@ -45,14 +49,20 @@ export function PauseMenu() {
         ) : cleaning ? (
           <div className="flex flex-col gap-2">
             <PixelButton tone="paper" onClick={() => setConfirm("graffiti")}>
-              Graffitis
+              {shared ? "Mis graffitis" : "Graffitis"}
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setConfirm("wear")}>
-              Mugre y marcas
-            </PixelButton>
-            <PixelButton tone="paper" onClick={() => setConfirm("all")}>
-              Todo
-            </PixelButton>
+            {shared ? (
+              <p className="text-xs leading-relaxed text-muted-foreground">El piso del parque online es de todos: la mugre y las marcas quedan.</p>
+            ) : (
+              <>
+                <PixelButton tone="paper" onClick={() => setConfirm("wear")}>
+                  Mugre y marcas
+                </PixelButton>
+                <PixelButton tone="paper" onClick={() => setConfirm("all")}>
+                  Todo
+                </PixelButton>
+              </>
+            )}
             <PixelButton autoFocus onClick={() => setCleaning(false)}>
               Volver
             </PixelButton>
@@ -66,7 +76,7 @@ export function PauseMenu() {
               Cómo jugar
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setCleaning(true)}>
-              Limpiar el parque
+              {shared ? "Borrar mis graffitis" : "Limpiar el parque"}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => session.start()}>
               Reiniciar
