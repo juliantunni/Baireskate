@@ -170,4 +170,23 @@ setInterval(() => {
   for (const p of players.values()) p.budget = 40;
 }, 1000);
 
-http.listen(PORT, () => console.log(`SESH live server on :${PORT}${ORIGINS.length ? "" : " (any origin)"}`));
+// Render's free plan sleeps a service after 15 minutes without visits, which drops everyone
+// and makes the next player wait ~1 min. Visiting our own public address every 10 minutes
+// counts as a visit. Render sets RENDER_EXTERNAL_URL; KEEP_AWAKE=0 turns this off.
+const SELF_URL = process.env.KEEP_AWAKE_URL ?? process.env.RENDER_EXTERNAL_URL;
+const KEEP_AWAKE_MS = 10 * 60_000;
+if (SELF_URL && process.env.KEEP_AWAKE !== "0") {
+  const healthUrl = `${SELF_URL.replace(/\/$/, "")}/health`;
+  setInterval(async () => {
+    try {
+      const res = await fetch(healthUrl, { signal: AbortSignal.timeout(20_000), headers: { "user-agent": "sesh-keep-awake" } });
+      if (!res.ok) console.warn(`keep-awake: ${healthUrl} -> ${res.status}`);
+    } catch (error) {
+      console.warn(`keep-awake: ${healthUrl} failed`, error instanceof Error ? error.message : error);
+    }
+  }, KEEP_AWAKE_MS);
+}
+
+http.listen(PORT, () =>
+  console.log(`SESH live server on :${PORT}${ORIGINS.length ? "" : " (any origin)"}${SELF_URL ? `, keep-awake ${SELF_URL}` : ""}`),
+);
