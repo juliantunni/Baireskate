@@ -54,8 +54,11 @@ function playerId(): string {
 /** The server said no (not enough coins…), as opposed to not answering. */
 class Refused extends Error {}
 
-async function post<T>(op: ParkOp): Promise<T> {
-  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op) });
+/** A request the browser still delivers after the page is gone carries at most 64 KB. */
+const KEEPALIVE_BYTES = 60_000;
+
+async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
+  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op), keepalive });
   if (res.status === 400) throw new Refused(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "no");
   if (!res.ok) throw new Error(`park ${res.status}`);
   return (await res.json()) as T;
@@ -88,6 +91,8 @@ class LegacyClient {
   private compacting = false;
   /** Set by the renderer: the floor as a PNG, to fold marks into a new base. */
   wearPicture: (() => string | null) | null = null;
+  /** Set by the renderer: ends the marks being laid down right now, so they can be sent. */
+  closeMarks: (() => void) | null = null;
   /** Set by the live connection: passes your strokes and erasures on to the players in the park right now. */
   relay: { stroke?: (stroke: GraffitiStroke) => void; erase?: (ids: string[]) => void } = {};
 
@@ -128,8 +133,18 @@ class LegacyClient {
       this.lastBank = banked.id;
       if (banked.points > 0) void this.bankCombo(banked.points);
     });
-    window.addEventListener("pagehide", () => void this.flush());
+    // Closing the tab or switching apps on the phone: what's still here goes up before the page sleeps.
+    window.addEventListener("pagehide", this.leave);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") this.leave();
+    });
   }
+
+  private leave = (): void => {
+    this.closeMarks?.();
+    void this.flush(true);
+    for (const stroke of this.unsentStrokes.values()) void this.sendStroke(stroke, true);
+  };
 
   // --- Graffiti ---------------------------------------------------------------
 
@@ -177,9 +192,9 @@ class LegacyClient {
     if (changed) this.emitStrokes();
   }
 
-  private async sendStroke(stroke: GraffitiStroke): Promise<void> {
+  private async sendStroke(stroke: GraffitiStroke, leaving = false): Promise<void> {
     try {
-      await post({ op: "stroke", stroke });
+      await post({ op: "stroke", stroke }, leaving && JSON.stringify(stroke).length < KEEPALIVE_BYTES);
       this.unsentStrokes.delete(stroke.id);
       this.set({ online: true });
     } catch {
@@ -240,11 +255,18 @@ class LegacyClient {
       .catch(() => this.set({ online: false }));
   }
 
-  private async flush(): Promise<void> {
+  private async flush(leaving = false): Promise<void> {
     if (this.sending.length || this.pending.length === 0) return;
-    this.sending = this.pending.splice(0, 400);
+    let n = Math.min(400, this.pending.length);
+    if (leaving) {
+      // (as many as fit in a request that outlives the page; the rest go next time)
+      let bytes = 0;
+      n = 0;
+      while (n < Math.min(400, this.pending.length) && (bytes += JSON.stringify(this.pending[n]).length + 1) < KEEPALIVE_BYTES) n += 1;
+    }
+    this.sending = this.pending.splice(0, n);
     try {
-      const { seqs } = await post<{ seqs?: number[] }>({ op: "marks", marks: this.sending });
+      const { seqs } = await post<{ seqs?: number[] }>({ op: "marks", marks: this.sending }, leaving);
       for (const seq of seqs ?? []) this.ownSeqs.add(seq);
       this.sending = [];
       this.set({ online: true });
