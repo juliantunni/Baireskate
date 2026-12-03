@@ -197,7 +197,9 @@ void main() {
 export class ToonPost {
   private readonly color: THREE.WebGLRenderTarget;
   private readonly normal: THREE.WebGLRenderTarget;
-  private readonly normalMaterial = new THREE.MeshNormalMaterial();
+  // Both sides: the pipe, the cradle and the ramps are open surfaces seen from either side; drawn one-sided
+  // they'd be missing here, and the edges of whatever is behind them would be inked across them.
+  private readonly normalMaterial = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   private readonly quadScene = new THREE.Scene();
   private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material: THREE.ShaderMaterial;

@@ -4,20 +4,22 @@ import { sfx } from "../audio/sfx";
 import { SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
-// Saved physics test values (the sliders) apply from the start.
-import "../tuning";
 import { hud } from "../hud-store";
 import { controls } from "../input";
 import { clamp } from "../math";
 import { SkaterSim, boardPose, horizontalSpeed, stallKind, type SkateEvent } from "../physics";
 import { ComboTracker } from "../score";
 import { session } from "../session";
-import { heightAt, isSlow } from "../world";
+import { AREAS, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { Overlay2D, WARN, type Projector } from "./overlay";
-import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, setShellsSeeThrough } from "./scenery";
+import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { buildSkater, poseSkater } from "./skater3d";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
+import { WearLayer } from "./wear";
+import { buildBoardModel, type BoardModel } from "./board-model";
+import { GraffitiPainter } from "./graffiti-paint";
+import { legacy } from "../../legacy/client";
 
 const STEP = 1 / 120;
 const MAX_STEPS = 8;
@@ -36,87 +38,6 @@ const SKATER_SCALE = 1;
 const SKATER_HEIGHT = 12.5;
 /** Board size relative to its full 12-unit (80 cm) length. */
 const BOARD_SCALE = 0.85;
-
-/** One slab of the deck: the outline extruded to `thickness`, lying flat (x along the board, y up). */
-function deckSlab(shape: THREE.Shape, thickness: number, material: THREE.Material): THREE.Mesh {
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 10 });
-  // Extruded along z: lay it down so the outline is in x-z and the thickness is y.
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(0, -thickness / 2, 0);
-  return new THREE.Mesh(geo, material);
-}
-
-/** The skateboard as a real little 3D object, so flips, shuvs and manuals rotate it for real. */
-function buildBoard(): THREE.Group {
-  const board = new THREE.Group();
-  const LENGTH = 12;
-  const WIDTH = 3.4;
-  const KICK = 0.38;
-  const KICK_LEN = 2.4;
-  // Double-sided: the nose is the tail mirrored.
-  const grip = toonMaterial(0x34303e, { side: THREE.DoubleSide });
-  const graphic = toonMaterial(0xf0662a, { side: THREE.DoubleSide });
-  // Flat middle, plus nose and tail kicked up: three pieces, each with grip on top and the graphic below.
-  const middleLen = LENGTH - KICK_LEN * 2;
-  const middle = new THREE.Shape();
-  middle.moveTo(-middleLen / 2, -WIDTH / 2);
-  middle.lineTo(middleLen / 2, -WIDTH / 2);
-  middle.lineTo(middleLen / 2, WIDTH / 2);
-  middle.lineTo(-middleLen / 2, WIDTH / 2);
-  middle.closePath();
-  const addPiece = (shape: THREE.Shape, x: number, tilt: number) => {
-    const piece = new THREE.Group();
-    const top = deckSlab(shape, 0.3, grip);
-    top.position.y = 0.2;
-    const bottom = deckSlab(shape, 0.4, graphic);
-    bottom.position.y = -0.15;
-    piece.add(top, bottom);
-    piece.position.x = x;
-    piece.rotation.z = tilt;
-    board.add(piece);
-  };
-  addPiece(middle, 0, 0);
-  // Nose and tail: a rounded end, hinged where it meets the middle.
-  const end = new THREE.Shape();
-  const r = WIDTH / 2;
-  end.moveTo(0, -r);
-  end.lineTo(KICK_LEN - r, -r);
-  end.absarc(KICK_LEN - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
-  end.lineTo(0, r);
-  end.closePath();
-  for (const side of [1, -1]) {
-    const hinge = new THREE.Group();
-    hinge.position.x = (side * middleLen) / 2;
-    hinge.rotation.z = side * KICK;
-    const piece = new THREE.Group();
-    const top = deckSlab(end, 0.3, grip);
-    top.position.y = 0.2;
-    const bottom = deckSlab(end, 0.4, graphic);
-    bottom.position.y = -0.15;
-    piece.add(top, bottom);
-    piece.scale.x = side;
-    hinge.add(piece);
-    board.add(hinge);
-  }
-  const wheel = toonMaterial(0xf8f0d0);
-  const truck = toonMaterial(0xa8b0c8);
-  for (const x of [-3.6, 3.6]) {
-    const t = new THREE.Mesh(new THREE.BoxGeometry(1, 0.6, 3), truck);
-    t.position.set(x, -0.65, 0);
-    board.add(t);
-    for (const z of [-1.4, 1.4]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.9, 10), wheel);
-      w.rotation.x = Math.PI / 2;
-      w.position.set(x, -1.3, z);
-      board.add(w);
-    }
-  }
-  board.scale.setScalar(BOARD_SCALE);
-  board.traverse((child: THREE.Object3D) => {
-    child.castShadow = true;
-  });
-  return board;
-}
 
 /**
  * The 3D engine, toon version (v03): same game (physics, input, score, HUD,
@@ -145,10 +66,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(ATMOSPHERE.background);
   scene.fog = new THREE.Fog(ATMOSPHERE.fog, ATMOSPHERE.near, ATMOSPHERE.far);
-  scene.add(buildGround());
-  scene.add(buildObstacles());
-  scene.add(buildBars());
-  scene.add(buildScenery());
+  const ground = buildGround();
+  const obstacles = buildObstacles();
+  const bars = buildBars();
+  const scenery = buildScenery();
+  scene.add(ground, obstacles, bars, scenery);
+  // Legacy: the floor wears with use and the park can be painted; both kept on the park server.
+  const wear = new WearLayer(ground);
+  scene.add(wear.group);
+  legacy.start();
   const lights = addToonLights(scene);
   const lamps = buildParkLamps();
   scene.add(lamps);
@@ -208,9 +134,26 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     applyTime(p.time);
   });
-  const board = buildBoard();
-  board.rotation.order = "YXZ";
-  scene.add(board);
+  // The board you ride: the one picked in your collection (rebuilt when you pick another or retune it).
+  let boardModel: BoardModel = buildBoardModel(legacy.activeBoard());
+  let board = boardModel.group;
+  let boardDesign = legacy.activeBoard();
+  const dressBoard = () => {
+    board.scale.setScalar(BOARD_SCALE);
+    board.rotation.order = "YXZ";
+    scene.add(board);
+  };
+  dressBoard();
+  const unsubscribeBoard = legacy.subscribe(() => {
+    const next = legacy.activeBoard();
+    if (next === boardDesign) return;
+    boardDesign = next;
+    scene.remove(board);
+    boardModel.dispose();
+    boardModel = buildBoardModel(next);
+    board = boardModel.group;
+    dressBoard();
+  });
   const camera = new Camera();
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   camera3.layers.enable(NO_INK_LAYER);
@@ -231,6 +174,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   resize();
   const observer = new ResizeObserver(resize);
   observer.observe(container);
+
+  const painter = new GraffitiPainter({ scene, canvas, camera: camera3, targets: [obstacles, bars, scenery], wear });
+  scene.add(painter.group);
+  let painting = false;
 
   const sim = new SkaterSim();
   const combo = new ComboTracker();
@@ -254,7 +201,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (debugTrace) document.body.dataset.seshTrace = debugTrace.join("\n");
   };
   if (debugTrace) window.addEventListener("sesh:dump", onDump);
-  let timeLeft = SESSION_SECONDS;
   let accumulator = 0;
   let elapsed = 0;
 
@@ -268,6 +214,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (event.code === "KeyV" && !event.repeat) {
       cameraMode.toggle();
+      return;
+    }
+    if (event.code === "KeyG" && !event.repeat && (phase === "playing" || phase === "graffiti")) {
+      if (phase === "playing") session.graffiti();
+      else session.closeGraffiti();
+      return;
+    }
+    if (phase === "graffiti") {
+      if (event.code === "Escape") session.closeGraffiti();
       return;
     }
     if (event.code === "Escape" || event.code === "KeyP") {
@@ -321,7 +276,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         sfx.play("land");
         overlay.dust(s.x, s.y, s.z, event.hard ? 12 : 7, event.hard ? 1.4 : 1);
         if (event.spin) overlay.label(event.spin.name, s.x, s.y, s.z, WARN);
-        if (event.hard) camera.shake();
+        if (event.hard) {
+          camera.shake();
+          wear.scrape(s.x, s.y, s.vx, s.vy, 0.6);
+        }
         break;
       case "stance":
         sfx.play("select");
@@ -337,6 +295,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
         break;
       case "bail":
+        wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         sfx.play("bail");
         post.hit(elapsed);
         camera.shake();
@@ -352,9 +311,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   const resetRun = () => {
     sim.reset();
+    // Start in the area picked on the start screen, standing on its floor.
+    const area = AREAS.find((a) => a.id === prefs.get().area) ?? AREAS[0];
+    if (area) {
+      sim.s.x = area.x;
+      sim.s.y = area.y;
+      sim.s.heading = area.heading;
+      sim.s.z = heightAt(area.x, area.y);
+    }
     camera.snapYaw(sim.s.heading);
     combo.reset();
-    timeLeft = SESSION_SECONDS;
     accumulator = 0;
     controls.releaseAll();
     hud.update({ timeLeft: SESSION_SECONDS });
@@ -376,6 +342,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const shellSide = new THREE.Vector3();
   const shellBasis = new THREE.Matrix4();
   const shellQuat = new THREE.Quaternion();
+  // Rolling on a slope (a bowl's wall, the deep end, a quarter): the rider leans with the surface.
+  // The tilt (world up onto the surface's up) is eased so grid seams don't twitch it.
+  const UP = new THREE.Vector3(0, 1, 0);
+  const surfaceUp = new THREE.Vector3();
+  const tiltTarget = new THREE.Quaternion();
+  const tilt = new THREE.Quaternion();
+  const pivot = new THREE.Vector3();
+  const offset = new THREE.Vector3();
+  const riderAt = new THREE.Vector3();
   let bailStarted = 0;
   let wasBailing = false;
 
@@ -393,7 +368,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         x: s.x + Math.cos(s.heading) * pose.along,
         y: s.y + Math.sin(s.heading) * pose.along,
         z: s.z,
-        heading: s.heading,
+        // (plus the board still swinging round after a turnaround from fakie)
+        heading: s.heading + s.turnLag,
         // Goofy riders stand the other way round (mirrored), like riding switch for a regular.
         switchStance: s.switchStance !== prefs.goofy(),
         crouch: s.crouch,
@@ -425,8 +401,27 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       board.rotation.set(Math.PI, -s.heading, 0);
       board.position.y = s.z + 1;
     }
+    // On a slope: tilt rider and board about where the wheels touch, so they stand square to it.
+    if (s.mode === "ride" && !bailing && !s.frame) {
+      const g = slopeAt(s.x, s.y);
+      surfaceUp.set(-g.x, 1, -g.y).normalize();
+      tiltTarget.setFromUnitVectors(UP, surfaceUp);
+    } else {
+      tiltTarget.identity();
+    }
+    tilt.slerp(tiltTarget, 0.35);
+    if (Math.abs(tilt.w) < 0.99999) {
+      pivot.set(s.x, s.z, s.y);
+      for (const obj of [rig.root, board]) {
+        offset.copy(obj.position).sub(pivot).applyQuaternion(tilt);
+        obj.position.copy(pivot).add(offset);
+        obj.quaternion.premultiply(tilt);
+      }
+    }
     // On a shell (the pipe, the cradle): stand on its wall, whichever way up that is.
-    setShellsSeeThrough(s.shell !== null);
+    // Only what stands between the camera and the rider goes see-through.
+    riderAt.set(s.x, s.z + 5, s.y);
+    updateShellOcclusion(camera3.position, riderAt);
     if (s.frame && !bailing) {
       const f = s.frame;
       // World (x, y, h) is three (x, h, y).
@@ -448,25 +443,72 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let last = performance.now();
   let raf = 0;
   let currentView: CameraMode | null = null;
+  /** 0 = chase cam, 1 = high view (eased between them going in and out of the deep end). */
+  let camBlend = cameraMode.get() === "alta" ? 1 : 0;
+  let appliedBlend = -1;
+  let inDeep = false;
+  /** Seconds the camera takes to rise out of (or settle back into) the chase view. */
+  const CAM_BLEND_S = 0.7;
+  /** In past the deep end's rim, and below the deck by this much, before the camera rises. */
+  const DEEP_ENTER_IN = 3;
+  const DEEP_ENTER_DROP = 6;
+  /** Out past its rim by this much before it settles back. */
+  const DEEP_EXIT_OUT = 2;
+  /** Lowest the camera's focus goes while it's up over the deep end. */
+  const DEEP_CAM_FLOOR = -12;
+  /** Graffiti camera: below this height the highway's underside stays in view. */
+  const CEILING_VIEW = 100;
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const dtMs = Math.min(100, now - last);
     last = now;
     elapsed += dtMs / 1000;
     if (session.consumeReset()) resetRun();
-    // Camera picked in the HUD: the high view, or the chase cam through a fisheye.
+    // Camera picked in the HUD: the high view, or the chase cam through a fisheye. Down in the deep end the
+    // chase cam would be inside its walls, so there it eases up to the high view (keeping the fisheye lens)
+    // and back down once you're out of it, flying out or rolling back into the next bowl.
     const view = cameraMode.get();
+    const ds = sim.s;
+    if (view === "seguir") {
+      if (!inDeep && inVertBowl(ds.x, ds.y, DEEP_ENTER_IN) && ds.z < -DEEP_ENTER_DROP) inDeep = true;
+      else if (inDeep && !inVertBowl(ds.x, ds.y, -DEEP_EXIT_OUT)) inDeep = false;
+    } else {
+      inDeep = false;
+    }
+    const target = view === "alta" || inDeep ? 1 : 0;
     if (view !== currentView) {
       currentView = view;
-      camera.setView(view);
       post.setFisheye(view === "seguir");
-      setCeilingVisible(view === "seguir");
+      // Switching by hand is instant; only the deep end eases.
+      if (!inDeep) camBlend = target;
+    }
+    const step = dtMs / 1000 / CAM_BLEND_S;
+    camBlend = target > camBlend ? Math.min(target, camBlend + step) : Math.max(target, camBlend - step);
+    if (camBlend !== appliedBlend) {
+      appliedBlend = camBlend;
+      camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend));
+      // The ceiling goes as soon as the camera starts to rise (it climbs through it).
+      setCeilingVisible(view === "seguir" && camBlend < 0.02);
       resize();
     }
 
     const phase = hud.getSnapshot().phase;
     const playing = phase === "playing";
-    if (phase !== "paused") {
+    // Graffiti mode: the game stands still, the camera orbits and the fisheye is off (so paint lands where you point).
+    if ((phase === "graffiti") !== painting) {
+      painting = phase === "graffiti";
+      if (painting) {
+        wear.settle();
+        post.setFisheye(false);
+        painter.enter(new THREE.Vector3(sim.s.x, sim.s.z + 5, sim.s.y));
+      } else {
+        painter.exit();
+        // Back to the picked camera (and its lens).
+        currentView = null;
+        appliedBlend = -1;
+      }
+    }
+    if (phase !== "paused" && phase !== "graffiti") {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
         sim.step(STEP, playing);
@@ -482,25 +524,19 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
 
     const s = sim.s;
-    if (playing) {
-      timeLeft -= dtMs / 1000;
-      if (timeLeft <= 0) {
-        timeLeft = 0;
-        combo.finish(s.mode);
-        controls.releaseAll();
-        sfx.silenceLoops();
-        sfx.play("fanfare");
-        hud.update({ phase: "over", timeLeft: 0 });
-      } else {
-        hud.update({ timeLeft: Math.ceil(timeLeft) });
-      }
-    }
+    // Free session: no clock, it never ends on its own.
     hud.update({
       grinding: playing && s.mode === "grind",
       manualing: playing && s.mode === "ride" && s.manual !== null,
       stance: s.stance,
       switchStance: s.switchStance,
     });
+
+    if (playing) wear.track(s, horizontalSpeed(s), dtMs / 1000);
+    else {
+      wear.settle();
+      wear.upload(dtMs / 1000);
+    }
 
     if (playing) {
       const speed = horizontalSpeed(s);
@@ -519,13 +555,21 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Same chase-cam logic as the 2.5D engine, fed into a real perspective camera.
     camera.update(dtMs);
     camera.steer(s.vx, s.vy, s.mode === "air", s.mode === "bail" || (s.mode === "air" && s.vert));
-    camera.follow(s.x + s.vx * LOOK_AHEAD_S, s.y + s.vy * LOOK_AHEAD_S, s.z, s.mode === "air" || s.mode === "bail");
+    // Down in the deep end the high view stays up at about deck height and looks down into it
+    // (sinking with you it would end up behind the highway's pillars).
+    const camZ = inDeep ? Math.max(s.z, DEEP_CAM_FLOOR) : s.z;
+    camera.follow(s.x + s.vx * LOOK_AHEAD_S, s.y + s.vy * LOOK_AHEAD_S, camZ, s.mode === "air" || s.mode === "bail");
     const eye = camera.eye();
     const focus = camera.focusPoint();
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
     camera3.updateMatrixWorld();
+    if (painting) {
+      painter.updateCamera();
+      // Up under the highway the ceiling stays; flying above it, it goes.
+      setCeilingVisible(camera3.position.y < CEILING_VIEW);
+    }
 
     updateSkater();
     lights.follow(s.x, s.z, s.y);
@@ -547,6 +591,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     destroy() {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      painter.dispose();
+      wear.dispose();
+      unsubscribeBoard();
+      boardModel.dispose();
       unsubscribePrefs();
       window.removeEventListener("sesh:teleport", onTeleport);
       window.removeEventListener("sesh:dump", onDump);

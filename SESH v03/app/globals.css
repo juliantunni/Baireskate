@@ -123,6 +123,26 @@
   }
 }
 
+/* Coins earned by a combo: rise and fade out next to the counter. */
+.coin-pop {
+  animation: coin-pop 1.6s steps(8, end) 1 forwards;
+}
+
+@keyframes coin-pop {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-6px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
 @keyframes crt-roll {
   from {
     transform: translateY(-25vh);
@@ -177,5 +197,8 @@
   .combo-pop,
   .bail-shake {
     animation: none;
+  }
+  .coin-pop {
+    animation: coin-pop 1.6s steps(1, end) 1 forwards;
   }
 }

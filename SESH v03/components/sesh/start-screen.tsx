@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { legacy } from "@/lib/legacy/client";
 import { controls } from "@/lib/skate/input";
-import { CHARACTERS, DEFAULT_PREFS, STANCES, TIMES, prefs, type Prefs } from "@/lib/skate/prefs";
+import { CHARACTERS, DEFAULT_PREFS, STANCES, START_AREAS, TIMES, prefs, type Prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
+import { BoardTuner } from "./board-tuner";
 import { HowToPlay } from "./how-to-play";
+import { RiderPreview } from "./rider-preview";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 
 /** One row of choices (segmented buttons). */
@@ -36,23 +39,31 @@ function Choice<K extends keyof Prefs>({ label, field, options, value }: { label
   );
 }
 
-/** Title card: who rides, their stance, the time of day; Skate, and How to play. */
+/** Title card: who rides (shown turning with their board), their stance, the time of day, where to start; Skate, Tune your board, How to play. */
 export function StartScreen() {
   const [help, setHelp] = useState(false);
+  const [tuning, setTuning] = useState(false);
   const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
+  const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const board = park.boards.find((b) => b.id === park.activeBoard) ?? park.boards[0]!;
+  // Your boards come from the park server.
+  useEffect(() => legacy.start(), []);
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-ink/55 p-4">
       <GbcPanel className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-4 overflow-y-auto p-5">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="font-display text-3xl leading-none tracking-wider text-primary [text-shadow:3px_3px_0_var(--ink)]">SESH</h1>
-          <p className="text-sm leading-snug">Villa Luro. 3 minutos para armar las mejores líneas.</p>
+          <p className="text-sm leading-snug">Villa Luro. Sesión libre: armá las mejores líneas.</p>
         </div>
+
+        <RiderPreview character={current.character} board={board} className="-my-1 h-44" />
 
         <div className="flex flex-col gap-3">
           <Choice label="Personaje" field="character" options={CHARACTERS} value={current.character} />
           <Choice label="Stance" field="stance" options={STANCES} value={current.stance} />
           <Choice label="Horario" field="time" options={TIMES} value={current.time} />
+          <Choice label="Arrancar en" field="area" options={START_AREAS} value={current.area} />
         </div>
 
         <div className="flex flex-col gap-2">
@@ -66,12 +77,16 @@ export function StartScreen() {
           >
             Patinar
           </PixelButton>
+          <PixelButton tone="paper" onClick={() => setTuning(true)}>
+            Tunear tabla
+          </PixelButton>
           <PixelButton tone="paper" onClick={() => setHelp(true)}>
             Cómo jugar
           </PixelButton>
         </div>
       </GbcPanel>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+      {tuning ? <BoardTuner onClose={() => setTuning(false)} /> : null}
     </div>
   );
 }

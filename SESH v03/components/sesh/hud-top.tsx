@@ -1,31 +1,36 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Maximize, Menu, Minimize, SlidersHorizontal, SwitchCamera, Volume2, VolumeX } from "lucide-react";
+import { Coins, Maximize, Menu, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { cameraMode } from "@/lib/skate/camera-mode";
+import { legacy } from "@/lib/legacy/client";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { session } from "@/lib/skate/session";
-import { formatClock, formatPoints, useHud, useMuted } from "./use-hud";
+import { formatPoints, useHud, useMuted } from "./use-hud";
 
 const SQUARE_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-sm border-4 border-ink bg-card text-card-foreground shadow-[0_3px_0_0_var(--ink)] active:translate-y-0.5 active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
 
-/** Top left: the session clock in an LCD-style box, the score under it. */
+/** Top left: your coins (spent on graffiti), and below them your best combo ever (free session: no clock). */
 export function HudClock() {
-  const { timeLeft, score, phase } = useHud();
-  const lowTime = phase === "playing" && timeLeft <= 15;
+  const { bestLine } = useHud();
+  const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const best = Math.max(bestLine, view.bestCombo);
   return (
     <div className="flex flex-col items-start gap-2">
-      <div
-        role="timer"
-        aria-label={`Tiempo restante ${formatClock(timeLeft)}`}
-        className="rounded-sm border-4 border-ink bg-card px-3 py-2 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]"
-      >
-        <span className={`font-display text-lg leading-none tabular-nums ${lowTime ? "text-destructive" : ""}`}>{formatClock(timeLeft)}</span>
+      <div className="relative flex min-w-24 items-center gap-1.5 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
+        <Coins className="size-3.5 text-accent" aria-hidden="true" />
+        <span className="font-display text-xs leading-none tabular-nums">{view.coins === null ? "…" : formatPoints(view.coins)}</span>
+        <span className="sr-only">monedas</span>
+        {view.earned ? (
+          <span key={view.earned.id} className="coin-pop absolute left-full ml-2 font-display text-[10px] leading-none text-accent [text-shadow:1px_1px_0_var(--ink)]" aria-live="polite">
+            +{formatPoints(view.earned.coins)}
+          </span>
+        ) : null}
       </div>
       <div className="flex min-w-24 flex-col gap-1 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
-        <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Puntos</span>
-        <span className="font-display text-xs leading-none tabular-nums">{formatPoints(score)}</span>
+        <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Mejor combo</span>
+        <span className="font-display text-xs leading-none tabular-nums">{formatPoints(best)}</span>
       </div>
     </div>
   );
@@ -57,7 +62,7 @@ function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void 
 }
 
 /** Top right: menu, sound, camera, full screen and the physics test sliders. */
-export function HudButtons({ onPhysics, physicsOpen }: { onPhysics: () => void; physicsOpen: boolean }) {
+export function HudButtons() {
   const { phase } = useHud();
   const muted = useMuted();
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
@@ -66,6 +71,16 @@ export function HudButtons({ onPhysics, physicsOpen }: { onPhysics: () => void; 
     <div className="flex flex-col items-end gap-2">
       <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" disabled={phase !== "playing"}>
         <Menu className="size-5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={SQUARE_BUTTON}
+        onClick={() => session.graffiti()}
+        aria-label="Modo graffiti: pintar el parque"
+        title="Graffiti (G)"
+        disabled={phase !== "playing"}
+      >
+        <SprayCan className="size-5" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -99,9 +114,6 @@ export function HudButtons({ onPhysics, physicsOpen }: { onPhysics: () => void; 
           {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
         </button>
       ) : null}
-      <button type="button" className={SQUARE_BUTTON} onClick={onPhysics} aria-label="Ajustes de física (prueba)" aria-pressed={physicsOpen} title="Física">
-        <SlidersHorizontal className="size-5" aria-hidden="true" />
-      </button>
     </div>
   );
 }

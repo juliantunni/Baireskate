@@ -151,6 +151,9 @@ const LOOPS: Record<LoopName, { filter: BiquadFilterType; frequency: number; q: 
 };
 
 const MUTE_KEY = "sesh:sfx-muted";
+const AMBIENT_URL = "/audio/ambient.mp3";
+/** Low on purpose: the park murmur sits under the board and trick sounds. */
+const AMBIENT_GAIN = 0.5;
 const MASTER_GAIN = 0.22;
 /** The same effect fired twice within this window plays once (multi-hit spam, AoE hitting 5 people). */
 const DEDUPE_MS = 45;
@@ -186,6 +189,7 @@ class SfxEngine {
     this.muted = muted;
     window.localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
     if (this.master) this.master.gain.value = muted ? 0 : MASTER_GAIN;
+    this.applyAmbient();
     this.listeners.forEach((listener) => listener());
   }
 
@@ -208,6 +212,52 @@ class SfxEngine {
     const recipe = RECIPES[name];
     recipe.tones?.forEach((tone) => this.tone(ctx, master, tone, start));
     recipe.noise?.forEach((noise) => this.noise(ctx, master, noise, start));
+  }
+
+  // Ambient park recording: a quiet bed under the effects, on its own gain so the sfx stay on top.
+  private ambientGain: GainNode | null = null;
+  private ambientSource: AudioBufferSourceNode | null = null;
+  private ambientLoading = false;
+  private ambientOn = false;
+
+  /** Starts (or fades out) the looping park ambience. */
+  setAmbient(on: boolean): void {
+    this.ambientOn = on;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.ambientGain) {
+      this.ambientGain = ctx.createGain();
+      this.ambientGain.gain.value = 0;
+      this.ambientGain.connect(ctx.destination);
+    }
+    if (on && !this.ambientSource && !this.ambientLoading) {
+      this.ambientLoading = true;
+      fetch(AMBIENT_URL)
+        .then((response) => response.arrayBuffer())
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => {
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.loop = true;
+          source.connect(this.ambientGain!);
+          source.start();
+          this.ambientSource = source;
+          this.applyAmbient();
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          this.ambientLoading = false;
+        });
+    }
+    this.applyAmbient();
+  }
+
+  private applyAmbient(): void {
+    const ctx = this.ctx;
+    const gain = this.ambientGain;
+    if (!ctx || !gain) return;
+    const level = this.ambientOn && !this.muted ? AMBIENT_GAIN : 0;
+    gain.gain.setTargetAtTime(level, ctx.currentTime, 0.6);
   }
 
   private loops = new Map<LoopName, GainNode>();

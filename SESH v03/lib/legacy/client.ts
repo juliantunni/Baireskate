@@ -1,0 +1,394 @@
+import { hud } from "../skate/hud-store";
+import { coinsFor } from "./unlocks";
+import { DEFAULT_BOARD, WEAR_COMPACT_POINTS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSnapshot, type PlayerProfile, type WearMark } from "./types";
+
+/**
+ * The game's side of Legacy: keeps the park's graffiti and floor wear in step
+ * with the park server (shared by every device that plays this park), and the
+ * player's coins, purchases and best combo.
+ *
+ * The renderer listens here: `onStrokes` gets the whole list of graffiti when
+ * it changes; `onWear` gets either a full redraw (a base picture plus marks) or
+ * just new marks to draw on top.
+ *
+ * Every banked combo pays coins (see unlocks.coinsFor); coins buy colours and
+ * tools for graffiti. The server keeps the count and decides.
+ */
+
+const POLL_MS = 12000;
+const FLUSH_MS = 4000;
+const API = "/api/park";
+
+export type WearUpdate = { reset: true; base: string | null; marks: WearMark[] } | { reset: false; marks: WearMark[] };
+
+export interface LegacyView {
+  /** Coins to spend; null until the server answers. */
+  coins: number | null;
+  /** Shop items bought. */
+  owned: readonly string[];
+  /** Biggest combo ever banked (all sessions). */
+  bestCombo: number;
+  /** The board collection, and the one you ride. */
+  boards: readonly BoardDesign[];
+  activeBoard: string;
+  /** Coins from the last banked combo; `id` changes so the HUD can pop it. */
+  earned: { coins: number; id: number } | null;
+  /** Talking to the park server right now. */
+  online: boolean;
+}
+
+function playerId(): string {
+  try {
+    const saved = localStorage.getItem("sesh-player");
+    if (saved && /^[\w-]{4,64}$/.test(saved)) return saved;
+    const id = `p-${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`.slice(0, 40);
+    localStorage.setItem("sesh-player", id);
+    return id;
+  } catch {
+    return `p-${Math.random().toString(36).slice(2, 12)}`;
+  }
+}
+
+/** The server said no (not enough coins…), as opposed to not answering. */
+class Refused extends Error {}
+
+async function post<T>(op: ParkOp): Promise<T> {
+  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op) });
+  if (res.status === 400) throw new Refused(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "no");
+  if (!res.ok) throw new Error(`park ${res.status}`);
+  return (await res.json()) as T;
+}
+
+class LegacyClient {
+  readonly player = typeof window === "undefined" ? "server" : playerId();
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false };
+  private listeners = new Set<() => void>();
+  private strokeListeners = new Set<(strokes: GraffitiStroke[]) => void>();
+  private wearListeners = new Set<(update: WearUpdate) => void>();
+  private strokes = new Map<string, GraffitiStroke>();
+  /** Strokes painted here that the server hasn't confirmed yet. */
+  private unsentStrokes = new Map<string, GraffitiStroke>();
+  private rev = 0;
+  private epoch = 0;
+  private lastSeq = 0;
+  private base: string | null = null;
+  private serverMarks: WearMark[] = [];
+  /** Marks drawn here and not yet sent; and the server numbers of ours already drawn. */
+  private pending: Omit<WearMark, "seq">[] = [];
+  private sending: Omit<WearMark, "seq">[] = [];
+  private ownSeqs = new Set<number>();
+  private started = false;
+  private timers: ReturnType<typeof setInterval>[] = [];
+  private lastBank = 0;
+  private compacting = false;
+  /** Set by the renderer: the floor as a PNG, to fold marks into a new base. */
+  wearPicture: (() => string | null) | null = null;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  get = (): LegacyView => this.view;
+  private set(patch: Partial<LegacyView>): void {
+    this.view = { ...this.view, ...patch };
+    this.listeners.forEach((l) => l());
+  }
+
+  onStrokes(listener: (strokes: GraffitiStroke[]) => void): () => void {
+    this.strokeListeners.add(listener);
+    listener(this.strokeList());
+    return () => this.strokeListeners.delete(listener);
+  }
+
+  onWear(listener: (update: WearUpdate) => void): () => void {
+    this.wearListeners.add(listener);
+    listener({ reset: true, base: this.base, marks: this.allMarks() });
+    return () => this.wearListeners.delete(listener);
+  }
+
+  start(): void {
+    if (this.started || typeof window === "undefined") return;
+    this.started = true;
+    this.loadCachedBoards();
+    void this.poll(true);
+    void this.loadProfile();
+    this.timers.push(setInterval(() => void this.poll(false), POLL_MS));
+    this.timers.push(setInterval(() => void this.flush(), FLUSH_MS));
+    // Banked combos pay coins.
+    hud.subscribe(() => {
+      const banked = hud.getSnapshot().banked;
+      if (!banked || banked.id === this.lastBank) return;
+      this.lastBank = banked.id;
+      if (banked.points > 0) void this.bankCombo(banked.points);
+    });
+    window.addEventListener("pagehide", () => void this.flush());
+  }
+
+  // --- Graffiti ---------------------------------------------------------------
+
+  strokeList(): GraffitiStroke[] {
+    return [...this.strokes.values()].sort((a, b) => a.at - b.at);
+  }
+
+  private emitStrokes(): void {
+    const list = this.strokeList();
+    this.strokeListeners.forEach((l) => l(list));
+  }
+
+  addStroke(stroke: GraffitiStroke): void {
+    this.strokes.set(stroke.id, stroke);
+    this.unsentStrokes.set(stroke.id, stroke);
+    this.emitStrokes();
+    void this.sendStroke(stroke);
+  }
+
+  private async sendStroke(stroke: GraffitiStroke): Promise<void> {
+    try {
+      await post({ op: "stroke", stroke });
+      this.unsentStrokes.delete(stroke.id);
+      this.set({ online: true });
+    } catch {
+      this.set({ online: false });
+    }
+  }
+
+  erase(ids: string[]): void {
+    if (ids.length === 0) return;
+    for (const id of ids) {
+      this.strokes.delete(id);
+      this.unsentStrokes.delete(id);
+    }
+    this.emitStrokes();
+    void post({ op: "erase", ids }).catch(() => this.set({ online: false }));
+  }
+
+  clearGraffiti(): void {
+    this.strokes.clear();
+    this.unsentStrokes.clear();
+    this.emitStrokes();
+    void post({ op: "clearGraffiti" }).catch(() => this.set({ online: false }));
+  }
+
+  // --- Wear -------------------------------------------------------------------
+
+  private allMarks(): WearMark[] {
+    const local = [...this.sending, ...this.pending].map((m) => ({ ...m, seq: 0 }));
+    return [...this.serverMarks, ...local];
+  }
+
+  /** A mark the renderer has already drawn here; it goes to the server with the next batch. */
+  addMark(mark: Omit<WearMark, "seq">): void {
+    this.pending.push(mark);
+  }
+
+  clearWear(): void {
+    this.base = null;
+    this.serverMarks = [];
+    this.pending = [];
+    this.sending = [];
+    this.ownSeqs.clear();
+    this.wearListeners.forEach((l) => l({ reset: true, base: null, marks: [] }));
+    void post({ op: "clearWear" })
+      .then(() => this.poll(false))
+      .catch(() => this.set({ online: false }));
+  }
+
+  private async flush(): Promise<void> {
+    if (this.sending.length || this.pending.length === 0) return;
+    this.sending = this.pending.splice(0, 400);
+    try {
+      const { seqs } = await post<{ seqs?: number[] }>({ op: "marks", marks: this.sending });
+      for (const seq of seqs ?? []) this.ownSeqs.add(seq);
+      this.sending = [];
+      this.set({ online: true });
+    } catch {
+      // Keep them for the next try.
+      this.pending.unshift(...this.sending);
+      this.sending = [];
+      this.set({ online: false });
+    }
+  }
+
+  // --- Sync -------------------------------------------------------------------
+
+  private async poll(first: boolean): Promise<void> {
+    let snap: ParkSnapshot | { rev: number };
+    try {
+      const res = await fetch(`${API}?since=${first ? 0 : this.rev}`, { cache: "no-store" });
+      // (first: always a full answer, and a full redraw of the floor)
+      if (!res.ok) throw new Error(String(res.status));
+      snap = (await res.json()) as ParkSnapshot | { rev: number };
+      this.set({ online: true });
+    } catch {
+      this.set({ online: false });
+      return;
+    }
+    // Strokes painted while offline go up now.
+    for (const stroke of this.unsentStrokes.values()) void this.sendStroke(stroke);
+    if (!("strokes" in snap)) return;
+    this.rev = snap.rev;
+
+    const next = new Map(snap.strokes.map((k) => [k.id, k]));
+    for (const [id, k] of this.unsentStrokes) next.set(id, k);
+    const changed = next.size !== this.strokes.size || [...next.keys()].some((id) => !this.strokes.has(id));
+    this.strokes = next;
+    if (changed) this.emitStrokes();
+
+    const w = snap.wear;
+    if (w.epoch !== this.epoch || first || w.upto > this.lastSeq) {
+      // Cleaned, first load, or marks we never saw were folded into a new base: redraw the floor.
+      this.epoch = w.epoch;
+      this.base = w.base;
+      this.serverMarks = w.marks;
+      this.lastSeq = w.marks.at(-1)?.seq ?? w.upto;
+      const marks = this.allMarks();
+      this.wearListeners.forEach((l) => l({ reset: true, base: this.base, marks }));
+    } else {
+      const fresh = w.marks.filter((m) => m.seq > this.lastSeq);
+      if (fresh.length) {
+        this.lastSeq = fresh.at(-1)?.seq ?? this.lastSeq;
+        this.serverMarks.push(...fresh);
+        const others = fresh.filter((m) => !this.ownSeqs.has(m.seq));
+        if (others.length) this.wearListeners.forEach((l) => l({ reset: false, marks: others }));
+      }
+      // Only keep what's after the server's base (another client may have folded the rest in).
+      if (w.upto > 0) {
+        this.base = w.base;
+        this.serverMarks = this.serverMarks.filter((m) => m.seq > w.upto);
+      }
+    }
+    void this.compact();
+  }
+
+  /** Too many marks on top of the base: fold them into a new picture of the floor. */
+  private async compact(): Promise<void> {
+    if (this.compacting || this.pending.length || this.sending.length || !this.wearPicture) return;
+    const points = this.serverMarks.reduce((n, m) => n + m.pts.length / 2, 0);
+    if (points < WEAR_COMPACT_POINTS) return;
+    const png = this.wearPicture();
+    if (!png) return;
+    this.compacting = true;
+    try {
+      await post({ op: "wearBase", png, upto: this.lastSeq, epoch: this.epoch });
+      this.base = png;
+      this.serverMarks = this.serverMarks.filter((m) => m.seq > this.lastSeq);
+    } catch {
+      // Next time.
+    } finally {
+      this.compacting = false;
+    }
+  }
+
+  // --- Coins and shop ---------------------------------------------------------
+
+  private takeProfile(profile: PlayerProfile | undefined): void {
+    if (!profile) return;
+    this.set({
+      coins: profile.coins,
+      owned: profile.owned,
+      bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
+      // (answers to combos leave the boards out)
+      ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard } : {}),
+    });
+    if (profile.boards?.length) this.cacheBoards();
+  }
+
+  // --- Boards -------------------------------------------------------------------
+
+  /** The board you ride. */
+  activeBoard(): BoardDesign {
+    return this.view.boards.find((b) => b.id === this.view.activeBoard) ?? this.view.boards[0] ?? DEFAULT_BOARD;
+  }
+
+  /** Kept on the device too, so the board shows right away next time (before the server answers). */
+  private cacheBoards(): void {
+    try {
+      localStorage.setItem("sesh-boards", JSON.stringify({ boards: this.view.boards, activeBoard: this.view.activeBoard }));
+    } catch {
+      // Too big or no storage: the server has them.
+    }
+  }
+
+  loadCachedBoards(): void {
+    try {
+      const saved = JSON.parse(localStorage.getItem("sesh-boards") ?? "null") as { boards: BoardDesign[]; activeBoard: string } | null;
+      if (saved?.boards?.length) this.set({ boards: saved.boards, activeBoard: saved.activeBoard });
+    } catch {
+      // Nothing cached.
+    }
+  }
+
+  /** Saves a board's colours and drawings (shown at once; resolves to why not, or null). */
+  async saveBoard(board: BoardDesign): Promise<string | null> {
+    this.set({ boards: this.view.boards.map((b) => (b.id === board.id ? board : b)) });
+    this.cacheBoards();
+    return this.boardOp({ op: "boardSave", player: this.player, board });
+  }
+
+  async selectBoard(id: string): Promise<string | null> {
+    this.set({ activeBoard: id });
+    this.cacheBoards();
+    return this.boardOp({ op: "boardSelect", player: this.player, id });
+  }
+
+  async buyBoard(): Promise<string | null> {
+    return this.boardOp({ op: "boardBuy", player: this.player });
+  }
+
+  private async boardOp(op: ParkOp): Promise<string | null> {
+    try {
+      const { profile } = await post<{ profile?: PlayerProfile }>(op);
+      this.takeProfile(profile);
+      this.set({ online: true });
+      return null;
+    } catch (error) {
+      if (error instanceof Refused) return error.message;
+      this.set({ online: false });
+      return "Sin conexión con el parque";
+    }
+  }
+
+  private async loadProfile(): Promise<void> {
+    try {
+      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "profile", player: this.player });
+      this.takeProfile(profile);
+    } catch {
+      this.set({ online: false });
+    }
+  }
+
+  private earnedId = 0;
+
+  private async bankCombo(points: number): Promise<void> {
+    // Shown at once; the server's count wins when it answers.
+    const coins = coinsFor(points);
+    this.earnedId += 1;
+    this.set({
+      coins: (this.view.coins ?? 0) + coins,
+      bestCombo: Math.max(this.view.bestCombo, points),
+      earned: coins > 0 ? { coins, id: this.earnedId } : this.view.earned,
+    });
+    try {
+      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "combo", player: this.player, points });
+      this.takeProfile(profile);
+    } catch {
+      this.set({ online: false });
+    }
+  }
+
+  /** Buys a colour or tool; resolves to null when bought, or why not. */
+  async buy(item: string): Promise<string | null> {
+    try {
+      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "buy", player: this.player, item });
+      this.takeProfile(profile);
+      this.set({ online: true });
+      return null;
+    } catch (error) {
+      if (error instanceof Refused) return error.message;
+      this.set({ online: false });
+      return "Sin conexión con el parque";
+    }
+  }
+}
+
+export const legacy = new LegacyClient();

@@ -1,8 +1,10 @@
 /**
  * The player's choices on the start screen: who rides (squirrel, rat, cat or
  * cockroach), their natural stance (regular or goofy) and the time of day
- * (morning, sunset or night under the park's lights). Kept on the device.
+ * (morning, sunset or night under the park's lights), and where in the park
+ * to start. Kept on the device.
  */
+import { AREAS } from "./world";
 export type CharacterId = "ardilla" | "rata" | "gato" | "cucaracha";
 export type NaturalStance = "regular" | "goofy";
 export type TimeOfDay = "manana" | "atardecer" | "noche";
@@ -11,6 +13,8 @@ export interface Prefs {
   character: CharacterId;
   stance: NaturalStance;
   time: TimeOfDay;
+  /** Starting area (an id from the map's areas). */
+  area: string;
 }
 
 export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
@@ -30,7 +34,9 @@ export const TIMES: readonly { id: TimeOfDay; name: string }[] = [
 ];
 
 const KEY = "sesh-prefs";
-const DEFAULTS: Prefs = { character: "ardilla", stance: "regular", time: "manana" };
+export const START_AREAS: readonly { id: string; name: string }[] = AREAS.map((a) => ({ id: a.id, name: a.name }));
+
+const DEFAULTS: Prefs = { character: "ardilla", stance: "regular", time: "manana", area: AREAS[0]?.id ?? "spawn" };
 let current: Prefs = DEFAULTS;
 const listeners = new Set<() => void>();
 
@@ -41,6 +47,7 @@ if (typeof window !== "undefined") {
       character: CHARACTERS.some((c) => c.id === saved.character) ? saved.character! : DEFAULTS.character,
       stance: STANCES.some((c) => c.id === saved.stance) ? saved.stance! : DEFAULTS.stance,
       time: TIMES.some((c) => c.id === saved.time) ? saved.time! : DEFAULTS.time,
+      area: AREAS.some((a) => a.id === saved.area) ? saved.area! : DEFAULTS.area,
     };
   } catch {
     // Nothing saved: defaults.

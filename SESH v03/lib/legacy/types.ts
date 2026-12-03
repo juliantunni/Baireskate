@@ -1,0 +1,138 @@
+/**
+ * Legacy: the park remembers. Shared by the game (client) and the park server.
+ *
+ *   - Wear: rolling slowly dirties the concrete, braking and sliding leave wheel
+ *     marks. Kept as a picture of the floor seen from above (a PNG, `base`) plus
+ *     the marks made since (`marks`), which every player replays on top.
+ *   - Graffiti: strokes painted anywhere in the park, kept as 3D ribbons.
+ *   - Profiles: each player's coins (earned with combos, spent on colours and
+ *     tools), what they've bought and their best combo.
+ */
+
+/** Paint tools: a marker draws a hard, thin line; a spray can a soft, wider one. */
+export type GraffitiTool = "marker" | "spray";
+
+export interface GraffitiStroke {
+  id: string;
+  author: string;
+  tool: GraffitiTool;
+  /** CSS hex colour, e.g. "#ff3366". */
+  color: string;
+  /** Line width in world units (15 units = 1 m). */
+  width: number;
+  /**
+   * Points in three.js space (x, height, y of the park), each followed by the
+   * surface normal there: x, h, y, nx, nh, ny, … rounded to 0.01.
+   */
+  pts: number[];
+  /** Point indices where the line jumps to another surface (a new piece starts). */
+  breaks: number[];
+  /**
+   * How far the surface reaches either side of each point (left, right; at most
+   * half the width), measured while painting: the paint stops at an edge
+   * instead of hanging off it. Missing (older strokes): the full width.
+   */
+  reach?: number[];
+  /** Same, past the stroke's first and last point (its rounded ends). */
+  caps?: [number, number];
+  /** Milliseconds since 1970, when it was painted. */
+  at: number;
+}
+
+/**
+ * One wear mark on the floor, in park coordinates (x, y; 15 units = 1 m):
+ *   - dirt: rolling greys the concrete a little more on every pass;
+ *   - skid: black rubber from a powerslide or a hard landing;
+ *   - scuff: a shoe dragged to brake;
+ *   - clean: scrubbed back to clean concrete.
+ */
+export type WearKind = "dirt" | "skid" | "scuff" | "clean";
+
+export interface WearMark {
+  /** Order on the server (set by it); marks are replayed in this order. */
+  seq: number;
+  kind: WearKind;
+  /** Width in world units and opacity (0..1) of the line. */
+  w: number;
+  a: number;
+  /** x, y, x, y, … rounded to 0.1. */
+  pts: number[];
+}
+
+export interface WearState {
+  /** The floor as a PNG data URL (everything up to mark `upto`), or null while it's clean. */
+  base: string | null;
+  upto: number;
+  /** Marks after `upto`, in order. */
+  marks: WearMark[];
+  /** Changes when the floor is cleaned or a new base is saved: clients then redraw it all. */
+  epoch: number;
+}
+
+export interface ParkSnapshot {
+  /** Changes with every edit, so a client can ask "anything new?". */
+  rev: number;
+  strokes: GraffitiStroke[];
+  wear: WearState;
+}
+
+/**
+ * A skateboard of the player's collection: deck (the graphic underneath), grip tape and wheel colours,
+ * plus marker drawings on the grip (top) and on the graphic (bottom), as PNG data URLs (BOARD_ART_W x
+ * BOARD_ART_H: the board's length across, its width down; nose on the right).
+ */
+export interface BoardDesign {
+  id: string;
+  name: string;
+  deck: string;
+  grip: string;
+  wheels: string;
+  top: string | null;
+  bottom: string | null;
+}
+
+export const BOARD_ART_W = 512;
+export const BOARD_ART_H = 146;
+/** A new blank board for the collection costs this many coins (the first is free). */
+export const BOARD_PRICE = 60;
+export const MAX_BOARDS = 12;
+/** Largest drawing a board side may carry (characters of data URL). */
+export const MAX_BOARD_ART = 400_000;
+
+export const DEFAULT_BOARD: BoardDesign = { id: "b-1", name: "Tabla 1", deck: "#f0662a", grip: "#34303e", wheels: "#f8f0d0", top: null, bottom: null };
+
+export interface PlayerProfile {
+  id: string;
+  /** The board collection and which one you ride. */
+  boards: BoardDesign[];
+  activeBoard: string;
+  /** Coins to spend in the graffiti shop. */
+  coins: number;
+  /** Shop items bought (ids from legacy/unlocks). */
+  owned: string[];
+  /** The biggest combo ever banked. */
+  bestCombo: number;
+}
+
+/** Requests to the park server (POST /api/park). */
+export type ParkOp =
+  | { op: "stroke"; stroke: GraffitiStroke }
+  | { op: "erase"; ids: string[] }
+  | { op: "clearGraffiti" }
+  | { op: "marks"; marks: Omit<WearMark, "seq">[] }
+  | { op: "wearBase"; png: string; upto: number; epoch: number }
+  | { op: "clearWear" }
+  | { op: "combo"; player: string; points: number }
+  | { op: "boardSave"; player: string; board: BoardDesign }
+  | { op: "boardSelect"; player: string; id: string }
+  | { op: "boardBuy"; player: string }
+  | { op: "buy"; player: string; item: string }
+  | { op: "profile"; player: string };
+
+/** Wear canvas resolution: pixels per world unit. */
+export const WEAR_PX = 3;
+/** When this many points of marks pile up after the base, a client folds them into a new base. */
+export const WEAR_COMPACT_POINTS = 6000;
+/** Limits the server enforces. */
+export const MAX_STROKE_POINTS = 4000;
+export const MAX_STROKES = 3000;

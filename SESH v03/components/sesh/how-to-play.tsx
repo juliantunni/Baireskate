@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { TrickTable } from "./controls-help";
 import { GyroToggle } from "./gyro-toggle";
@@ -12,8 +12,13 @@ interface Slide {
   body: ReactNode;
 }
 
-/** One control: what to press (with its keyboard key) and what it does. */
+/** On a touch screen: only the touch controls (no keys, no mouse). */
+const Touch = createContext(false);
+
+/** One control: what to press (with its keyboard key, except on touch screens) and what it does. */
 function Row({ input, keys, children }: { input: string; keys?: string; children: ReactNode }) {
+  const touch = useContext(Touch);
+  if (touch) keys = undefined;
   return (
     <li className="flex flex-col gap-0.5">
       <span className="font-display text-[9px] uppercase leading-relaxed">
@@ -25,7 +30,12 @@ function Row({ input, keys, children }: { input: string; keys?: string; children
   );
 }
 
-const SLIDES: readonly Slide[] = [
+function slides(touch: boolean): readonly Slide[] {
+  return ALL_SLIDES.filter((s) => !(touch && s.desktopOnly)).map((s) => ({ ...s, body: touch && s.touchBody ? s.touchBody : s.body }));
+}
+
+/** A slide; `desktopOnly` ones (the mouse) aren't shown on touch screens, and `touchBody` replaces the body there. */
+const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNode })[] = [
   {
     title: "Moverse",
     body: (
@@ -47,6 +57,7 @@ const SLIDES: readonly Slide[] = [
   },
   {
     title: "Solo con mouse",
+    desktopOnly: true,
     body: (
       <ul className="flex flex-col gap-3">
         <Row input="Click derecho">
@@ -69,6 +80,12 @@ const SLIDES: readonly Slide[] = [
     body: (
       <div className="flex flex-col gap-3">
         <p className="text-sm leading-snug">Deslizá el stick derecho (o arrastrá con click izquierdo) con estos gestos:</p>
+        <TrickTable />
+      </div>
+    ),
+    touchBody: (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm leading-snug">Deslizá el stick derecho con estos gestos:</p>
         <TrickTable />
       </div>
     ),
@@ -107,7 +124,7 @@ const SLIDES: readonly Slide[] = [
     title: "Grinds y slides",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Stick der. apretado al tocar" keys="Shift / click">
+        <Row input="Stick der. apretado al tocar" keys="Shift / click izq.">
           Justo al caer sobre un rail o ledge, y mantenelo.
         </Row>
         <Row input="Ángulo de la tabla">Alineada: grind. Cruzada: slide.</Row>
@@ -151,6 +168,9 @@ const SLIDES: readonly Slide[] = [
  * arrow keys to move, Esc to close.
  */
 export function HowToPlay({ onClose }: { onClose: () => void }) {
+  // Phones and tablets: only the touch controls.
+  const [touch] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches);
+  const SLIDES = slides(touch);
   const [index, setIndex] = useState(0);
   const swipeFrom = useRef<number | null>(null);
   const slide = SLIDES[index] ?? SLIDES[0];
@@ -205,7 +225,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
             if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1));
           }}
         >
-          {slide.body}
+          <Touch.Provider value={touch}>{slide.body}</Touch.Provider>
         </div>
 
         <div className="flex items-center justify-between gap-2">

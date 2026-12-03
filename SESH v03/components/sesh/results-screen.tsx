@@ -1,7 +1,7 @@
 "use client";
 
 import { session } from "@/lib/skate/session";
-import { formatPoints, useHud } from "./use-hud";
+import { formatMultiplier, formatPoints, useHud } from "./use-hud";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
 /** End of session: the score big, two stats, play again or back to the menu. */
@@ -34,7 +34,7 @@ export function ResultsScreen() {
               ))}
             </ol>
             <p className="font-display text-[10px] leading-none tabular-nums">
-              {formatPoints(bestCombo.base)} x{bestCombo.multiplier} = <span className="text-primary">{formatPoints(bestCombo.points)}</span>
+              {formatPoints(bestCombo.base)} x{formatMultiplier(bestCombo.multiplier)} = <span className="text-primary">{formatPoints(bestCombo.points)}</span>
             </p>
           </section>
         ) : null}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatPoints, useHud } from "./use-hud";
+import { formatMultiplier, formatPoints, useHud } from "./use-hud";
 
 const FLASH_MS = 1400;
 
@@ -36,7 +36,7 @@ export function ComboDisplay() {
         <div key={combo.multiplier} className="combo-pop flex max-w-xs flex-col items-center gap-1 rounded-sm border-4 border-ink bg-ink/80 px-3 py-2">
           <p className="text-pretty text-sm leading-snug text-foreground">{visible.join(" + ")}</p>
           <p className="font-display text-[10px] leading-none text-hp-warn tabular-nums">
-            {formatPoints(combo.base)} <span className="text-foreground">x{combo.multiplier}</span>
+            {formatPoints(combo.base)} <span className="text-foreground">x{formatMultiplier(combo.multiplier)}</span>
           </p>
         </div>
       ) : bankedFlash ? (

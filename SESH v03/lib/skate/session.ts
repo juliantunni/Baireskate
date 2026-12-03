@@ -9,6 +9,7 @@ export const session = {
   start(): void {
     sfx.unlock();
     sfx.play("go");
+    sfx.setAmbient(true);
     resetRequested = true;
     hud.reset("playing");
   },
@@ -23,9 +24,22 @@ export const session = {
     sfx.unlock();
     hud.update({ phase: "playing" });
   },
+  /** Graffiti mode: the skater stops where they are and the camera is yours to paint with. */
+  graffiti(): void {
+    if (hud.getSnapshot().phase !== "playing") return;
+    controls.releaseAll();
+    sfx.silenceLoops();
+    hud.update({ phase: "graffiti" });
+  },
+  closeGraffiti(): void {
+    if (hud.getSnapshot().phase !== "graffiti") return;
+    sfx.unlock();
+    hud.update({ phase: "playing" });
+  },
   quit(): void {
     controls.releaseAll();
     sfx.silenceLoops();
+    sfx.setAmbient(false);
     resetRequested = true;
     hud.reset("intro");
   },

@@ -1,5 +1,5 @@
 import { box, lobe, orientedBox, perimeter, polyLobe, pool, ramp, type BoxObstacle, type Lobe, type MapDef, type Obstacle, type Rail, type RampDir, type Shell } from "./types";
-import { ALTO_TRANSICION, INTERMEDIO_A, INTERMEDIO_B, PARK, PILETON_ALTO, PILETON_BAJO, PIRAMIDE, PRINCIPIANTE, PRO, VOLCAN_ALTO, VOLCAN_COLUMNA } from "./villa-luro-shapes";
+import { ALTO_TRANSICION, INTERMEDIO_A, INTERMEDIO_B, PARK, PILETON_ALTO, PILETON_BAJO, PIRAMIDE, PRINCIPIANTE, PRO } from "./villa-luro-shapes";
 
 /**
  * Skatepark de Villa Luro, under the Perito Moreno highway at Av. Rivadavia
@@ -20,8 +20,8 @@ import { ALTO_TRANSICION, INTERMEDIO_A, INTERMEDIO_B, PARK, PILETON_ALTO, PILETO
  *   Bowl principiante (green, 70 cm), with a wall ride into a column.
  *   Piletón alto (teal): level floor, 1.5 m; the
  *     pyramid ("San Francisco") with two hubbas and a round bar over it; a
- *     hubba down its bank; a half volcano round the column in it; its right
- *     wall a curved transition; the euro gap at its corner.
+ *     hubba down its bank; a wallride column in it; its right
+ *     wall a curved transition.
  *   Piletón bajo (teal): inclined floor, 1 m at its deep end.
  *   Bump at the end; half volcano round a column; two steps with a
  *     transition; a square and a round bar; gradas along the walls.
@@ -59,6 +59,8 @@ type PlanDir = "up" | "down" | "left" | "right";
 const DIR: Record<PlanDir, RampDir> = { up: "w", down: "e", left: "s", right: "n" };
 const R = (id: string, px0: number, py0: number, px1: number, py1: number, h: number, dir: PlanDir, curve: "quarter" | "kicker", material: BoxObstacle["top"], base = 0) =>
   ramp(id, ...rect(px0, py0, px1, py1), h, DIR[dir], curve, 0, material, base);
+/** Height of the transition round a wallride column's foot (about 1.8 m, like the real ones). */
+const WALLRIDE_FILLET = m(1.8);
 /** A highway column: the plan's rectangle, up to the deck. */
 const column = (id: string, px0: number, py0: number, px1: number, py1: number, floor = -m(2)): BoxObstacle => ({
   ...B(id, px0, py0, px1, py1, CEILING, "concrete", "pillar", false),
@@ -168,7 +170,9 @@ const rollIn = (): Lobe => {
 
 /** The deep end: the round lobe by the beginner bowl, sunk to 4 m (a hip down from the level floor), its rim pool coping. */
 const DEEP_C = P(698.9, 635);
-const deepEnd = (): Lobe => ({ ...lobe(DEEP_C.x, DEEP_C.y, DEEP_C.x, DEEP_C.y, 60, m(4), 49.2), poolRim: true, vert: true });
+const DEEP_DEPTH = m(4);
+const DEEP_TRANSITION = 49.2;
+const deepEnd = (): Lobe => ({ ...lobe(DEEP_C.x, DEEP_C.y, DEEP_C.x, DEEP_C.y, 60, DEEP_DEPTH, DEEP_TRANSITION), poolRim: true, vert: true });
 
 /**
  * The cradle: a ball 3 m in radius whose bottom is the bowl's floor, set in
@@ -186,9 +190,9 @@ const CRADLE_C = (() => {
   const out = 78.9 * S - CRADLE_RIM;
   return { x: c.x + CRADLE_DIR.x * out, y: c.y + CRADLE_DIR.y * out };
 })();
-/** A half ball: its hood reaches the deck 90 degrees either side of facing, its round mouth leaning back. */
+/** A half ball: its hood reaches the deck 90 degrees either side of facing, its round mouth upright (like the real one, seen side on). */
 const CRADLE_SPREAD = Math.PI / 2;
-const CRADLE_TILT = (35 * Math.PI) / 180;
+const CRADLE_TILT = 0;
 /** Its shell's outside (3 thick), and where the concrete filled in behind it meets it (the fill's concave transition ends there). */
 const CRADLE_MOUND = { outer: CRADLE_R + 3, at: CRADLE_R - 1 };
 const CRADLE: Shell = { kind: "sphere", cx: CRADLE_C.x, cy: CRADLE_C.y, cz: CRADLE_CZ, r: CRADLE_R, dx: CRADLE_DIR.x, dy: CRADLE_DIR.y, spread: CRADLE_SPREAD, top: (40 * Math.PI) / 180, tilt: CRADLE_TILT };
@@ -250,6 +254,16 @@ function crailChannel(): Lobe {
 function crailHump(): Lobe {
   const c = P(CRAIL_X, CRAIL_Y);
   return { ...lobe(c.x, c.y, c.x, c.y, CRAIL_REACH, -CRAIL_LIP, CRAIL_REACH), shape: "lip" };
+}
+/**
+ * The extension on the pro bowl's left wall: the wall carries on up past the
+ * deck, a metre higher, as one taller quarter (coping along its top), with a
+ * little flat deck behind it. A plateau lip over the stretch of wall and the
+ * strip of deck behind: it lifts the top of the wall and fades out lower down.
+ */
+const EXTENSION_H = m(1);
+function extensionLip(): Lobe {
+  return { ...polyLobe([P(686, 456), P(686, 509), P(754, 509), P(754, 456)], -EXTENSION_H, 4), shape: "plateau" };
 }
 const CRAIL: Shell = { kind: "pipe", ax: gx(986), ay: gy(CRAIL_X), bx: gx(1014), by: gy(CRAIL_X), cz: -CRAIL_FLOOR + CRAIL_R, r: CRAIL_R, bridge: { lip: CRAIL_LIP, reach: CRAIL_REACH } };
 
@@ -316,27 +330,76 @@ function entrepisoPosts(): BoxObstacle[] {
 }
 
 /**
- * The euro gap: a narrow slot, about 1.8 m long, 60 cm wide and 45 cm deep, cut
- * into the deck a little back from the piletón alto's rim at its corner (the
- * plan's red mark, along the rim).
+ * Chain-link between the entrepiso's posts, from the ground up to under its deck, along its two
+ * short ends (like the photos; the long sides are open). Left open wherever the piletón runs under it.
  */
-function euroGap(): Lobe {
-  // A capsule (exact edges; the ground mesh adds grid lines along them so the slot reads as a sharp, inverted step).
-  const c = P(1143, 1146);
-  return { ...lobe(c.x, c.y - 9, c.x, c.y + 9, 4.5, m(0.45), 0.25), slot: true };
+function entrepisoFences(): BoxObstacle[] {
+  const e = ENTREPISO;
+  const out: BoxObstacle[] = [];
+  const corners = [
+    [e.x0, e.y0],
+    [e.x1, e.y0],
+    [e.x1, e.y1],
+    [e.x0, e.y1],
+  ] as const;
+  const STEP = 2;
+  const CLEAR = 5;
+  const clear = (x: number, y: number) => {
+    for (const [dx, dy] of [[0, 0], [CLEAR, 0], [-CLEAR, 0], [0, CLEAR], [0, -CLEAR]] as const) if (inPoly(PILETON_BAJO, x + dx, y + dy)) return false;
+    return true;
+  };
+  corners.forEach(([ax, ay], i) => {
+    // Only its two short ends (east and west): the long sides stay open.
+    if (i % 2 === 0) return;
+    const [bx, by] = corners[(i + 1) % 4]!;
+    const len = Math.hypot(bx - ax, by - ay);
+    const n = Math.max(1, Math.round(len / STEP));
+    let start: number | null = null;
+    const flush = (end: number) => {
+      if (start === null) return;
+      const t0 = start / n;
+      const t1 = end / n;
+      if ((t1 - t0) * len >= 6) {
+        out.push(orientedBox(`entrepiso-fence-${i}-${start}`, ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1, 2, e.z - 3, "fence", "fence", false));
+      }
+      start = null;
+    };
+    for (let k = 0; k <= n; k++) {
+      const ok = clear(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n);
+      if (ok && start === null) start = k;
+      if (!ok) flush(k - 1);
+    }
+    flush(n);
+  });
+  return out;
 }
 
 /**
- * The volcano by the left wall: a quarter pipe rising toward the column on its
- * three open sides (the plan's U), with coping and a little deck round the
- * column at the top. The side facing the barandas and the fence has none: it
- * stops flush with the column. Its outline runs on past that side and is cut
- * off there, so no quarter rises from it.
+ * The volcano by the left wall: round the column, a transition like the wallride columns' (a circle of
+ * the same radius) but cut off at 90 cm with a steel coping, and a flat deck from the coping in to the
+ * column. In plan a D: straight along both sides, a half circle round the front, and the back (facing
+ * the fence) cut off flush with the column.
  */
+const VOLCANO_H = m(0.9);
+/** How far the transition runs across, for a circle of the wallride columns' radius reaching VOLCANO_H. */
+const VOLCANO_RUN = Math.sqrt(WALLRIDE_FILLET ** 2 - (WALLRIDE_FILLET - VOLCANO_H) ** 2);
+/** The deck between the coping and the column. */
+const VOLCANO_DECK = 6;
 function volcano(): Lobe {
-  const openSide = gy(535.3);
-  const outline = VOLCAN_COLUMNA.map((p) => (p.y > openSide - 0.5 ? { x: p.x, y: openSide + 20 } : p));
-  return { ...polyLobe(outline, -m(0.9), 12), shape: "quarter", coping: true, cut: { nx: 0, ny: 1, c: openSide } };
+  const col = rect(535.8, 995.8, 579, 1012.4);
+  const reach = VOLCANO_DECK + VOLCANO_RUN;
+  const cx = (col[0] + col[2]) / 2;
+  const half = (col[2] - col[0]) / 2 + reach;
+  const front = col[1] - reach;
+  const back = col[3];
+  // Straight sides from past the back (cut there) to the front, then a half circle round it.
+  const outline: { x: number; y: number }[] = [{ x: cx - half, y: back + 30 }];
+  for (let k = 0; k <= 24; k++) {
+    const a = Math.PI - (Math.PI * k) / 24;
+    outline.push({ x: cx + Math.cos(a) * half, y: front + half - Math.sin(a) * half });
+  }
+  outline.push({ x: cx + half, y: back + 30 });
+  return { ...polyLobe(outline, -VOLCANO_H, VOLCANO_RUN), shape: "radius", coping: true, cut: { nx: 0, ny: 1, c: back } };
 }
 
 /** A bump: a smooth mound 60 cm high (plan circle centre and radius). */
@@ -357,22 +420,19 @@ const obstacles: readonly Obstacle[] = [
   pool(
     "bowls",
     "curve",
-    [PRO_LOBE, deepEnd(), rollIn(), cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, INTERMEDIO_DEPTH, 34, LEVEL.intermedio), polyLobe(INTERMEDIO_B, INTERMEDIO_DEPTH, 32, LEVEL.intermedio), crailChannel(), crailHump(), bump(918.5, 466.2, 56.4)],
+    [PRO_LOBE, deepEnd(), rollIn(), cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, INTERMEDIO_DEPTH, 34, LEVEL.intermedio), polyLobe(INTERMEDIO_B, INTERMEDIO_DEPTH, 32, LEVEL.intermedio), crailChannel(), crailHump(), extensionLip(), bump(918.5, 466.2, 56.4)],
     true,
     "tagged",
   ),
   ...tubeSides(),
-  // Extension behind the vert on the left wall.
-  { ...B("extension-vert", 686, 456, 706, 509, m(1), "concrete", "graffiti", true), tags: true },
 
   // Bowl principiante (70 cm).
   pool("bowl-principiante", "curve", [polyLobe(PRINCIPIANTE, m(0.7), 24, LEVEL.amateur)], true, "tagged"),
 
   // Wall rides: a transition at the foot of a column (by the pro bowl), and the beginner bowl's wall into its column.
-  column("column-wallride", 526.3, 599, 569.5, 615.7),
-  { ...R("wallride", 526.3, 615.7, 569.5, 637, 14, "up", "quarter", "concrete"), wall: true },
-  { ...quadBox("column-principiante", [[891.6, 687.5], [934.7, 691.4], [933.2, 708], [890.1, 704.1]], CEILING, "pillar", false, -m(2)), tags: true },
-  { ...R("wallride-principiante", 891, 707, 934, 726, 16, "up", "quarter", "concrete", -m(0.62)), wall: true },
+  // Wallride columns: a transition all round the foot, up into the column's sides.
+  { ...column("column-wallride", 526.3, 599, 569.5, 615.7), fillet: WALLRIDE_FILLET },
+  { ...quadBox("column-principiante", [[891.6, 687.5], [934.7, 691.4], [933.2, 708], [890.1, 704.1]], CEILING, "pillar", false, -m(2)), tags: true, fillet: WALLRIDE_FILLET },
 
   // Volcano: a quarter pipe round three sides of a column (the blue U by the left wall), with coping and a little deck on top.
   column("column-volcano", 535.8, 995.8, 579, 1012.4),
@@ -393,8 +453,6 @@ const obstacles: readonly Obstacle[] = [
       polyLobe([P(1100, 1464), P(1152, 1458), P(1157, 1538), P(1105, 1544)], STAIR_FLOOR, 2),
       // The pyramid: a raised lobe standing on the inclined floor.
       { ...polyLobe(PIRAMIDE, -PYRAMID_H, PYRAMID_BANK), shape: "bank" },
-      // The volcano round the column standing in it.
-      { ...polyLobe(VOLCAN_ALTO, -m(0.8), 11), shape: "quarter", coping: true },
     ],
     false,
     "concrete",
@@ -402,9 +460,8 @@ const obstacles: readonly Obstacle[] = [
   pool("piletón-alto-transición", "curve", [polyLobe(ALTO_TRANSICION, m(1.5), 34)], false, "concrete"),
   // Stairs down into it (turned a little, as on the plan).
   ...STAIRS.map((q, i) => quadBox(`stair-${i + 1}`, q, (-STAIR_FLOOR * (i + 1)) / 5, "concrete", false, -STAIR_FLOOR)),
-  column("column-alto", 718.6, 1369.2, 761.9, 1385.8, -m(2.5)),
-  // Euro gap: a slot cut into the deck along the corner's rim; ollie over it from the deck onto the bank.
-  pool("euro-gap", "bank", [euroGap()], false, "concrete"),
+  // A wallride column like the others (it used to stand in a half volcano with coping).
+  { ...column("column-alto", 718.6, 1369.2, 761.9, 1385.8, -m(2.5)), fillet: WALLRIDE_FILLET },
 
   // Piletón bajo: inclined, 1 m at its deep end.
   pool("piletón-bajo", "bank", [{ ...incline(polyLobe(PILETON_BAJO, m(1), 34), [640, 1690], m(1), [1140, 1690], m(0.4)), paint: LEVEL.principiante }], false, "concrete"),
@@ -412,8 +469,9 @@ const obstacles: readonly Obstacle[] = [
   // Bump at the end.
   pool("bump", "bank", [bump(1108.1, 1845, 56.4)], false, "concrete"),
 
-  // The entrepiso's posts and stairs.
+  // The entrepiso's posts and stairs, and the chain-link between its posts.
   ...entrepisoPosts(),
+  ...entrepisoFences(),
 
   // Highway columns (Layer 4 of the plan).
   column("column-1", 710.1, 911, 753.3, 927.7),
@@ -456,7 +514,10 @@ const rails: readonly Rail[] = [
   ...overPyramid("hubba-pyramid-right", [1021.6, 1252.4], [991, 1376.6], "concrete"),
   ...overPyramid("barra-pyramid", [945.6, 1264], [945.6, 1376.9], "steel"),
   // Hubba from the deck down the piletón alto's bank.
-  rail("hubba-bank", 654.4, 1171.2, 726.9, 1243.6, 6, altoFloor(726.9, 1243.6) + 6, "concrete"),
+  // Straight along the plan's rectangle (and as wide): its top end comes up out of the deck, flush with
+  // it, to 40 cm where the bank starts, then runs down the bank (flat to down).
+  { ...rail("hubba-bank-top", 654.4, 1171.2, 674.7, 1191.5, -0.6, 6, "concrete"), width: 18.89 * S },
+  { ...rail("hubba-bank", 674.7, 1191.5, 726.9, 1243.6, 6, altoFloor(726.9, 1243.6) + 6, "concrete"), width: 18.89 * S },
 ];
 
 export const VILLA_LURO: MapDef = {
@@ -469,6 +530,14 @@ export const VILLA_LURO: MapDef = {
   rails,
   slowZones: [],
   spawn: { x: gx(1935), y: gy(900), heading: Math.PI },
+  // Where you can start (start screen), by level. World units; each on a floor, facing something to ride.
+  areas: [
+    // Beginners start at the park's entrance.
+    { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: Math.PI },
+    { id: "amateur", name: "Amateur", x: 794, y: 268, heading: 0.6 },
+    { id: "avanzado", name: "Avanzado", x: 653, y: 177, heading: Math.PI },
+    { id: "pro", name: "Profesional", x: 330, y: 265, heading: 1.1 },
+  ],
   shells: [TUBE, CRADLE, CRAIL],
   entrepisos: [{ ...ENTREPISO, stairs: ENTREPISO_STAIRS }],
 };

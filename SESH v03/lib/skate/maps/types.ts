@@ -39,6 +39,11 @@ export interface BoxObstacle extends Rect {
   tags?: boolean;
   /** Collision only: something else draws it (a pipe's shell). */
   hidden?: boolean;
+  /**
+   * A concave transition this high all round its foot (a wallride column): flat out on the floor,
+   * curving up to meet its sides straight up, corners rounded. Ride up it and on up the wall.
+   */
+  fillet?: number;
 }
 
 export interface RampObstacle extends Rect {
@@ -111,9 +116,10 @@ export interface Lobe {
    *   circle: a round channel of radius r (the floor of a full pipe), clipped at the deck;
    *   sphere: a round lobe shaped as the lower half of a ball of radius r centred at deck level (a cradle);
    * and for raised lobes (negative depth): how they rise from their edge,
-   *   bank (eased straight bank), dome (a bump), quarter (a transition up into a column), arch (a rounded ridge).
+   *   bank (eased straight bank), dome (a bump), quarter (a transition up into a column), arch (a rounded ridge),
+   *   radius (a true circular transition, flat at the floor, reaching its height `transition` in: a volcano with coping).
    */
-  shape?: "circle" | "sphere" | "bank" | "dome" | "quarter" | "arch" | "lip" | "plateau";
+  shape?: "circle" | "sphere" | "bank" | "dome" | "quarter" | "arch" | "lip" | "plateau" | "radius";
   /** Runs under the deck (a tunnel through a spine): the other lobes' coping carries on over it, and it has none of its own. */
   tunnel?: boolean;
   /**
@@ -237,6 +243,8 @@ export interface Rail {
   hb?: number;
   /** Steel or wooden bar, or a concrete hubba ledge. */
   material: "steel" | "wood" | "concrete";
+  /** A concrete hubba's width (world units), when not the usual. */
+  width?: number;
 }
 
 /**
@@ -275,6 +283,8 @@ export interface MapDef {
   /** Cloth, grass...: rolling across these slows you down hard. */
   slowZones: readonly Rect[];
   spawn: { x: number; y: number; heading: number };
+  /** Places to start from, picked on the start screen (the first is the default; without any, `spawn`). */
+  areas?: readonly { id: string; name: string; x: number; y: number; heading: number }[];
   tubes?: readonly Tube[];
   /** Rideable shells (full pipes, cradles): physics and drawing. */
   shells?: readonly Shell[];

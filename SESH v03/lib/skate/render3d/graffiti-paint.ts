@@ -1,0 +1,734 @@
+import * as THREE from "three";
+import { legacy } from "../../legacy/client";
+import { graffitiMode } from "../../legacy/graffiti-mode";
+import type { GraffitiStroke, GraffitiTool } from "../../legacy/types";
+import { MAX_STROKE_POINTS } from "../../legacy/types";
+import { WORLD_H, WORLD_W, terrainAt } from "../world";
+import { NO_INK_LAYER, toonMaterial } from "./toon";
+import type { WearLayer } from "./wear";
+
+/**
+ * Graffiti (Legacy): paint anywhere in the park. In graffiti mode the game
+ * stands still and the camera orbits the skater; a drag on the screen is cast
+ * onto whatever is under the finger (floor, bowls, walls, ramps, rails, the
+ * pipe…) and laid there as a ribbon of paint that follows the surface.
+ *
+ * Every stroke is kept on the park server (see legacy/client).
+ */
+
+/** Paint floats this far off the surface. */
+const LIFT = 0.1;
+/** Two samples further apart than this (or turning a sharp corner) start a new piece: the line jumped surfaces. */
+const JUMP = 4;
+const SHARP = Math.cos((70 * Math.PI) / 180);
+/** New samples every this many screen pixels along a drag. */
+const SAMPLE_PX = 3;
+/** Ground ray-march step (world units) and how far it looks. */
+const MARCH_STEP = 0.6;
+const MARCH_FAR = 700;
+/** The terrain stays between these heights (the deep end's floor, the highest hump). */
+const TERRAIN_TOP = 56;
+const TERRAIN_BOTTOM = -64;
+/** Orbit camera limits. */
+const ORBIT_MIN = 6;
+const ORBIT_MAX = 160;
+const PITCH_MIN = 0.04;
+const PITCH_MAX = 1.5;
+
+/** Across the line (u), the paint's coverage: hard-edged for a marker, soft and speckled for a spray can. */
+function alphaTexture(tool: GraffitiTool): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no 2d canvas");
+  const img = ctx.createImageData(size, size);
+  let seed = 7;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      let a: number;
+      if (tool === "marker") {
+        const edge = Math.min(u, 1 - u);
+        a = Math.min(1, edge / 0.06);
+      } else {
+        const d = (u - 0.5) / 0.26;
+        a = Math.exp(-d * d);
+        // Overspray: specks thinning toward the edges.
+        if (rand() > a * 1.6) a *= 0.35;
+        a = Math.min(1, a * 1.15);
+      }
+      const v = Math.round(a * 255);
+      const i = (y * size + x) * 4;
+      img.data[i] = v;
+      img.data[i + 1] = v;
+      img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.NoColorSpace;
+  return texture;
+}
+
+function paintMaterial(tool: GraffitiTool): THREE.MeshToonMaterial {
+  const material = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: THREE.DoubleSide });
+  material.alphaMap = alphaTexture(tool);
+  material.depthWrite = false;
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = -2;
+  material.polygonOffsetUnits = -4;
+  return material;
+}
+
+interface RibbonData {
+  positions: number[];
+  normals: number[];
+  colors: number[];
+  uvs: number[];
+  indices: number[];
+}
+
+const tmpColor = new THREE.Color();
+
+/** Across-the-line direction at point i (the same one used to measure reach while painting). */
+function sideAt(pts: readonly THREE.Vector3[], normals: readonly THREE.Vector3[], i: number, a: number, b: number): THREE.Vector3 {
+  const prev = pts[Math.max(a, i - 1)]!;
+  const next = pts[Math.min(b - 1, i + 1)]!;
+  const nrm = normals[i]!;
+  const tangent = next.clone().sub(prev);
+  const side = new THREE.Vector3().crossVectors(nrm, tangent);
+  if (side.lengthSq() < 1e-8) side.crossVectors(nrm, new THREE.Vector3(1, 0, 0));
+  if (side.lengthSq() < 1e-8) side.set(0, 0, 1);
+  return side.normalize();
+}
+
+/** Along-the-surface direction from `from` toward `to`. */
+function along(from: THREE.Vector3, to: THREE.Vector3, nrm: THREE.Vector3): THREE.Vector3 {
+  const d = to.clone().sub(from);
+  d.addScaledVector(nrm, -d.dot(nrm));
+  if (d.lengthSq() < 1e-6) {
+    // A dot: any direction along the surface.
+    d.set(1, 0, 0).addScaledVector(nrm, -nrm.x);
+    if (d.lengthSq() < 1e-6) d.set(0, 0, 1);
+  }
+  return d.normalize();
+}
+
+/** The pieces of a stroke: [first, end) point ranges between its breaks. */
+function pieces(stroke: GraffitiStroke): [number, number][] {
+  const n = stroke.pts.length / 6;
+  const starts = [0, ...stroke.breaks.filter((b) => b > 0 && b < n), n];
+  const out: [number, number][] = [];
+  for (let s = 0; s < starts.length - 1; s++) out.push([starts[s] ?? 0, starts[s + 1] ?? n]);
+  return out;
+}
+
+function strokePoints(stroke: GraffitiStroke): { pts: THREE.Vector3[]; normals: THREE.Vector3[] } {
+  const pts: THREE.Vector3[] = [];
+  const normals: THREE.Vector3[] = [];
+  for (let k = 0; k < stroke.pts.length; k += 6) {
+    pts.push(new THREE.Vector3(stroke.pts[k], stroke.pts[k + 1], stroke.pts[k + 2]));
+    normals.push(new THREE.Vector3(stroke.pts[k + 3], stroke.pts[k + 4], stroke.pts[k + 5]).normalize());
+  }
+  return { pts, normals };
+}
+
+/**
+ * Lays one stroke into `into` as ribbons over the surface, piece by piece. Each
+ * side stops where the surface did when it was painted (reach), so paint never
+ * hangs off an edge; the paint's soft edge is cut there, like real paint.
+ */
+function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): void {
+  tmpColor.setStyle(stroke.color);
+  const { pts, normals } = strokePoints(stroke);
+  const half = stroke.width / 2;
+  const lift = LIFT + (layer % 40) * 0.004;
+  const fadeEnds = stroke.tool === "spray";
+  const all = pieces(stroke);
+  const last = pts.length - 1;
+  for (const [a, b] of all) {
+    if (b - a < 1) continue;
+    // Rows across the line: the points, plus a rounded end before the first and after the last
+    // (only at the stroke's own ends: a piece that starts or stops at an edge stops square there).
+    const rows: { p: THREE.Vector3; nrm: THREE.Vector3; side: THREE.Vector3; left: number; right: number; alpha: number }[] = [];
+    for (let i = a; i < b; i++) {
+      const left = Math.min(half, stroke.reach?.[i * 2] ?? half);
+      const right = Math.min(half, stroke.reach?.[i * 2 + 1] ?? half);
+      rows.push({ p: pts[i]!, nrm: normals[i]!, side: sideAt(pts, normals, i, a, b), left, right, alpha: 1 });
+    }
+    const first = rows[0]!;
+    const end = rows[rows.length - 1]!;
+    const capStart = a === 0 ? Math.min(half, stroke.caps?.[0] ?? half) : 0;
+    const capEnd = b - 1 === last ? Math.min(half, stroke.caps?.[1] ?? half) : 0;
+    if (capStart > 0.01) {
+      const dir = b - a > 1 ? along(pts[a + 1]!, first.p, first.nrm) : along(first.p, first.p, first.nrm);
+      rows.unshift({ ...first, p: first.p.clone().addScaledVector(dir, capStart), alpha: fadeEnds ? 0 : 1 });
+    }
+    if (capEnd > 0.01) {
+      const dir = b - a > 1 ? along(pts[b - 2]!, end.p, end.nrm) : along(end.p, end.p, end.nrm).negate();
+      rows.push({ ...end, p: end.p.clone().addScaledVector(dir, capEnd), alpha: fadeEnds ? 0 : 1 });
+    }
+
+    const base = into.positions.length / 3;
+    let dist = 0;
+    rows.forEach((row, i) => {
+      if (i > 0) dist += row.p.distanceTo(rows[i - 1]!.p);
+      const lifted = row.p.clone().addScaledVector(row.nrm, lift);
+      for (const sign of [-1, 1]) {
+        const w = sign < 0 ? row.left : row.right;
+        into.positions.push(lifted.x + row.side.x * w * sign, lifted.y + row.side.y * w * sign, lifted.z + row.side.z * w * sign);
+        into.normals.push(row.nrm.x, row.nrm.y, row.nrm.z);
+        into.colors.push(tmpColor.r, tmpColor.g, tmpColor.b, row.alpha);
+        // Cut, not squeezed: a clipped side ends partway across the paint's profile.
+        into.uvs.push(0.5 + (sign * w) / (2 * half), dist / Math.max(1, stroke.width * 3));
+      }
+      if (i > 0) {
+        const v = base + i * 2;
+        into.indices.push(v - 2, v, v - 1, v - 1, v, v + 1);
+      }
+    });
+  }
+}
+
+function ribbonGeometry(strokes: readonly GraffitiStroke[], offset = 0): THREE.BufferGeometry {
+  const data: RibbonData = { positions: [], normals: [], colors: [], uvs: [], indices: [] };
+  strokes.forEach((s, i) => addRibbon(data, s, i + offset));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(data.positions, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(data.normals, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(data.colors, 4));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(data.uvs, 2));
+  g.setIndex(data.indices);
+  g.computeBoundingSphere();
+  return g;
+}
+
+interface Hit {
+  p: THREE.Vector3;
+  n: THREE.Vector3;
+  ground: boolean;
+  /** The mesh it's on (null on the ground). */
+  obj: THREE.Object3D | null;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** The floor's height (three space: x, z = park x, y). */
+const groundAt = (x: number, z: number) => (x >= 0 && z >= 0 && x <= WORLD_W && z <= WORLD_H ? terrainAt(x, z) : 0);
+
+function groundNormal(x: number, z: number): THREE.Vector3 {
+  const e = 0.3;
+  return new THREE.Vector3(groundAt(x - e, z) - groundAt(x + e, z), 2 * e, groundAt(x, z - e) - groundAt(x, z + e)).normalize();
+}
+
+/** Same surface if its normal is within this of the stroke's. */
+const SAME_FACE = 0.8;
+
+export interface GraffitiPainterOptions {
+  scene: THREE.Scene;
+  canvas: HTMLCanvasElement;
+  camera: THREE.PerspectiveCamera;
+  /** What can be painted on (besides the ground, which is found from the terrain). */
+  targets: THREE.Object3D[];
+  wear: WearLayer;
+}
+
+export class GraffitiPainter {
+  readonly group = new THREE.Group();
+  private readonly materials: Record<GraffitiTool, THREE.MeshToonMaterial> = { marker: paintMaterial("marker"), spray: paintMaterial("spray") };
+  private readonly meshes: Record<GraffitiTool, THREE.Mesh>;
+  private readonly live: THREE.Mesh;
+  private strokes: GraffitiStroke[] = [];
+  private active = false;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly ndc = new THREE.Vector2();
+  // Orbit camera.
+  private readonly pivot = new THREE.Vector3();
+  private dist = 40;
+  private yaw = 0;
+  private pitch = 0.6;
+  // Pointers.
+  private pointers = new Map<number, { x: number; y: number }>();
+  private pinch: { d: number; mx: number; my: number } | null = null;
+  private drawing: { stroke: GraffitiStroke; lastX: number; lastY: number; last: Hit | null; hits: Hit[] } | null = null;
+  private readonly probe = new THREE.Raycaster();
+  private erasing: { lastX: number; lastY: number; last: Hit | null } | null = null;
+  private orbiting: { x: number; y: number; pan: boolean } | null = null;
+  /** This session's strokes, newest last (for undo). */
+  private mine: string[] = [];
+  private unsubscribe: (() => void)[] = [];
+
+  constructor(private readonly opts: GraffitiPainterOptions) {
+    this.meshes = {
+      marker: new THREE.Mesh(new THREE.BufferGeometry(), this.materials.marker),
+      spray: new THREE.Mesh(new THREE.BufferGeometry(), this.materials.spray),
+    };
+    this.live = new THREE.Mesh(new THREE.BufferGeometry(), this.materials.marker);
+    for (const mesh of [this.meshes.marker, this.meshes.spray, this.live]) {
+      mesh.layers.set(NO_INK_LAYER);
+      mesh.renderOrder = 2;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+    }
+    this.group.name = "graffiti";
+    this.raycaster.layers.enableAll();
+    this.unsubscribe.push(legacy.onStrokes((list) => this.setStrokes(list)));
+    this.unsubscribe.push(
+      graffitiMode.onCommand((command) => {
+        if (command === "undo") this.undo();
+        else this.clearView();
+      }),
+    );
+    const c = opts.canvas;
+    c.addEventListener("pointerdown", this.onDown);
+    c.addEventListener("pointermove", this.onMove);
+    c.addEventListener("pointerup", this.onUp);
+    c.addEventListener("pointercancel", this.onUp);
+    c.addEventListener("wheel", this.onWheel, { passive: false });
+  }
+
+  private setStrokes(list: GraffitiStroke[]): void {
+    this.strokes = list;
+    for (const tool of ["marker", "spray"] as const) {
+      this.meshes[tool].geometry.dispose();
+      this.meshes[tool].geometry = ribbonGeometry(list.filter((s) => s.tool === tool));
+    }
+  }
+
+  // --- Mode -------------------------------------------------------------------
+
+  /** Into graffiti mode: the camera starts where it is, orbiting the skater. */
+  enter(pivot: THREE.Vector3): void {
+    this.active = true;
+    this.pivot.copy(pivot);
+    const off = this.opts.camera.position.clone().sub(pivot);
+    this.dist = Math.min(70, Math.max(ORBIT_MIN, off.length()));
+    this.yaw = Math.atan2(off.z, off.x);
+    this.pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, Math.asin(Math.min(1, Math.max(-1, off.y / (off.length() || 1))))));
+  }
+
+  exit(): void {
+    this.active = false;
+    this.cancel();
+    this.pointers.clear();
+    this.pinch = null;
+  }
+
+  /** Puts the camera on its orbit (call each frame while in graffiti mode). */
+  updateCamera(): void {
+    const cam = this.opts.camera;
+    const cp = Math.cos(this.pitch);
+    cam.position.set(this.pivot.x + Math.cos(this.yaw) * cp * this.dist, this.pivot.y + Math.sin(this.pitch) * this.dist, this.pivot.z + Math.sin(this.yaw) * cp * this.dist);
+    cam.lookAt(this.pivot);
+    cam.updateMatrixWorld();
+  }
+
+  // --- Picking ----------------------------------------------------------------
+
+  private visible(object: THREE.Object3D): boolean {
+    for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false;
+    return true;
+  }
+
+  /** What's under a screen point: position and surface normal (facing the camera). */
+  private hitAt(clientX: number, clientY: number): Hit | null {
+    const rect = this.opts.canvas.getBoundingClientRect();
+    this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const cam = this.opts.camera;
+    this.raycaster.setFromCamera(this.ndc, cam);
+    this.raycaster.camera = cam;
+    const ray = this.raycaster.ray;
+    let best: Hit | null = null;
+    let bestT = MARCH_FAR;
+    const hits = this.raycaster.intersectObjects(this.opts.targets, true);
+    for (const h of hits) {
+      const obj = h.object as THREE.Mesh;
+      if (!(obj as THREE.Mesh).isMesh || !h.face || !this.visible(obj)) continue;
+      const material = obj.material as THREE.Material | THREE.Material[];
+      const mat = Array.isArray(material) ? material[0] : material;
+      // See-through things that aren't there right now (an open shell, glass) aren't painted.
+      if (mat && mat.transparent && mat.opacity < 0.5) continue;
+      const n = h.face.normal.clone();
+      const m = obj.matrixWorld.clone();
+      if ((obj as THREE.InstancedMesh).isInstancedMesh && h.instanceId !== undefined) {
+        const im = new THREE.Matrix4();
+        (obj as THREE.InstancedMesh).getMatrixAt(h.instanceId, im);
+        m.multiply(im);
+      }
+      n.transformDirection(m);
+      if (n.dot(ray.direction) > 0) n.negate();
+      best = { p: h.point.clone(), n, ground: false, obj };
+      bestT = h.distance;
+      break;
+    }
+    // The floor and bowls, from the terrain itself (faster and smoother than its mesh).
+    const o = ray.origin;
+    const d = ray.direction;
+    // Only where the ray is within the terrain's height range; steps shrink as it nears the surface.
+    let t = d.y < 0 ? Math.max(0, (TERRAIN_TOP - o.y) / d.y) : 0;
+    const end = Math.min(bestT, d.y < 0 ? (TERRAIN_BOTTOM - o.y) / d.y : MARCH_FAR);
+    let prevT = t;
+    for (; t < end; ) {
+      const x = o.x + d.x * t;
+      const y = o.y + d.y * t;
+      const z = o.z + d.z * t;
+      const h = groundAt(x, z);
+      if (y <= h) {
+        let lo = prevT;
+        let hi = t;
+        for (let k = 0; k < 10; k++) {
+          const mid = (lo + hi) / 2;
+          if (o.y + d.y * mid <= groundAt(o.x + d.x * mid, o.z + d.z * mid)) hi = mid;
+          else lo = mid;
+        }
+        const px = o.x + d.x * hi;
+        const pz = o.z + d.z * hi;
+        const n = groundNormal(px, pz);
+        if (n.dot(d) > 0) n.negate();
+        return { p: new THREE.Vector3(px, groundAt(px, pz), pz), n, ground: true, obj: null };
+      }
+      prevT = t;
+      t += Math.min(3, Math.max(MARCH_STEP, (y - h) * 0.5));
+    }
+    return best;
+  }
+
+  // --- Strokes ----------------------------------------------------------------
+
+  private push(stroke: GraffitiStroke, hit: Hit, prev: Hit | null, hits: Hit[]): void {
+    const n = stroke.pts.length / 6;
+    if (n >= MAX_STROKE_POINTS) return;
+    let broke = false;
+    if (prev) {
+      broke = hit.p.distanceTo(prev.p) > Math.max(JUMP, stroke.width * 2.5) || hit.n.dot(prev.n) < SHARP;
+      if (broke) stroke.breaks.push(n);
+    }
+    stroke.pts.push(r2(hit.p.x), r2(hit.p.y), r2(hit.p.z), r2(hit.n.x), r2(hit.n.y), r2(hit.n.z));
+    const half = stroke.width / 2;
+    (stroke.reach ??= []).push(r2(half), r2(half));
+    hits.push(hit);
+    // The point before now knows which way the line goes there: measure its sides.
+    if (n > 0) this.measure(stroke, hits, n - 1, broke ? n : n + 1);
+  }
+
+  /** Is there still the same surface at q (a point beside the stroke on its surface)? */
+  private present(hit: Hit, q: THREE.Vector3, n: THREE.Vector3): boolean {
+    if (hit.ground || !hit.obj) {
+      return Math.abs(q.y - groundAt(q.x, q.z)) < 0.4 && groundNormal(q.x, q.z).dot(n) > SAME_FACE;
+    }
+    const probe = this.probe;
+    probe.layers.enableAll();
+    probe.set(q.clone().addScaledVector(n, 0.4), n.clone().negate());
+    probe.near = 0;
+    probe.far = 0.9;
+    const found = probe.intersectObject(hit.obj, false)[0];
+    if (!found?.face) return false;
+    const fn = found.face.normal.clone().transformDirection(hit.obj.matrixWorld);
+    return Math.abs(fn.dot(n)) > SAME_FACE;
+  }
+
+  /** How far the surface goes from p along dir, up to max (a few probes). */
+  private reachAlong(hit: Hit, p: THREE.Vector3, n: THREE.Vector3, dir: THREE.Vector3, max: number): number {
+    const q = new THREE.Vector3();
+    if (this.present(hit, q.copy(p).addScaledVector(dir, max), n)) return max;
+    let lo = 0;
+    let hi = max;
+    for (let k = 0; k < 4; k++) {
+      const mid = (lo + hi) / 2;
+      if (this.present(hit, q.copy(p).addScaledVector(dir, mid), n)) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /** Measures point i's reach to each side (its piece runs to b). */
+  private measure(stroke: GraffitiStroke, hits: Hit[], i: number, b: number): void {
+    const hit = hits[i];
+    if (!hit || !stroke.reach) return;
+    const a = [0, ...stroke.breaks].filter((s) => s <= i).pop() ?? 0;
+    const lo = Math.max(a, i - 1);
+    const hi = Math.min(b - 1, i + 1);
+    const { pts, normals } = strokePoints({ ...stroke, pts: stroke.pts.slice(lo * 6, (hi + 1) * 6) });
+    const side = sideAt(pts, normals, i - lo, 0, pts.length);
+    const p = pts[i - lo]!;
+    const n = normals[i - lo]!;
+    const half = stroke.width / 2;
+    stroke.reach[i * 2] = r2(this.reachAlong(hit, p, n, side.clone().negate(), half));
+    stroke.reach[i * 2 + 1] = r2(this.reachAlong(hit, p, n, side, half));
+  }
+
+  /** At the end of a stroke: the last point's sides, and how far its rounded ends can go. */
+  private finish(stroke: GraffitiStroke, hits: Hit[]): void {
+    const n = stroke.pts.length / 6;
+    if (n === 0) return;
+    this.measure(stroke, hits, n - 1, n);
+    const { pts, normals } = strokePoints(stroke);
+    const half = stroke.width / 2;
+    const first = pts[0]!;
+    const last = pts[n - 1]!;
+    const firstEnd = stroke.breaks.find((x) => x > 0) ?? n;
+    const lastStart = stroke.breaks.filter((x) => x < n).pop() ?? 0;
+    const startDir = firstEnd > 1 ? along(pts[1]!, first, normals[0]!) : along(first, first, normals[0]!);
+    const endDir = n - lastStart > 1 ? along(pts[n - 2]!, last, normals[n - 1]!) : startDir.clone().negate();
+    stroke.caps = [
+      r2(hits[0] ? this.reachAlong(hits[0], first, normals[0]!, startDir, half) : half),
+      r2(hits[n - 1] ? this.reachAlong(hits[n - 1]!, last, normals[n - 1]!, endDir, half) : half),
+    ];
+  }
+
+  private redrawLive(): void {
+    const d = this.drawing;
+    this.live.geometry.dispose();
+    this.live.geometry = d && d.stroke.pts.length >= 6 ? ribbonGeometry([d.stroke], this.strokes.length) : new THREE.BufferGeometry();
+    if (d) this.live.material = this.materials[d.stroke.tool];
+  }
+
+  /** Samples along the drag from the last point to (x, y), every few pixels. */
+  private follow(x: number, y: number, each: (hit: Hit) => void, from: { lastX: number; lastY: number }): void {
+    const dx = x - from.lastX;
+    const dy = y - from.lastY;
+    const len = Math.hypot(dx, dy);
+    if (len < SAMPLE_PX) return;
+    const steps = Math.min(40, Math.ceil(len / SAMPLE_PX));
+    for (let i = 1; i <= steps; i++) {
+      const hit = this.hitAt(from.lastX + (dx * i) / steps, from.lastY + (dy * i) / steps);
+      if (hit) each(hit);
+    }
+    from.lastX = x;
+    from.lastY = y;
+  }
+
+  private commit(): void {
+    const d = this.drawing;
+    this.drawing = null;
+    if (!d) return;
+    const stroke = d.stroke;
+    if (stroke.pts.length === 6) {
+      // A tap: a dot.
+      stroke.pts.push(...stroke.pts.slice(0, 6));
+      stroke.reach?.push(...stroke.reach.slice(0, 2));
+      if (d.hits[0]) d.hits.push(d.hits[0]);
+    }
+    const tap = stroke.pts.length === 12 && stroke.pts.slice(0, 6).every((v, i) => v === stroke.pts[i + 6]);
+    this.finish(stroke, d.hits);
+    if (tap && stroke.reach) stroke.reach.splice(0, 2, stroke.reach[2] ?? 0, stroke.reach[3] ?? 0);
+    if (stroke.pts.length >= 12) {
+      legacy.addStroke(stroke);
+      this.mine.push(stroke.id);
+    }
+    this.redrawLive();
+  }
+
+  private cancel(): void {
+    this.drawing = null;
+    this.erasing = null;
+    this.orbiting = null;
+    this.redrawLive();
+  }
+
+  /** Erases every stroke touching the spot (and scrubs the floor's wear there). */
+  private eraseAt(hit: Hit, prev: Hit | null): void {
+    const r = 1.5;
+    const ids: string[] = [];
+    for (const s of this.strokes) {
+      const reach = (r + s.width / 2) ** 2;
+      for (let i = 0; i < s.pts.length; i += 6) {
+        const dx = (s.pts[i] ?? 0) - hit.p.x;
+        const dy = (s.pts[i + 1] ?? 0) - hit.p.y;
+        const dz = (s.pts[i + 2] ?? 0) - hit.p.z;
+        if (dx * dx + dy * dy + dz * dz < reach) {
+          ids.push(s.id);
+          break;
+        }
+      }
+    }
+    if (ids.length) legacy.erase(ids);
+    if (hit.ground) this.opts.wear.scrub(hit.p.x, hit.p.z);
+    else if (prev?.ground) this.opts.wear.scrub(0, 0, true);
+  }
+
+  private undo(): void {
+    const id = this.mine.pop();
+    if (id) legacy.erase([id]);
+  }
+
+  /** Erases the graffiti in view (on screen and fairly near). */
+  private clearView(): void {
+    const cam = this.opts.camera;
+    const v = new THREE.Vector3();
+    const ids: string[] = [];
+    const near = Math.max(80, this.dist * 2.2);
+    for (const s of this.strokes) {
+      for (let i = 0; i < s.pts.length; i += 6 * 4) {
+        v.set(s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pts[i + 2] ?? 0);
+        if (v.distanceTo(cam.position) > near) continue;
+        v.project(cam);
+        if (Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && v.z < 1) {
+          ids.push(s.id);
+          break;
+        }
+      }
+    }
+    legacy.erase(ids);
+  }
+
+  // --- Input ------------------------------------------------------------------
+
+  private onDown = (event: PointerEvent) => {
+    if (!this.active) return;
+    event.preventDefault();
+    this.opts.canvas.setPointerCapture(event.pointerId);
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (this.pointers.size === 2) {
+      // Two fingers: pinch to zoom, drag to move around (whatever the tool).
+      this.cancel();
+      const [a, b] = [...this.pointers.values()];
+      if (a && b) this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      return;
+    }
+    if (this.pointers.size > 2) return;
+    const { action, color } = graffitiMode.get();
+    const pan = event.button === 2 || event.shiftKey;
+    if (action === "move" || pan || event.button === 1) {
+      this.orbiting = { x: event.clientX, y: event.clientY, pan: pan || event.button === 1 };
+      return;
+    }
+    const hit = this.hitAt(event.clientX, event.clientY);
+    if (action === "erase") {
+      this.erasing = { lastX: event.clientX, lastY: event.clientY, last: hit };
+      if (hit) this.eraseAt(hit, null);
+      return;
+    }
+    const brush = graffitiMode.brush();
+    const stroke: GraffitiStroke = {
+      id: `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      author: legacy.player,
+      tool: brush.tool,
+      color,
+      width: brush.width,
+      pts: [],
+      breaks: [],
+      at: Date.now(),
+    };
+    this.drawing = { stroke, lastX: event.clientX, lastY: event.clientY, last: null, hits: [] };
+    if (hit) {
+      this.push(stroke, hit, null, this.drawing.hits);
+      this.drawing.last = hit;
+    }
+    this.redrawLive();
+  };
+
+  private onMove = (event: PointerEvent) => {
+    if (!this.active) return;
+    const p = this.pointers.get(event.pointerId);
+    if (!p) return;
+    p.x = event.clientX;
+    p.y = event.clientY;
+    if (this.pinch && this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      if (!a || !b) return;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      if (d > 0 && this.pinch.d > 0) this.dist = Math.min(ORBIT_MAX, Math.max(ORBIT_MIN, (this.dist * this.pinch.d) / d));
+      this.panBy(mx - this.pinch.mx, my - this.pinch.my);
+      this.pinch = { d, mx, my };
+      return;
+    }
+    if (this.orbiting) {
+      const dx = event.clientX - this.orbiting.x;
+      const dy = event.clientY - this.orbiting.y;
+      this.orbiting.x = event.clientX;
+      this.orbiting.y = event.clientY;
+      if (this.orbiting.pan) this.panBy(dx, dy);
+      else {
+        this.yaw += dx * 0.006;
+        this.pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, this.pitch + dy * 0.005));
+      }
+      return;
+    }
+    const draw = this.drawing;
+    if (draw) {
+      this.follow(
+        event.clientX,
+        event.clientY,
+        (hit) => {
+          this.push(draw.stroke, hit, draw.last, draw.hits);
+          draw.last = hit;
+        },
+        draw,
+      );
+      this.redrawLive();
+      return;
+    }
+    const erase = this.erasing;
+    if (erase) {
+      this.follow(
+        event.clientX,
+        event.clientY,
+        (hit) => {
+          this.eraseAt(hit, erase.last);
+          erase.last = hit;
+        },
+        erase,
+      );
+    }
+  };
+
+  private onUp = (event: PointerEvent) => {
+    if (!this.pointers.delete(event.pointerId)) return;
+    if (this.pointers.size < 2) this.pinch = null;
+    if (this.pointers.size > 0) return;
+    if (this.drawing) this.commit();
+    if (this.erasing) this.opts.wear.scrub(0, 0, true);
+    this.erasing = null;
+    this.orbiting = null;
+  };
+
+  private onWheel = (event: WheelEvent) => {
+    if (!this.active) return;
+    event.preventDefault();
+    this.dist = Math.min(ORBIT_MAX, Math.max(ORBIT_MIN, this.dist * Math.exp(event.deltaY * 0.0012)));
+  };
+
+  /** Slides the orbit's centre across the screen (drag with two fingers, the right button or shift). */
+  private panBy(dx: number, dy: number): void {
+    const scale = (this.dist * 2 * Math.tan((this.opts.camera.fov * Math.PI) / 360)) / Math.max(1, this.opts.canvas.clientHeight);
+    // Along the floor: right of the view, and toward/away from it.
+    const rx = Math.sin(this.yaw);
+    const rz = -Math.cos(this.yaw);
+    const fx = -Math.cos(this.yaw);
+    const fz = -Math.sin(this.yaw);
+    const k = scale / Math.max(0.35, Math.sin(this.pitch));
+    this.pivot.x += -dx * scale * rx + dy * k * fx;
+    this.pivot.z += -dx * scale * rz + dy * k * fz;
+    this.pivot.x = Math.min(WORLD_W + 40, Math.max(-40, this.pivot.x));
+    this.pivot.z = Math.min(WORLD_H + 40, Math.max(-40, this.pivot.z));
+    const x = Math.min(WORLD_W, Math.max(0, this.pivot.x));
+    const z = Math.min(WORLD_H, Math.max(0, this.pivot.z));
+    this.pivot.y += (terrainAt(x, z) + 4 - this.pivot.y) * 0.5;
+  }
+
+  dispose(): void {
+    const c = this.opts.canvas;
+    c.removeEventListener("pointerdown", this.onDown);
+    c.removeEventListener("pointermove", this.onMove);
+    c.removeEventListener("pointerup", this.onUp);
+    c.removeEventListener("pointercancel", this.onUp);
+    c.removeEventListener("wheel", this.onWheel);
+    this.unsubscribe.forEach((u) => u());
+    for (const m of Object.values(this.materials)) {
+      m.alphaMap?.dispose();
+      m.dispose();
+    }
+  }
+}

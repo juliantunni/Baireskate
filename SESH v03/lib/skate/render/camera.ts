@@ -53,7 +53,7 @@ export class Camera {
   private viewW = 1;
   private viewH = 1;
   private focal = 1;
-  private view: (typeof CAMERA_VIEWS)[CameraView] = CAMERA_VIEWS.alta;
+  private view: { pitch: number; fov: number; distance: number; lead: number; yawGround: number; yawAir: number } = CAMERA_VIEWS.alta;
   private fovYRad: number = CAMERA_VIEWS.alta.fov;
   private sin = Math.sin(CAMERA_VIEWS.alta.pitch);
   private cos = Math.cos(CAMERA_VIEWS.alta.pitch);
@@ -85,6 +85,24 @@ export class Camera {
     this.view = v;
     this.sin = Math.sin(v.pitch);
     this.cos = Math.cos(v.pitch);
+    this.resize(this.viewW, this.viewH);
+  }
+
+  /** Part way between the chase cam (0) and the high view (1), for easing from one to the other. */
+  setBlend(t: number): void {
+    const a = CAMERA_VIEWS.seguir;
+    const b = CAMERA_VIEWS.alta;
+    const mix = (x: number, y: number) => x + (y - x) * t;
+    this.view = {
+      pitch: mix(a.pitch, b.pitch),
+      fov: mix(a.fov, b.fov),
+      distance: mix(a.distance, b.distance),
+      lead: mix(a.lead, b.lead),
+      yawGround: mix(a.yawGround, b.yawGround),
+      yawAir: mix(a.yawAir, b.yawAir),
+    };
+    this.sin = Math.sin(this.view.pitch);
+    this.cos = Math.cos(this.view.pitch);
     this.resize(this.viewW, this.viewH);
   }
 

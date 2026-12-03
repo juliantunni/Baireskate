@@ -18,8 +18,10 @@ import {
   lobeDistance,
   poolAt,
   isBlocked,
+  wallAt,
   isSlow,
   onTransition,
+  onBank,
   slopeAt,
   type GrindLine,
 } from "./world";
@@ -67,6 +69,19 @@ export interface GrindState {
 
 /** Riding up a column off its transition: scored like a trick. */
 const WALLRIDE: TrickDef = { id: "ollie", name: "Wallride", points: 300, roll: 0, yaw: 0, duration: 0, nose: false };
+const WALLIE: TrickDef = { id: "ollie", name: "Wallie", points: 200, roll: 0, yaw: 0, duration: 0, nose: false };
+/** How far off the wall the wheels ride (world units). */
+const WALL_STANDOFF = 3.1;
+/** Share of the air's gravity while wallriding: the wall holds you up a little, so you ride an arc along it. */
+const WALL_GRAVITY = 0.7;
+/** Longest a wallride lasts (seconds) before you drop off it. */
+const WALL_MAX_S = 1.6;
+/** Fastest you start up a wall (it takes the rest of the climb): an arc a couple of metres high at most. */
+const WALL_MAX_UP = 85;
+/** Slowest you can be going along (or up) a wall to ride it. */
+const WALL_MIN_SPEED = 40;
+/** Most the wall can turn away from the face you got on (radians): past a corner you're off it. */
+const WALL_MAX_TURN = 0.35;
 
 export type SkateEvent =
   | { type: "pop"; nose: boolean }
@@ -114,6 +129,10 @@ export interface Skater {
   stance: Stance;
   /** Riding with the other foot forward (circle the left stick). */
   switchStance: boolean;
+  /** Rolling backwards (tail first): fakie. */
+  fakie: boolean;
+  /** Drawn heading minus real heading: the board swinging round after a quick turnaround (decays to 0). */
+  turnLag: number;
   /** Braking fast: the board is turned sideways. */
   powerslide: boolean;
   manual: ManualState | null;
@@ -130,6 +149,8 @@ export interface Skater {
   ticTacNose: boolean;
   /** Board frame on a shell (forward and up, unit vectors in world x, y, z); null on the heightfield. */
   frame: { fx: number; fy: number; fz: number; ux: number; uy: number; uz: number } | null;
+  /** Wallriding: which wall, for how long, the face you got on (its way out) and how far it has turned from it. */
+  wall: { id: string; t: number; nx: number; ny: number; turn: number } | null;
 }
 
 export function createSkater(): Skater {
@@ -157,6 +178,8 @@ export function createSkater(): Skater {
     pushClock: 0,
     stance: "ollie",
     switchStance: false,
+    fakie: false,
+    turnLag: 0,
     powerslide: false,
     manual: null,
     grab: null,
@@ -166,6 +189,7 @@ export function createSkater(): Skater {
     vertLock: null,
     shell: null,
     frame: null,
+    wall: null,
     ticTac: 0,
     ticTacSide: 0,
     ticTacNose: false,
@@ -195,7 +219,7 @@ export function stallKind(s: Skater): StallKind | null {
 
 /** Board yaw/roll for the renderer, including the trick rotations in progress. */
 export function boardPose(s: Skater): { yaw: number; roll: number; lift: number; pitch: number; along: number } {
-  let yaw = s.heading;
+  let yaw = s.heading + s.turnLag;
   /** Board (and rider) moved along the heading: a tail stall sits forward of its tail. */
   let along = 0;
   let roll = 0;
@@ -263,6 +287,11 @@ function inSwitch(def: TrickDef): TrickDef {
   return { ...def, name: `Switch ${def.name}`, points: Math.round(def.points * 1.25) };
 }
 
+/** Fakie tricks (popped rolling backwards): named and paid a little more. */
+function inFakie(def: TrickDef): TrickDef {
+  return { ...def, name: `Fakie ${def.name}`, points: Math.round(def.points * 1.15) };
+}
+
 const SPIN_POINTS: ReadonlyArray<readonly [number, string, number]> = [
   [870, "900", 2600],
   [690, "720", 1600],
@@ -280,7 +309,11 @@ const SPIN_POINTS: ReadonlyArray<readonly [number, string, number]> = [
 /** Climb rate per unit of speed off a vert lip (what a lip as steep as a regular bowl's would give). */
 const VERT_LAUNCH_SLOPE = 3;
 /** Share of gravity along a sloped coping while grinding it (rails and hubbas get all of it). */
+/** Kicking while riding fakie swings the board round to regular in this long (seconds, only how it looks). */
+const TURNAROUND_S = 0.22;
 const COPING_GRAVITY = 0.15;
+/** Turn rate carving in a bowl, as a share of turnRateFast: the cradle's. */
+const BOWL_CARVE = 0.8;
 /** Share of the vertical speed kept flying off a cradle's edge. */
 const CRADLE_EXIT = 0.6;
 
@@ -288,6 +321,8 @@ export class SkaterSim {
   readonly s: Skater = createSkater();
   private events: SkateEvent[] = [];
   private time = 0;
+  /** When you last came off a wall (no hopping straight back on). */
+  private wallLeftAt = -10;
 
   /** Events since the last call (pops, landings, grinds, bails). */
   drain(): SkateEvent[] {
@@ -309,6 +344,11 @@ export class SkaterSim {
     this.acceptInput = acceptInput;
     this.time += dt;
     controls.tick(dt);
+    // A turnaround's board swing plays out over TURNAROUND_S.
+    if (s.turnLag !== 0) {
+      const step = (Math.PI / TURNAROUND_S) * dt;
+      s.turnLag = Math.abs(s.turnLag) <= step ? 0 : s.turnLag - Math.sign(s.turnLag) * step;
+    }
     const trick = acceptInput ? controls.takeTrick() : null;
     if (acceptInput) {
       const toggledStance = controls.takeStanceToggle();
@@ -326,7 +366,8 @@ export class SkaterSim {
         this.ride(dt, acceptInput, trick);
         break;
       case "air":
-        this.air(dt, acceptInput, trick);
+        if (s.wall) this.wallStep(dt, acceptInput, trick);
+        else this.air(dt, acceptInput, trick);
         break;
       case "grind":
         this.grindStep(dt, acceptInput, trick);
@@ -390,17 +431,47 @@ export class SkaterSim {
       s.ticTacNose = true;
       const side = Math.sign(steer);
       if (s.ticTacSide !== 0 && side !== s.ticTacSide) {
-        const forward = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+        const dir = s.fakie ? -1 : 1;
+        const forward = (s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading)) * dir;
         const gain = Math.min(TIC_TAC_GAIN, Math.max(0, TIC_TAC_MAX_SPEED - Math.max(0, forward)));
-        s.vx += Math.cos(s.heading) * gain;
-        s.vy += Math.sin(s.heading) * gain;
+        s.vx += Math.cos(s.heading) * gain * dir;
+        s.vy += Math.sin(s.heading) * gain * dir;
         this.events.push({ type: "kick" });
       }
       s.ticTacSide = side;
     } else if (speed >= TIC_TAC_MAX_SPEED || s.ticTac === 0) {
       s.ticTacSide = 0;
     }
-    if (steer !== 0) {
+    // In a bowl (on its walls and floor, rolling at speed) you carve the way you do in the cradle:
+    // the whole velocity turns about the surface's normal, at one steady rate, keeping its speed
+    // along the surface. Up a wall that means turning up or down it, not just round in plan.
+    const surf = slopeAt(s.x, s.y);
+    // On a wall at any speed (like the cradle); on a bowl's flat floor only rolling, so tic-tacs still work there.
+    const onWall = Math.hypot(surf.x, surf.y) > 0.15;
+    const inBowl = onWall ? speed > 5 : heightAt(s.x, s.y) < -0.5 && speed >= TIC_TAC_MAX_SPEED;
+    if (onWall && speed > 5 && !s.braking && !s.manual) {
+      // On a wall the board points where you're going (as in the cradle), forwards or fakie.
+      const going = Math.atan2(s.vy, s.vx);
+      s.heading = Math.cos(s.heading - going) >= 0 ? going : wrapAngle(going + Math.PI);
+    }
+    if (steer !== 0 && inBowl && !s.braking && !s.manual) {
+      const a = steer * PHYS.turnRateFast * BOWL_CARVE * dt;
+      // Surface velocity (the horizontal one lifted onto the surface) and the surface's up.
+      const vz = surf.x * s.vx + surf.y * s.vy;
+      const nl = Math.hypot(surf.x, surf.y, 1);
+      const nx = -surf.x / nl;
+      const ny = -surf.y / nl;
+      const nz = 1 / nl;
+      const cx = ny * vz - nz * s.vy;
+      const cy = nz * s.vx - nx * vz;
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      const before = Math.atan2(s.vy, s.vx);
+      s.vx = s.vx * cos + cx * sin;
+      s.vy = s.vy * cos + cy * sin;
+      // The board turns with it (riding fakie it stays the other way round).
+      s.heading = wrapAngle(s.heading + angleDiff(before, Math.atan2(s.vy, s.vx)));
+    } else if (steer !== 0) {
       const rate = lerp(PHYS.turnRateSlow, PHYS.turnRateFast, clamp(speed / PHYS.pushTopSpeed, 0, 1)) * (s.powerslide ? 0.35 : 1);
       const turn = steer * rate * dt;
       s.heading = wrapAngle(s.heading + turn);
@@ -419,6 +490,12 @@ export class SkaterSim {
       s.kickBoost = quick ? PHYS.kickGainFast : PHYS.kickGain;
       s.kickLeft = PHYS.kickSeconds;
       this.events.push({ type: "kick" });
+      // Nobody pushes fakie: the rider swings the board round (a quick pivot) and pushes away regular.
+      if (s.fakie) {
+        s.heading = wrapAngle(s.heading + Math.PI);
+        s.turnLag = wrapAngle(s.turnLag - Math.PI);
+        s.fakie = false;
+      }
     }
     if (s.kickLeft > 0) {
       s.kickLeft -= dt;
@@ -444,12 +521,10 @@ export class SkaterSim {
     const decel = friction * dt;
     forward = Math.abs(forward) <= decel ? 0 : forward - Math.sign(forward) * decel;
     lateral *= Math.exp(-PHYS.grip * dt);
-    // Rolling backwards down a ramp: the skater switches to riding the other way.
-    if (forward < -12) {
-      s.heading = wrapAngle(s.heading + Math.PI);
-      forward = -forward;
-      lateral = -lateral;
-    }
+    // Rolling backwards (down a ramp, or off a 180) is riding fakie: the board keeps its way round.
+    if (forward < -6) s.fakie = true;
+    else if (forward > 6) s.fakie = false;
+    else if (Math.abs(forward) < 1 && Math.hypot(s.vx, s.vy) < 1) s.fakie = false;
     const nhx = Math.cos(s.heading);
     const nhy = Math.sin(s.heading);
     s.vx = nhx * forward - nhy * lateral;
@@ -485,7 +560,10 @@ export class SkaterSim {
 
     const prevX = s.x;
     const prevY = s.y;
+    const climbing = s.groundVz;
     const impact = this.moveXY(dt);
+    // Up a column's transition into its side (or glancing along a wall): ride the wall.
+    if (impact > 0 && this.tryWallride(climbing)) return;
     if (impact > PHYS.bailImpact) {
       this.bail("¡Te comiste la pared!");
       return;
@@ -622,7 +700,9 @@ export class SkaterSim {
           line = l;
         }
       }
-      if (line && near < 6) return this.atLip(line, out, uphill, null, acceptInput);
+      // Off a round vert wall the air follows its curve (you come back down into it, not out over the deck).
+      const round: VertLock | null = best.vert ? { kind: "bowl", cx: c.cx, cy: c.cy, r: best.r - back } : null;
+      if (line && near < 6) return this.atLip(line, out, uphill, round, acceptInput);
       if (uphill < 30) return this.peakAtLip(out);
       // No coping right here (a hip between lobes): just air straight up.
       const vz = clamp(Math.max(s.groundVz, uphill) * 0.95 * PHYS.launchScale, 0, PHYS.maxLaunch);
@@ -697,6 +777,126 @@ export class SkaterSim {
     return true;
   }
 
+  /**
+   * Onto a wall: riding up a column's transition into its side (`climbing` is how fast the ground
+   * was lifting you), or flying into a wall side-on. Into-the-wall speed turns upward (the
+   * transition curls you up it), along-the-wall speed is kept. Head-on with nothing to climb with
+   * isn't a wallride: that's left to the bounce (or the bail).
+   */
+  private tryWallride(climbing: number): boolean {
+    const s = this.s;
+    // Not straight back onto it as you come down off it.
+    if (this.time - this.wallLeftAt < 0.35) return false;
+    const w = wallAt(s.x, s.y, s.z, WALL_STANDOFF + 2.5);
+    if (!w) return false;
+    const into = -(s.vx * w.nx + s.vy * w.ny);
+    const tx = -w.ny;
+    const ty = w.nx;
+    const along = s.vx * tx + s.vy * ty;
+    const fromTransition = s.mode === "ride" && climbing > 20;
+    // Side-on: more along the wall than into it.
+    const sideOn = Math.abs(along) > WALL_MIN_SPEED && Math.abs(along) > into * 0.6;
+    if (!fromTransition && !sideOn) return false;
+    const up = Math.min(WALL_MAX_UP, fromTransition ? Math.max(climbing, into) * 0.75 : Math.max(0, s.vz) + Math.max(0, into) * 0.25 + 25);
+    if (Math.hypot(along, up) < WALL_MIN_SPEED) return false;
+    s.vx = tx * along;
+    s.vy = ty * along;
+    s.vz = up;
+    s.x += w.nx * (WALL_STANDOFF - w.d);
+    s.y += w.ny * (WALL_STANDOFF - w.d);
+    if (s.mode !== "air") this.enterAir(up);
+    s.vz = up;
+    s.vert = false;
+    s.vertLock = null;
+    s.grab = null;
+    s.wall = { id: w.id, t: 0, nx: w.nx, ny: w.ny, turn: 0 };
+    this.wallFrame(w.nx, w.ny);
+    this.events.push({ type: "trick", trick: WALLRIDE });
+    return true;
+  }
+
+  /** On a wall: along it under lighter gravity, pinned to it, until you come down, it ends, or you pop off. */
+  private wallStep(dt: number, acceptInput: boolean, trickId: TrickId | null): void {
+    const s = this.s;
+    const wall = s.wall!;
+    wall.t += dt;
+    if (acceptInput) controls.takeKick();
+    let w = wallAt(s.x, s.y, s.z, WALL_STANDOFF + 3);
+    if (!w || wall.t > WALL_MAX_S) return this.leaveWall(w, 18);
+    if (trickId) {
+      // Wallie: pop off the wall, out and up.
+      s.vz = Math.max(0, s.vz) + PHYS.ollieSpeed * 0.85;
+      this.events.push({ type: "pop", nose: false });
+      this.events.push({ type: "trick", trick: WALLIE });
+      return this.leaveWall(w, 45);
+    }
+    // Keep only the speed along the wall (and up/down it).
+    const n = s.vx * w.nx + s.vy * w.ny;
+    s.vx -= w.nx * n;
+    s.vy -= w.ny * n;
+    s.vz -= PHYS.airGravity * WALL_GRAVITY * dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.z += s.vz * dt;
+    w = wallAt(s.x, s.y, s.z, WALL_STANDOFF + 3);
+    if (!w) return this.leaveWall(null, 10);
+    // You ride one face: where it ends (a column's corner, the end of a fence) you carry on off it,
+    // you don't wrap round onto the next one.
+    wall.turn = Math.abs(Math.atan2(wall.nx * w.ny - wall.ny * w.nx, wall.nx * w.nx + wall.ny * w.ny));
+    if (wall.turn > WALL_MAX_TURN) return this.leaveWall(null, 0);
+    s.x += w.nx * (WALL_STANDOFF - w.d);
+    s.y += w.ny * (WALL_STANDOFF - w.d);
+    if (Math.hypot(s.vx, s.vy) > 5) s.heading = Math.atan2(s.vy, s.vx);
+    this.wallFrame(w.nx, w.ny);
+    // Back down onto the ground (the transition, or the floor): ride on along the wall.
+    const ground = heightAt(s.x, s.y);
+    if (s.z <= ground && s.vz <= 0) {
+      this.wallLeftAt = this.time;
+      s.wall = null;
+      s.frame = null;
+      s.z = ground;
+      s.mode = "ride";
+      s.groundVz = 0;
+      // The drop rolls you on down the transition, away from the wall.
+      const drop = Math.min(80, -s.vz * 0.35);
+      s.vx += w.nx * drop;
+      s.vy += w.ny * drop;
+      s.vz = 0;
+      this.events.push({ type: "land", hard: false, spin: null });
+    }
+  }
+
+  private leaveWall(w: { nx: number; ny: number } | null, push: number): void {
+    const s = this.s;
+    this.wallLeftAt = this.time;
+    s.wall = null;
+    s.frame = null;
+    if (w) {
+      s.vx += w.nx * push;
+      s.vy += w.ny * push;
+    }
+    s.mode = "air";
+  }
+
+  /** The board flat against the wall: up out of it, forward along the way you're going. */
+  private wallFrame(nx: number, ny: number): void {
+    const s = this.s;
+    let fx = s.vx;
+    let fy = s.vy;
+    let fz = s.vz;
+    const fn = fx * nx + fy * ny;
+    fx -= nx * fn;
+    fy -= ny * fn;
+    let l = Math.hypot(fx, fy, fz);
+    if (l < 1e-3) {
+      fx = -ny;
+      fy = nx;
+      fz = 0;
+      l = 1;
+    }
+    s.frame = { fx: fx / l, fy: fy / l, fz: fz / l, ux: nx, uy: ny, uz: 0 };
+  }
+
   /** Square onto the coping with the right stick held: a stall until you let go. */
   private lockStall(line: GrindLine, along: number, out: { x: number; y: number }): void {
     const s = this.s;
@@ -764,14 +964,22 @@ export class SkaterSim {
     s.groundVz = 0;
   }
 
+  /** A trick as done in the current stance: switch and/or fakie. */
+  private stanced(def: TrickDef): TrickDef {
+    const s = this.s;
+    const fakie = s.fakie ? inFakie(def) : def;
+    return s.switchStance ? inSwitch(fakie) : fakie;
+  }
+
   private pop(id: TrickId): void {
     const s = this.s;
     const base = s.stance === "nollie" ? inNollieStance(TRICKS[id]) : TRICKS[id];
-    const def = s.switchStance ? inSwitch(base) : base;
+    const def = this.stanced(base);
     // Popping while riding up a quarter pipe or bowl wall: go straight up it and come back down onto it.
+    // (Not up a bank: off a sloped bank you fly on forward, the way you were going.)
     const slope = slopeAt(s.x, s.y);
     const steep = Math.hypot(slope.x, slope.y);
-    const climbing = steep > 0.45 && onTransition(s.x, s.y) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
+    const climbing = steep > 0.45 && onTransition(s.x, s.y) && !onBank(s.x, s.y) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
     const groundVz = s.groundVz;
     this.enterAir(def.nose ? PHYS.nollieSpeed : PHYS.ollieSpeed);
     if (climbing > 25) {
@@ -851,14 +1059,26 @@ export class SkaterSim {
     }
     if (s.grab) s.grab.time += dt;
     if (trickId && !s.grab && !POP_ONLY.has(trickId) && flipDone) {
-      const def = s.switchStance ? inSwitch(TRICKS[trickId]) : TRICKS[trickId];
+      const def = this.stanced(TRICKS[trickId]);
       s.trick = { def, t: 0 };
       this.events.push({ type: "trick", trick: def });
     }
 
     if (acceptInput) controls.takeKick();
     s.vz -= PHYS.airGravity * dt;
+    const vxBefore = s.vx;
+    const vyBefore = s.vy;
     const impact = this.moveXY(dt);
+    if (impact > 0) {
+      // Flying into a wall side-on: ride it (moveXY bounced the velocity, so judge by the one before).
+      const vx = s.vx;
+      const vy = s.vy;
+      s.vx = vxBefore;
+      s.vy = vyBefore;
+      if (this.tryWallride(0)) return;
+      s.vx = vx;
+      s.vy = vy;
+    }
     if (impact > PHYS.bailImpact) {
       this.bail("¡Te comiste la pared!");
       return;
@@ -933,6 +1153,7 @@ export class SkaterSim {
       s.vx += down.x * drop;
       s.vy += down.y * drop;
       s.heading = Math.atan2(s.vy, s.vx);
+      s.fakie = false;
       // Every transition air comes back around 180; spinning more makes it a 360, 540...
       const degrees = 180 + Math.abs((s.airSpin * 180) / Math.PI);
       const match = SPIN_POINTS.find(([min]) => degrees >= min) ?? [0, "180", 200];
@@ -944,14 +1165,19 @@ export class SkaterSim {
         this.bail("¡Aterrizaste cruzado!");
         return;
       }
-      // Landing backwards (a 180) just rides away the other way.
-      if (off >= Math.PI - PHYS.bailLandAngle) s.heading = travel;
+      // Landing backwards (a 180) rides away fakie, the board on the line of travel.
+      s.fakie = off >= Math.PI - PHYS.bailLandAngle;
+      s.heading = s.fakie ? wrapAngle(travel + Math.PI) : travel;
     }
     if (!s.vert) {
       const degrees = Math.abs((s.airSpin * 180) / Math.PI);
       const match = SPIN_POINTS.find(([min]) => degrees >= min);
       if (match) spin = { name: `${s.airSpin > 0 ? "FS" : "BS"} ${match[1]}`, points: match[2] };
     }
+    // Slow landings: rolling tail first is fakie, whatever you took off as.
+    if (!s.vert && travelSpeed <= 30 && travelSpeed > 1) s.fakie = Math.cos(angleDiff(s.heading, Math.atan2(s.vy, s.vx))) < 0;
+    // Riding fakie the board's line runs the other way: you roll tail first.
+    const dir = s.fakie ? -1 : 1;
     // Keep the speed you carried in, but on the board's line.
     if (!s.vert) {
       // Landing on a bank or into a transition, facing down it: the fall turns into speed (Skate 3 style).
@@ -960,7 +1186,7 @@ export class SkaterSim {
       if (steep > 0.12) {
         const downX = -slope.x / steep;
         const downY = -slope.y / steep;
-        const facing = Math.cos(s.heading) * downX + Math.sin(s.heading) * downY;
+        const facing = (Math.cos(s.heading) * downX + Math.sin(s.heading) * downY) * dir;
         if (facing > 0.3) {
           const gain = Math.max(0, -fall) * 0.5 * Math.min(steep, 1) * facing;
           s.vx += downX * gain;
@@ -969,8 +1195,8 @@ export class SkaterSim {
       }
     }
     const keep = Math.min(PHYS.maxSpeed, Math.hypot(s.vx, s.vy) * PHYS.landKeep);
-    s.vx = Math.cos(s.heading) * keep;
-    s.vy = Math.sin(s.heading) * keep;
+    s.vx = Math.cos(s.heading) * keep * dir;
+    s.vy = Math.sin(s.heading) * keep * dir;
     s.mode = "ride";
     s.trick = null;
     s.vert = false;
@@ -987,6 +1213,8 @@ export class SkaterSim {
     const s = this.s;
     const hs = Math.hypot(s.vx, s.vy);
     if (hs < 25) return false;
+    // The nearest edge in reach wins (a wide hubba has one each side: the one you come down on).
+    const near: { line: GrindLine; along: number; d: number }[] = [];
     for (const line of GRIND_LINES) {
       if (line.wall || (line.id === s.lastLineId && s.regrindCooldown > 0)) continue;
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
@@ -996,6 +1224,10 @@ export class SkaterSim {
       if (proj.distance > (line.kind === "ledge" ? PHYS.grindSnap + 3 : PHYS.grindSnap)) continue;
       const along = proj.t * line.length;
       if (along < (line.prev ? 0 : 2) || line.length - along < (line.next ? 0 : 2)) continue;
+      near.push({ line, along, d: proj.distance });
+    }
+    near.sort((a, b) => a.d - b.d);
+    for (const { line, along } of near) {
       const alongSpeed = s.vx * line.dx + s.vy * line.dy;
       if (s.vert && line.kind === "coping" && Math.abs(alongSpeed) < 40) continue;
       if (this.lockGrind(line, along, alongSpeed, hs)) return true;
@@ -1147,7 +1379,7 @@ export class SkaterSim {
         this.dropIn(PHYS.ollieSpeed * 0.9);
         this.events.push({ type: "pop", nose: false });
         if (!POP_ONLY.has(trickId)) {
-          const def = s.switchStance ? inSwitch(TRICKS[trickId]) : TRICKS[trickId];
+          const def = this.stanced(TRICKS[trickId]);
           s.trick = { def, t: 0 };
           this.events.push({ type: "trick", trick: def });
         }
@@ -1207,7 +1439,7 @@ export class SkaterSim {
       this.exitGrind(PHYS.ollieSpeed * 0.82);
       this.events.push({ type: "pop", nose: false });
       if (!POP_ONLY.has(trickId)) {
-        const def = s.switchStance ? inSwitch(TRICKS[trickId]) : TRICKS[trickId];
+        const def = this.stanced(TRICKS[trickId]);
         s.trick = { def, t: 0 };
         this.events.push({ type: "trick", trick: def });
       }
@@ -1268,6 +1500,10 @@ export class SkaterSim {
 
   private bail(reason: string): void {
     const s = this.s;
+    if (s.wall) {
+      s.wall = null;
+      s.frame = null;
+    }
     if (s.shell) {
       s.shell = null;
       s.frame = null;
@@ -1342,7 +1578,7 @@ export class SkaterSim {
     // The hood above the rim, and the ball's wall below it (the bowl's floor takes over further down).
     // A tilted mouth: above the deck the hood is the ball behind its plane (the sides come down to the deck).
     const rim = Math.sqrt(Math.max(0, sh.r * sh.r - sh.cz * sh.cz));
-    const pl = sh.tilt ? hoodPlane(sh, rim) : null;
+    const pl = sh.tilt !== undefined ? hoodPlane(sh, rim) : null;
     const hood = pl ? (z <= 0 ? facing >= Math.cos(sh.spread) : qx * pl.nx + qy * pl.ny + qz * pl.nz < pl.k) : facing >= Math.cos(sh.spread) && elevation <= sh.top;
     const within = z >= SHELL_FLOOR && hood;
     return { nx: qx / dist, ny: qy / dist, nz: qz / dist, dist, within, cx: sh.cx, cy: sh.cy, cz: sh.cz };
@@ -1470,7 +1706,7 @@ export class SkaterSim {
       if (trickId) {
         // Pop off the wall, straight out from it.
         const base = s.stance === "nollie" ? inNollieStance(TRICKS[trickId]) : TRICKS[trickId];
-        const def = s.switchStance ? inSwitch(base) : base;
+        const def = this.stanced(base);
         const pop = (def.nose ? PHYS.nollieSpeed : PHYS.ollieSpeed) * 0.75;
         s.vx += ux * pop;
         s.vy += uy * pop;
@@ -1494,7 +1730,7 @@ export class SkaterSim {
       }
       const flipDone = !s.trick || s.trick.t >= s.trick.def.duration;
       if (trickId && !POP_ONLY.has(trickId) && flipDone) {
-        const def = s.switchStance ? inSwitch(TRICKS[trickId]) : TRICKS[trickId];
+        const def = this.stanced(TRICKS[trickId]);
         s.trick = { def, t: 0 };
         this.events.push({ type: "trick", trick: def });
       }

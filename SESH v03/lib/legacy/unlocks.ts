@@ -1,0 +1,46 @@
+import type { GraffitiTool } from "./types";
+
+/**
+ * Coins: every combo you bank pays coins, more the bigger it is (under 300
+ * points it pays nothing; past 5,000 each point is worth half again as much,
+ * past 20,000 twice as much). Coins buy paint colours and tools.
+ */
+export function coinsFor(points: number): number {
+  if (points < 300) return 0;
+  const rate = points >= 20000 ? 2 : points >= 5000 ? 1.5 : 1;
+  return Math.floor((points / 300) * rate);
+}
+
+/** Shop items: paint colours and tools (with their width in world units; 15 = 1 m). Price 0 = you start with it. */
+export const COLORS: readonly { id: string; hex: string; name: string; price: number }[] = [
+  { id: "color:negro", hex: "#141418", name: "Negro", price: 0 },
+  { id: "color:blanco", hex: "#f4f2ec", name: "Blanco", price: 0 },
+  { id: "color:rojo", hex: "#e8322e", name: "Rojo", price: 10 },
+  { id: "color:amarillo", hex: "#ffd23f", name: "Amarillo", price: 10 },
+  { id: "color:azul", hex: "#1f5fd7", name: "Azul", price: 15 },
+  { id: "color:verde", hex: "#2fbf71", name: "Verde", price: 15 },
+  { id: "color:rosa", hex: "#ff5fb0", name: "Rosa", price: 25 },
+  { id: "color:violeta", hex: "#7b3fe0", name: "Violeta", price: 25 },
+  { id: "color:naranja", hex: "#ff8a1f", name: "Naranja", price: 25 },
+  { id: "color:celeste", hex: "#45c9f0", name: "Celeste", price: 35 },
+  { id: "color:menta", hex: "#62f2b0", name: "Menta", price: 35 },
+  { id: "color:marron", hex: "#8b5a2b", name: "Marrón", price: 35 },
+  { id: "color:plateado", hex: "#b9c0cc", name: "Plateado", price: 80 },
+  { id: "color:dorado", hex: "#d4a72c", name: "Dorado", price: 120 },
+];
+
+export const BRUSHES: readonly { id: string; tool: GraffitiTool; width: number; name: string; price: number }[] = [
+  { id: "brush:marker-fine", tool: "marker", width: 0.6, name: "Marcador fino", price: 0 },
+  { id: "brush:marker-thick", tool: "marker", width: 1.4, name: "Marcador grueso", price: 20 },
+  { id: "brush:spray-fine", tool: "spray", width: 2.2, name: "Aerosol fino", price: 40 },
+  { id: "brush:spray-mid", tool: "spray", width: 4, name: "Aerosol", price: 80 },
+  { id: "brush:spray-fat", tool: "spray", width: 7, name: "Aerosol fat cap", price: 150 },
+];
+
+export function priceOf(item: string): number | null {
+  return COLORS.find((c) => c.id === item)?.price ?? BRUSHES.find((b) => b.id === item)?.price ?? null;
+}
+
+export function owns(owned: readonly string[], item: { id: string; price: number }): boolean {
+  return item.price === 0 || owned.includes(item.id);
+}

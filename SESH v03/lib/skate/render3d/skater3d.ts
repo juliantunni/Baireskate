@@ -124,7 +124,7 @@ function buildSquirrel(): SkaterRig {
     [0.6, 9.8, -0.2, 1.9, FUR],
     [0.9, 9.6, 1.0, 1.3, CREAM],
   ];
-  for (const [x, y, z, r, c] of segments) tail.add(ball(r, c, x, y, z));
+  tail.add(bushyTail(segments));
   body.add(tail);
 
   root.traverse((child: THREE.Object3D) => {
@@ -132,6 +132,91 @@ function buildSquirrel(): SkaterRig {
     child.receiveShadow = true;
   });
   return { root, body, head, frontLeg, backLeg, frontArm, backArm, tail };
+}
+
+/**
+ * A bushy tail as one smooth piece: a tube along a curve through the segments' centres, as thick
+ * as each segment there (eased between them), rounded off at both ends, its colour blending from
+ * one segment's to the next (the fur into the lighter tip).
+ */
+function bushyTail(segments: ReadonlyArray<readonly [number, number, number, number, number]>): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3(
+    segments.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+    false,
+    "centripetal",
+  );
+  const last = segments.length - 1;
+  const at = (t: number) => {
+    // Radius and colour eased between the segments either side of this point along the curve.
+    const u = Math.min(last, Math.max(0, t * last));
+    const i = Math.min(last - 1, Math.floor(u));
+    const f = u - i;
+    const k = f * f * (3 - 2 * f);
+    const a = segments[i]!;
+    const b = segments[i + 1]!;
+    return { r: a[3] + (b[3] - a[3]) * k, ca: a[4], cb: b[4], k };
+  };
+  const SAMPLES = 72;
+  const SIDES = 18;
+  const CAP = 6;
+  const frames = curve.computeFrenetFrames(SAMPLES, false);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const ca = new THREE.Color();
+  const cb = new THREE.Color();
+  const ring = (centre: THREE.Vector3, n: THREE.Vector3, b: THREE.Vector3, r: number, t: number) => {
+    const { ca: c0, cb: c1, k } = at(t);
+    ca.setHex(c0);
+    cb.setHex(c1);
+    ca.lerp(cb, k);
+    for (let j = 0; j <= SIDES; j++) {
+      const a = (j / SIDES) * Math.PI * 2;
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      positions.push(centre.x + (n.x * cos + b.x * sin) * r, centre.y + (n.y * cos + b.y * sin) * r, centre.z + (n.z * cos + b.z * sin) * r);
+      colors.push(ca.r, ca.g, ca.b);
+    }
+  };
+  const rings: number[] = [];
+  let count = 0;
+  const push = (centre: THREE.Vector3, n: THREE.Vector3, b: THREE.Vector3, r: number, t: number) => {
+    ring(centre, n, b, r, t);
+    rings.push(count++);
+  };
+  // Rounded start: a quarter circle back from the first point.
+  const t0 = curve.getTangentAt(0);
+  const r0 = at(0).r;
+  for (let c = CAP; c >= 1; c--) {
+    const th = (c / CAP) * (Math.PI / 2);
+    push(curve.getPointAt(0).addScaledVector(t0, -r0 * Math.sin(th)), frames.normals[0]!, frames.binormals[0]!, Math.max(0.01, r0 * Math.cos(th)), 0);
+  }
+  for (let i = 0; i <= SAMPLES; i++) {
+    const t = i / SAMPLES;
+    push(curve.getPointAt(t), frames.normals[i]!, frames.binormals[i]!, at(t).r, t);
+  }
+  // Rounded tip.
+  const t1 = curve.getTangentAt(1);
+  const r1 = at(1).r;
+  for (let c = 1; c <= CAP; c++) {
+    const th = (c / CAP) * (Math.PI / 2);
+    push(curve.getPointAt(1).addScaledVector(t1, r1 * Math.sin(th)), frames.normals[SAMPLES]!, frames.binormals[SAMPLES]!, Math.max(0.01, r1 * Math.cos(th)), 1);
+  }
+  const indices: number[] = [];
+  const stride = SIDES + 1;
+  for (let i = 0; i < rings.length - 1; i++) {
+    for (let j = 0; j < SIDES; j++) {
+      const a = i * stride + j;
+      const b = a + stride;
+      // Wound so the faces point out.
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true }));
 }
 
 /** A tube along a smooth curve through `points` (tails, antennae, whiskers). */

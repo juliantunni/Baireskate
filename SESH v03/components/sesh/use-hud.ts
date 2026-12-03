@@ -21,6 +21,11 @@ export function formatPoints(points: number): string {
   return Math.round(points).toLocaleString("es-AR");
 }
 
+/** A combo multiplier: whole, or with one decimal (repeated tricks count for less), Argentine style: x7,3. */
+export function formatMultiplier(m: number): string {
+  return Number.isInteger(m) ? String(m) : m.toFixed(1).replace(".", ",");
+}
+
 export function formatClock(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;

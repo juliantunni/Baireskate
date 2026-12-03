@@ -1,6 +1,6 @@
 import { clamp, type Vec2 } from "./math";
 import { ACTIVE_MAP } from "./maps";
-import { WALL_H, type BowlObstacle, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
+import { WALL_H, type BoxObstacle, type BowlObstacle, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
 
 export type { BoxObstacle, BowlObstacle, Lobe, Material, MapDef, Obstacle, PoolObstacle, Rail, RampDir, RampObstacle } from "./maps/types";
 
@@ -42,7 +42,12 @@ export const WORLD_W = ACTIVE_MAP.width;
 export const WORLD_H = ACTIVE_MAP.height;
 export const THEME = ACTIVE_MAP.theme;
 export const OBSTACLES: readonly Obstacle[] = ACTIVE_MAP.obstacles;
+/** Boxes with a transition round their foot (wallride columns). */
+const FILLETS: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && (o.fillet ?? 0) > 0);
+
 export const RAILS: readonly Rail[] = ACTIVE_MAP.rails;
+/** Usual width of a concrete hubba (world units), when its rail doesn't say. */
+export const CONCRETE_HUBBA_W = 6;
 
 // --- Spatial grid ------------------------------------------------------------------
 // Every lookup below only needs the obstacles under one point; a map can have
@@ -70,6 +75,8 @@ function obstaclesNear(x: number, y: number): readonly Obstacle[] {
 }
 export const TOWEL_ZONES: readonly Rect[] = ACTIVE_MAP.slowZones;
 export const SPAWN = ACTIVE_MAP.spawn;
+/** Starting places (start screen): the map's areas, or just its spawn. */
+export const AREAS = ACTIVE_MAP.areas ?? [{ id: "spawn", name: "Inicio", ...ACTIVE_MAP.spawn }];
 export const TUBES = ACTIVE_MAP.tubes ?? [];
 export const SHELLS = ACTIVE_MAP.shells ?? [];
 export const ENTREPISOS = ACTIVE_MAP.entrepisos ?? [];
@@ -449,8 +456,8 @@ export function lobeDistance(l: Lobe, x: number, y: number): { d: number; cx: nu
 export const VERT_LIP = 1.2;
 /** How far past a vert rim it decides the deck's height (other lobes' soft edges are flattened). */
 const VERT_OWN = 8;
-/** Where a vert lobe meets another lobe's floor, the share of its radius the way down into it takes. */
-const VERT_ENTRY = 0.9;
+/** How far below the deck a vert lobe's rim has to sit (beside another lobe's floor) to leave that floor as it is. */
+const VERT_ENTRY_DROP = 5;
 
 function lobeHeight(l: Lobe, profile: PoolObstacle["profile"], x: number, y: number, vert = !!l.vert): number {
   const { d } = lobeDistance(l, x, y);
@@ -458,6 +465,13 @@ function lobeHeight(l: Lobe, profile: PoolObstacle["profile"], x: number, y: num
   if (l.depth < 0) {
     if (l.cut && l.cut.nx * x + l.cut.ny * y > l.cut.c) return 0;
     // Raised: rises from its edge to its full height `transition` in.
+    if (l.shape === "radius") {
+      // A circle tangent to the floor at the edge, through (transition, height): concave all the way up.
+      const H = -l.depth;
+      const R = (l.transition * l.transition + H * H) / (2 * H);
+      const u = Math.min(l.r - d, l.transition);
+      return Math.min(H, R - Math.sqrt(Math.max(0, R * R - u * u)));
+    }
     const t = clamp((l.r - d) / l.transition, 0, 1);
     const f =
       l.shape === "plateau" ? t * t * (3 - 2 * t) : l.shape === "quarter" ? t * t : l.shape === "arch" ? Math.sqrt(1 - (1 - t) * (1 - t)) : l.shape === "dome" || l.shape === "lip" ? 0.5 - 0.5 * Math.cos(Math.PI * t) : t * t * (3 - 2 * t) * 0.5 + t * 0.5;
@@ -544,33 +558,85 @@ function moundHeight(l: Lobe, x: number, y: number): number {
   return Math.max(0, z) * t * t * (3 - 2 * t);
 }
 
+/** Round a vert lobe's rim: how high the lobes beside it stand just outside it, smoothed round the circle. */
+const vertRimTables = new WeakMap<Lobe, { level: Float32Array; meet: Float32Array }>();
+const VERT_RIM_STEPS = 360;
+/** Half-width of the smoothing round a vert lobe's rim (in steps of a degree). */
+const VERT_RIM_SMOOTH = 40;
+
+/** The other lobes' height just outside a vert lobe, round its rim (a smoothed table per lobe). */
+function rimTable(p: PoolObstacle, l: Lobe, out: number): Float32Array {
+  const raw = new Float32Array(VERT_RIM_STEPS);
+  for (let k = 0; k < VERT_RIM_STEPS; k++) {
+    const a = (k / VERT_RIM_STEPS) * Math.PI * 2;
+    const rx = l.ax + Math.cos(a) * (l.r + out);
+    const ry = l.ay + Math.sin(a) * (l.r + out);
+    let other = 0;
+    for (const o of p.lobes) if (o !== l && o.depth >= 0 && !o.sphere) other = Math.min(other, lobeHeight(o, p.profile, rx, ry));
+    raw[k] = other;
+  }
+  const table = new Float32Array(VERT_RIM_STEPS);
+  for (let k = 0; k < VERT_RIM_STEPS; k++) {
+    let sum = 0;
+    let wsum = 0;
+    for (let j = -VERT_RIM_SMOOTH; j <= VERT_RIM_SMOOTH; j++) {
+      const w = Math.cos((j / (VERT_RIM_SMOOTH + 1)) * (Math.PI / 2)) ** 2;
+      sum += (raw[(k + j + VERT_RIM_STEPS) % VERT_RIM_STEPS] ?? 0) * w;
+      wsum += w;
+    }
+    table[k] = sum / wsum;
+  }
+  return table;
+}
+
+/**
+ * Round a vert lobe's rim, smoothed: `level` how far down the lobes beside it stand a little way out
+ * (deck or another lobe's floor: picks sheer wall or entry), `meet` how high its slope down starts.
+ */
+function vertRim(p: PoolObstacle, l: Lobe, angle: number): { level: number; meet: number } {
+  let tables = vertRimTables.get(l);
+  if (!tables) {
+    tables = { level: rimTable(p, l, VERT_OWN), meet: rimTable(p, l, 0.5) };
+    vertRimTables.set(l, tables);
+  }
+  const f = ((((angle / (Math.PI * 2)) % 1) + 1) % 1) * VERT_RIM_STEPS;
+  const k0 = Math.floor(f) % VERT_RIM_STEPS;
+  const k1 = (k0 + 1) % VERT_RIM_STEPS;
+  const m = f - Math.floor(f);
+  const at = (t: Float32Array) => (t[k0] ?? 0) * (1 - m) + (t[k1] ?? 0) * m;
+  return { level: at(tables.level), meet: at(tables.meet) };
+}
+
+const smooth01 = (v: number) => {
+  const c = clamp(v, 0, 1);
+  return c * c * (3 - 2 * c);
+};
+
 /** Height inside a sunken pool (0 on the deck, negative inside): the deepest of its lobes, so overlaps make hips. */
 export function poolHeight(p: PoolObstacle, x: number, y: number): number {
   let h = 0;
   // Lobes with a negative depth are raised (a pyramid on the pool's floor): they stand on the deepest floor.
   let raised = 0;
   for (const l of p.lobes) if (l.depth >= 0 && !l.sphere && !l.vert) h = Math.min(h, lobeHeight(l, p.profile, x, y));
-  // Vert lobes: sheer where their rim meets the deck, a smooth transition where it runs into another lobe (a hip).
-  // On the deck side they also own the rim: other lobes' soft edges round it no further.
+  // Vert lobes: on the deck side they own the rim (the other lobes' soft edges are flattened next to it,
+  // so the wall drops sheer from flat deck). Where they meet another lobe's floor (the entry from the
+  // level floor) it's the plain hip: the deeper surface wins, the floor running on until the vert wall
+  // drops away below it.
   for (const l of p.lobes) {
     if (l.depth < 0 || l.sphere || !l.vert) continue;
     const { d, cx, cy } = lobeDistance(l, x, y);
-    if (d >= l.r + VERT_OWN) continue;
-    const k = d > 0.01 ? (l.r + VERT_OWN) / d : 0;
-    const rx = cx + (x - cx) * k;
-    const ry = cy + (y - cy) * k;
-    let other = 0;
-    for (const o of p.lobes) if (o !== l && o.depth >= 0 && !o.sphere) other = Math.min(other, lobeHeight(o, p.profile, rx, ry));
-    const w = clamp(1 + other / 3, 0, 1);
-    let hl = lobeHeight(l, p.profile, x, y);
-    if (w < 1) {
-      // Into it from the other lobe's floor (a hip, not a rim): a long, even slope from that floor down to its bottom.
-      const D = lobeDepth(l, x, y);
-      const u = clamp((l.r - d) / (l.r * VERT_ENTRY), 0, 1);
-      const entry = Math.min(0, other) + (-D - Math.min(0, other)) * (0.5 - 0.5 * Math.cos(Math.PI * u));
-      hl += (entry - hl) * (1 - w);
+    if (d >= l.r + VERT_OWN + 4) continue;
+    // 0 on the deck side, 1 where the rim is down at another lobe's floor.
+    const { level } = vertRim(p, l, Math.atan2(y - cy, x - cx));
+    const t = smooth01(-level / VERT_ENTRY_DROP);
+    if (d >= l.r) {
+      const own = smooth01((d - l.r - VERT_OWN) / 4);
+      h = (1 - t) * h * own + t * h;
+      continue;
     }
-    h = Math.min(h * (1 - w), hl);
+    // Inside: on the deck side the wall is its own (another lobe's soft edge reaching in would notch
+    // its sheer top); at the entry, whichever surface is deeper.
+    h = Math.min(h * t, lobeHeight(l, p.profile, x, y));
   }
   // A cradle's ball takes over the bowl's wall in the direction it faces (blending in at its sides).
   for (const l of p.lobes) {
@@ -616,6 +682,15 @@ function vertWallAt(x: number, y: number): Lobe | null {
   return null;
 }
 
+/** Inside a vert lobe (the deep end), `margin` in from its rim (negative: that far out past it). */
+export function inVertBowl(x: number, y: number, margin = 0): boolean {
+  for (const o of OBSTACLES) {
+    if (o.kind !== "pool") continue;
+    for (const l of o.lobes) if (l.vert && l.depth > 0 && lobeDistance(l, x, y).d < l.r - margin) return true;
+  }
+  return false;
+}
+
 export function onVertWall(x: number, y: number): boolean {
   return vertWallAt(x, y) !== null;
 }
@@ -640,17 +715,78 @@ export function obstacleFloor(o: Obstacle): number {
 }
 
 /** The floor itself: 0, or below it inside a sunken pool. */
+/** How far apart (in height) two pools' surfaces blend where they meet. */
+const POOL_JOIN = 10;
+function smoothMin(a: number, b: number, k: number): number {
+  const d = k - Math.abs(a - b);
+  return k > 0 && d > 0 ? Math.min(a, b) - (d * d) / (4 * k) : Math.min(a, b);
+}
+
 export function terrainAt(x: number, y: number): number {
   let h = 0;
   for (const o of obstaclesNear(x, y)) {
     if (o.kind !== "pool" || !inside(o, x, y)) continue;
     const ph = poolHeight(o, x, y);
-    h = ph > 0 ? Math.max(h, ph) : Math.min(h, ph);
+    // Where two pools' walls meet (a bank and a curved transition), a smooth minimum: the joint is
+    // rounded instead of a crease.
+    h = ph > 0 ? Math.max(h, ph) : h < 0 && ph < 0 ? smoothMin(h, ph, Math.min(POOL_JOIN, -h, -ph)) : Math.min(h, ph);
   }
-  return h;
+  return h + filletHeight(x, y);
 }
 
+/**
+ * Height of the transition round a wallride column's foot here: a quarter circle as high as it is
+ * wide, flat out on the floor and straight up where it meets the column (round its corners too).
+ */
+export function filletHeight(x: number, y: number): number {
+  let best = 0;
+  for (const o of FILLETS) {
+    const H = o.fillet ?? 0;
+    if (x < o.x0 - H || x > o.x1 + H || y < o.y0 - H || y > o.y1 + H) continue;
+    const d = rectDistance(o, x, y);
+    if (d <= 0 || d >= H) continue;
+    const z = H - Math.sqrt(Math.max(0, H * H - (H - d) * (H - d)));
+    if (z > best) best = z;
+  }
+  return best;
+}
+
+/**
+ * The wall you're against, if any: the side of a box that stands taller than you (a column, a wall,
+ * the fence), within `reach`. `nx, ny` points out of it, `d` is how far you are from it.
+ */
+export function wallAt(x: number, y: number, z: number, reach: number): { id: string; nx: number; ny: number; d: number; top: number } | null {
+  let best: { id: string; nx: number; ny: number; d: number; top: number } | null = null;
+  for (const o of obstaclesNear(x, y)) {
+    if (o.kind !== "box" || o.hidden || o.h < WALL_RIDE_MIN_H) continue;
+    if (z > o.h - WALL_RIDE_TOP || z < (o.floor ?? 0) - 2) continue;
+    const d = rectDistance(o, x, y);
+    if (d < -0.5 || d > reach || (best && d >= best.d)) continue;
+    const e = 0.2;
+    let nx = rectDistance(o, x + e, y) - rectDistance(o, x - e, y);
+    let ny = rectDistance(o, x, y + e) - rectDistance(o, x, y - e);
+    const l = Math.hypot(nx, ny);
+    if (l < 1e-6) continue;
+    nx /= l;
+    ny /= l;
+    best = { id: o.id, nx, ny, d, top: o.h };
+  }
+  return best;
+}
+/** Walls lower than this (a ledge, a step) aren't wallrides: you ollie onto them. */
+const WALL_RIDE_MIN_H = 24;
+/** You can ride a wall up to this far below its top. */
+const WALL_RIDE_TOP = 6;
+
 /** The sunken pool you're in (curved ones only: banks are just slopes), if any. */
+/** On a bank (a pool with straight sloped sides, like the piletones, or a bump): a ramp, not a wall. */
+export function onBank(x: number, y: number): boolean {
+  for (const o of obstaclesNear(x, y)) {
+    if (o.kind === "pool" && o.profile === "bank" && inside(o, x, y) && poolHeight(o, x, y) < -0.01) return true;
+  }
+  return false;
+}
+
 export function poolAt(x: number, y: number): PoolObstacle | null {
   for (const o of obstaclesNear(x, y)) {
     if (o.kind === "pool" && o.profile === "curve" && inside(o, x, y) && inPool(o, x, y)) return o;
@@ -748,7 +884,9 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
     if (z >= railHeightAt(rail, x, y) - 2) continue;
     const before = distanceToRail(rail, fx, fy);
     const after = distanceToRail(rail, x, y);
-    if (after < 3 && after < before) return true;
+    // A concrete hubba is as wide as it's drawn.
+    const reach = rail.material === "concrete" ? (rail.width ?? CONCRETE_HUBBA_W) / 2 + 0.5 : 3;
+    if (after < reach && after < before) return true;
   }
   return false;
 }
@@ -899,6 +1037,19 @@ export function poolOutlines(p: PoolObstacle, step = 10): Array<Array<{ x: numbe
   return p.lobes.map((l) => lobeOutline(l, step));
 }
 
+/** Something standing over a pool's rim here, above where its coping would run. */
+function rimBlocked(p: PoolObstacle, x: number, y: number): boolean {
+  // (A lip the coping itself runs over, like the crail's hump, doesn't count: the coping is up on it.)
+  if (poolHeight(p, x, y) > lipTop(p, x, y) + RIM_CLEAR) return true;
+  for (const o of OBSTACLES) {
+    if (o.kind === "pool" || (o.kind === "box" && (o.hidden || o.top === "fence"))) continue;
+    if (inside(o, x, y) && obstacleHeight(o, x, y) > RIM_CLEAR) return true;
+  }
+  return false;
+}
+/** How high something over a rim can be before the coping there gives way to it. */
+const RIM_CLEAR = 4;
+
 /**
  * Coping around a pool: each lobe's outline, minus the parts inside another
  * lobe (where they merge into hips), as chained segments.
@@ -920,6 +1071,8 @@ function poolCoping(p: PoolObstacle): GrindLine[] {
       const my = (a.y + b.y) / 2;
       // No coping where a full pipe's shell rises out of the rim.
       if (TUBES.some((t) => segmentDistance(mx, my, t.ax, t.ay, t.bx, t.by) <= t.r + 3)) return false;
+      // Nor where something stands over the rim (a column, a box, a volcano's ramp): you'd grind through it.
+      if (rimBlocked(p, mx, my) || rimBlocked(p, a.x, a.y) || rimBlocked(p, b.x, b.y)) return false;
       if (SHELLS.some((sh) => (sh.kind === "pipe" ? !sh.bridge && segmentDistance(mx, my, sh.ax, sh.ay, sh.bx, sh.by) <= sh.r + 3 : underHood(sh, mx, my)))) return false;
       // A vert lobe owns its rim on the deck side: other lobes' outlines there give way to its own.
       if (!l.vert && p.lobes.some((v) => v.vert && v.depth > 0 && lobeDistance(v, mx, my).d < v.r + VERT_OWN)) return false;
@@ -975,14 +1128,23 @@ function buildGrindLines(): GrindLine[] {
       lines.push(...poolCoping(o));
     }
   }
-  const railLines = RAILS.map((rail) => {
-    const l = line(rail.id, rail.material === "concrete" ? "ledge" : "rail", rail.ax, rail.ay, rail.bx, rail.by, rail.h, undefined, rail.hb ?? rail.h);
-    return rail.material === "concrete" ? l : { ...l, bar: true };
+  // Steel and wooden rails: one bar down the middle. Concrete hubbas: a ledge along each top edge (you
+  // grind and slide their corners, like a box's), half their width out either side.
+  const railLines = RAILS.flatMap((rail) => {
+    const hb = rail.hb ?? rail.h;
+    if (rail.material !== "concrete") return [{ ...line(rail.id, "rail", rail.ax, rail.ay, rail.bx, rail.by, rail.h, undefined, hb), bar: true }];
+    const len = Math.hypot(rail.bx - rail.ax, rail.by - rail.ay) || 1;
+    const half = (rail.width ?? CONCRETE_HUBBA_W) / 2;
+    const nx = (-(rail.by - rail.ay) / len) * half;
+    const ny = ((rail.bx - rail.ax) / len) * half;
+    return [1, -1].map((s) => line(`${rail.id}-${s > 0 ? "l" : "r"}`, "ledge", rail.ax + nx * s, rail.ay + ny * s, rail.bx + nx * s, rail.by + ny * s, rail.h, undefined, hb));
   });
-  // Rails that end where another starts (a hubba up a bank, across, and down) grind straight through.
+  // Rails that end where another starts (a hubba up a bank, across, and down) grind straight through
+  // (a hubba's edges where it turns don't quite meet: they're half its width out).
   for (const a of railLines) {
     for (const b of railLines) {
-      if (a !== b && Math.hypot(a.bx - b.ax, a.by - b.ay) < 0.5 && Math.abs(a.hb - b.h) < 0.5) {
+      const gap = a.kind === "ledge" ? 4 : 0.5;
+      if (a !== b && a.kind === b.kind && Math.hypot(a.bx - b.ax, a.by - b.ay) < gap && Math.abs(a.hb - b.h) < 0.5) {
         a.next = b.id;
         b.prev = a.id;
       }

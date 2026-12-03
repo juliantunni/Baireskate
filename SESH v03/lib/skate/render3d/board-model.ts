@@ -1,0 +1,156 @@
+import * as THREE from "three";
+import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD, type BoardDesign } from "../../legacy/types";
+import { toonMaterial } from "./toon";
+
+/**
+ * The skateboard as a little 3D object (so flips, shuvs and manuals rotate it
+ * for real), dressed in a board design from the player's collection: the grip
+ * tape on top and the deck's graphic underneath, each its colour plus whatever
+ * was drawn on it with a marker; and the wheels' colour.
+ *
+ * Both sides are painted from a picture of the whole board seen from above
+ * (BOARD_ART_W x BOARD_ART_H, nose on the right): each slab of the deck takes
+ * its texture coordinates from where it sits along the board, so a drawing
+ * runs across the kicks without a break.
+ */
+
+export const BOARD_LENGTH = 12;
+export const BOARD_WIDTH = 3.4;
+const KICK = 0.38;
+const KICK_LEN = 2.4;
+
+/** One slab of the deck: the outline extruded to `thickness`, lying flat (x along the board, y up). */
+function deckSlab(shape: THREE.Shape, thickness: number, material: THREE.Material, uv: (x: number, z: number) => [number, number]): THREE.Mesh {
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 10 });
+  // Extruded along z: lay it down so the outline is in x-z and the thickness is y.
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -thickness / 2, 0);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const [u, v] = uv(pos.getX(i), pos.getZ(i));
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  return new THREE.Mesh(geo, material);
+}
+
+/** A side's picture: its colour, with the drawing over it once it has loaded. */
+function artTexture(color: string, drawing: string | null): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = BOARD_ART_W;
+  canvas.height = BOARD_ART_H;
+  const ctx = canvas.getContext("2d");
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.anisotropy = 4;
+  if (!ctx) return texture;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (drawing) {
+    const img = new Image();
+    img.onload = () => {
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      texture.needsUpdate = true;
+    };
+    img.src = drawing;
+  }
+  return texture;
+}
+
+export interface BoardModel {
+  group: THREE.Group;
+  dispose(): void;
+}
+
+/** The board, at full size (12 long): scale the group to taste. */
+export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel {
+  const board = new THREE.Group();
+  const gripMap = artTexture(design.grip, design.top);
+  const deckMap = artTexture(design.deck, design.bottom);
+  // The texture is the toon colour: white base, so the picture shows as drawn.
+  const grip = toonMaterial(0xffffff, { side: THREE.DoubleSide, map: gripMap });
+  const graphic = toonMaterial(0xffffff, { side: THREE.DoubleSide, map: deckMap });
+  // Where a point of the board falls on its picture: along the board (tail 0 → nose 1), across it.
+  // From below, the picture is seen mirrored across the board, so the bottom flips across.
+  const top = (bx: number, z: number): [number, number] => [bx / BOARD_LENGTH + 0.5, 1 - (z / BOARD_WIDTH + 0.5)];
+  const bottom = (bx: number, z: number): [number, number] => [bx / BOARD_LENGTH + 0.5, z / BOARD_WIDTH + 0.5];
+
+  // Flat middle, plus nose and tail kicked up: three pieces, each with grip on top and the graphic below.
+  const middleLen = BOARD_LENGTH - KICK_LEN * 2;
+  const middle = new THREE.Shape();
+  middle.moveTo(-middleLen / 2, -BOARD_WIDTH / 2);
+  middle.lineTo(middleLen / 2, -BOARD_WIDTH / 2);
+  middle.lineTo(middleLen / 2, BOARD_WIDTH / 2);
+  middle.lineTo(-middleLen / 2, BOARD_WIDTH / 2);
+  middle.closePath();
+  const piece = (shape: THREE.Shape, toBoard: (x: number) => number) => {
+    const g = new THREE.Group();
+    const t = deckSlab(shape, 0.3, grip, (x, z) => top(toBoard(x), z));
+    t.position.y = 0.2;
+    const b = deckSlab(shape, 0.4, graphic, (x, z) => bottom(toBoard(x), z));
+    b.position.y = -0.15;
+    g.add(t, b);
+    return g;
+  };
+  board.add(piece(middle, (x) => x));
+  // Nose and tail: a rounded end, hinged where it meets the middle.
+  const end = new THREE.Shape();
+  const r = BOARD_WIDTH / 2;
+  end.moveTo(0, -r);
+  end.lineTo(KICK_LEN - r, -r);
+  end.absarc(KICK_LEN - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  end.lineTo(0, r);
+  end.closePath();
+  for (const side of [1, -1]) {
+    const hinge = new THREE.Group();
+    hinge.position.x = (side * middleLen) / 2;
+    hinge.rotation.z = side * KICK;
+    // Mirrored for the tail; its x along the board runs the other way.
+    const p = piece(end, (x) => side * (middleLen / 2 + x));
+    p.scale.x = side;
+    hinge.add(p);
+    board.add(hinge);
+  }
+  const wheel = toonMaterial(new THREE.Color(design.wheels).getHex());
+  const truck = toonMaterial(0xa8b0c8);
+  for (const x of [-3.6, 3.6]) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(1, 0.6, 3), truck);
+    t.position.set(x, -0.65, 0);
+    board.add(t);
+    for (const z of [-1.4, 1.4]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.9, 10), wheel);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(x, -1.3, z);
+      board.add(w);
+    }
+  }
+  board.traverse((child: THREE.Object3D) => {
+    child.castShadow = true;
+  });
+  return {
+    group: board,
+    dispose() {
+      board.traverse((child: THREE.Object3D) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) mesh.geometry.dispose();
+      });
+      for (const m of [grip, graphic, wheel, truck]) m.dispose();
+      gripMap.dispose();
+      deckMap.dispose();
+    },
+  };
+}
+
+/** The deck's outline seen from above, in picture pixels (for the editor: drawing stays on the board). */
+export function boardOutline(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const r = h / 2;
+  ctx.beginPath();
+  ctx.moveTo(r, 0);
+  ctx.lineTo(w - r, 0);
+  ctx.arc(w - r, r, r, -Math.PI / 2, Math.PI / 2);
+  ctx.lineTo(r, h);
+  ctx.arc(r, r, r, Math.PI / 2, (Math.PI * 3) / 2);
+  ctx.closePath();
+}

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { clamp, mulberry32 } from "../math";
-import { ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, hoodPlane, lobeDistance, moundExtent, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
+import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, hoodPlane, lobeDistance, moundExtent, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
@@ -131,7 +131,8 @@ function vertRings(): VertRing[] {
     if (o.kind !== "pool") continue;
     for (const l of o.lobes) {
       if (!l.vert || l.ax !== l.bx || l.ay !== l.by) continue;
-      out.push({ cx: l.ax, cy: l.ay, r: l.r, inner: l.r - VERT_LIP - 14, outer: l.r + 6 });
+      // The whole bowl, centre to a little past the rim (so its texture can follow the wall, below).
+      out.push({ cx: l.ax, cy: l.ay, r: l.r, inner: -1, outer: l.r + 6 });
     }
   }
   return out;
@@ -152,7 +153,7 @@ function vertRingMesh(rings: VertRing[], base: number): MeshData {
   for (const v of rings) {
     // Radii: wall rings (inner → rim), then deck rings (rim → outer). The rim is in both.
     const wall: number[] = [];
-    for (let d = v.inner; d < v.r - VERT_LIP - 0.01; d += 1) wall.push(d);
+    for (let d = Math.max(0, v.inner); d < v.r - VERT_LIP - 0.01; d += 1) wall.push(d);
     for (let k = 0; k <= 4; k++) wall.push(v.r - VERT_LIP + (VERT_LIP * k) / 4);
     const deck: number[] = [v.r];
     for (let d = v.r + 0.6; d < v.outer; d += 1.4) deck.push(d);
@@ -164,13 +165,29 @@ function vertRingMesh(rings: VertRing[], base: number): MeshData {
         const a = (i / segs) * Math.PI * 2;
         const ux = Math.cos(a);
         const uy = Math.sin(a);
+        // The concrete texture is laid from above (by x, y): down a sheer wall that would smear it into
+        // vertical streaks. Inside the bowl it's unrolled along the surface instead: each point takes the
+        // texture from a radius that grows with the distance walked up the wall from the centre (scaled
+        // to meet the rim exactly, where the deck carries on as usual).
+        let unroll: number[] | null = null;
+        if (isWall) {
+          const hs = radii.map((d) => terrainAt(v.cx + ux * d, v.cy + uy * d));
+          const along = [0];
+          for (let j = 1; j < radii.length; j++) {
+            along.push((along[j - 1] ?? 0) + Math.hypot((radii[j] ?? 0) - (radii[j - 1] ?? 0), (hs[j] ?? 0) - (hs[j - 1] ?? 0)));
+          }
+          const total = along[along.length - 1] || 1;
+          const rim = radii[radii.length - 1] ?? v.r;
+          unroll = along.map((s) => (rim * s) / total);
+        }
         for (let j = 0; j < radii.length; j++) {
           const d = radii[j] ?? 0;
           const x = v.cx + ux * d;
           const y = v.cy + uy * d;
           const h = terrainAt(x, y);
           out.positions.push(x, h, y);
-          out.uvs.push(clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1));
+          const ru = unroll ? (unroll[j] ?? d) : d;
+          out.uvs.push(clamp((v.cx + ux * ru) / WORLD_W, 0, 1), clamp((v.cy + uy * ru) / WORLD_H, 0, 1));
           tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
           if (isWall) {
             // Steepness from the neighbouring rings (the rim takes the wall's last stretch).
@@ -200,7 +217,20 @@ function vertRingMesh(rings: VertRing[], base: number): MeshData {
   return out;
 }
 
-type CradleZone = { cx: number; cy: number; dx: number; dy: number; rim: number; meet: number; outer: number };
+type CradleZone = {
+  cx: number;
+  cy: number;
+  dx: number;
+  dy: number;
+  rim: number;
+  meet: number;
+  outer: number;
+  /** Where the shell's outside comes down to the deck. */
+  foot: number;
+  /** The mouth's plane (hood behind it). */
+  plane: { nx: number; ny: number; nz: number; k: number };
+  cz: number;
+};
 
 /** Cradles with concrete filled in behind them: the round patch of ground each one's mesh draws. */
 function cradleZones(): CradleZone[] {
@@ -209,7 +239,19 @@ function cradleZones(): CradleZone[] {
     if (o.kind !== "pool") continue;
     for (const l of o.lobes) {
       if (!l.sphere?.mound) continue;
-      out.push({ cx: l.ax, cy: l.ay, dx: l.sphere.dx, dy: l.sphere.dy, rim: l.r, meet: l.sphere.mound.at, outer: moundExtent(l) + 5 });
+      const b = l.sphere;
+      out.push({
+        cx: l.ax,
+        cy: l.ay,
+        dx: b.dx,
+        dy: b.dy,
+        rim: l.r,
+        meet: b.mound!.at,
+        outer: moundExtent(l) + 5,
+        foot: Math.sqrt(Math.max(0, b.mound!.outer ** 2 - b.cz * b.cz)),
+        plane: hoodPlane(b, l.r),
+        cz: b.cz,
+      });
     }
   }
   return out;
@@ -230,6 +272,8 @@ function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
     for (let d = z.rim - 6; d < z.rim - 0.05; d += 0.75) radii.push(d);
     radii.push(z.rim - 0.02);
     for (let d = z.rim + 1; d < z.meet; d += 1) radii.push(d);
+    radii.push(z.foot);
+    radii.sort((a, b) => a - b);
     for (let d = z.meet; d < z.outer; d += 1.2) radii.push(d);
     radii.push(z.outer);
     const segs = Math.ceil((Math.PI * 2 * z.outer) / 1.4);
@@ -250,10 +294,20 @@ function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
     }
     for (let i = 0; i < segs; i++) {
       const mid = ((i + 0.5) / segs) * Math.PI * 2;
-      const behind = Math.cos(mid) * z.dx + Math.sin(mid) * z.dy > -0.02;
+      const ux = Math.cos(mid);
+      const uy = Math.sin(mid);
+      // Is the hood's shell standing on the deck here (its outside's foot behind the mouth's plane)?
+      const hood = ux * z.foot * z.plane.nx + uy * z.foot * z.plane.ny + (0.5 - z.cz) * z.plane.nz < z.plane.k;
+      // Where there's fill behind it the ball's outside runs on up to meet it; elsewhere it stops at its foot.
+      const filled = terrainAt(z.cx + ux * z.meet, z.cy + uy * z.meet) > 1;
+      const hideTo = filled ? z.meet : z.foot;
       for (let j = 0; j < n - 1; j++) {
-        // Under the shell, behind the mouth: the ball draws this.
-        if (behind && (radii[j] ?? 0) >= z.rim - 0.05 && (radii[j + 1] ?? 0) <= z.meet + 0.01) continue;
+        // Under the shell: the ball draws this.
+        // (Not where a bowl runs past its foot: the shell's outside isn't drawn there, so the ground shows.)
+        const ra = radii[j] ?? 0;
+        const rb = radii[j + 1] ?? 0;
+        const overBowl = terrainAt(z.cx + ux * (ra + rb) * 0.5, z.cy + uy * (ra + rb) * 0.5) < -0.5;
+        if (hood && !overBowl && ra >= z.rim - 0.05 && rb <= hideTo + 0.01) continue;
         const a = start + i * n + j;
         const b = a + 1;
         const c = a + n;
@@ -261,6 +315,118 @@ function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
         out.indices.push(a, c, b, b, c, e);
       }
     }
+  }
+  return out;
+}
+
+/** Signed distance from a box's footprint (its turned quad, if it has one): negative inside. */
+function boxDistance(o: Extract<Obstacle, { kind: "box" }>, x: number, y: number): number {
+  if (o.quad) return quadDistance(o.quad, x, y);
+  const dx = Math.max(o.x0 - x, x - o.x1);
+  const dy = Math.max(o.y0 - y, y - o.y1);
+  if (dx <= 0 && dy <= 0) return Math.max(dx, dy);
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+}
+
+/**
+ * The transition round a wallride column's foot, as rings offset out from its sides (rounded at
+ * its corners), close together near the column where it curls up straight, so it runs smoothly up
+ * into the column with no step or ledge.
+ */
+function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): MeshData {
+  const out: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
+  const tint = new THREE.Color();
+  for (const o of boxes) {
+    const H = o.fillet ?? 0;
+    const corners = o.quad
+      ? o.quad.map((p) => ({ x: p.x, y: p.y }))
+      : [
+          { x: o.x0, y: o.y0 },
+          { x: o.x1, y: o.y0 },
+          { x: o.x1, y: o.y1 },
+          { x: o.x0, y: o.y1 },
+        ];
+    const cx = corners.reduce((a, p) => a + p.x, 0) / corners.length;
+    const cy = corners.reduce((a, p) => a + p.y, 0) / corners.length;
+    const n = corners.length;
+    // Outward normal of each side.
+    const normals = corners.map((a, i) => {
+      const b = corners[(i + 1) % n]!;
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      let nx = (b.y - a.y) / l;
+      let ny = -(b.x - a.x) / l;
+      if (((a.x + b.x) / 2 - cx) * nx + ((a.y + b.y) / 2 - cy) * ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      return { nx, ny };
+    });
+    // Offsets out from the sides: tight near the column (where the transition stands up), wider out.
+    const offsets: number[] = [];
+    const RINGS = 18;
+    for (let k = 0; k <= RINGS; k++) offsets.push(Math.max(0.05, H * (k / RINGS) ** 1.7));
+    const SIDE = 10;
+    const ARC = 8;
+    // One ring: along each side then round the corner after it.
+    const ring = (d: number) => {
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = corners[i]!;
+        const b = corners[(i + 1) % n]!;
+        const nm = normals[i]!;
+        for (let k = 0; k < SIDE; k++) {
+          const t = k / SIDE;
+          pts.push({ x: a.x + (b.x - a.x) * t + nm.nx * d, y: a.y + (b.y - a.y) * t + nm.ny * d });
+        }
+        // Round the corner at b, from this side's normal to the next's.
+        const nn = normals[(i + 1) % n]!;
+        const a0 = Math.atan2(nm.ny, nm.nx);
+        let a1 = Math.atan2(nn.ny, nn.nx);
+        let da = a1 - a0;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        a1 = a0 + da;
+        for (let k = 0; k < ARC; k++) {
+          const ang = a0 + (da * k) / ARC;
+          pts.push({ x: b.x + Math.cos(ang) * d, y: b.y + Math.sin(ang) * d });
+        }
+      }
+      return pts;
+    };
+    const per = n * (SIDE + ARC);
+    const start = base + out.positions.length / 3;
+    for (const d of offsets) {
+      for (const p of ring(d)) {
+        const h = terrainAt(p.x, p.y);
+        out.positions.push(p.x, h, p.y);
+        out.uvs.push(clamp(p.x / WORLD_W, 0, 1), clamp(p.y / WORLD_H, 0, 1));
+        tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+        if (!isConcreteMap) tint.setHex(0xe8cba0);
+        out.colors.push(tint.r, tint.g, tint.b);
+      }
+    }
+    const tris: number[] = [];
+    for (let r = 0; r < offsets.length - 1; r++) {
+      for (let j = 0; j < per; j++) {
+        const a = start + r * per + j;
+        const b = start + r * per + ((j + 1) % per);
+        const c = a + per;
+        const e = b + per;
+        tris.push(a, c, b, b, c, e);
+      }
+    }
+    // Wound so the faces look up (it depends which way round the corners run).
+    const p0 = (i: number) => {
+      const k = (i - base) * 3;
+      return [out.positions[k] ?? 0, out.positions[k + 1] ?? 0, out.positions[k + 2] ?? 0] as const;
+    };
+    const [i0, i1, i2] = [tris[0]!, tris[1]!, tris[2]!];
+    const A = p0(i0);
+    const B = p0(i1);
+    const C = p0(i2);
+    const ny = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]);
+    if (ny < 0) for (let t = 0; t < tris.length; t += 3) [tris[t + 1], tris[t + 2]] = [tris[t + 2]!, tris[t + 1]!];
+    for (const t of tris) out.indices.push(t);
   }
   return out;
 }
@@ -319,6 +485,8 @@ export function buildGround(): THREE.Mesh {
   const verts = vertRings();
   // Cradles with fill behind them get a fine round patch of their own too.
   const cradles = cradleZones();
+  // Wallride columns' transitions too.
+  const fillets = OBSTACLES.filter((o): o is Extract<Obstacle, { kind: "box" }> => o.kind === "box" && (o.fillet ?? 0) > 0);
   const covered = (i: number) => {
     const x = positions[i * 3] ?? 0;
     const y = positions[i * 3 + 2] ?? 0;
@@ -326,7 +494,9 @@ export function buildGround(): THREE.Mesh {
       verts.some((v) => {
         const d = Math.hypot(x - v.cx, y - v.cy);
         return d > v.inner && d < v.outer;
-      }) || cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer)
+      }) ||
+      cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer) ||
+      fillets.some((o) => boxDistance(o, x, y) < (o.fillet ?? 0) - 0.5)
     );
   };
   const indices: number[] = [];
@@ -336,18 +506,19 @@ export function buildGround(): THREE.Mesh {
       const b = a + 1;
       const d = a + cols + 1;
       const e = d + 1;
-      if ((verts.length || cradles.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
+      if ((verts.length || cradles.length || fillets.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
       indices.push(a, d, b, b, d, e);
     }
   }
   const vring = vertRingMesh(verts, (cols + 1) * (rows + 1));
   const patch = cradlePatchMesh(cradles, (cols + 1) * (rows + 1) + vring.positions.length / 3);
+  const skirt = filletMesh(fillets, (cols + 1) * (rows + 1) + (vring.positions.length + patch.positions.length) / 3);
   // (concat, not spread: these run to hundreds of thousands of numbers)
   const ring: MeshData = {
-    positions: vring.positions.concat(patch.positions),
-    colors: vring.colors.concat(patch.colors),
-    uvs: vring.uvs.concat(patch.uvs),
-    indices: vring.indices.concat(patch.indices),
+    positions: vring.positions.concat(patch.positions, skirt.positions),
+    colors: vring.colors.concat(patch.colors, skirt.colors),
+    uvs: vring.uvs.concat(patch.uvs, skirt.uvs),
+    indices: vring.indices.concat(patch.indices, skirt.indices),
   };
   const geometry = new THREE.BufferGeometry();
   const join = (a: Float32Array, b: number[]) => {
@@ -390,6 +561,7 @@ const SURFACE: Record<SurfaceMaterial, [number, number]> = {
 const CONCRETE: ReadonlySet<SurfaceMaterial> = new Set(["concrete", "tagged", "graffiti", "pillar"]);
 
 type MeshData = { positions: number[]; colors: number[]; uvs: number[]; indices: number[] };
+
 
 /** One quad (corners in world x, y, h), its colour and atlas cell. */
 function pushQuad(into: MeshData, corners: readonly (readonly [number, number, number])[], color: THREE.Color, uv: readonly (readonly [number, number])[]): void {
@@ -509,6 +681,9 @@ type FenceRuns = { mesh: { positions: number[]; uvs: number[]; indices: number[]
 
 let chainTexture: THREE.CanvasTexture | null = null;
 /** Chain-link mesh: a diamond lattice of galvanised wire on a transparent ground. */
+/** World units one diamond of the fence mesh spans (15 units are a metre). */
+const FENCE_DIAMOND = 1.6;
+
 function chainLink(): THREE.CanvasTexture {
   if (chainTexture) return chainTexture;
   const canvas = document.createElement("canvas");
@@ -517,7 +692,8 @@ function chainLink(): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d")!;
   ctx.clearRect(0, 0, 64, 64);
   ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 3;
+  // Expanded-metal mesh: strands about a fifth of the diamond across (thin ones vanish at the game's low resolution).
+  ctx.lineWidth = 9;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(64, 64);
@@ -551,9 +727,9 @@ function fenceRun(into: FenceRuns, o: Extract<Obstacle, { kind: "box" }>): void 
   const h = o.h;
   const m = into.mesh;
   const base = m.positions.length / 3;
-  // A diamond about 7 cm across: one texture repeat per 4 units.
-  const ru = len / 4;
-  const rv = h / 4;
+  // A diamond about 11 cm across (the photos' mesh): one texture repeat per FENCE_DIAMOND units.
+  const ru = len / FENCE_DIAMOND;
+  const rv = h / FENCE_DIAMOND;
   m.positions.push(a.x, 0, a.y, b.x, 0, b.y, b.x, h, b.y, a.x, h, a.y);
   m.uvs.push(0, 0, ru, 0, ru, rv, 0, rv);
   m.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -653,18 +829,20 @@ export function buildObstacles(): THREE.Group {
   return g;
 }
 
-/** Rails, coping and their posts as instanced boxes (two draw calls: steel and wood). */
+/**
+ * Rails, hubbas and coping: each run of segments that meet end to end drawn as one continuous bar
+ * (mitred at its bends, sheared up and down its slopes, so curves and kinks have no gaps or
+ * overlaps), and the rails' posts as instanced boxes.
+ */
 export function buildBars(): THREE.Group {
   type Box = { cx: number; cy: number; cz: number; len: number; w: number; h: number; angle: number; pitch: number };
-  const steel: Box[] = [];
-  const wood: Box[] = [];
-  const concrete: Box[] = [];
-  /** A bar from a to b, its top line rising from za to zb; `thick` hangs below the top. */
-  const bar = (list: Box[], ax: number, ay: number, bx: number, by: number, za: number, zb = za, w = 1.8, thick = 1.8) => {
-    const flat = Math.hypot(bx - ax, by - ay);
-    const pitch = Math.atan2(zb - za, flat);
-    list.push({ cx: (ax + bx) / 2, cy: (ay + by) / 2, cz: (za + zb) / 2 - thick / 2 + 0.9, len: Math.hypot(flat, zb - za), w, h: thick, angle: Math.atan2(by - ay, bx - ax), pitch });
-  };
+  type Seg = { ax: number; ay: number; az: number; bx: number; by: number; bz: number };
+  const steelPosts: Box[] = [];
+  const woodPosts: Box[] = [];
+  const steel: Seg[] = [];
+  const wood: Seg[] = [];
+  /** Concrete hubbas, by width. */
+  const concrete = new Map<number, Seg[]>();
   const post = (list: Box[], x: number, y: number, top: number) => {
     const bottom = terrainAt(x, y);
     if (top - bottom < 0.5) return;
@@ -672,30 +850,51 @@ export function buildBars(): THREE.Group {
   };
   for (const rail of RAILS) {
     const hb = rail.hb ?? rail.h;
+    const seg = { ax: rail.ax, ay: rail.ay, az: rail.h, bx: rail.bx, by: rail.by, bz: hb };
     if (rail.material === "concrete") {
-      // Hubba ledge: a solid concrete block whose top follows the slope.
-      bar(concrete, rail.ax, rail.ay, rail.bx, rail.by, rail.h, hb, 6, 7);
+      const w = rail.width ?? CONCRETE_HUBBA_W;
+      concrete.set(w, [...(concrete.get(w) ?? []), seg]);
       continue;
     }
-    const list = rail.material === "wood" ? wood : steel;
-    bar(list, rail.ax, rail.ay, rail.bx, rail.by, rail.h, hb);
+    (rail.material === "wood" ? wood : steel).push(seg);
+    const posts = rail.material === "wood" ? woodPosts : steelPosts;
     const len = Math.hypot(rail.bx - rail.ax, rail.by - rail.ay);
-    const posts = Math.max(2, Math.round(len / 40) + 1);
-    for (let i = 0; i < posts; i++) {
-      const t = 0.08 + (0.84 * i) / (posts - 1);
-      post(list, rail.ax + (rail.bx - rail.ax) * t, rail.ay + (rail.by - rail.ay) * t, rail.h + (hb - rail.h) * t);
+    const n = Math.max(2, Math.round(len / 40) + 1);
+    for (let i = 0; i < n; i++) {
+      const t = 0.08 + (0.84 * i) / (n - 1);
+      post(posts, rail.ax + (rail.bx - rail.ax) * t, rail.ay + (rail.by - rail.ay) * t, rail.h + (hb - rail.h) * t);
     }
   }
-  for (const line of GRIND_LINES) if (line.kind === "coping" && line.bar) bar(steel, line.ax, line.ay, line.bx, line.by, line.h, line.hb);
+  const coping: Seg[] = [];
+  for (const line of GRIND_LINES) if (line.kind === "coping" && line.bar) coping.push({ ax: line.ax, ay: line.ay, az: line.h, bx: line.bx, by: line.by, bz: line.hb });
 
   const group = new THREE.Group();
+  // Bars: the top 0.9 above the line (as the boxes were), `thick` deep, `w` wide.
+  // Concrete hubbas stand on the floor (a block down to it); steel and wood bars are held up by posts.
+  for (const [segs, color, w, thick, ground] of [
+    [steel, 0xb8c0d0, 1.8, 1.8, false],
+    [wood, 0xc89050, 1.8, 1.8, false],
+    ...[...concrete].map(([width, list]) => [list, 0xa09c96, width, 7, true] as const),
+  ] as const) {
+    if (segs.length === 0) continue;
+    const mesh = new THREE.Mesh(sweepBars(chainSegments(segs), w, thick, ground), toonMaterial(color));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  // Coping: round steel pipe along the rims, centred on the line (as tall as the square bar was).
+  if (coping.length > 0) {
+    const mesh = new THREE.Mesh(sweepPipe(chainSegments(coping), COPING_RADIUS), toonMaterial(0xb8c0d0));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
   const unit = new THREE.BoxGeometry(1, 1, 1);
   const dummy = new THREE.Object3D();
   dummy.rotation.order = "YZX";
   for (const [list, color] of [
-    [steel, 0xb8c0d0],
-    [wood, 0xc89050],
-    [concrete, 0xa09c96],
+    [steelPosts, 0xb8c0d0],
+    [woodPosts, 0xc89050],
   ] as const) {
     if (list.length === 0) continue;
     const mesh = new THREE.InstancedMesh(unit, toonMaterial(color), list.length);
@@ -712,6 +911,260 @@ export function buildBars(): THREE.Group {
     group.add(mesh);
   }
   return group;
+}
+
+type BarPoint = { x: number; y: number; z: number };
+
+/** Segments joined end to end (within a hair) into runs of points; closed loops end where they began. */
+function chainSegments(segs: ReadonlyArray<{ ax: number; ay: number; az: number; bx: number; by: number; bz: number }>): BarPoint[][] {
+  const TOL = 0.35;
+  const key = (x: number, y: number) => `${Math.round(x / TOL)},${Math.round(y / TOL)}`;
+  type End = { seg: number; atB: boolean };
+  const ends = new Map<string, End[]>();
+  const near = (x: number, y: number, z: number, skip: number): End | null => {
+    const kx = Math.round(x / TOL);
+    const ky = Math.round(y / TOL);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const e of ends.get(`${kx + dx},${ky + dy}`) ?? []) {
+          if (e.seg === skip || used[e.seg]) continue;
+          const s = segs[e.seg]!;
+          const px = e.atB ? s.bx : s.ax;
+          const py = e.atB ? s.by : s.ay;
+          const pz = e.atB ? s.bz : s.az;
+          if (Math.hypot(px - x, py - y) < TOL && Math.abs(pz - z) < 0.6) return e;
+        }
+      }
+    }
+    return null;
+  };
+  segs.forEach((s, i) => {
+    for (const [x, y, atB] of [
+      [s.ax, s.ay, false],
+      [s.bx, s.by, true],
+    ] as const) {
+      const k = key(x, y);
+      const list = ends.get(k) ?? [];
+      list.push({ seg: i, atB });
+      ends.set(k, list);
+    }
+  });
+  const used = new Array<boolean>(segs.length).fill(false);
+  const runs: BarPoint[][] = [];
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = true;
+    const s = segs[i]!;
+    const run: BarPoint[] = [
+      { x: s.ax, y: s.ay, z: s.az },
+      { x: s.bx, y: s.by, z: s.bz },
+    ];
+    // Grow forwards from b, then backwards from a.
+    for (const forward of [true, false]) {
+      for (;;) {
+        const tip = forward ? run[run.length - 1]! : run[0]!;
+        const e = near(tip.x, tip.y, tip.z, -1);
+        if (!e) break;
+        used[e.seg] = true;
+        const n = segs[e.seg]!;
+        const far = e.atB ? { x: n.ax, y: n.ay, z: n.az } : { x: n.bx, y: n.by, z: n.bz };
+        if (forward) run.push(far);
+        else run.unshift(far);
+      }
+    }
+    runs.push(run);
+  }
+  return runs;
+}
+
+/** Coping pipe radius (world units; 15 are a metre). */
+const COPING_RADIUS = 0.9;
+
+/**
+ * A round pipe swept along runs of points (centred on them), its rings kept upright and widened
+ * across at each bend like the square bars' mitres, so it runs on smoothly round the rims.
+ */
+function sweepPipe(runs: BarPoint[][], radius: number): THREE.BufferGeometry {
+  const SIDES = 12;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (const raw of runs) {
+    const pts = raw.filter((p, i) => i === 0 || Math.hypot(p.x - raw[i - 1]!.x, p.y - raw[i - 1]!.y) > 0.05);
+    if (pts.length < 2) continue;
+    const closed = pts.length > 3 && Math.hypot(pts[0]!.x - pts[pts.length - 1]!.x, pts[0]!.y - pts[pts.length - 1]!.y) < 0.4;
+    if (closed) pts.pop();
+    const n = pts.length;
+    const dir = (i: number) => {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % n]!;
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+    };
+    const ringAt = (i: number) => {
+      const prev = i > 0 || closed ? dir((i - 1 + n) % n) : dir(0);
+      const next = i < n - 1 || closed ? dir(i % n) : dir(n - 2);
+      let sx = -(prev.y + next.y);
+      let sy = prev.x + next.x;
+      const l = Math.hypot(sx, sy);
+      if (l < 1e-3) {
+        sx = -next.y;
+        sy = next.x;
+      } else {
+        sx /= l;
+        sy /= l;
+      }
+      const stretch = 1 / Math.max(0.35, sx * -next.y + sy * next.x);
+      return { sx: sx * stretch, sy: sy * stretch };
+    };
+    const count = closed ? n + 1 : n;
+    const base = positions.length / 3;
+    for (let i = 0; i < count; i++) {
+      const p = pts[i % n]!;
+      const { sx, sy } = ringAt(i % n);
+      for (let k = 0; k < SIDES; k++) {
+        const a = (k / SIDES) * Math.PI * 2;
+        const c = Math.cos(a) * radius;
+        const v = Math.sin(a) * radius;
+        positions.push(p.x + sx * c, p.z + v, p.y + sy * c);
+      }
+    }
+    for (let i = 0; i < count - 1; i++) {
+      for (let k = 0; k < SIDES; k++) {
+        const a = base + i * SIDES + k;
+        const b = base + i * SIDES + ((k + 1) % SIDES);
+        const c = a + SIDES;
+        const d = b + SIDES;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    if (!closed) {
+      // Flat ends.
+      for (const [i, flip] of [
+        [0, true],
+        [n - 1, false],
+      ] as const) {
+        const p = pts[i]!;
+        const centre = positions.length / 3;
+        positions.push(p.x, p.z, p.y);
+        const ring = base + i * SIDES;
+        for (let k = 0; k < SIDES; k++) {
+          const a = ring + k;
+          const b = ring + ((k + 1) % SIDES);
+          if (flip) indices.push(centre, a, b);
+          else indices.push(centre, b, a);
+        }
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * A bar swept along runs of points: a rectangle `w` wide and `thick` deep whose top rides 0.9 above
+ * the points, kept upright, its sides mitred at each bend so the width stays even. Each face is its
+ * own strip (crisp edges along the bar, smooth round its bends); open runs get end caps.
+ */
+/** `ground`: the bar is a solid block down to the floor under it (a concrete hubba), not a bar `thick` deep. */
+function sweepBars(runs: BarPoint[][], w: number, thick: number, ground = false): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const quad = (a: number, b: number, c: number, d: number) => indices.push(a, b, c, a, c, d);
+  for (const raw of runs) {
+    // Drop repeated points.
+    let pts = raw.filter((p, i) => i === 0 || Math.hypot(p.x - raw[i - 1]!.x, p.y - raw[i - 1]!.y) > 0.05);
+    // A block down to the floor follows the floor's shape: points every couple of units along it.
+    if (ground) {
+      const dense: BarPoint[] = [];
+      pts.forEach((p, i) => {
+        const q = pts[i + 1];
+        dense.push(p);
+        if (!q) return;
+        const steps = Math.floor(Math.hypot(q.x - p.x, q.y - p.y) / 2);
+        for (let k = 1; k < steps; k++) {
+          const f = k / steps;
+          dense.push({ x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, z: p.z + (q.z - p.z) * f });
+        }
+      });
+      pts = dense;
+    }
+    if (pts.length < 2) continue;
+    const closed = pts.length > 3 && Math.hypot(pts[0]!.x - pts[pts.length - 1]!.x, pts[0]!.y - pts[pts.length - 1]!.y) < 0.4;
+    if (closed) pts.pop();
+    const n = pts.length;
+    // Plan direction of each segment, and the mitred side offset at each point.
+    const dir = (i: number) => {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % n]!;
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+    };
+    const side = pts.map((_, i) => {
+      const prev = i > 0 || closed ? dir((i - 1 + n) % n) : dir(0);
+      const next = i < n - 1 || closed ? dir(i) : dir(n - 2);
+      let sx = -(prev.y + next.y);
+      let sy = prev.x + next.x;
+      const l = Math.hypot(sx, sy);
+      if (l < 1e-3) {
+        sx = -next.y;
+        sy = next.x;
+      } else {
+        sx /= l;
+        sy /= l;
+      }
+      // Stretch so the bar keeps its width round the bend (capped for hairpins).
+      const cos = Math.max(0.35, sx * -next.y + sy * next.x);
+      return { x: (sx * (w / 2)) / cos, y: (sy * (w / 2)) / cos };
+    });
+    const count = closed ? n + 1 : n;
+    const at = (i: number) => i % n;
+    // Corners of the section at point i: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left (three space).
+    const corner = (i: number, c: number): [number, number, number] => {
+      const p = pts[at(i)]!;
+      const o = side[at(i)]!;
+      const sgn = c === 0 || c === 3 ? 1 : -1;
+      const x = p.x + o.x * sgn;
+      const y = p.y + o.y * sgn;
+      const top = p.z + 0.9;
+      const z = c < 2 ? top : ground ? Math.min(top - 0.5, terrainAt(x, y) - 1) : top - thick;
+      return [x, z, y];
+    };
+    // Four faces: top (0-1), right (1-2), bottom (2-3), left (3-0).
+    for (const [c0, c1] of [
+      [1, 0],
+      [2, 1],
+      [3, 2],
+      [0, 3],
+    ] as const) {
+      const base = positions.length / 3;
+      for (let i = 0; i < count; i++) {
+        positions.push(...corner(i, c0), ...corner(i, c1));
+      }
+      for (let i = 0; i < count - 1; i++) {
+        const a = base + i * 2;
+        quad(a, a + 1, a + 3, a + 2);
+      }
+    }
+    if (!closed) {
+      for (const [i, flip] of [
+        [0, true],
+        [n - 1, false],
+      ] as const) {
+        const base = positions.length / 3;
+        for (let c = 0; c < 4; c++) positions.push(...corner(i, c));
+        if (flip) quad(base, base + 1, base + 2, base + 3);
+        else quad(base + 3, base + 2, base + 1, base);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /** A plain coloured box from world bounds (x0..x1, y0..y1, z0..z1). */
@@ -850,46 +1303,35 @@ function buildFloorPaint(): THREE.Mesh | null {
 }
 
 /** Shell materials: see-through while the skater is inside one (the camera looks down through it). */
-const SHELL_SOLID = toonMaterial(0xd6d5d1, { side: THREE.DoubleSide });
+/** The pipe's and the cradle's concrete inside: the bowls' (same tone, same texture, set up in buildShells). */
+const SHELL_SOLID = toonMaterial(GROUND_POOL.getHex(), { side: THREE.DoubleSide });
 const SHELL_GLASS = toonMaterial(0xd6d5d1, { side: THREE.DoubleSide, transparent: true, opacity: 0.28 });
 const shellMeshes: THREE.Mesh[] = [];
 const shellOwn = new Map<THREE.Mesh, THREE.Material>();
-let shellsSeeThrough = false;
-/** Fade the pipe and the cradle while you ride inside them. */
-export function setShellsSeeThrough(on: boolean): void {
-  if (on === shellsSeeThrough) return;
-  shellsSeeThrough = on;
+const shellGlass = new Set<THREE.Mesh>();
+const occlusionRay = new THREE.Raycaster();
+occlusionRay.layers.enableAll();
+const rayDir = new THREE.Vector3();
+/**
+ * Fade the pieces of the pipe and the cradle that stand between the camera and the rider (and only
+ * those): a ray from the eye to the rider, each shell mesh it passes through goes see-through.
+ */
+export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
+  rayDir.subVectors(rider, eye);
+  const dist = rayDir.length();
+  if (dist < 1e-3) return;
+  rayDir.divideScalar(dist);
+  occlusionRay.set(eye, rayDir);
+  occlusionRay.far = Math.max(0, dist - 3);
   for (const mesh of shellMeshes) {
     if (!shellOwn.has(mesh)) shellOwn.set(mesh, mesh.material as THREE.Material);
-    mesh.material = on ? SHELL_GLASS : shellOwn.get(mesh)!;
-    mesh.layers.set(on ? 1 : 0);
+    const hidden = occlusionRay.intersectObject(mesh, false).length > 0;
+    if (hidden === shellGlass.has(mesh)) continue;
+    if (hidden) shellGlass.add(mesh);
+    else shellGlass.delete(mesh);
+    mesh.material = hidden ? SHELL_GLASS : shellOwn.get(mesh)!;
+    mesh.layers.set(hidden ? 1 : 0);
   }
-}
-
-/** Graffiti wrapped round the outside of a shell. */
-function shellSkin(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d")!;
-  const r = mulberry32(0x51e11);
-  paintConcrete(ctx, 0, 0, 1024, 512, r, "#d8d7d3");
-  for (let k = 0; k < (GRAFFITI ? 4 : 0); k++) {
-    ctx.save();
-    ctx.translate(140 + k * 250, 150 + (k % 2) * 200);
-    ctx.rotate((r() - 0.5) * 0.3);
-    drawPiece(ctx, 230, 120, r);
-    ctx.restore();
-  }
-  for (let k = 0; k < (GRAFFITI ? 10 : 0); k++) {
-    ctx.save();
-    ctx.translate(r() * 1024, r() * 512);
-    drawTag(ctx, 70, 24, r);
-    ctx.restore();
-  }
-  const t = new THREE.CanvasTexture(canvas);
-  t.needsUpdate = true;
-  return t;
 }
 
 /** An arch through a spine (the crail): its vault, the hump of deck over it and the two faces round its mouths. */
@@ -997,16 +1439,22 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
   // Height over the ground (the bowl's wall at its sides, the fill behind it), a hair under so it tucks in.
   // Over the cradle's own floor that's the deck: below it the ground already draws the ball.
   const above = (p: THREE.Vector3) => p.z - (Math.hypot(p.x - sh.cx, p.y - sh.cy) < rim - 0.3 ? 0 : terrainAt(p.x, p.y)) + 0.4;
+  // The outside never goes below the deck: where a bowl runs past its foot only the inside carries on down.
+  const aboveDeck = (p: THREE.Vector3) =>
+    Math.hypot(p.x - sh.cx, p.y - sh.cy) > rim && terrainAt(p.x, p.y) < -0.5 ? -1 : Math.min(above(p), p.z + 0.2);
   const ROWS = 40;
   const at = (radius: number, alpha: number, phi: number) =>
     C.clone()
       .addScaledVector(A, radius * Math.cos(alpha))
       .addScaledVector(e1, radius * Math.sin(alpha) * Math.cos(phi))
       .addScaledVector(e2, radius * Math.sin(alpha) * Math.sin(phi));
-  for (const [radius, material] of [
-    [sh.r, SHELL_SOLID],
-    [sh.r + thick, outside],
+  for (const [radius, material, inner] of [
+    [sh.r, SHELL_SOLID, true],
+    [sh.r + thick, outside, false],
   ] as const) {
+    // The inside runs down to the deck (or the bowl's wall beside it): the fill out behind stands over the
+    // hollow in the heightfield, but the hollow is there.
+    const ground = inner ? (p: THREE.Vector3) => p.z - Math.min(0, Math.hypot(p.x - sh.cx, p.y - sh.cy) < rim - 0.3 ? 0 : terrainAt(p.x, p.y)) + 0.4 : aboveDeck;
     const cap = Math.acos(clamp(-pl.k / radius, -1, 1));
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -1014,26 +1462,33 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
     const valid: boolean[] = [];
     for (let i = 0; i <= PHI; i++) {
       const phi = (i / PHI) * Math.PI * 2;
-      // Where this meridian comes up out of the deck (it starts below it, round the axis).
-      let lo = cap;
-      valid.push(above(at(radius, cap, phi)) > -0.01);
-      const z = (alpha: number) => above(at(radius, alpha, phi));
-      for (let k = 0; k <= 240; k++) {
-        const alpha = (cap * k) / 240;
-        if (z(alpha) >= 0) {
-          let a0 = k === 0 ? 0 : (cap * (k - 1)) / 240;
-          let a1 = alpha;
-          for (let it = 0; it < 30 && k > 0; it++) {
-            const m = (a0 + a1) / 2;
-            if (z(m) >= 0) a1 = m;
-            else a0 = m;
-          }
-          lo = a1;
-          break;
-        }
+      // The stretch of this meridian that's above the ground: it may come up out of it or go down into
+      // it (or both), depending which way it runs, so find where it's above and trim both ends there.
+      const z = (alpha: number) => ground(at(radius, alpha, phi));
+      const SCAN = 240;
+      let first = -1;
+      let last = -1;
+      for (let k = 0; k <= SCAN; k++) {
+        if (z((cap * k) / SCAN) >= 0) {
+          if (first < 0) first = k;
+          last = k;
+        } else if (first >= 0) break;
       }
+      valid.push(first >= 0 && last > first);
+      const refine = (inside: number, outside: number) => {
+        let a0 = inside;
+        let a1 = outside;
+        for (let it = 0; it < 30; it++) {
+          const m = (a0 + a1) / 2;
+          if (z(m) >= 0) a0 = m;
+          else a1 = m;
+        }
+        return a0;
+      };
+      const lo = first <= 0 ? 0 : refine((cap * first) / SCAN, (cap * (first - 1)) / SCAN);
+      const hi = last < 0 || last >= SCAN ? cap : refine((cap * last) / SCAN, (cap * (last + 1)) / SCAN);
       for (let r = 0; r <= ROWS; r++) {
-        const alpha = lo + ((cap - lo) * r) / ROWS;
+        const alpha = lo + ((hi - lo) * r) / ROWS;
         const p = at(radius, alpha, phi);
         positions.push(p.x, p.z, p.y);
         uvs.push(i / PHI, r / ROWS);
@@ -1057,8 +1512,9 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, material);
     // Its own curve shades it: a shadow of the hood inside itself only comes out as blocky steps.
+    // It still takes the park's shadows, like the rest of the concrete.
     mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.receiveShadow = true;
     g.add(mesh);
     shellMeshes.push(mesh);
   }
@@ -1078,9 +1534,10 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
     const dir = u1.clone().multiplyScalar(Math.cos(psi)).addScaledVector(u2, Math.sin(psi));
     let pi = centre.clone().addScaledVector(dir, ri);
     let po = centre.clone().addScaledVector(dir, ro);
-    // Under the ground: pull that end in to where it comes out of it (both under: nothing here).
-    const hi = above(pi);
-    const ho = above(po);
+    // Under the deck: pull that end in to where it comes up through it (both under: nothing here).
+    // (The lip is the mouth's edge, which ends at the deck; below it the ball runs on into the bowl.)
+    const hi = pi.z;
+    const ho = po.z;
     lipOk.push(hi > 0 || ho > 0);
     if (hi < 0 && ho >= 0) pi = pi.clone().lerp(po, -hi / (ho - hi));
     else if (ho < 0 && hi >= 0) po = po.clone().lerp(pi, -ho / (hi - ho));
@@ -1104,7 +1561,13 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
 /** Full pipes (the part above the floor; the ground draws the bottom) and cradle hoods, inside and out. */
 function buildShells(): THREE.Group {
   const g = new THREE.Group();
-  const outside = toonMaterial(0xffffff, { side: THREE.DoubleSide, map: shellSkin() });
+  // The same concrete as the ground: its texture (tiled at the ground's scale), the bowls' tone inside
+  // and the deck's outside.
+  const skin = concreteTile();
+  const solid = SHELL_SOLID as THREE.Material & { map: THREE.Texture | null };
+  solid.map = skin;
+  solid.needsUpdate = true;
+  const outside = toonMaterial(GROUND_DECK.getHex(), { side: THREE.DoubleSide, map: skin });
   const THICK = 3;
   for (const sh of SHELLS) {
     if (sh.kind === "pipe" && sh.bridge) {
@@ -1145,7 +1608,7 @@ function buildShells(): THREE.Group {
         g.add(ring);
         shellMeshes.push(ring);
       }
-    } else if (sh.tilt) {
+    } else if (sh.tilt !== undefined) {
       g.add(buildTiltedHood(sh, THICK, outside));
     } else {
       // The hood: the ball's surface above its centre, facing (dx, dy).
@@ -1167,7 +1630,56 @@ function buildShells(): THREE.Group {
       }
     }
   }
+  // Their texture laid on by position, like the ground's, so the concrete runs on without a change of scale.
+  g.updateMatrixWorld(true);
+  g.traverse((o: THREE.Object3D) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && (mesh.material === SHELL_SOLID || mesh.material === outside)) worldUVs(mesh);
+  });
   return g;
+}
+
+/** World units one repeat of the shells' concrete covers (the ground's texture is about this dense). */
+const CONCRETE_REPEAT = 324;
+
+/** A tile of the ground's concrete, repeating. */
+function concreteTile(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+  paintConcrete(ctx, 0, 0, 512, 512, mulberry32(0x6e0e), "#f2f1ee");
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * Texture coordinates from where each vertex is in the world, projected along the axis its surface
+ * faces most (box mapping): the same scale everywhere, whatever the shape's own coordinates are.
+ */
+function worldUVs(mesh: THREE.Mesh): void {
+  const geo = mesh.geometry as THREE.BufferGeometry;
+  if (!geo.getAttribute("normal")) geo.computeVertexNormals();
+  const pos = geo.getAttribute("position");
+  const nor = geo.getAttribute("normal");
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const uv: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    n.fromBufferAttribute(nor, i).applyMatrix3(normalMatrix);
+    const ax = Math.abs(n.x);
+    const ay = Math.abs(n.y);
+    const az = Math.abs(n.z);
+    if (ay >= ax && ay >= az) uv.push(p.x / CONCRETE_REPEAT, p.z / CONCRETE_REPEAT);
+    else if (ax >= az) uv.push(p.z / CONCRETE_REPEAT, p.y / CONCRETE_REPEAT);
+    else uv.push(p.x / CONCRETE_REPEAT, p.y / CONCRETE_REPEAT);
+  }
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
 }
 
 /**
@@ -1205,8 +1717,8 @@ function underpassWalls(): THREE.Group {
 
 /**
  * A mezzanine like Villa Luro's: a see-through steel grating deck, Warren
- * through-trusses along its four edges (pink, with a teal top chord), cross
- * beams under it, and switchback stairs with railings.
+ * through-trusses along its four edges (grey steel), cross beams under it, and
+ * switchback stairs with railings.
  */
 function buildEntrepiso(e: (typeof ENTREPISOS)[number]): THREE.Group {
   const g = new THREE.Group();
@@ -1285,8 +1797,9 @@ function buildEntrepiso(e: (typeof ENTREPISOS)[number]): THREE.Group {
     const y1 = Math.max(a.by, b.ay) + b.width / 2;
     grey.push({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: b.za - 0.4, sx: x1 - x0, sy: y1 - y0, sz: 0.8 });
   }
-  g.add(pieces(truss, toonMaterial(0xd9a4c6)));
-  g.add(pieces(chord, toonMaterial(0x58b6b4)));
+  // Grey steel, like the fence's posts.
+  g.add(pieces(truss, toonMaterial(0x8e959f)));
+  g.add(pieces(chord, toonMaterial(0x7c838c)));
   g.add(pieces(grey, toonMaterial(0x8d939b)));
   // The grating deck: see-through, so the pool under it stays visible from above.
   const deck = noInk(block(e.x0, e.y0, e.x1, e.y1, z0 - 0.4, z0 + 0.4, toonMaterial(0x9aa3ad, { transparent: true, opacity: 0.42, side: THREE.DoubleSide })));

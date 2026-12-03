@@ -1,14 +1,13 @@
 "use client";
 
-import { useState } from "react";
 import { ComboDisplay } from "./combo-display";
 import { FlickStick } from "./flick-stick";
 import { GameCanvas } from "./game-canvas";
+import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock } from "./hud-top";
 import { KickButton } from "./kick-button";
 import { MoveStick } from "./move-stick";
 import { PauseMenu } from "./pause-menu";
-import { PhysicsPanel } from "./physics-panel";
 import { ResultsScreen } from "./results-screen";
 import { StanceButton } from "./stance-button";
 import { StartScreen } from "./start-screen";
@@ -25,18 +24,19 @@ import { useHud } from "./use-hud";
 export function SeshApp() {
   const { phase } = useHud();
   const playing = phase === "playing";
-  const [physics, setPhysics] = useState(false);
+  // Graffiti mode has its own panel; the riding HUD steps aside.
+  const painting = phase === "graffiti";
 
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink">
       <GameCanvas />
 
-      <div className="pointer-events-none absolute inset-0 z-10">
+      <div className={painting ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))]">
           <HudClock />
         </div>
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">
-          <HudButtons physicsOpen={physics} onPhysics={() => setPhysics((open) => !open)} />
+          <HudButtons />
         </div>
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex justify-center">
           <ComboDisplay />
@@ -54,9 +54,9 @@ export function SeshApp() {
         </div>
       </div>
 
-      {physics ? <PhysicsPanel onClose={() => setPhysics(false)} /> : null}
       {phase === "intro" ? <StartScreen /> : null}
       {phase === "paused" ? <PauseMenu /> : null}
+      {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
       <CrtOverlay />
     </main>
