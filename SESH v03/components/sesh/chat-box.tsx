@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Users } from "lucide-react";
+import { Crown } from "lucide-react";
 import { controls } from "@/lib/skate/input";
 import { net } from "@/lib/multiplayer/net";
 import { cn } from "@/lib/utils";
+import { OnlinePlayers } from "./online-players";
 import { useHud } from "./use-hud";
 
 /** Whether the chat line is open (the HUD's chat button and the T / Enter keys open it). */
@@ -44,18 +45,20 @@ export function ChatLog() {
   if (view.status === "off") return null;
   return (
     <div className="flex max-w-[min(18rem,60vw)] flex-col items-start gap-1.5">
-      <div className="flex items-center gap-1.5 rounded-sm border-4 border-ink bg-card px-2 py-1 text-card-foreground" role="status">
-        <Users className="size-3.5" aria-hidden="true" />
-        <span className="font-display text-[8px] uppercase leading-none">
-          {view.status === "online" ? `${view.count} en el parque` : view.status === "full" ? "Parque lleno" : "Conectando…"}
-        </span>
-      </div>
+      <OnlinePlayers />
       <ol className="flex flex-col items-start gap-1" aria-live="polite" aria-label="Chat del parque">
-        {recent.map((line) => (
-          <li key={line.key} className="rounded-sm bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
-            <span className={cn("font-bold", line.self ? "text-accent" : "text-trim")}>{line.name || "Skater"}:</span> {line.text}
-          </li>
-        ))}
+        {recent.map((line) =>
+          line.system ? (
+            <li key={line.key} className="flex items-center gap-1.5 rounded-sm border-2 border-ink bg-accent px-2 py-1 text-xs font-bold leading-snug text-accent-foreground">
+              <Crown className="size-3.5 shrink-0" aria-hidden="true" />
+              {line.text}
+            </li>
+          ) : (
+            <li key={line.key} className="rounded-sm bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
+              <span className={cn("font-bold", line.self ? "text-accent" : "text-trim")}>{line.name || "Skater"}:</span> {line.text}
+            </li>
+          ),
+        )}
       </ol>
     </div>
   );

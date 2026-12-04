@@ -10,6 +10,7 @@ import { BoardTuner } from "./board-tuner";
 import { HowToPlay } from "./how-to-play";
 import { RiderPreview } from "./rider-preview";
 import { GbcPanel, PixelButton } from "./ui/pixel";
+import { WeeklyTop } from "./weekly-top";
 
 /** One row of choices (segmented buttons). */
 function Choice<K extends keyof Prefs>({ label, field, options, value }: { label: string; field: K; options: readonly { id: Prefs[K]; name: string }[]; value: Prefs[K] }) {
@@ -51,7 +52,8 @@ export function StartScreen() {
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-ink/55 p-4">
-      <GbcPanel className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-4 overflow-y-auto p-5">
+      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-3 overflow-y-auto md:max-w-[38rem] md:flex-row md:items-start md:overflow-visible">
+      <GbcPanel className="flex w-full max-w-xs shrink-0 flex-col gap-4 p-5 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto">
         <div className="flex flex-col items-center gap-2 text-center">
           <h1 className="font-display text-3xl leading-none tracking-wider text-primary [text-shadow:3px_3px_0_var(--ink)]">SESH</h1>
           <p className="text-sm leading-snug">Villa Luro. Sesión libre online: armá las mejores líneas con los que estén patinando.</p>
@@ -100,6 +102,8 @@ export function StartScreen() {
           </PixelButton>
         </div>
       </GbcPanel>
+      <WeeklyTop className="shrink-0 md:max-h-[calc(100dvh-2rem)] md:flex-1 md:overflow-y-auto" />
+      </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
       {tuning ? <BoardTuner onClose={() => setTuning(false)} /> : null}
     </div>

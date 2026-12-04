@@ -13,11 +13,13 @@ const failure = (error: unknown, status: number) => {
 /**
  * `?since=<rev>&seq=<last wear mark>`: what changed since then (`{ rev }` alone when nothing did).
  * `?wear=1`: the floor's picture with the marks after it.
+ * `?top=1`: this week's top 5.
  */
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
   try {
     if (params.get("wear")) return Response.json(await parkStore.wearBase());
+    if (params.get("top")) return Response.json(await parkStore.weekly(), { headers: { "cache-control": "no-store" } });
     const since = Math.max(0, Number(params.get("since")) || 0);
     const seq = Math.max(0, Number(params.get("seq")) || 0);
     return Response.json(await parkStore.sync(since, seq));

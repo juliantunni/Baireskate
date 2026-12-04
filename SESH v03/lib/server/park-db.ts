@@ -1,9 +1,9 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb } from "@/lib/db";
-import { MAX_STROKES, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "@/lib/legacy/types";
+import { MAX_STROKES, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
-import { PROFILE_OPS, applyProfileOp, checkWearPng, cleanIds, cleanMarks, cleanStroke, publicStroke, type ProfileOp } from "./park-rules";
+import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, checkWearPng, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -21,6 +21,8 @@ export interface ParkStore {
   sync(since: number, seq: number): Promise<ParkSync | { rev: number }>;
   wearBase(): Promise<WearBase>;
   apply(op: ParkOp): Promise<ApplyResult>;
+  /** This week's best skaters. */
+  weekly(): Promise<WeeklyTop>;
 }
 
 interface Saved {
@@ -28,9 +30,10 @@ interface Saved {
   strokes: GraffitiStroke[];
   wear: { upto: number; marks: WearMark[]; epoch: number; nextSeq: number };
   profiles: Record<string, PlayerProfile>;
+  weekly: { week: string; entries: Record<string, { name: string; char: string; best: number; at: number }> };
 }
 
-const EMPTY: Saved = { rev: 1, strokes: [], wear: { upto: 0, marks: [], epoch: 1, nextSeq: 1 }, profiles: {} };
+const EMPTY: Saved = { rev: 1, strokes: [], wear: { upto: 0, marks: [], epoch: 1, nextSeq: 1 }, profiles: {}, weekly: { week: "", entries: {} } };
 
 class FileParkStore implements ParkStore {
   readonly shared = false;
@@ -99,6 +102,17 @@ class FileParkStore implements ParkStore {
     return { epoch: s.wear.epoch, upto: s.wear.upto, base: this.base, marks: s.wear.marks };
   }
 
+  async weekly(): Promise<WeeklyTop> {
+    const s = await this.load();
+    const { week, endsAt } = weekOf();
+    const entries = s.weekly.week === week ? Object.entries(s.weekly.entries) : [];
+    const top = entries
+      .sort(([, a], [, b]) => b.best - a.best || a.at - b.at)
+      .slice(0, WEEKLY_TOP)
+      .map(([player, e]) => ({ tag: authorTag(player), name: e.name, char: e.char, best: e.best }));
+    return { week, endsAt, top };
+  }
+
   apply(op: ParkOp): Promise<ApplyResult> {
     return this.serial(async () => {
       const s = await this.load();
@@ -110,6 +124,17 @@ class FileParkStore implements ParkStore {
         const p = op as ProfileOp;
         const result = applyProfileOp(s.profiles[p.player], p);
         s.profiles[p.player] = result.profile;
+        if (p.op === "combo" && comboPoints(p.points) > 0) {
+          const { week } = weekOf();
+          if (s.weekly.week !== week) s.weekly = { week, entries: {} };
+          const points = comboPoints(p.points);
+          const prev = s.weekly.entries[p.player];
+          s.weekly.entries[p.player] = {
+            ...rankedAs(p),
+            best: Math.max(prev?.best ?? 0, points),
+            at: prev && prev.best >= points ? prev.at : Date.now(),
+          };
+        }
         if (result.dirty) this.scheduleSave();
         return { rev: s.rev, ...result.reply };
       }
@@ -170,7 +195,7 @@ class FileParkStore implements ParkStore {
 
 // One store per server process, kept across hot reloads in development (bump the version when
 // the store's code changes, so a reload swaps in the new one).
-const STORE_VERSION = 6;
+const STORE_VERSION = 7;
 const holder = globalThis as unknown as { __seshParkStore?: { version: number; store: ParkStore } };
 if (holder.__seshParkStore?.version !== STORE_VERSION) {
   const db = getDb();

@@ -85,6 +85,32 @@ export function cleanIds(ids: unknown): string[] {
   return Array.isArray(ids) ? ids.slice(0, 500).map(String) : [];
 }
 
+const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha"]);
+const AR_OFFSET_MS = 3 * 3600_000;
+const WEEK_MS = 7 * 86_400_000;
+export const WEEKLY_TOP = 5;
+
+/** This week's key (its Monday, as YYYY-MM-DD) and when it ends: Monday 00:00 in Buenos Aires (UTC-3, no summer time). */
+export function weekOf(now = Date.now()): { week: string; endsAt: number } {
+  const local = new Date(now - AR_OFFSET_MS);
+  const sinceMonday = (local.getUTCDay() + 6) % 7;
+  const monday = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - sinceMonday);
+  return { week: new Date(monday).toISOString().slice(0, 10), endsAt: monday + WEEK_MS + AR_OFFSET_MS };
+}
+
+/** The name and character a combo is ranked under. */
+export function rankedAs(op: { name?: unknown; char?: unknown }): { name: string; char: string } {
+  const name = String(op.name ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 16);
+  return { name: name || "Skater", char: CHARACTERS.has(String(op.char)) ? String(op.char) : "ardilla" };
+}
+
+/** A combo's points as the server counts them (a combo can't be worth more than this, to keep typos out). */
+export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math.max(0, Math.round(Number(points) || 0)));
+
 export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" }>;
 export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile"]);
 
@@ -119,7 +145,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
   switch (op.op) {
     case "combo": {
       // The server works out the coins (a combo can't be worth more than this, to keep typos out).
-      const points = Math.min(2_000_000, Math.max(0, Math.round(Number(op.points) || 0)));
+      const points = comboPoints(op.points);
       const coins = coinsFor(points);
       profile.coins += coins;
       profile.bestCombo = Math.max(profile.bestCombo, points);

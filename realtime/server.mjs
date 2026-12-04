@@ -46,7 +46,14 @@ const cleanLook = (msg) => ({
   },
 });
 
-/** @type {Map<string, { ws: import("ws").WebSocket, id: string, tag: string, name: string, char: string, board: object, p: number[] | null, chatAt: number, alive: boolean, budget: number }>} */
+/** Same cap as the game's server: no combo is worth more (keeps typos and fakes out of the ranking). */
+const MAX_COMBO = 2_000_000;
+const cleanBest = (value) => Math.min(MAX_COMBO, Math.max(0, Math.round(Number(value) || 0)));
+/** Voice signalling (offers, answers, network candidates) per player per second. */
+const RTC_BUDGET = 120;
+const RTC_MAX = 16 * 1024;
+
+/** @type {Map<string, { ws: import("ws").WebSocket, id: string, tag: string, name: string, char: string, board: object, p: number[] | null, best: number, voice: boolean, chatAt: number, alive: boolean, budget: number, rtcBudget: number }>} */
 const players = new Map();
 let nextId = 1;
 
@@ -57,7 +64,14 @@ const broadcast = (msg, except) => {
   const data = JSON.stringify(msg);
   for (const p of players.values()) if (p.id !== except) send(p.ws, data);
 };
-const publicPlayer = (p) => ({ id: p.id, name: p.name, char: p.char, board: p.board, p: p.p });
+const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, p: p.p, best: p.best, voice: p.voice });
+
+/** The best skater online: biggest combo; on a tie, who got there first (joined earlier) keeps it. */
+const leader = () => {
+  let top = null;
+  for (const p of players.values()) if (p.best > 0 && (!top || p.best > top.best)) top = p;
+  return top;
+};
 
 const http = createServer((req, res) => {
   if (req.url === "/" || req.url === "/health") {
@@ -101,7 +115,19 @@ wss.on("connection", (ws) => {
     if (!me) {
       if (msg.t !== "hello" || !ID.test(String(msg.player ?? ""))) return;
       clearTimeout(hello);
-      me = { ws, id: `s${nextId++}`, tag: authorTag(msg.player), ...cleanLook(msg), p: null, chatAt: 0, alive: true, budget: 40 };
+      me = {
+        ws,
+        id: `s${nextId++}`,
+        tag: authorTag(msg.player),
+        ...cleanLook(msg),
+        p: null,
+        best: cleanBest(msg.best),
+        voice: false,
+        chatAt: 0,
+        alive: true,
+        budget: 40,
+        rtcBudget: RTC_BUDGET,
+      };
       send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer) });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
@@ -143,6 +169,33 @@ wss.on("connection", (ws) => {
         if (ids.length) broadcast({ t: "erase", ids, by: me.tag }, me.id);
         return;
       }
+      case "best": {
+        // Your best combo (`banked`: you just landed it, rather than your profile loading).
+        const best = cleanBest(msg.v);
+        if (best <= me.best) return;
+        const before = leader();
+        me.best = best;
+        broadcast({ t: "best", id: me.id, best });
+        if (msg.banked === true && before && before.id !== me.id && leader()?.id === me.id) {
+          broadcast({ t: "chat", system: true, text: `Wooo! ${me.name} es ahora el mejor del park!` });
+        }
+        return;
+      }
+      case "voice": {
+        me.voice = msg.on === true;
+        broadcast({ t: "voice", id: me.id, on: me.voice }, me.id);
+        return;
+      }
+      case "rtc": {
+        // Voice is peer to peer; this only passes the handshake between two players who both have it on.
+        const to = players.get(String(msg.to ?? ""));
+        if (!to || !me.voice || !to.voice || me.rtcBudget <= 0 || !msg.data || typeof msg.data !== "object") return;
+        const data = JSON.stringify(msg.data);
+        if (data.length > RTC_MAX) return;
+        me.rtcBudget -= 1;
+        send(to.ws, `{"t":"rtc","from":${JSON.stringify(me.id)},"data":${data}}`);
+        return;
+      }
     }
   });
 
@@ -167,7 +220,10 @@ setInterval(() => {
   }
 }, 25_000);
 setInterval(() => {
-  for (const p of players.values()) p.budget = 40;
+  for (const p of players.values()) {
+    p.budget = 40;
+    p.rtcBudget = RTC_BUDGET;
+  }
 }, 1000);
 
 // Render's free plan sleeps a service after 15 minutes without visits, which drops everyone

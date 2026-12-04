@@ -146,12 +146,28 @@ export type ParkOp =
   | { op: "marks"; marks: Omit<WearMark, "seq">[] }
   | { op: "wearBase"; png: string; upto: number; epoch: number }
   | { op: "clearWear" }
-  | { op: "combo"; player: string; points: number }
+  | { op: "combo"; player: string; points: number; name?: string; char?: string }
   | { op: "boardSave"; player: string; board: BoardDesign }
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
   | { op: "buy"; player: string; item: string }
   | { op: "profile"; player: string };
+
+/** One row of the weekly ranking (GET /api/park?top=1). `tag` is the player's public tag, never their id. */
+export interface WeeklyEntry {
+  tag: string;
+  name: string;
+  char: string;
+  best: number;
+}
+
+/** The week's top skaters; the ranking starts over every Monday at 00:00 (Buenos Aires). */
+export interface WeeklyTop {
+  week: string;
+  /** Milliseconds since 1970 when this week's ranking ends. */
+  endsAt: number;
+  top: WeeklyEntry[];
+}
 
 /** Wear canvas resolution: pixels per world unit. */
 export const WEAR_PX = 3;

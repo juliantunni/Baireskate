@@ -1,4 +1,4 @@
-import { bigint, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 import type { GraffitiStroke, PlayerProfile, WearMark } from "@/lib/legacy/types";
 
 /** One row (id 1): the park's revision counter and the floor's picture. */
@@ -32,6 +32,21 @@ export const parkWearMarks = pgTable("park_wear_marks", {
   seq: bigint("seq", { mode: "number" }).primaryKey(),
   data: jsonb("data").$type<Omit<WearMark, "seq">>().notNull(),
 });
+
+/** Each player's best combo of the week (`week`: that Monday's date, Buenos Aires time). */
+export const parkWeekly = pgTable(
+  "park_weekly",
+  {
+    week: text("week").notNull(),
+    player: text("player").notNull(),
+    name: text("name").notNull().default("Skater"),
+    char: text("char").notNull().default("ardilla"),
+    best: integer("best").notNull().default(0),
+    /** When they reached that best (a tie goes to whoever got there first). */
+    reachedAt: timestamp("reached_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.week, t.player] })],
+);
 
 export const parkProfiles = pgTable("park_profiles", {
   id: text("id").primaryKey(),

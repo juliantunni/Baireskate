@@ -1,9 +1,9 @@
-import { and, asc, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks } from "@/lib/db/schema";
-import { MAX_STROKES, type ParkOp, type ParkSync, type WearBase } from "@/lib/legacy/types";
+import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWeekly } from "@/lib/db/schema";
+import { MAX_STROKES, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore } from "./park-db";
-import { ID, PROFILE_OPS, applyProfileOp, checkWearPng, cleanIds, cleanMarks, cleanStroke, publicStroke, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, checkWearPng, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -85,6 +85,17 @@ export class NeonParkStore implements ParkStore {
     if (!m) throw new Error("parque sin inicializar");
     const marks = await this.db.select().from(parkWearMarks).where(gt(parkWearMarks.seq, m.upto)).orderBy(asc(parkWearMarks.seq)).limit(20_000);
     return { epoch: m.epoch, upto: m.upto, base: m.base, marks: marks.map((r) => ({ ...r.data, seq: r.seq })) };
+  }
+
+  async weekly(): Promise<WeeklyTop> {
+    const { week, endsAt } = weekOf();
+    const rows = await this.db
+      .select({ player: parkWeekly.player, name: parkWeekly.name, char: parkWeekly.char, best: parkWeekly.best })
+      .from(parkWeekly)
+      .where(and(eq(parkWeekly.week, week), gt(parkWeekly.best, 0)))
+      .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
+      .limit(WEEKLY_TOP);
+    return { week, endsAt, top: rows.map(({ player, ...r }) => ({ tag: authorTag(player), ...r })) };
   }
 
   async apply(op: ParkOp): Promise<ApplyResult> {
@@ -187,6 +198,23 @@ export class NeonParkStore implements ParkStore {
           .insert(parkProfiles)
           .values({ id: op.player, data: result.profile })
           .onConflictDoUpdate({ target: parkProfiles.id, set: { data: result.profile, updatedAt: new Date() } });
+      }
+      const points = op.op === "combo" ? comboPoints(op.points) : 0;
+      if (op.op === "combo" && points > 0) {
+        // This week's best: only ever goes up (and keeps when it was first reached).
+        const { name, char } = rankedAs(op);
+        await tx
+          .insert(parkWeekly)
+          .values({ week: weekOf().week, player: op.player, name, char, best: points })
+          .onConflictDoUpdate({
+            target: [parkWeekly.week, parkWeekly.player],
+            set: {
+              name,
+              char,
+              best: sql`greatest(${parkWeekly.best}, excluded.best)`,
+              reachedAt: sql`case when excluded.best > ${parkWeekly.best} then now() else ${parkWeekly.reachedAt} end`,
+            },
+          });
       }
       return { rev: 0, ...result.reply };
     });

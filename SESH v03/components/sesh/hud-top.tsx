@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Coins, Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
+import { Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { cameraMode } from "@/lib/skate/camera-mode";
 import { legacy } from "@/lib/legacy/client";
 import { net } from "@/lib/multiplayer/net";
@@ -21,7 +21,9 @@ export function HudClock() {
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="relative flex min-w-24 items-center gap-1.5 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
-        <Coins className="size-3.5 text-accent" aria-hidden="true" />
+        <span className="font-display text-xs leading-none text-accent [text-shadow:1px_1px_0_var(--ink)]" aria-hidden="true">
+          $
+        </span>
         <span className="font-display text-xs leading-none tabular-nums">{view.coins === null ? "…" : formatPoints(view.coins)}</span>
         <span className="sr-only">monedas</span>
         {view.earned ? (
@@ -31,7 +33,7 @@ export function HudClock() {
         ) : null}
       </div>
       <div className="flex min-w-24 flex-col gap-1 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
-        <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Mejor combo</span>
+        <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Tu mejor combo</span>
         <span className="font-display text-xs leading-none tabular-nums">{formatPoints(best)}</span>
       </div>
     </div>

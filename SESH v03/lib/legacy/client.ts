@@ -1,4 +1,5 @@
 import { hud } from "../skate/hud-store";
+import { prefs } from "../skate/prefs";
 import { coinsFor } from "./unlocks";
 import { DEFAULT_BOARD, WEAR_COMPACT_POINTS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
@@ -94,7 +95,17 @@ class LegacyClient {
   /** Set by the renderer: ends the marks being laid down right now, so they can be sent. */
   closeMarks: (() => void) | null = null;
   /** Set by the live connection: passes your strokes and erasures on to the players in the park right now. */
-  relay: { stroke?: (stroke: GraffitiStroke) => void; erase?: (ids: string[]) => void } = {};
+  relay: {
+    stroke?: (stroke: GraffitiStroke) => void;
+    erase?: (ids: string[]) => void;
+    /** A new best combo (`banked`: just landed, rather than your profile loading). */
+    best?: (points: number, banked: boolean) => void;
+  } = {};
+
+  /** How the others (and the weekly ranking) see you; empty until the server answers. */
+  get myTag(): string {
+    return this.tag;
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -382,6 +393,7 @@ class LegacyClient {
 
   private takeProfile(profile: PlayerProfile | undefined): void {
     if (!profile) return;
+    if (profile.bestCombo > this.view.bestCombo) this.relay.best?.(profile.bestCombo, false);
     this.set({
       coins: profile.coins,
       owned: profile.owned,
@@ -462,6 +474,7 @@ class LegacyClient {
   private async bankCombo(points: number): Promise<void> {
     // Shown at once; the server's count wins when it answers.
     const coins = coinsFor(points);
+    if (points > this.view.bestCombo) this.relay.best?.(points, true);
     this.earnedId += 1;
     this.set({
       coins: (this.view.coins ?? 0) + coins,
@@ -469,7 +482,14 @@ class LegacyClient {
       earned: coins > 0 ? { coins, id: this.earnedId } : this.view.earned,
     });
     try {
-      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "combo", player: this.player, points });
+      const { profile } = await post<{ profile?: PlayerProfile }>({
+        op: "combo",
+        player: this.player,
+        points,
+        // (for the weekly ranking)
+        name: prefs.get().name,
+        char: prefs.get().character,
+      });
       this.takeProfile(profile);
     } catch {
       this.set({ online: false });
