@@ -1,0 +1,205 @@
+import { createHash } from "node:crypto";
+import { coinsFor, priceOf } from "@/lib/legacy/unlocks";
+import {
+  BOARD_PRICE,
+  DEFAULT_BOARD,
+  MAX_BOARD_ART,
+  MAX_BOARDS,
+  MAX_STROKE_POINTS,
+  type GraffitiStroke,
+  type ParkOp,
+  type PlayerProfile,
+  type WearMark,
+} from "@/lib/legacy/types";
+
+/**
+ * The park's rules, the same whichever store keeps it (local files or the
+ * online database): what a valid stroke or mark is, and what each profile
+ * operation does to coins, purchases and boards.
+ */
+
+const HEX = /^#[0-9a-f]{6}$/i;
+export const ID = /^[\w-]{4,64}$/;
+/** Shop items no longer sold, with what they cost: whoever bought one gets the coins back. */
+const RETIRED: Record<string, number> = { "brush:roller": 300 };
+
+const finite = (values: unknown, max: number): number[] | null => {
+  if (!Array.isArray(values) || values.length > max) return null;
+  for (const v of values) if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  return values as number[];
+};
+
+/**
+ * What other players see instead of a stroke's author: the player id is also the key to their coins
+ * and boards, so it never leaves the server. The game works out its own tag the same way.
+ */
+export function authorTag(player: string): string {
+  return player ? createHash("sha256").update(player).digest("hex").slice(0, 16) : "";
+}
+
+export function publicStroke(stroke: GraffitiStroke): GraffitiStroke {
+  return { ...stroke, author: authorTag(stroke.author) };
+}
+
+/** A checked copy of a stroke (throws when it's not one). */
+export function cleanStroke(k: GraffitiStroke | undefined): GraffitiStroke {
+  const pts = finite(k?.pts, MAX_STROKE_POINTS * 6);
+  const breaks = finite(k?.breaks ?? [], MAX_STROKE_POINTS);
+  const reach = k?.reach === undefined ? undefined : finite(k.reach, MAX_STROKE_POINTS * 2);
+  const caps = k?.caps === undefined ? undefined : finite(k.caps, 2);
+  if (reach === null || caps === null || (reach && pts && reach.length !== (pts.length / 6) * 2) || (caps && caps.length !== 2)) throw new Error("trazo inválido");
+  if (!k || !ID.test(k.id) || !HEX.test(k.color) || !pts || pts.length % 6 !== 0 || pts.length < 12 || !breaks) throw new Error("trazo inválido");
+  if (k.tool !== "marker" && k.tool !== "spray") throw new Error("herramienta inválida");
+  return {
+    id: k.id,
+    author: String(k.author ?? "").slice(0, 64),
+    tool: k.tool,
+    color: k.color.toLowerCase(),
+    width: Math.min(30, Math.max(0.2, Number(k.width) || 1)),
+    pts,
+    breaks,
+    ...(reach ? { reach } : {}),
+    ...(caps ? { caps: [caps[0] ?? 0, caps[1] ?? 0] as [number, number] } : {}),
+    at: Date.now(),
+  };
+}
+
+/** The valid marks of a batch (bad ones are skipped). */
+export function cleanMarks(marks: unknown): Omit<WearMark, "seq">[] {
+  if (!Array.isArray(marks) || marks.length > 500) throw new Error("marcas inválidas");
+  const out: Omit<WearMark, "seq">[] = [];
+  for (const m of marks as Partial<WearMark>[]) {
+    const pts = finite(m?.pts, 4000);
+    if (!pts || pts.length < 2 || pts.length % 2 !== 0) continue;
+    if (!m.kind || !["dirt", "skid", "scuff", "clean"].includes(m.kind)) continue;
+    out.push({ kind: m.kind, w: Math.min(40, Math.max(0.2, Number(m.w) || 1)), a: Math.min(1, Math.max(0.005, Number(m.a) || 0.1)), pts });
+  }
+  return out;
+}
+
+export function checkWearPng(png: unknown): asserts png is string {
+  if (typeof png !== "string" || !png.startsWith("data:image/png;base64,") || png.length > 12_000_000) throw new Error("imagen inválida");
+}
+
+export function cleanIds(ids: unknown): string[] {
+  return Array.isArray(ids) ? ids.slice(0, 500).map(String) : [];
+}
+
+const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha"]);
+const AR_OFFSET_MS = 3 * 3600_000;
+const WEEK_MS = 7 * 86_400_000;
+export const WEEKLY_TOP = 5;
+
+/** This week's key (its Monday, as YYYY-MM-DD) and when it ends: Monday 00:00 in Buenos Aires (UTC-3, no summer time). */
+export function weekOf(now = Date.now()): { week: string; endsAt: number } {
+  const local = new Date(now - AR_OFFSET_MS);
+  const sinceMonday = (local.getUTCDay() + 6) % 7;
+  const monday = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - sinceMonday);
+  return { week: new Date(monday).toISOString().slice(0, 10), endsAt: monday + WEEK_MS + AR_OFFSET_MS };
+}
+
+/** The name and character a combo is ranked under. */
+export function rankedAs(op: { name?: unknown; char?: unknown }): { name: string; char: string } {
+  const name = String(op.name ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 16);
+  return { name: name || "Skater", char: CHARACTERS.has(String(op.char)) ? String(op.char) : "ardilla" };
+}
+
+/** A combo's points as the server counts them (a combo can't be worth more than this, to keep typos out). */
+export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math.max(0, Math.round(Number(points) || 0)));
+
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile"]);
+
+export interface ProfileResult {
+  profile: PlayerProfile;
+  /** What goes back to the game. */
+  reply: { profile: PlayerProfile; coins?: number };
+  /** The profile changed and must be saved. */
+  dirty: boolean;
+}
+
+/** Applies a profile operation to the saved profile (or a new one); throws a reason when refused. */
+export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
+  if (!ID.test(op.player)) throw new Error("jugador inválido");
+  const boards = saved?.boards?.length ? saved.boards : [{ ...DEFAULT_BOARD }];
+  const profile: PlayerProfile = {
+    id: op.player,
+    coins: saved?.coins ?? 0,
+    owned: saved?.owned ?? [],
+    bestCombo: saved?.bestCombo ?? 0,
+    boards,
+    activeBoard: boards.some((b) => b.id === saved?.activeBoard) ? saved!.activeBoard! : boards[0]!.id,
+  };
+  let dirty = !saved;
+  // Items taken out of the shop are refunded.
+  for (const [item, price] of Object.entries(RETIRED)) {
+    if (!profile.owned.includes(item)) continue;
+    profile.owned = profile.owned.filter((o) => o !== item);
+    profile.coins += price;
+    dirty = true;
+  }
+  switch (op.op) {
+    case "combo": {
+      // The server works out the coins (a combo can't be worth more than this, to keep typos out).
+      const points = comboPoints(op.points);
+      const coins = coinsFor(points);
+      profile.coins += coins;
+      profile.bestCombo = Math.max(profile.bestCombo, points);
+      // (without the boards: their drawings are heavy and haven't changed)
+      return { profile, reply: { profile: { ...profile, boards: [] }, coins }, dirty: true };
+    }
+    case "boardBuy": {
+      if (profile.boards.length >= MAX_BOARDS) throw new Error("la colección está llena");
+      if (profile.coins < BOARD_PRICE) throw new Error("no alcanzan las monedas");
+      profile.coins -= BOARD_PRICE;
+      let n = profile.boards.length + 1;
+      while (profile.boards.some((b) => b.id === `b-${n}`)) n += 1;
+      profile.boards = [...profile.boards, { ...DEFAULT_BOARD, id: `b-${n}`, name: `Tabla ${n}` }];
+      profile.activeBoard = `b-${n}`;
+      return { profile, reply: { profile }, dirty: true };
+    }
+    case "boardSelect": {
+      if (!profile.boards.some((b) => b.id === op.id)) throw new Error("no tenés esa tabla");
+      profile.activeBoard = op.id;
+      return { profile, reply: { profile }, dirty: true };
+    }
+    case "boardSave": {
+      const b = op.board;
+      const i = profile.boards.findIndex((o) => o.id === b?.id);
+      if (i < 0) throw new Error("no tenés esa tabla");
+      const art = (v: unknown) => (typeof v === "string" && v.startsWith("data:image/png;base64,") && v.length <= MAX_BOARD_ART ? v : null);
+      if (!HEX.test(b.deck) || !HEX.test(b.grip) || !HEX.test(b.wheels)) throw new Error("color inválido");
+      profile.boards = profile.boards.map((o, j) =>
+        j === i
+          ? {
+              id: b.id,
+              name: String(b.name ?? "").slice(0, 24) || o.name,
+              deck: b.deck.toLowerCase(),
+              grip: b.grip.toLowerCase(),
+              wheels: b.wheels.toLowerCase(),
+              top: art(b.top),
+              bottom: art(b.bottom),
+            }
+          : o,
+      );
+      return { profile, reply: { profile }, dirty: true };
+    }
+    case "buy": {
+      const price = priceOf(String(op.item));
+      if (price === null) throw new Error("no existe");
+      if (price > 0 && !profile.owned.includes(op.item)) {
+        if (profile.coins < price) throw new Error("no alcanzan las monedas");
+        profile.coins -= price;
+        profile.owned = [...profile.owned, op.item];
+        dirty = true;
+      }
+      return { profile, reply: { profile }, dirty };
+    }
+    default:
+      return { profile, reply: { profile }, dirty };
+  }
+}

@@ -1,0 +1,176 @@
+import * as THREE from "three";
+import { DEFAULT_BOARD } from "../../legacy/types";
+import type { RemotePlayer } from "../../multiplayer/net";
+import { buildBoardModel, type BoardModel } from "./board-model";
+import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
+
+/**
+ * Other players in the park: each one's rider and board, placed from the
+ * states they send (~12 a second) and smoothed by showing them a little in the
+ * past, between the two states around that moment.
+ *
+ * A state is the rider's and board's final transforms (so slopes, the pipe's
+ * walls and bails come out exactly as they look for that player) plus the few
+ * pose values the limbs need.
+ */
+
+const STALLS: SkaterPoseInput["stall"][] = [null, "axle", "tail", "nose", "rock", "invert"];
+const FLAG = { pushing: 1, grabbing: 2, airborne: 4, switchStance: 8, ticTac: 16, visible: 32 } as const;
+/** Shown this far in the past, so there's nearly always a state on each side. */
+const DELAY_MS = 130;
+/** Further apart than this between two states: a teleport, no gliding across the park. */
+const SNAP = 60;
+/** No states for this long: gone quiet (closed tab, lost signal), hidden. */
+const STALE_MS = 12_000;
+
+export type PoseState = Omit<SkaterPoseInput, "x" | "y" | "z" | "heading" | "time">;
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** Your state for the others: rider and board transforms, then the pose. */
+export function encodeState(root: THREE.Object3D, board: THREE.Object3D, pose: PoseState, visible: boolean): number[] {
+  const flags =
+    (pose.pushing ? FLAG.pushing : 0) |
+    (pose.grabbing ? FLAG.grabbing : 0) |
+    (pose.airborne ? FLAG.airborne : 0) |
+    (pose.switchStance ? FLAG.switchStance : 0) |
+    (pose.ticTac ? FLAG.ticTac : 0) |
+    (visible ? FLAG.visible : 0);
+  const { position: rp, quaternion: rq } = root;
+  const { position: bp, quaternion: bq } = board;
+  return [
+    r2(rp.x), r2(rp.y), r2(rp.z), r3(rq.x), r3(rq.y), r3(rq.z), r3(rq.w),
+    r2(bp.x), r2(bp.y), r2(bp.z), r3(bq.x), r3(bq.y), r3(bq.z), r3(bq.w),
+    r2(pose.crouch), r2(pose.lean), r2(pose.pushClock), flags, Math.max(0, STALLS.indexOf(pose.stall)), r2(pose.lift), r2(pose.speed), pose.bail === null ? -1 : r2(pose.bail),
+  ];
+}
+
+interface Remote {
+  rig: SkaterRig;
+  board: BoardModel;
+  lookRev: number;
+}
+
+export interface RemoteTag {
+  x: number;
+  y: number;
+  h: number;
+  name: string;
+  chat: string | null;
+}
+
+const qa = new THREE.Quaternion();
+const qb = new THREE.Quaternion();
+
+export class RemoteSkaters {
+  private readonly remotes = new Map<string, Remote>();
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly opts: { skaterScale: number; boardScale: number; headHeight: number },
+  ) {}
+
+  private build(player: RemotePlayer): Remote {
+    const rig = buildSkater(player.char);
+    const board = buildBoardModel({ ...DEFAULT_BOARD, ...player.board, top: null, bottom: null });
+    board.group.scale.setScalar(this.opts.boardScale);
+    this.scene.add(rig.root, board.group);
+    return { rig, board, lookRev: player.lookRev };
+  }
+
+  private remove(id: string): void {
+    const r = this.remotes.get(id);
+    if (!r) return;
+    this.scene.remove(r.rig.root, r.board.group);
+    r.board.dispose();
+    this.remotes.delete(id);
+  }
+
+  /** Places everyone for this frame; returns their name tags (and chat lines) for the overlay. */
+  update(players: ReadonlyMap<string, RemotePlayer>, now: number, time: number): RemoteTag[] {
+    for (const id of this.remotes.keys()) if (!players.has(id)) this.remove(id);
+    const tags: RemoteTag[] = [];
+    const wall = Date.now();
+    for (const player of players.values()) {
+      let r = this.remotes.get(player.id);
+      if (r && r.lookRev !== player.lookRev) {
+        this.remove(player.id);
+        r = undefined;
+      }
+      r ??= this.build(player);
+      this.remotes.set(player.id, r);
+
+      const samples = player.samples;
+      const latest = samples.at(-1);
+      const shown = latest !== undefined && ((latest.p[17] ?? 0) & FLAG.visible) !== 0 && now - latest.at < STALE_MS;
+      r.rig.root.visible = shown;
+      r.board.group.visible = shown;
+      if (!shown || !latest) continue;
+
+      // The two states around (now - delay).
+      const t = now - DELAY_MS;
+      let i = samples.length - 1;
+      while (i > 0 && (samples[i]?.at ?? 0) > t) i -= 1;
+      const a = samples[i] ?? latest;
+      const b = samples[i + 1] ?? a;
+      const far = Math.hypot((b.p[0] ?? 0) - (a.p[0] ?? 0), (b.p[1] ?? 0) - (a.p[1] ?? 0), (b.p[2] ?? 0) - (a.p[2] ?? 0)) > SNAP;
+      const k = a === b || far ? (far ? 1 : 0) : THREE.MathUtils.clamp((t - a.at) / Math.max(1, b.at - a.at), 0, 1);
+      const pa = a.p;
+      const pb = b.p;
+      const lerp = (n: number) => (pa[n] ?? 0) + ((pb[n] ?? 0) - (pa[n] ?? 0)) * k;
+      const near = k < 0.5 ? pa : pb;
+      const flags = near[17] ?? 0;
+      const bail = near[21] ?? -1;
+
+      poseSkater(
+        r.rig,
+        {
+          x: 0,
+          y: 0,
+          z: 0,
+          heading: 0,
+          switchStance: (flags & FLAG.switchStance) !== 0,
+          crouch: lerp(14),
+          lean: lerp(15),
+          pushClock: lerp(16),
+          pushing: (flags & FLAG.pushing) !== 0,
+          grabbing: (flags & FLAG.grabbing) !== 0,
+          airborne: (flags & FLAG.airborne) !== 0,
+          ticTac: (flags & FLAG.ticTac) !== 0,
+          stall: STALLS[near[18] ?? 0] ?? null,
+          lift: lerp(19),
+          speed: lerp(20),
+          bail: bail < 0 ? null : bail,
+          time,
+        },
+        0,
+        this.opts.skaterScale,
+      );
+      // Then where they really are (the pose above only bends the limbs).
+      r.rig.root.position.set(lerp(0), lerp(1), lerp(2));
+      qa.set(pa[3] ?? 0, pa[4] ?? 0, pa[5] ?? 0, pa[6] ?? 1).normalize();
+      qb.set(pb[3] ?? 0, pb[4] ?? 0, pb[5] ?? 0, pb[6] ?? 1).normalize();
+      r.rig.root.quaternion.slerpQuaternions(qa, qb, k);
+      r.board.group.position.set(lerp(7), lerp(8), lerp(9));
+      qa.set(pa[10] ?? 0, pa[11] ?? 0, pa[12] ?? 0, pa[13] ?? 1).normalize();
+      qb.set(pb[10] ?? 0, pb[11] ?? 0, pb[12] ?? 0, pb[13] ?? 1).normalize();
+      r.board.group.quaternion.slerpQuaternions(qa, qb, k);
+
+      // World (x, y, h) is three (x, h, y).
+      const root = r.rig.root.position;
+      tags.push({
+        x: root.x,
+        y: root.z,
+        h: root.y + this.opts.headHeight,
+        name: player.name || "Skater",
+        chat: player.chat && player.chat.until > wall ? player.chat.text : null,
+      });
+    }
+    return tags;
+  }
+
+  dispose(): void {
+    for (const id of [...this.remotes.keys()]) this.remove(id);
+  }
+}

@@ -159,6 +159,7 @@ export class WearLayer {
     }
     this.group.name = "wear";
     legacy.wearPicture = () => this.picture();
+    legacy.closeMarks = () => this.settle();
     this.unsubscribe = legacy.onWear((update) => this.apply(update));
   }
 
@@ -364,6 +365,7 @@ export class WearLayer {
     this.close("clean");
     this.unsubscribe();
     legacy.wearPicture = null;
+    legacy.closeMarks = null;
     for (const t of this.tiles) t.texture.dispose();
   }
 }

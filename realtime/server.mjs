@@ -1,0 +1,248 @@
+/**
+ * SESH live server: who's in the park right now, where they ride, what they
+ * say, and the graffiti they paint as it happens. One room (the park); it keeps
+ * nothing on disk (graffiti, wear and coins live in the game's own database).
+ *
+ * Deployed on Render (see render.yaml); locally `node realtime/server.mjs`
+ * listens on 2567 and the game's dev server proxies /mp to it.
+ */
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { WebSocketServer } from "ws";
+
+const PORT = Number(process.env.PORT ?? 2567);
+const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 32);
+// Comma-separated; `*` matches anything inside a host (https://*.vercel.app). Empty: any origin.
+const ORIGINS = (process.env.ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean)
+  .map((o) => new RegExp(`^${o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`));
+
+const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha"]);
+const HEX = /^#[0-9a-f]{6}$/i;
+const ID = /^[\w-]{4,64}$/;
+const STATE_LEN = 32;
+const CHAT_MAX = 120;
+const CHAT_GAP_MS = 700;
+
+/** Same as the game's server: what others see instead of a player's private id. */
+const authorTag = (player) => createHash("sha256").update(player).digest("hex").slice(0, 16);
+
+const cleanText = (value, max) =>
+  String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+
+const cleanLook = (msg) => ({
+  name: cleanText(msg.name, 16) || "Skater",
+  char: CHARACTERS.has(msg.char) ? msg.char : "ardilla",
+  board: {
+    deck: HEX.test(msg.board?.deck) ? msg.board.deck : "#f0662a",
+    grip: HEX.test(msg.board?.grip) ? msg.board.grip : "#34303e",
+    wheels: HEX.test(msg.board?.wheels) ? msg.board.wheels : "#f8f0d0",
+  },
+});
+
+/** Same cap as the game's server: no combo is worth more (keeps typos and fakes out of the ranking). */
+const MAX_COMBO = 2_000_000;
+const cleanBest = (value) => Math.min(MAX_COMBO, Math.max(0, Math.round(Number(value) || 0)));
+/** Voice signalling (offers, answers, network candidates) per player per second. */
+const RTC_BUDGET = 120;
+const RTC_MAX = 16 * 1024;
+
+/** @type {Map<string, { ws: import("ws").WebSocket, id: string, tag: string, name: string, char: string, board: object, p: number[] | null, best: number, voice: boolean, chatAt: number, alive: boolean, budget: number, rtcBudget: number }>} */
+const players = new Map();
+let nextId = 1;
+
+const send = (ws, msg) => {
+  if (ws.readyState === ws.OPEN) ws.send(typeof msg === "string" ? msg : JSON.stringify(msg));
+};
+const broadcast = (msg, except) => {
+  const data = JSON.stringify(msg);
+  for (const p of players.values()) if (p.id !== except) send(p.ws, data);
+};
+const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, p: p.p, best: p.best, voice: p.voice });
+
+/** The best skater online: biggest combo; on a tie, who got there first (joined earlier) keeps it. */
+const leader = () => {
+  let top = null;
+  for (const p of players.values()) if (p.best > 0 && (!top || p.best > top.best)) top = p;
+  return top;
+};
+
+const http = createServer((req, res) => {
+  if (req.url === "/" || req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify({ ok: true, players: players.size }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+
+const wss = new WebSocketServer({
+  server: http,
+  maxPayload: 256 * 1024,
+  verifyClient: ({ origin }) => ORIGINS.length === 0 || ORIGINS.some((re) => re.test(origin ?? "")),
+});
+
+wss.on("connection", (ws) => {
+  if (players.size >= MAX_PLAYERS) {
+    send(ws, { t: "full" });
+    ws.close(4001, "full");
+    return;
+  }
+  /** @type {ReturnType<typeof players.get> | null} */
+  let me = null;
+  const hello = setTimeout(() => ws.close(4000, "hello"), 8000);
+
+  ws.on("pong", () => {
+    if (me) me.alive = true;
+  });
+
+  ws.on("message", (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg !== "object") return;
+
+    if (!me) {
+      if (msg.t !== "hello" || !ID.test(String(msg.player ?? ""))) return;
+      clearTimeout(hello);
+      me = {
+        ws,
+        id: `s${nextId++}`,
+        tag: authorTag(msg.player),
+        ...cleanLook(msg),
+        p: null,
+        best: cleanBest(msg.best),
+        voice: false,
+        chatAt: 0,
+        alive: true,
+        budget: 40,
+        rtcBudget: RTC_BUDGET,
+      };
+      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer) });
+      players.set(me.id, me);
+      broadcast({ t: "join", ...publicPlayer(me) }, me.id);
+      return;
+    }
+
+    switch (msg.t) {
+      case "s": {
+        // Where you ride, ~12 times a second (refilled once a second, so a runaway client gets cut off).
+        if (me.budget <= 0 || !Array.isArray(msg.p) || msg.p.length > STATE_LEN) return;
+        if (!msg.p.every((v) => typeof v === "number" && Number.isFinite(v))) return;
+        me.budget -= 1;
+        me.p = msg.p;
+        broadcast({ t: "s", id: me.id, p: msg.p }, me.id);
+        return;
+      }
+      case "look": {
+        Object.assign(me, cleanLook(msg));
+        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board }, me.id);
+        return;
+      }
+      case "chat": {
+        const text = cleanText(msg.text, CHAT_MAX);
+        const now = Date.now();
+        if (!text || now - me.chatAt < CHAT_GAP_MS) return;
+        me.chatAt = now;
+        broadcast({ t: "chat", id: me.id, text });
+        return;
+      }
+      case "stroke": {
+        const k = msg.stroke;
+        if (!k || !ID.test(String(k.id ?? "")) || !Array.isArray(k.pts)) return;
+        broadcast({ t: "stroke", stroke: { ...k, author: me.tag } }, me.id);
+        return;
+      }
+      case "erase": {
+        if (!Array.isArray(msg.ids)) return;
+        const ids = msg.ids.slice(0, 500).map(String);
+        if (ids.length) broadcast({ t: "erase", ids, by: me.tag }, me.id);
+        return;
+      }
+      case "best": {
+        // Your best combo (`banked`: you just landed it, rather than your profile loading).
+        const best = cleanBest(msg.v);
+        if (best <= me.best) return;
+        const before = leader();
+        me.best = best;
+        broadcast({ t: "best", id: me.id, best });
+        if (msg.banked === true && before && before.id !== me.id && leader()?.id === me.id) {
+          broadcast({ t: "chat", system: true, text: `Wooo! ${me.name} es ahora el mejor del park!` });
+        }
+        return;
+      }
+      case "voice": {
+        me.voice = msg.on === true;
+        broadcast({ t: "voice", id: me.id, on: me.voice }, me.id);
+        return;
+      }
+      case "rtc": {
+        // Voice is peer to peer; this only passes the handshake between two players who both have it on.
+        const to = players.get(String(msg.to ?? ""));
+        if (!to || !me.voice || !to.voice || me.rtcBudget <= 0 || !msg.data || typeof msg.data !== "object") return;
+        const data = JSON.stringify(msg.data);
+        if (data.length > RTC_MAX) return;
+        me.rtcBudget -= 1;
+        send(to.ws, `{"t":"rtc","from":${JSON.stringify(me.id)},"data":${data}}`);
+        return;
+      }
+    }
+  });
+
+  ws.on("close", () => {
+    clearTimeout(hello);
+    if (!me) return;
+    players.delete(me.id);
+    broadcast({ t: "leave", id: me.id });
+  });
+  ws.on("error", () => ws.terminate());
+});
+
+// Drop connections that stopped answering, and refill each player's message budget.
+setInterval(() => {
+  for (const p of players.values()) {
+    if (!p.alive) {
+      p.ws.terminate();
+      continue;
+    }
+    p.alive = false;
+    p.ws.ping();
+  }
+}, 25_000);
+setInterval(() => {
+  for (const p of players.values()) {
+    p.budget = 40;
+    p.rtcBudget = RTC_BUDGET;
+  }
+}, 1000);
+
+// Render's free plan sleeps a service after 15 minutes without visits, which drops everyone
+// and makes the next player wait ~1 min. Visiting our own public address every 10 minutes
+// counts as a visit. Render sets RENDER_EXTERNAL_URL; KEEP_AWAKE=0 turns this off.
+const SELF_URL = process.env.KEEP_AWAKE_URL ?? process.env.RENDER_EXTERNAL_URL;
+const KEEP_AWAKE_MS = 10 * 60_000;
+if (SELF_URL && process.env.KEEP_AWAKE !== "0") {
+  const healthUrl = `${SELF_URL.replace(/\/$/, "")}/health`;
+  setInterval(async () => {
+    try {
+      const res = await fetch(healthUrl, { signal: AbortSignal.timeout(20_000), headers: { "user-agent": "sesh-keep-awake" } });
+      if (!res.ok) console.warn(`keep-awake: ${healthUrl} -> ${res.status}`);
+    } catch (error) {
+      console.warn(`keep-awake: ${healthUrl} failed`, error instanceof Error ? error.message : error);
+    }
+  }, KEEP_AWAKE_MS);
+}
+
+http.listen(PORT, () =>
+  console.log(`SESH live server on :${PORT}${ORIGINS.length ? "" : " (any origin)"}${SELF_URL ? `, keep-awake ${SELF_URL}` : ""}`),
+);

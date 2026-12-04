@@ -1,6 +1,7 @@
 import { hud } from "../skate/hud-store";
+import { prefs } from "../skate/prefs";
 import { coinsFor } from "./unlocks";
-import { DEFAULT_BOARD, WEAR_COMPACT_POINTS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSnapshot, type PlayerProfile, type WearMark } from "./types";
+import { DEFAULT_BOARD, WEAR_COMPACT_POINTS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
 /**
  * The game's side of Legacy: keeps the park's graffiti and floor wear in step
@@ -15,7 +16,7 @@ import { DEFAULT_BOARD, WEAR_COMPACT_POINTS, type BoardDesign, type GraffitiStro
  * tools for graffiti. The server keeps the count and decides.
  */
 
-const POLL_MS = 12000;
+const POLL_MS = 10000;
 const FLUSH_MS = 4000;
 const API = "/api/park";
 
@@ -35,6 +36,8 @@ export interface LegacyView {
   earned: { coins: number; id: number } | null;
   /** Talking to the park server right now. */
   online: boolean;
+  /** The park is shared online: you erase only your own graffiti and nobody cleans the floor. */
+  shared: boolean;
 }
 
 function playerId(): string {
@@ -52,8 +55,11 @@ function playerId(): string {
 /** The server said no (not enough coins…), as opposed to not answering. */
 class Refused extends Error {}
 
-async function post<T>(op: ParkOp): Promise<T> {
-  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op) });
+/** A request the browser still delivers after the page is gone carries at most 64 KB. */
+const KEEPALIVE_BYTES = 60_000;
+
+async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
+  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op), keepalive });
   if (res.status === 400) throw new Refused(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "no");
   if (!res.ok) throw new Error(`park ${res.status}`);
   return (await res.json()) as T;
@@ -61,7 +67,7 @@ async function post<T>(op: ParkOp): Promise<T> {
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false };
   private listeners = new Set<() => void>();
   private strokeListeners = new Set<(strokes: GraffitiStroke[]) => void>();
   private wearListeners = new Set<(update: WearUpdate) => void>();
@@ -70,7 +76,10 @@ class LegacyClient {
   private unsentStrokes = new Map<string, GraffitiStroke>();
   private rev = 0;
   private epoch = 0;
+  private upto = 0;
   private lastSeq = 0;
+  /** How other players see you as an author (the server works it out: your id stays private). */
+  private tag = "";
   private base: string | null = null;
   private serverMarks: WearMark[] = [];
   /** Marks drawn here and not yet sent; and the server numbers of ours already drawn. */
@@ -83,6 +92,20 @@ class LegacyClient {
   private compacting = false;
   /** Set by the renderer: the floor as a PNG, to fold marks into a new base. */
   wearPicture: (() => string | null) | null = null;
+  /** Set by the renderer: ends the marks being laid down right now, so they can be sent. */
+  closeMarks: (() => void) | null = null;
+  /** Set by the live connection: passes your strokes and erasures on to the players in the park right now. */
+  relay: {
+    stroke?: (stroke: GraffitiStroke) => void;
+    erase?: (ids: string[]) => void;
+    /** A new best combo (`banked`: just landed, rather than your profile loading). */
+    best?: (points: number, banked: boolean) => void;
+  } = {};
+
+  /** How the others (and the weekly ranking) see you; empty until the server answers. */
+  get myTag(): string {
+    return this.tag;
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -121,8 +144,18 @@ class LegacyClient {
       this.lastBank = banked.id;
       if (banked.points > 0) void this.bankCombo(banked.points);
     });
-    window.addEventListener("pagehide", () => void this.flush());
+    // Closing the tab or switching apps on the phone: what's still here goes up before the page sleeps.
+    window.addEventListener("pagehide", this.leave);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") this.leave();
+    });
   }
+
+  private leave = (): void => {
+    this.closeMarks?.();
+    void this.flush(true);
+    for (const stroke of this.unsentStrokes.values()) void this.sendStroke(stroke, true);
+  };
 
   // --- Graffiti ---------------------------------------------------------------
 
@@ -135,16 +168,44 @@ class LegacyClient {
     this.strokeListeners.forEach((l) => l(list));
   }
 
+  /** Painted by you (whether in this park or another session). */
+  isMine(stroke: GraffitiStroke): boolean {
+    return stroke.author === this.player || (this.tag !== "" && stroke.author === this.tag);
+  }
+
+  /** Strokes you may erase: online only your own. */
+  erasable(stroke: GraffitiStroke): boolean {
+    return !this.view.shared || this.isMine(stroke);
+  }
+
   addStroke(stroke: GraffitiStroke): void {
     this.strokes.set(stroke.id, stroke);
     this.unsentStrokes.set(stroke.id, stroke);
     this.emitStrokes();
+    this.relay.stroke?.(stroke);
     void this.sendStroke(stroke);
   }
 
-  private async sendStroke(stroke: GraffitiStroke): Promise<void> {
+  /** A stroke another player just painted (live, before the server's next answer). */
+  receiveStroke(stroke: GraffitiStroke): void {
+    if (this.strokes.has(stroke.id)) return;
+    this.strokes.set(stroke.id, stroke);
+    this.emitStrokes();
+  }
+
+  /** Strokes another player just erased (only theirs: `by` is their author tag). */
+  receiveErase(ids: string[], by: string): void {
+    let changed = false;
+    for (const id of ids) {
+      const k = this.strokes.get(id);
+      if (k && (!this.view.shared || k.author === by)) changed = this.strokes.delete(id) || changed;
+    }
+    if (changed) this.emitStrokes();
+  }
+
+  private async sendStroke(stroke: GraffitiStroke, leaving = false): Promise<void> {
     try {
-      await post({ op: "stroke", stroke });
+      await post({ op: "stroke", stroke }, leaving && JSON.stringify(stroke).length < KEEPALIVE_BYTES);
       this.unsentStrokes.delete(stroke.id);
       this.set({ online: true });
     } catch {
@@ -152,21 +213,31 @@ class LegacyClient {
     }
   }
 
-  erase(ids: string[]): void {
+  erase(wanted: string[]): void {
+    const ids = wanted.filter((id) => {
+      const k = this.strokes.get(id);
+      return k !== undefined && this.erasable(k);
+    });
     if (ids.length === 0) return;
     for (const id of ids) {
       this.strokes.delete(id);
       this.unsentStrokes.delete(id);
     }
     this.emitStrokes();
-    void post({ op: "erase", ids }).catch(() => this.set({ online: false }));
+    this.relay.erase?.(ids);
+    void post({ op: "erase", player: this.player, ids }).catch(() => this.set({ online: false }));
   }
 
+  /** Erases the park's graffiti: online only yours. */
   clearGraffiti(): void {
-    this.strokes.clear();
-    this.unsentStrokes.clear();
+    const ids = [...this.strokes.values()].filter((k) => this.erasable(k)).map((k) => k.id);
+    for (const id of ids) {
+      this.strokes.delete(id);
+      this.unsentStrokes.delete(id);
+    }
     this.emitStrokes();
-    void post({ op: "clearGraffiti" }).catch(() => this.set({ online: false }));
+    if (ids.length) this.relay.erase?.(ids);
+    void post({ op: "clearGraffiti", player: this.player }).catch(() => this.set({ online: false }));
   }
 
   // --- Wear -------------------------------------------------------------------
@@ -182,6 +253,8 @@ class LegacyClient {
   }
 
   clearWear(): void {
+    // Online the floor is everyone's.
+    if (this.view.shared) return;
     this.base = null;
     this.serverMarks = [];
     this.pending = [];
@@ -193,11 +266,18 @@ class LegacyClient {
       .catch(() => this.set({ online: false }));
   }
 
-  private async flush(): Promise<void> {
+  private async flush(leaving = false): Promise<void> {
     if (this.sending.length || this.pending.length === 0) return;
-    this.sending = this.pending.splice(0, 400);
+    let n = Math.min(400, this.pending.length);
+    if (leaving) {
+      // (as many as fit in a request that outlives the page; the rest go next time)
+      let bytes = 0;
+      n = 0;
+      while (n < Math.min(400, this.pending.length) && (bytes += JSON.stringify(this.pending[n]).length + 1) < KEEPALIVE_BYTES) n += 1;
+    }
+    this.sending = this.pending.splice(0, n);
     try {
-      const { seqs } = await post<{ seqs?: number[] }>({ op: "marks", marks: this.sending });
+      const { seqs } = await post<{ seqs?: number[] }>({ op: "marks", marks: this.sending }, leaving);
       for (const seq of seqs ?? []) this.ownSeqs.add(seq);
       this.sending = [];
       this.set({ online: true });
@@ -212,12 +292,12 @@ class LegacyClient {
   // --- Sync -------------------------------------------------------------------
 
   private async poll(first: boolean): Promise<void> {
-    let snap: ParkSnapshot | { rev: number };
+    let sync: ParkSync | { rev: number };
     try {
-      const res = await fetch(`${API}?since=${first ? 0 : this.rev}`, { cache: "no-store" });
-      // (first: always a full answer, and a full redraw of the floor)
+      // (first: the whole park, and a full redraw of the floor)
+      const res = await fetch(`${API}?since=${first ? 0 : this.rev}&seq=${first ? 0 : this.lastSeq}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      snap = (await res.json()) as ParkSnapshot | { rev: number };
+      sync = (await res.json()) as ParkSync | { rev: number };
       this.set({ online: true });
     } catch {
       this.set({ online: false });
@@ -225,24 +305,29 @@ class LegacyClient {
     }
     // Strokes painted while offline go up now.
     for (const stroke of this.unsentStrokes.values()) void this.sendStroke(stroke);
-    if (!("strokes" in snap)) return;
-    this.rev = snap.rev;
+    if (!("strokes" in sync)) return;
+    this.rev = sync.rev;
+    if (sync.shared !== this.view.shared) this.set({ shared: sync.shared });
 
-    const next = new Map(snap.strokes.map((k) => [k.id, k]));
-    for (const [id, k] of this.unsentStrokes) next.set(id, k);
-    const changed = next.size !== this.strokes.size || [...next.keys()].some((id) => !this.strokes.has(id));
-    this.strokes = next;
+    let changed = false;
+    if (sync.full) {
+      const next = new Map(sync.strokes.map((k) => [k.id, k]));
+      for (const [id, k] of this.unsentStrokes) next.set(id, k);
+      changed = next.size !== this.strokes.size || [...next.keys()].some((id) => !this.strokes.has(id));
+      this.strokes = next;
+    } else {
+      for (const k of sync.strokes) {
+        if (!this.strokes.has(k.id)) changed = true;
+        this.strokes.set(k.id, k);
+      }
+      for (const id of sync.erased) if (!this.unsentStrokes.has(id)) changed = this.strokes.delete(id) || changed;
+    }
     if (changed) this.emitStrokes();
 
-    const w = snap.wear;
-    if (w.epoch !== this.epoch || first || w.upto > this.lastSeq) {
+    const w = sync.wear;
+    if (first || w.epoch !== this.epoch || w.upto > this.lastSeq) {
       // Cleaned, first load, or marks we never saw were folded into a new base: redraw the floor.
-      this.epoch = w.epoch;
-      this.base = w.base;
-      this.serverMarks = w.marks;
-      this.lastSeq = w.marks.at(-1)?.seq ?? w.upto;
-      const marks = this.allMarks();
-      this.wearListeners.forEach((l) => l({ reset: true, base: this.base, marks }));
+      await this.loadFloor();
     } else {
       const fresh = w.marks.filter((m) => m.seq > this.lastSeq);
       if (fresh.length) {
@@ -251,13 +336,37 @@ class LegacyClient {
         const others = fresh.filter((m) => !this.ownSeqs.has(m.seq));
         if (others.length) this.wearListeners.forEach((l) => l({ reset: false, marks: others }));
       }
-      // Only keep what's after the server's base (another client may have folded the rest in).
-      if (w.upto > 0) {
-        this.base = w.base;
+      if (w.upto !== this.upto) {
+        // Another player folded marks we already drew into a new picture: keep it for later redraws.
+        this.upto = w.upto;
         this.serverMarks = this.serverMarks.filter((m) => m.seq > w.upto);
+        void this.loadFloor(true);
       }
     }
     void this.compact();
+  }
+
+  /** The floor's picture and the marks after it; `quiet` keeps what's drawn (only the base is updated). */
+  private async loadFloor(quiet = false): Promise<void> {
+    let floor: WearBase;
+    try {
+      const res = await fetch(`${API}?wear=1`, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      floor = (await res.json()) as WearBase;
+    } catch {
+      return;
+    }
+    if (quiet) {
+      if (floor.epoch === this.epoch && floor.upto === this.upto) this.base = floor.base;
+      return;
+    }
+    this.epoch = floor.epoch;
+    this.upto = floor.upto;
+    this.base = floor.base;
+    this.serverMarks = floor.marks;
+    this.lastSeq = Math.max(floor.marks.at(-1)?.seq ?? 0, floor.upto);
+    const marks = this.allMarks();
+    this.wearListeners.forEach((l) => l({ reset: true, base: this.base, marks }));
   }
 
   /** Too many marks on top of the base: fold them into a new picture of the floor. */
@@ -271,6 +380,7 @@ class LegacyClient {
     try {
       await post({ op: "wearBase", png, upto: this.lastSeq, epoch: this.epoch });
       this.base = png;
+      this.upto = this.lastSeq;
       this.serverMarks = this.serverMarks.filter((m) => m.seq > this.lastSeq);
     } catch {
       // Next time.
@@ -283,6 +393,7 @@ class LegacyClient {
 
   private takeProfile(profile: PlayerProfile | undefined): void {
     if (!profile) return;
+    if (profile.bestCombo > this.view.bestCombo) this.relay.best?.(profile.bestCombo, false);
     this.set({
       coins: profile.coins,
       owned: profile.owned,
@@ -350,7 +461,8 @@ class LegacyClient {
 
   private async loadProfile(): Promise<void> {
     try {
-      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "profile", player: this.player });
+      const { profile, tag } = await post<{ profile?: PlayerProfile; tag?: string }>({ op: "profile", player: this.player });
+      if (tag) this.tag = tag;
       this.takeProfile(profile);
     } catch {
       this.set({ online: false });
@@ -362,6 +474,7 @@ class LegacyClient {
   private async bankCombo(points: number): Promise<void> {
     // Shown at once; the server's count wins when it answers.
     const coins = coinsFor(points);
+    if (points > this.view.bestCombo) this.relay.best?.(points, true);
     this.earnedId += 1;
     this.set({
       coins: (this.view.coins ?? 0) + coins,
@@ -369,7 +482,14 @@ class LegacyClient {
       earned: coins > 0 ? { coins, id: this.earnedId } : this.view.earned,
     });
     try {
-      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "combo", player: this.player, points });
+      const { profile } = await post<{ profile?: PlayerProfile }>({
+        op: "combo",
+        player: this.player,
+        points,
+        // (for the weekly ranking)
+        name: prefs.get().name,
+        char: prefs.get().character,
+      });
       this.takeProfile(profile);
     } catch {
       this.set({ online: false });

@@ -77,6 +77,30 @@ export interface ParkSnapshot {
 }
 
 /**
+ * Answer to GET /api/park?since=<rev>&seq=<last mark>: what changed since then.
+ * Strokes come with `author` swapped for a public tag (see `authorTag`), never the player's id.
+ */
+export interface ParkSync {
+  rev: number;
+  /** true: `strokes` is the whole list; false: only the new ones, and `erased` says which went. */
+  full: boolean;
+  strokes: GraffitiStroke[];
+  erased: string[];
+  /** The floor's state without its picture (GET /api/park?wear=1 has it) and the marks after `seq`. */
+  wear: { epoch: number; upto: number; marks: WearMark[] };
+  /** The park is shared online: each player can only erase their own graffiti and nobody cleans the floor. */
+  shared: boolean;
+}
+
+/** Answer to GET /api/park?wear=1: the floor's picture and every mark after it. */
+export interface WearBase {
+  epoch: number;
+  upto: number;
+  base: string | null;
+  marks: WearMark[];
+}
+
+/**
  * A skateboard of the player's collection: deck (the graphic underneath), grip tape and wheel colours,
  * plus marker drawings on the grip (top) and on the graphic (bottom), as PNG data URLs (BOARD_ART_W x
  * BOARD_ART_H: the board's length across, its width down; nose on the right).
@@ -117,17 +141,33 @@ export interface PlayerProfile {
 /** Requests to the park server (POST /api/park). */
 export type ParkOp =
   | { op: "stroke"; stroke: GraffitiStroke }
-  | { op: "erase"; ids: string[] }
-  | { op: "clearGraffiti" }
+  | { op: "erase"; player: string; ids: string[] }
+  | { op: "clearGraffiti"; player: string }
   | { op: "marks"; marks: Omit<WearMark, "seq">[] }
   | { op: "wearBase"; png: string; upto: number; epoch: number }
   | { op: "clearWear" }
-  | { op: "combo"; player: string; points: number }
+  | { op: "combo"; player: string; points: number; name?: string; char?: string }
   | { op: "boardSave"; player: string; board: BoardDesign }
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
   | { op: "buy"; player: string; item: string }
   | { op: "profile"; player: string };
+
+/** One row of the weekly ranking (GET /api/park?top=1). `tag` is the player's public tag, never their id. */
+export interface WeeklyEntry {
+  tag: string;
+  name: string;
+  char: string;
+  best: number;
+}
+
+/** The week's top skaters; the ranking starts over every Monday at 00:00 (Buenos Aires). */
+export interface WeeklyTop {
+  week: string;
+  /** Milliseconds since 1970 when this week's ranking ends. */
+  endsAt: number;
+  top: WeeklyEntry[];
+}
 
 /** Wear canvas resolution: pixels per world unit. */
 export const WEAR_PX = 3;

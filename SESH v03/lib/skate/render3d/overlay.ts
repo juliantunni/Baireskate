@@ -35,12 +35,43 @@ const SPARKS = ["#f8f8f0", "#f8e078", WARN, "#f88838"] as const;
 const DUST = ["#d8d0c0", "#b0a890"] as const;
 const MAX_PARTICLES = 260;
 const LABEL_LIFE = 1.1;
+const BUBBLE_CHARS = 22;
+const BUBBLE_LINES = 3;
+
+/** Another player's name (and chat line) over their head; `h` is the head's height. */
+export interface PlayerTag {
+  x: number;
+  y: number;
+  h: number;
+  name: string;
+  chat: string | null;
+}
+
+/** A chat line broken into at most a few short lines. */
+function wrap(text: string): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const piece = word.length > BUBBLE_CHARS ? `${word.slice(0, BUBBLE_CHARS - 1)}…` : word;
+    if (line && line.length + 1 + piece.length > BUBBLE_CHARS) {
+      lines.push(line);
+      line = piece;
+    } else line = line ? `${line} ${piece}` : piece;
+  }
+  if (line) lines.push(line);
+  if (lines.length > BUBBLE_LINES) {
+    lines.length = BUBBLE_LINES;
+    lines[BUBBLE_LINES - 1] = `${(lines[BUBBLE_LINES - 1] ?? "").slice(0, BUBBLE_CHARS - 1)}…`;
+  }
+  return lines;
+}
 const METER_W = 46;
 
 /**
  * Everything drawn in screen space over the 3D view, on a plain 2D canvas:
- * the name tag, the balance meter, floating trick names, dust and grind
- * sparks, and the mouse-flick trail. Crisp at full resolution.
+ * the balance meter, other players' names and everyone's chat bubbles,
+ * floating trick names, dust and grind sparks, and the mouse-flick trail.
+ * Crisp at full resolution.
  */
 export class Overlay2D {
   readonly canvas = document.createElement("canvas");
@@ -111,8 +142,9 @@ export class Overlay2D {
   update(
     dt: number,
     project: Projector,
-    skater: { x: number; y: number; z: number; name: string; headHeight: number; balance: number | null },
+    skater: { x: number; y: number; z: number; name: string; headHeight: number; balance: number | null; chat?: string | null },
     trail: ReadonlyArray<{ x: number; y: number; age: number }>,
+    players: readonly PlayerTag[] = [],
   ): void {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -142,9 +174,27 @@ export class Overlay2D {
     }
     ctx.globalAlpha = 1;
 
-    // Balance meter over the skater's head (no name tag).
+    // Other players: name over the head, their chat line above it.
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    for (const p of players) {
+      const s = project(p.x, p.y, p.h);
+      if (!s || s.x < -80 || s.x > this.width + 80 || s.y < -40 || s.y > this.height + 40) continue;
+      const y = Math.round(s.y - 6);
+      ctx.font = `10px ${this.fontFamily}`;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = INK;
+      ctx.strokeText(p.name, Math.round(s.x), y);
+      ctx.fillStyle = PAPER;
+      ctx.fillText(p.name, Math.round(s.x), y);
+      if (p.chat) this.bubble(ctx, s.x, y - 14, p.chat);
+    }
+
+    // Balance meter over your head (no name tag), and what you just said.
     const head = project(skater.x, skater.y, skater.z + skater.headHeight);
     if (head && skater.balance !== null) this.meter(ctx, head.x, head.y - 12, skater.balance);
+    if (head && skater.chat) this.bubble(ctx, head.x, head.y - (skater.balance !== null ? 22 : 8), skater.chat);
+    ctx.textAlign = "start";
 
     // Floating trick names rise and fade.
     ctx.font = `16px ${this.fontFamily}`;
@@ -185,6 +235,29 @@ export class Overlay2D {
       }
       ctx.globalAlpha = 1;
     }
+  }
+
+  /** A speech bubble whose tail points down at (x, bottom). */
+  private bubble(ctx: CanvasRenderingContext2D, x: number, bottom: number, text: string): void {
+    const lines = wrap(text);
+    ctx.font = `12px ${this.fontFamily}`;
+    const lineH = 16;
+    const width = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 16;
+    const height = lines.length * lineH + 8;
+    const left = Math.round(Math.min(Math.max(x - width / 2, 4), this.width - width - 4));
+    const top = Math.round(bottom - 6 - height);
+    const cx = Math.round(x);
+    ctx.fillStyle = INK;
+    ctx.fillRect(left - 2, top - 2, width + 4, height + 4);
+    ctx.fillRect(cx - 5, top + height, 10, 4);
+    ctx.fillRect(cx - 3, top + height + 4, 6, 3);
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(left, top, width, height);
+    ctx.fillRect(cx - 3, top + height, 6, 3);
+    ctx.fillRect(cx - 1, top + height + 3, 2, 2);
+    ctx.fillStyle = INK;
+    ctx.textAlign = "center";
+    lines.forEach((line, i) => ctx.fillText(line, left + width / 2, top + 4 + lineH * (i + 1) - 4));
   }
 
   private meter(ctx: CanvasRenderingContext2D, centerX: number, y: number, balance: number): void {

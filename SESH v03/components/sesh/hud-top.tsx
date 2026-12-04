@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Coins, Maximize, Menu, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
+import { Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { cameraMode } from "@/lib/skate/camera-mode";
 import { legacy } from "@/lib/legacy/client";
+import { net } from "@/lib/multiplayer/net";
+import { chatPanel } from "./chat-box";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { session } from "@/lib/skate/session";
 import { formatPoints, useHud, useMuted } from "./use-hud";
@@ -19,7 +21,9 @@ export function HudClock() {
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="relative flex min-w-24 items-center gap-1.5 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
-        <Coins className="size-3.5 text-accent" aria-hidden="true" />
+        <span className="font-display text-xs leading-none text-accent [text-shadow:1px_1px_0_var(--ink)]" aria-hidden="true">
+          $
+        </span>
         <span className="font-display text-xs leading-none tabular-nums">{view.coins === null ? "…" : formatPoints(view.coins)}</span>
         <span className="sr-only">monedas</span>
         {view.earned ? (
@@ -29,7 +33,7 @@ export function HudClock() {
         ) : null}
       </div>
       <div className="flex min-w-24 flex-col gap-1 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
-        <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Mejor combo</span>
+        <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Tu mejor combo</span>
         <span className="font-display text-xs leading-none tabular-nums">{formatPoints(best)}</span>
       </div>
     </div>
@@ -67,6 +71,7 @@ export function HudButtons() {
   const muted = useMuted();
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
   const fullscreen = useFullscreen();
+  const live = useSyncExternalStore(net.subscribe, net.get, net.get);
   return (
     <div className="flex flex-col items-end gap-2">
       <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" disabled={phase !== "playing"}>
@@ -82,6 +87,18 @@ export function HudButtons() {
       >
         <SprayCan className="size-5" aria-hidden="true" />
       </button>
+      {live.status !== "off" ? (
+        <button
+          type="button"
+          className={SQUARE_BUTTON}
+          onClick={() => chatPanel.set(true)}
+          aria-label="Chat: hablarle al parque"
+          title="Chat (T)"
+          disabled={phase !== "playing" || live.status !== "online"}
+        >
+          <MessageCircle className="size-5" aria-hidden="true" />
+        </button>
+      ) : null}
       <button
         type="button"
         className={SQUARE_BUTTON}
