@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWeekly } from "@/lib/db/schema";
+import { CAN_INK } from "@/lib/legacy/paint";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore } from "./park-db";
@@ -8,6 +9,8 @@ import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, spendPaint, authorTag, cle
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
+/** Cans went from 408 to 816 (see resetOnce). */
+const CANS_X2 = "v04-cans-x2";
 
 /** Strokes per answer at most, and roughly how many bytes of them (Vercel refuses answers over 4.5 MB). */
 const STROKE_PAGE = 2000;
@@ -56,6 +59,17 @@ export class NeonParkStore implements ParkStore {
       await tx.execute(sql`delete from park_weekly`);
       await tx.execute(sql`update park_profiles set data = jsonb_set(jsonb_set(data, '{coins}', '0'), '{bestCombo}', '0'), updated_at = now()`);
       console.log(`[park] reset ${ECONOMY_RESET}: coins, best combos and the weekly ranking`);
+    });
+    // Cans got twice as big: the paint already in them doubles too, so a full can stays full.
+    await this.db.transaction(async (tx) => {
+      const claimed = await tx.execute(sql`insert into park_resets (id) values (${CANS_X2}) on conflict do nothing returning id`);
+      if (claimed.rows.length === 0) return;
+      await tx.execute(sql`
+        update park_profiles
+        set data = jsonb_set(data, '{paint}', (select coalesce(jsonb_object_agg(key, least(${CAN_INK}, (value::text)::numeric * 2)), '{}'::jsonb) from jsonb_each(data->'paint'))),
+            updated_at = now()
+        where jsonb_typeof(data->'paint') = 'object'`);
+      console.log(`[park] ${CANS_X2}: paint in every can doubled`);
     });
   }
 

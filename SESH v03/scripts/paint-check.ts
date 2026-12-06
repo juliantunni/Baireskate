@@ -56,7 +56,7 @@ check("a can runs out, then strokes are refused", () => {
     assert.ok(painted < 100, "never runs out");
   }
   console.log(`       (a can of black: ${painted} lines of 80 cm with the thick marker)`);
-  assert.ok(painted >= 15 && painted <= 30, `${painted} lines`);
+  assert.ok(painted >= 40 && painted <= 60, `${painted} lines`);
 });
 check("a colour you never bought can't paint", () => {
   assert.throws(() => spendPaint(fresh(), line(2, 1, "#e8322e")), /se acabó la pintura/);
