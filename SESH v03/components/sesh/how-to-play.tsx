@@ -110,11 +110,12 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     title: "Manuals",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Stick der. un poco abajo o arriba" keys="Z">
-          Manual, rodando.
+        <Row input="Stick der. a fondo abajo y mantener" keys="Z">
+          Manual, rodando o al aterrizar.
         </Row>
-        <Row input="Stick der. apretado al caer">Manual justo al tocar el piso, para seguir el combo.</Row>
-        <Row input="Posición nollie">El manual sale nose manual.</Row>
+        <Row input="Stick der. a fondo arriba y mantener" keys="X">
+          Nose manual, rodando o al aterrizar.
+        </Row>
         <Row input="Soltar flickeando">Salís del manual con un flip.</Row>
         <Row input="Equilibrio">Inclinalo arriba o abajo para no caerte. Soltalo para terminar.</Row>
       </ul>

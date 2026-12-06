@@ -392,11 +392,11 @@ export class SkaterSim {
     let speed = Math.hypot(s.vx, s.vy);
     s.pushing = false;
 
-    // Manual: hold the right stick a little up or down on the ground, or catch one on landing
-    // (pressing it as the wheels touch, see land). Nose manuals need the nollie position.
+    // Manual: push the right stick all the way down on the ground (all the way up: nose manual), or
+    // land with it there (see land). Then ease it back and balance with it, up and down.
     const intent = acceptInput ? controls.manual() : null;
     const hold = acceptInput ? controls.manualHold() : null;
-    if (!s.manual && intent) this.startManual();
+    if (!s.manual && intent) this.startManual(intent.nose);
     if (s.manual && !intent && !(hold && hold.held)) {
       s.manual = null;
       this.events.push({ type: "manualEnd" });
@@ -1016,9 +1016,8 @@ export class SkaterSim {
   }
 
   /** Into a manual: a nose manual in nollie position, otherwise a manual. */
-  private startManual(): void {
+  private startManual(nose: boolean): void {
     const s = this.s;
-    const nose = s.stance === "nollie";
     s.manual = { nose, balance: (Math.random() - 0.5) * 0.12, balanceVel: (Math.random() - 0.5) * 0.3, time: 0 };
     controls.manualStarted();
     this.events.push({ type: "manualStart", name: `${s.switchStance ? "Switch " : ""}${nose ? "Nose Manual" : "Manual"}` });
@@ -1218,8 +1217,9 @@ export class SkaterSim {
     s.vertLock = null;
     s.groundVz = 0;
     this.events.push({ type: "land", hard: fall < -170, spin });
-    // Pressing the right stick (or a manual key) just as the wheels touch catches a manual, to keep the combo going.
-    if (this.acceptInput && controls.manualPressedWithin(PHYS.grindPressWindow)) this.startManual();
+    // Landing with the right stick all the way down (or up, or a manual key held) catches a manual, to keep the combo going.
+    const caught = this.acceptInput ? controls.manualOnLanding() : null;
+    if (caught) this.startManual(caught === "nose");
   }
 
   // --- Grinds ---------------------------------------------------------------

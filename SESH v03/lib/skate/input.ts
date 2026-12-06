@@ -50,19 +50,17 @@ const CIRCLE_WINDOW_S = 1.1;
 const CIRCLE_MIN_MAG = 0.6;
 
 // --- Right stick: manual zone, grabs -------------------------------------------------
-/** Held a little up or down (inside the flick radius) is a manual. */
-const MANUAL_MIN = 0.16;
-const MANUAL_MAX = 0.52;
+/** A little up or down picks the board's end for grinds and stalls (tail / nose). */
+const END_MIN = 0.16;
+/** Pushed all the way down (manual) or up (nose manual), mostly straight: a manual. */
+const MANUAL_FULL = 0.85;
 const MANUAL_SIDEWAYS = 0.45;
-/** Time in the manual zone before it locks in, so a flick sweeping through it doesn't trigger one. */
-const MANUAL_DELAY_S = 0.12;
+/** Held there this long on the ground before it locks in, so a quick pull-down-and-flick ollie doesn't trigger one. */
+const MANUAL_DELAY_S = 0.15;
 /** Holding one direction this long in the air is a grab (and its release is not a flick). */
 const GRAB_HOLD_S = 0.18;
 
-/**
- * Which end of the board the manual zone uses: a little down balances on the
- * tail (manual), a little up on the nose (nose manual). Flip to swap them.
- */
+/** Which end of the board down loads (tail), up the other (nose). Flip to swap them. */
 const MANUAL_ON_DOWN = true;
 
 export type GyroState = "unsupported" | "off" | "on" | "denied";
@@ -213,13 +211,15 @@ class Controls {
     this.stanceToggles += 1;
   }
 
-  // --- Manual (right stick held a little up or down, or Z / X) ---------------
+  // --- Manual (right stick pushed all the way down / up and held, or Z / X) ---
 
   private inManualZone(): boolean {
     const { x, y } = this.rightPos;
-    const depth = Math.abs(y);
-    return Math.abs(x) <= MANUAL_SIDEWAYS && depth >= MANUAL_MIN && depth <= MANUAL_MAX;
+    return Math.abs(x) <= MANUAL_SIDEWAYS && Math.abs(y) >= MANUAL_FULL;
   }
+
+  /** Which way the right stick started the manual you're in ("D" or "U"): letting go there just ends it. */
+  private manualDir: "D" | "U" | null = null;
 
   manual(): ManualIntent | null {
     const key = this.keyManual();
@@ -230,11 +230,18 @@ class Controls {
       return { nose: key === "nose", lean };
     }
     if (this.manualZoneSince === null || this.clock - this.manualZoneSince < MANUAL_DELAY_S) return null;
-    const depth = Math.abs(this.rightPos.y);
-    const mid = (MANUAL_MIN + MANUAL_MAX) / 2;
-    const lean = clamp((depth - mid) / ((MANUAL_MAX - MANUAL_MIN) / 2), -1, 1);
+    // Still pushed all the way: neutral. Ease the stick back from the edge to balance (see manualHold).
     const down = this.rightPos.y > 0;
-    return { nose: MANUAL_ON_DOWN ? !down : down, lean };
+    return { nose: MANUAL_ON_DOWN ? !down : down, lean: 0 };
+  }
+
+  /** Landing with the stick pushed all the way down (manual) or up (nose manual), or a manual key held: catch one. */
+  manualOnLanding(): "tail" | "nose" | null {
+    const key = this.keyManual();
+    if (key) return key;
+    if (!this.rightDown || !this.inManualZone()) return null;
+    const down = this.rightPos.y > 0;
+    return (MANUAL_ON_DOWN ? down : !down) ? "tail" : "nose";
   }
 
   /**
@@ -261,12 +268,8 @@ class Controls {
     if (this.rightDown) {
       this.flick.begin();
       this.manualThisPress = true;
+      this.manualDir = this.rightPos.y < 0 ? "U" : "D";
     }
-  }
-
-  /** The manual button (right stick, or a manual key) was pressed just now: catching a landing. */
-  manualPressedWithin(window: number): boolean {
-    return this.keyManual() !== null || this.grindPressedWithin(window);
   }
 
   private keyManual(): "tail" | "nose" | null {
@@ -287,8 +290,8 @@ class Controls {
   /** Which end the right stick is loading right now (picks 5-0 / tailslide vs nosegrind / noseslide). */
   boardEnd(): BoardEnd {
     const y = this.rightDown ? this.rightPos.y : 0;
-    if (y > MANUAL_MIN) return MANUAL_ON_DOWN ? "tail" : "nose";
-    if (y < -MANUAL_MIN) return MANUAL_ON_DOWN ? "nose" : "tail";
+    if (y > END_MIN) return MANUAL_ON_DOWN ? "tail" : "nose";
+    if (y < -END_MIN) return MANUAL_ON_DOWN ? "nose" : "tail";
     return "center";
   }
 
@@ -319,16 +322,18 @@ class Controls {
     const heldGrab = this.rightToken !== null && this.clock - this.rightTokenSince >= GRAB_HOLD_S;
     const releasedToken = this.rightToken;
     const wasManual = this.manualThisPress || (this.manualZoneSince !== null && this.clock - this.manualZoneSince >= MANUAL_DELAY_S);
+    const manualDir = this.manualDir;
     this.manualThisPress = false;
+    this.manualDir = null;
     this.rightDown = false;
     this.rightToken = null;
     this.rightPos = { x: 0, y: 0 };
     this.manualZoneSince = null;
     const trick = this.flick.end();
-    // Out of a manual: letting go with the stick centred (or just pulled back) only ends it;
-    // flicking it somewhere as you let go (up-left, say) pops a flip out of it.
+    // Out of a manual: letting go with the stick centred, pulled back, or still where the manual
+    // started only ends it; flicking it somewhere else as you let go (up-left, say) pops a flip out of it.
     if (wasManual) {
-      if (trick && releasedToken !== null && releasedToken !== "D") this.trickQueue.push(trick);
+      if (trick && releasedToken !== null && releasedToken !== "D" && releasedToken !== manualDir) this.trickQueue.push(trick);
       return;
     }
     // Letting go of a held direction (a grab, or holding a grind) is not a flick.

@@ -751,6 +751,7 @@ export function buildObstacles(): THREE.Group {
   const solid: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
   const fence = { positions: [] as number[], colors: [] as number[], indices: [] as number[] };
   const fenceRuns: FenceRuns = { mesh: { positions: [], uvs: [], indices: [] }, posts: [] };
+  const columns: MeshData[] = [];
   const tint = new THREE.Color();
   for (const o of OBSTACLES) {
     if (o.kind === "pool") continue;
@@ -760,6 +761,13 @@ export function buildObstacles(): THREE.Group {
       continue;
     }
     if (o.kind === "box" && o.top !== "fence") {
+      // Columns get a mesh each: one that stands between the camera and the rider fades.
+      if (o.id.startsWith("column")) {
+        const own: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
+        boxMesh(own, o);
+        columns.push(own);
+        continue;
+      }
       boxMesh(solid, o);
       continue;
     }
@@ -798,10 +806,28 @@ export function buildObstacles(): THREE.Group {
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(solid.uvs, 2));
   geometry.setIndex(solid.indices);
   geometry.computeVertexNormals();
-  const solidMesh = new THREE.Mesh(geometry, toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: graffitiAtlas() }));
+  const solidMaterial = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: graffitiAtlas() });
+  const solidMesh = new THREE.Mesh(geometry, solidMaterial);
   solidMesh.castShadow = true;
   solidMesh.receiveShadow = true;
   g.add(solidMesh);
+  if (columns.length > 0) {
+    // Same look, faint: the rider shows through.
+    const glass = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: graffitiAtlas(), transparent: true, opacity: 0.3 });
+    glass.depthWrite = false;
+    for (const own of columns) {
+      const cg = new THREE.BufferGeometry();
+      cg.setAttribute("position", new THREE.Float32BufferAttribute(own.positions, 3));
+      cg.setAttribute("color", new THREE.Float32BufferAttribute(own.colors, 3));
+      cg.setAttribute("uv", new THREE.Float32BufferAttribute(own.uvs, 2));
+      cg.setIndex(own.indices);
+      cg.computeVertexNormals();
+      const mesh = new THREE.Mesh(cg, solidMaterial);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      g.add(fadeable(mesh, glass));
+    }
+  }
   if (fenceRuns.mesh.indices.length > 0) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute("position", new THREE.Float32BufferAttribute(fenceRuns.mesh.positions, 3));
@@ -1308,29 +1334,64 @@ const SHELL_SOLID = toonMaterial(GROUND_POOL.getHex(), { side: THREE.DoubleSide 
 const SHELL_GLASS = toonMaterial(0xd6d5d1, { side: THREE.DoubleSide, transparent: true, opacity: 0.28 });
 const shellMeshes: THREE.Mesh[] = [];
 const shellOwn = new Map<THREE.Mesh, THREE.Material>();
+/** Meshes with their own see-through look (the columns keep their colours, only fainter). */
+const glassOf = new Map<THREE.Mesh, THREE.Material>();
 const shellGlass = new Set<THREE.Mesh>();
 const occlusionRay = new THREE.Raycaster();
 occlusionRay.layers.enableAll();
 const rayDir = new THREE.Vector3();
+const rayTo = new THREE.Vector3();
 /**
- * Fade the pieces of the pipe and the cradle that stand between the camera and the rider (and only
- * those): a ray from the eye to the rider, each shell mesh it passes through goes see-through.
+ * Points over the rider that must stay in sight, in world units from `rider` (5 above the board):
+ * up from the board to over the head, and to either side across the view, so a column that
+ * covers only the head or one side still fades and the whole silhouette shows.
+ */
+const RIDER_UP = [-4.5, -1, 3, 7, 10.5];
+const RIDER_ACROSS = [-3.5, 0, 3.5];
+/** Once faded, a piece stays see-through this long after it's clear (no flicker at its edges). */
+const FADE_HOLD_MS = 250;
+const fadedUntil = new Map<THREE.Mesh, number>();
+const across = new THREE.Vector3();
+
+/** A column, a crail or a cradle piece: goes see-through while it stands between the camera and the rider. */
+function fadeable(mesh: THREE.Mesh, glass?: THREE.Material): THREE.Mesh {
+  shellMeshes.push(mesh);
+  if (glass) glassOf.set(mesh, glass);
+  return mesh;
+}
+
+/**
+ * Fade whatever stands between the camera and the rider (the columns, the crail,
+ * the pipe and cradle pieces), and only that: rays from the eye to the rider's
+ * feet, middle and head; each fadeable mesh any of them passes through goes
+ * see-through, so the rider's whole silhouette always shows.
  */
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
-  rayDir.subVectors(rider, eye);
-  const dist = rayDir.length();
-  if (dist < 1e-3) return;
-  rayDir.divideScalar(dist);
-  occlusionRay.set(eye, rayDir);
-  occlusionRay.far = Math.max(0, dist - 3);
+  const now = performance.now();
+  // Across the view, level with the ground.
+  across.set(rider.z - eye.z, 0, eye.x - rider.x);
+  if (across.lengthSq() < 1e-6) across.set(1, 0, 0);
+  across.normalize();
+  for (const side of RIDER_ACROSS) {
+    for (const up of RIDER_UP) {
+      rayTo.set(rider.x + across.x * side, rider.y + up, rider.z + across.z * side);
+      rayDir.subVectors(rayTo, eye);
+      const dist = rayDir.length();
+      if (dist < 1e-3) continue;
+      rayDir.divideScalar(dist);
+      occlusionRay.set(eye, rayDir);
+      occlusionRay.far = Math.max(0, dist - 3);
+      for (const hit of occlusionRay.intersectObjects(shellMeshes, false)) fadedUntil.set(hit.object as THREE.Mesh, now + FADE_HOLD_MS);
+    }
+  }
   for (const mesh of shellMeshes) {
     if (!shellOwn.has(mesh)) shellOwn.set(mesh, mesh.material as THREE.Material);
-    const hidden = occlusionRay.intersectObject(mesh, false).length > 0;
-    if (hidden === shellGlass.has(mesh)) continue;
-    if (hidden) shellGlass.add(mesh);
+    const fade = (fadedUntil.get(mesh) ?? 0) > now;
+    if (fade === shellGlass.has(mesh)) continue;
+    if (fade) shellGlass.add(mesh);
     else shellGlass.delete(mesh);
-    mesh.material = hidden ? SHELL_GLASS : shellOwn.get(mesh)!;
-    mesh.layers.set(hidden ? 1 : 0);
+    mesh.material = fade ? (glassOf.get(mesh) ?? SHELL_GLASS) : shellOwn.get(mesh)!;
+    mesh.layers.set(fade ? 1 : 0);
   }
 }
 

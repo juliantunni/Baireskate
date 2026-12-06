@@ -19,7 +19,8 @@ interface TrailPoint {
 /**
  * Right stick, Skate-style flick-it: pull back (down) and flick toward the
  * nose to pop. Where the flick ends picks the trick; swinging around a side
- * adds a shuv. Held a little down / up on the ground: manual / nose manual.
+ * adds a shuv. Pushed all the way down / up and held, on the ground or as you
+ * land: manual / nose manual.
  * In the air, holding a direction grabs. Pressing it just as you touch a rail
  * or ledge (and keeping it pressed) locks into a grind or slide.
  */
@@ -105,7 +106,7 @@ export function FlickStick({ active }: { active: boolean }) {
         className="relative size-16 rounded-full border-4 border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
-      <span className="sr-only">Stick derecho: deslizá para trucos, mantené un poco abajo o arriba para manual, mantené una dirección en el aire para grabs, apretá y mantené al tocar un obstáculo para grindar</span>
+      <span className="sr-only">Stick derecho: deslizá para trucos, llevalo a fondo abajo o arriba y mantenelo para manual o nose manual, mantené una dirección en el aire para grabs, apretá y mantené al tocar un obstáculo para grindar</span>
     </div>
   );
 }
