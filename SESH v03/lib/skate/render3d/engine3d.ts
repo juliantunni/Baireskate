@@ -23,7 +23,7 @@ import { legacy } from "../../legacy/client";
 import { duel } from "../../multiplayer/duel";
 import { net } from "../../multiplayer/net";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
-import { NPC_NAME, NPC_SPOT, npc } from "../../quests/npc";
+import { NPC_SPOT, npc } from "../../quests/npc";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
 import { animateProfe, buildProfe } from "./npc3d";
@@ -726,7 +726,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       x: NPC_SPOT.x,
       y: NPC_SPOT.y,
       h: heightAt(NPC_SPOT.x, NPC_SPOT.y) + 14,
-      name: NPC_NAME,
+      name: "", // no name over his head
       chat: !playing || npc.talking ? null : npcView.near ? (coarse ? "Tocá Hablar" : "E · hablar") : npcView.hasQuest ? "!" : null,
     };
     lights.follow(s.x, s.z, s.y);

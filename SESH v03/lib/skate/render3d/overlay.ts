@@ -181,13 +181,16 @@ export class Overlay2D {
       const s = project(p.x, p.y, p.h);
       if (!s || s.x < -80 || s.x > this.width + 80 || s.y < -40 || s.y > this.height + 40) continue;
       const y = Math.round(s.y - 6);
-      ctx.font = `10px ${this.fontFamily}`;
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = INK;
-      ctx.strokeText(p.name, Math.round(s.x), y);
-      ctx.fillStyle = PAPER;
-      ctx.fillText(p.name, Math.round(s.x), y);
-      if (p.chat) this.bubble(ctx, s.x, y - 14, p.chat);
+      // (an empty name shows no tag, just the bubble: Christian)
+      if (p.name) {
+        ctx.font = `10px ${this.fontFamily}`;
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = INK;
+        ctx.strokeText(p.name, Math.round(s.x), y);
+        ctx.fillStyle = PAPER;
+        ctx.fillText(p.name, Math.round(s.x), y);
+      }
+      if (p.chat) this.bubble(ctx, s.x, p.name ? y - 14 : y, p.chat);
     }
 
     // Balance meter over your head (no name tag), and what you just said.
