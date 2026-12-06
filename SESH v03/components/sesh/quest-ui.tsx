@@ -92,7 +92,7 @@ export function QuestTracker() {
                     <button
                       type="button"
                       onClick={() => setHowFor((id) => (id === o.id ? null : o.id))}
-                      className="pointer-events-auto flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] focus-visible:outline-2 focus-visible:outline-trim"
+                      className="pointer-events-auto flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] [-webkit-text-stroke:0] focus-visible:outline-2 focus-visible:outline-trim"
                       aria-expanded={showing !== null}
                       aria-label={`Cómo se hace: ${o.label}`}
                     >

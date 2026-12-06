@@ -21,7 +21,7 @@ export function HudClock() {
   return (
     <div className="flex flex-col items-start gap-1.5">
       <div className="relative flex items-baseline gap-1.5">
-        <span className="hud-ink font-display text-sm leading-none tabular-nums text-[#7ad35a]">
+        <span className="hud-ink font-display text-lg leading-none tabular-nums text-[#7ad35a]">
           ${view.coins === null ? "…" : formatPoints(view.coins)}
         </span>
         <span className="sr-only">monedas</span>
@@ -38,7 +38,7 @@ export function HudClock() {
       </div>
       <div className="flex flex-col gap-1">
         <span className="hud-ink font-display text-[11px] uppercase leading-none text-secondary">Mejor combo</span>
-        <span className="hud-ink font-display text-sm leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>
+        <span className="hud-ink font-display text-lg leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>
       </div>
     </div>
   );

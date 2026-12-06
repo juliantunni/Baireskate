@@ -55,7 +55,7 @@ export function StartScreen() {
       <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-3 overflow-y-auto md:max-w-[38rem] md:flex-row md:items-start md:overflow-visible">
       <GbcPanel className="flex w-full max-w-xs shrink-0 flex-col gap-4 p-5 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto">
         <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="-rotate-3 font-display text-6xl font-black italic leading-none tracking-tight text-primary [-webkit-text-stroke:4px_var(--ink)] [paint-order:stroke_fill] [text-shadow:5px_5px_0_var(--ink)]">SESH</h1>
+          <h1 className="-rotate-3 py-2 font-display text-6xl font-black italic leading-none tracking-tight text-primary [-webkit-text-stroke:4px_var(--ink)] [paint-order:stroke_fill] [text-shadow:5px_5px_0_var(--ink)]">SESH</h1>
           <p className="text-sm leading-snug">Villa Luro. Sesión libre online: armá las mejores líneas con los que estén patinando.</p>
         </div>
 
