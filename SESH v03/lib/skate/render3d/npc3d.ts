@@ -3,14 +3,13 @@ import { toonMaterial } from "./toon";
 
 /**
  * Christian, the instructor at the entrance: a person in the riders' toon style,
- * at their size. Leather jacket, black beret, straight black hair down to the
+ * at their size. Leather jacket worn open over his bare, hairy chest, black beret, straight black hair down to the
  * shoulders, a heavy black unibrow and two dot eyes under it. He faces +x.
  */
 
-const SKIN = 0xe8b894;
+const SKIN = 0xf2cdb0;
 const LEATHER = 0x2f2420;
 const LEATHER_LIGHT = 0x4a3a32;
-const SHIRT = 0xd8d2c4;
 const JEANS = 0x3c4a66;
 const BOOTS = 0x1c1614;
 const BLACK = 0x141418;
@@ -46,12 +45,27 @@ export function buildProfe(): NpcRig {
     body.add(capsule(0.72, 2.6, JEANS, 0, 2.2, side * 0.95));
     body.add(ball(0.85, BOOTS, 0.35, 0.45, side * 0.95, 1.5, 0.55, 1));
   }
-  // The leather jacket: a rounded torso, open over a light shirt, its collar up.
+  // The leather jacket: a rounded torso, wide open with nothing under it, its collar up.
   body.add(ball(2.3, LEATHER, 0, 5.6, 0, 0.85, 1.15, 1));
-  body.add(ball(1.2, SHIRT, 1.25, 5.9, 0, 0.5, 1.35, 0.55));
+  // His bare chest in the opening…
+  const CHEST = { x: 1.5, y: 5.9, r: 1.2, sx: 0.55, sy: 1.35, sz: 0.78 };
+  body.add(ball(CHEST.r, SKIN, CHEST.x, CHEST.y, 0, CHEST.sx, CHEST.sy, CHEST.sz));
+  // …and black hair on it: tufts across the pecs and a line down the belly, sitting on the skin.
+  const onChest = (y: number, z: number): number => {
+    const ny = (y - CHEST.y) / (CHEST.r * CHEST.sy);
+    const nz = z / (CHEST.r * CHEST.sz);
+    return CHEST.x + CHEST.r * CHEST.sx * Math.sqrt(Math.max(0, 1 - ny * ny - nz * nz));
+  };
+  const tufts: ReadonlyArray<readonly [number, number, number]> = [
+    // y, z, size
+    [6.75, 0, 0.3], [6.65, -0.32, 0.26], [6.65, 0.32, 0.26], [6.85, -0.55, 0.2], [6.85, 0.55, 0.2],
+    [6.4, -0.18, 0.24], [6.4, 0.18, 0.24], [6.45, -0.48, 0.2], [6.45, 0.48, 0.2], [6.15, 0, 0.24],
+    [5.85, 0.06, 0.2], [5.55, -0.04, 0.19], [5.25, 0.04, 0.18], [4.95, 0, 0.16],
+  ];
+  for (const [y, z, r] of tufts) body.add(ball(r, BLACK, onChest(y, z) - r * 0.35, y, z, 0.45, 1, 1.15));
   for (const side of [-1, 1]) {
     const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.2, 0.7), mat(LEATHER_LIGHT));
-    lapel.position.set(1.55, 6.3, side * 0.62);
+    lapel.position.set(1.75, 6.3, side * 1.0);
     lapel.rotation.x = side * 0.35;
     body.add(lapel);
   }
