@@ -7,7 +7,8 @@ import type { GraffitiStroke } from "./types";
  * `tolerance` of anyway (a tenth of the line's width), piece by piece. Points
  * where the surface turns (normal) or the paint meets an edge (reach) stay, as do
  * each piece's ends, so the paint looks the same and still never hangs off a
- * ledge. Typically 5–6 times fewer points.
+ * ledge. Each straightened run keeps its middle point too, so curves stay
+ * round. Typically 3–4 times fewer points.
  */
 const TOLERANCE = 0.12;
 /** How far (world units) the thinned line may leave the surface it was painted on (paint sits 0.1 above it). */
@@ -68,6 +69,9 @@ export function simplifyStroke(k: GraffitiStroke): GraffitiStroke {
       if (worst > 1) {
         keep[at] = 1;
         stack.push([a, at], [at, b]);
+      } else if (b - a > 1) {
+        // One more point halfway along each run, so curves stay round instead of turning into corners.
+        keep[(a + b) >> 1] = 1;
       }
     }
   }
