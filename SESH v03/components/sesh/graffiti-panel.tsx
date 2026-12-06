@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Brush, Check, Coins, Eraser, Move, ScanEye, Undo2, X } from "lucide-react";
+import { Brush, Check, Coins, Eraser, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { graffitiMode, type GraffitiAction } from "@/lib/legacy/graffiti-mode";
 import { CAN_INK, CAN_PRICE } from "@/lib/legacy/paint";
@@ -160,6 +160,8 @@ export function GraffitiPanel() {
         <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-sm border-4 border-ink bg-card p-1.5" role="radiogroup" aria-label="Color">
           {COLORS.map((c) => {
             const full = level(c.id);
+            // Never bought: shown in its colour, with a lock. Bought and used up: an empty can.
+            const locked = view.paint[c.id] === undefined;
             const empty = full <= 0;
             const selected = settings.color === c.hex;
             const pick = () => graffitiMode.set({ color: c.hex });
@@ -171,13 +173,23 @@ export function GraffitiPanel() {
                 role="radio"
                 aria-checked={selected}
                 onClick={() => (empty ? ask({ id: c.id, name: `Lata de ${c.name}`, price: CAN_PRICE, pick }) : pick())}
-                aria-label={empty ? `${c.name}: lata vacía, comprar por ${CAN_PRICE} monedas` : `${c.name}: queda ${percent}%`}
-                title={empty ? `${c.name} · lata vacía · ${CAN_PRICE} monedas` : `${c.name} · ${percent}%`}
+                aria-label={locked ? `${c.name}: bloqueado, comprar por ${CAN_PRICE} monedas` : empty ? `${c.name}: lata vacía, comprar por ${CAN_PRICE} monedas` : `${c.name}: queda ${percent}%`}
+                title={locked ? `${c.name} · bloqueado · ${CAN_PRICE} monedas` : empty ? `${c.name} · lata vacía · ${CAN_PRICE} monedas` : `${c.name} · ${percent}%`}
                 className={cn("relative size-8 shrink-0 overflow-hidden rounded-sm border-2 border-ink bg-ink/15", selected && "outline-3 outline-offset-1 outline-ink")}
               >
-                {/* The paint left: it drains from the top down. */}
-                <span aria-hidden="true" className="absolute inset-x-0 bottom-0 transition-[height] duration-300" style={{ height: `${full * 100}%`, backgroundColor: c.hex }} />
-                {empty ? <Coins className="absolute inset-0 m-auto size-3.5 text-ink" aria-hidden="true" /> : null}
+                {/* The paint left: it drains from the top down. A locked colour shows what it looks like. */}
+                <span
+                  aria-hidden="true"
+                  className={cn("absolute inset-x-0 bottom-0 transition-[height] duration-300", locked && "opacity-60")}
+                  style={{ height: `${locked ? 100 : full * 100}%`, backgroundColor: c.hex }}
+                />
+                {locked ? (
+                  <span aria-hidden="true" className="absolute inset-0 m-auto flex size-4 items-center justify-center rounded-sm bg-card/85">
+                    <Lock className="size-3 text-ink" />
+                  </span>
+                ) : empty ? (
+                  <Coins className="absolute inset-0 m-auto size-3.5 text-ink" aria-hidden="true" />
+                ) : null}
               </button>
             );
           })}
