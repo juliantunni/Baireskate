@@ -1,0 +1,25 @@
+import type { BoardDesign } from "../legacy/types";
+
+/**
+ * What each quest needs first and what it pays: the part of the quests the
+ * server knows (it hands out each reward once, in order). What a quest asks you
+ * to do lives in quests.ts, on the game's side.
+ */
+export interface QuestReward {
+  /** Quests that must be done before this one. */
+  requires: readonly string[];
+  coins?: number;
+  /** A new board for the collection. */
+  board?: BoardDesign;
+}
+
+/** The board the last of the first quests gives: the Profe's colours. */
+export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla del Profe", deck: "#2b2420", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null };
+
+export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
+  "q1-primeros-pasos": { requires: [], coins: 5 },
+  "q2-ollie-manuals": { requires: ["q1-primeros-pasos"], coins: 10 },
+  "q3-primeros-trucos": { requires: ["q2-ollie-manuals"], coins: 10 },
+  "q4-grinds": { requires: ["q3-primeros-trucos"], coins: 20 },
+  "q5-combos": { requires: ["q4-grinds"], board: PROFE_BOARD },
+};

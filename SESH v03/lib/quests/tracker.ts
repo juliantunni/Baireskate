@@ -1,0 +1,204 @@
+import { legacy } from "../legacy/client";
+import { hud } from "../skate/hud-store";
+import { QUESTS, QUEST_BY_ID } from "./quests";
+import { QUEST_REWARDS } from "./rewards";
+import type { QuestDef, QuestInput, QuestMarker, QuestSample, QuestStatus } from "./types";
+
+/**
+ * Quest progress: which quest you're on, how far along each objective is, which
+ * are done. Saved on this device as you go (so it survives a reload); what's
+ * done is also saved on the server, which pays each reward once. The engine
+ * feeds it every step, event and banked combo; it only listens while a quest is
+ * active, so free riding is untouched.
+ */
+
+const STORAGE = "sesh-quests";
+
+interface Saved {
+  active: string | null;
+  progress: Record<string, Record<string, number>>;
+  /** Done here (the server may not have heard yet, if it was offline). */
+  done: string[];
+}
+
+export interface QuestView {
+  active: { def: QuestDef; progress: Record<string, number> } | null;
+  done: readonly string[];
+  /** Just finished: for the HUD's notice (`id` changes each time). */
+  finished: { id: number; quest: string; reward: string } | null;
+}
+
+function load(): Saved {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORAGE) ?? "null") as Saved | null;
+    if (s && typeof s === "object") return { active: s.active ?? null, progress: s.progress ?? {}, done: Array.isArray(s.done) ? s.done : [] };
+  } catch {
+    // Nothing saved.
+  }
+  return { active: null, progress: {}, done: [] };
+}
+
+class QuestTracker {
+  private saved: Saved = { active: null, progress: {}, done: [] };
+  private mem: Record<string, Record<string, unknown>> = {};
+  private listeners = new Set<() => void>();
+  private view: QuestView = { active: null, done: [], finished: null };
+  private started = false;
+  private lastBank = 0;
+  private finishedId = 0;
+  private claiming = new Set<string>();
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  get = (): QuestView => this.view;
+
+  private emit(): void {
+    const def = this.saved.active ? QUEST_BY_ID.get(this.saved.active) : undefined;
+    this.view = {
+      active: def ? { def, progress: { ...(this.saved.progress[def.id] ?? {}) } } : null,
+      done: [...this.saved.done],
+      finished: this.view.finished,
+    };
+    this.listeners.forEach((l) => l());
+  }
+
+  private persist(): void {
+    try {
+      localStorage.setItem(STORAGE, JSON.stringify(this.saved));
+    } catch {
+      // Private mode or full: progress lasts the session.
+    }
+  }
+
+  start(): void {
+    if (this.started || typeof window === "undefined") return;
+    this.started = true;
+    this.saved = load();
+    this.lastBank = hud.getSnapshot().banked?.id ?? 0;
+    // What the server says is done counts too (another device, or a cleared browser).
+    legacy.subscribe(() => this.mergeServer());
+    this.mergeServer();
+    this.emit();
+  }
+
+  private mergeServer(): void {
+    const server = legacy.get().quests;
+    let changed = false;
+    for (const id of Object.keys(server)) {
+      if (!this.saved.done.includes(id)) {
+        this.saved.done.push(id);
+        changed = true;
+      }
+      if (this.saved.active === id) {
+        this.saved.active = null;
+        changed = true;
+      }
+    }
+    // Done here but the server hasn't paid yet (it was offline): ask again (once the profile is in).
+    if (legacy.get().coins !== null) {
+      for (const id of this.saved.done) {
+        if (server[id] || this.claiming.has(id)) continue;
+        this.claiming.add(id);
+        void legacy.claimQuest(id).finally(() => this.claiming.delete(id));
+      }
+    }
+    if (changed) {
+      this.persist();
+      this.emit();
+    }
+  }
+
+  status(id: string): QuestStatus {
+    if (this.saved.done.includes(id)) return "completed";
+    if (this.saved.active === id) return "active";
+    const reward = QUEST_REWARDS[id];
+    return reward && reward.requires.every((r) => this.saved.done.includes(r)) ? "available" : "locked";
+  }
+
+  /** The next quest you can take (in order), if any. */
+  next(): QuestDef | null {
+    return QUESTS.find((q) => this.status(q.id) === "available") ?? null;
+  }
+
+  accept(id: string): void {
+    if (this.status(id) !== "available") return;
+    this.saved.active = id;
+    this.saved.progress[id] ??= {};
+    this.mem = {};
+    this.persist();
+    this.emit();
+  }
+
+  /** The markers of what's left to do (checkpoints, landing zones). */
+  markers(): QuestMarker[] {
+    const a = this.view.active;
+    if (!a) return [];
+    return a.def.objectives.filter((o) => (a.progress[o.id] ?? 0) < o.goal).flatMap((o) => o.markers ?? []);
+  }
+
+  // --- Fed by the engine ---------------------------------------------------------
+
+  step(s: QuestSample, dt: number): void {
+    if (!this.saved.active) return;
+    // Combos are banked by the score keeper: pick them up here, in step with everything else.
+    const banked = hud.getSnapshot().banked;
+    if (banked && banked.id !== this.lastBank) {
+      this.lastBank = banked.id;
+      this.feed({ kind: "bank", combo: { names: banked.names, base: banked.base, multiplier: banked.multiplier, points: banked.points }, s });
+    }
+    this.feed({ kind: "step", s, dt });
+  }
+
+  event(input: Extract<QuestInput, { kind: "event" }>): void {
+    if (this.saved.active) this.feed(input);
+  }
+
+  /** A fresh run (the start screen): banked combos from before don't count. */
+  resetRun(): void {
+    this.lastBank = hud.getSnapshot().banked?.id ?? 0;
+    this.mem = {};
+  }
+
+  private feed(input: QuestInput): void {
+    const id = this.saved.active;
+    const def = id ? QUEST_BY_ID.get(id) : undefined;
+    if (!id || !def) return;
+    const progress = (this.saved.progress[id] ??= {});
+    let changed = false;
+    for (const o of def.objectives) {
+      const before = progress[o.id] ?? 0;
+      if (before >= o.goal) continue;
+      const mem = (this.mem[`${id}/${o.id}`] ??= {});
+      const after = Math.min(o.goal, Math.max(before, o.update(input, before, mem)));
+      // (time-based ones tick every step: save them as they cross a tenth of a second)
+      if (after !== before) {
+        progress[o.id] = after;
+        if (after >= o.goal || Math.floor(after * 10) !== Math.floor(before * 10)) changed = true;
+      }
+    }
+    if (def.objectives.every((o) => (progress[o.id] ?? 0) >= o.goal)) {
+      this.complete(def);
+      return;
+    }
+    if (changed) {
+      this.persist();
+      this.emit();
+    }
+  }
+
+  private complete(def: QuestDef): void {
+    this.saved.active = null;
+    if (!this.saved.done.includes(def.id)) this.saved.done.push(def.id);
+    this.persist();
+    this.finishedId += 1;
+    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText } };
+    this.emit();
+    // The server pays (once).
+    this.claiming.add(def.id);
+    void legacy.claimQuest(def.id).finally(() => this.claiming.delete(def.id));
+  }
+}
+
+export const quests = new QuestTracker();

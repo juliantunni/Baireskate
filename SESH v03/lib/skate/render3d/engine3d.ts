@@ -23,6 +23,10 @@ import { legacy } from "../../legacy/client";
 import { duel } from "../../multiplayer/duel";
 import { net } from "../../multiplayer/net";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
+import { NPC_NAME, NPC_SPOT, npc } from "../../quests/npc";
+import { quests } from "../../quests/tracker";
+import type { QuestSample } from "../../quests/types";
+import { animateProfe, buildProfe } from "./npc3d";
 
 const STEP = 1 / 120;
 /** How close (px) to another player a tap must land to pick them. */
@@ -126,6 +130,55 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   let rig = buildSkater(prefs.get().character);
   scene.add(rig.root);
+
+  // El Profe at the entrance (no collision: he never gets in the way), and the quest markers.
+  quests.start();
+  npc.start();
+  const profe = buildProfe();
+  profe.root.scale.setScalar(SKATER_SCALE);
+  profe.root.position.set(NPC_SPOT.x, heightAt(NPC_SPOT.x, NPC_SPOT.y), NPC_SPOT.y);
+  let profeFacing = NPC_SPOT.heading;
+  profe.root.rotation.y = -profeFacing;
+  scene.add(profe.root);
+  const markerMaterial = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
+  const markerMeshes: THREE.Mesh[] = [];
+  const showMarkers = (time: number) => {
+    const list = quests.markers();
+    while (markerMeshes.length < list.length) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 40), markerMaterial);
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 3;
+      ring.layers.set(NO_INK_LAYER);
+      scene.add(ring);
+      markerMeshes.push(ring);
+    }
+    markerMeshes.forEach((ring, i) => {
+      const m = list[i];
+      ring.visible = m !== undefined;
+      if (!m) return;
+      const pulse = 1 + Math.sin(time * 3) * 0.05;
+      ring.scale.set(m.r * pulse, m.r * pulse, 1);
+      ring.position.set(m.x, heightAt(m.x, m.y) + 0.4, m.y);
+    });
+  };
+  /** What the quests see of the skater this step. */
+  const questSample = (): QuestSample => {
+    const s = sim.s;
+    return {
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      speed: horizontalSpeed(s),
+      heading: s.heading,
+      mode: s.mode,
+      braking: s.braking,
+      manual: s.mode === "ride" && s.manual ? { nose: s.manual.nose, time: s.manual.time } : null,
+      grind: s.mode === "grind" && s.grind ? { style: s.grind.style, time: s.grind.time } : null,
+      time: elapsed,
+    };
+  };
+  let padWasDown = false;
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   let riderKind = prefs.get().character;
   applyTime(prefs.get().time);
   // Picks on the start screen: a new rider, a new light.
@@ -216,6 +269,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLElement && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) return;
     const phase = hud.getSnapshot().phase;
+    // Talking to the Profe: E (or Space) goes on, Esc walks away; the board waits.
+    if (npc.talking && phase === "playing") {
+      if (event.code === "KeyE" || event.code === "Space") npc.interact();
+      else if (event.code === "Escape") npc.close();
+      event.preventDefault();
+      return;
+    }
+    if (event.code === "KeyE" && !event.repeat && phase === "playing" && npc.get().near) {
+      npc.interact();
+      return;
+    }
     if (event.code === "KeyR" && phase === "playing") {
       camera.recenter(sim.s.heading);
       return;
@@ -320,6 +384,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // --- Events -> audio, effects, score -----------------------------------------
   const handle = (event: SkateEvent) => {
     combo.handle(event);
+    if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
     const s = sim.s;
     switch (event.type) {
       case "pop":
@@ -369,6 +434,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   const resetRun = () => {
     sim.reset();
+    quests.resetRun();
     // Start in the area picked on the start screen, standing on its floor.
     const area = AREAS.find((a) => a.id === prefs.get().area) ?? AREAS[0];
     if (area) {
@@ -570,7 +636,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (phase !== "paused" && phase !== "graffiti") {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
-        sim.step(STEP, playing);
+        sim.step(STEP, playing && !npc.talking);
         if (debugTrace) {
           const t = sim.s;
           debugTrace.push(`${(now / 1000).toFixed(2)} ${t.mode} ${t.x.toFixed(1)},${t.y.toFixed(1)},${t.z.toFixed(1)} v${t.vx.toFixed(0)},${t.vy.toFixed(0)},${(t.vz ?? 0).toFixed(0)} g${heightAt(t.x, t.y).toFixed(1)}`);
@@ -578,6 +644,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         }
         for (const event of sim.drain()) handle(event);
         combo.tick(STEP, sim.s.mode);
+        if (playing) quests.step(questSample(), STEP);
         accumulator -= STEP;
       }
     }
@@ -637,6 +704,31 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     wasShown = shown;
     const tags = remotes.update(net.players, now, elapsed);
     lastTags = tags;
+
+    // The Profe: near enough to talk? He turns to face you when you come over.
+    if (playing) npc.update(s.x, s.y);
+    else npc.close();
+    const toYou = Math.atan2(s.y - NPC_SPOT.y, s.x - NPC_SPOT.x);
+    const npcView = npc.get();
+    const wantFacing = npcView.near ? toYou : NPC_SPOT.heading;
+    profeFacing += Math.atan2(Math.sin(wantFacing - profeFacing), Math.cos(wantFacing - profeFacing)) * Math.min(1, (dtMs / 1000) * 3);
+    profe.root.rotation.y = -profeFacing;
+    profe.root.position.y = heightAt(NPC_SPOT.x, NPC_SPOT.y);
+    animateProfe(profe, elapsed, 0, 0);
+    showMarkers(elapsed);
+    // A gamepad's A button talks too.
+    const pad = typeof navigator !== "undefined" && navigator.getGamepads ? [...navigator.getGamepads()].find((g) => g?.connected) : undefined;
+    const padDown = !!pad?.buttons[0]?.pressed;
+    if (padDown && !padWasDown && playing && (npcView.near || npc.talking)) npc.interact();
+    padWasDown = padDown;
+    const npcTag = {
+      id: "npc",
+      x: NPC_SPOT.x,
+      y: NPC_SPOT.y,
+      h: heightAt(NPC_SPOT.x, NPC_SPOT.y) + 14,
+      name: NPC_NAME,
+      chat: !playing || npc.talking ? null : npcView.near ? (coarse ? "Tocá Hablar" : "E · hablar") : npcView.hasQuest ? "!" : null,
+    };
     lights.follow(s.x, s.z, s.y);
     post.render(renderer, scene, camera3, elapsed);
 
@@ -649,7 +741,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       project,
       { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
-      tags,
+      [...tags, npcTag],
     );
   };
   raf = requestAnimationFrame(frame);

@@ -142,6 +142,8 @@ export interface PlayerProfile {
   bestCombo: number;
   /** Paint left in each colour's can (see legacy/paint.ts); missing in profiles from before cans. */
   paint?: Record<string, number>;
+  /** Quests done (their rewards paid), and when. */
+  quests?: Record<string, number>;
   /** Coins earned this session (capped at SESSION_COIN_CAP), and when it started. */
   session?: { id: string; earned: number; since: number };
 }
@@ -159,7 +161,8 @@ export type ParkOp =
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
   | { op: "buy"; player: string; item: string }
-  | { op: "profile"; player: string };
+  | { op: "profile"; player: string }
+  | { op: "quest"; player: string; quest: string };
 
 /** One row of the weekly ranking (GET /api/park?top=1). `tag` is the player's public tag, never their id. */
 export interface WeeklyEntry {

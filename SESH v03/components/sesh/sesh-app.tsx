@@ -3,6 +3,7 @@
 import { ChatInput, ChatLog } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
 import { DuelPanel } from "./duel-ui";
+import { NpcDialog, QuestTracker } from "./quest-ui";
 import { FlickStick } from "./flick-stick";
 import { GameCanvas } from "./game-canvas";
 import { GraffitiPanel } from "./graffiti-panel";
@@ -36,6 +37,7 @@ export function SeshApp() {
       <div className={painting ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
+          <QuestTracker />
           <ChatLog />
         </div>
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">
@@ -44,6 +46,7 @@ export function SeshApp() {
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-center gap-3">
           <ComboDisplay />
           <DuelPanel />
+          <NpcDialog />
           <ChatInput />
         </div>
 

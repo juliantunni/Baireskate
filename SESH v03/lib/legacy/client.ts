@@ -44,6 +44,8 @@ export interface LegacyView {
   paint: Readonly<Record<string, number>>;
   /** Coins earned this session (at most SESSION_COIN_CAP). */
   sessionCoins: number;
+  /** Quests the server has paid for (ids), see lib/quests. */
+  quests: Readonly<Record<string, number>>;
   /** The last stroke was refused (an empty can, painted too far away…), and why. */
   outOfPaint: { id: number; text: string } | null;
 }
@@ -75,7 +77,7 @@ async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {} };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -431,6 +433,7 @@ class LegacyClient {
       paint: profile.paint || Object.keys(this.view.paint).length === 0 ? paintOf(profile) : this.view.paint,
       ...(session && session.id === this.session ? { sessionCoins: session.earned } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
+      ...(profile.quests ? { quests: profile.quests } : {}),
       // (answers to combos leave the boards out)
       ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard } : {}),
     });
@@ -531,6 +534,24 @@ class LegacyClient {
   }
 
   /** Buys a colour or tool; resolves to null when bought, or why not. */
+  /** A quest done: the server pays its reward (once; resolves to why not, or null). */
+  async claimQuest(quest: string): Promise<string | null> {
+    try {
+      const { profile, coins } = await post<{ profile?: PlayerProfile; coins?: number }>({ op: "quest", player: this.player, quest });
+      this.takeProfile(profile);
+      if (coins) {
+        this.earnedId += 1;
+        this.set({ earned: { coins, id: this.earnedId } });
+      }
+      this.set({ online: true });
+      return null;
+    } catch (error) {
+      if (error instanceof Refused) return error.message;
+      this.set({ online: false });
+      return "Sin conexión con el parque";
+    }
+  }
+
   async buy(item: string): Promise<string | null> {
     try {
       const { profile } = await post<{ profile?: PlayerProfile }>({ op: "buy", player: this.player, item });

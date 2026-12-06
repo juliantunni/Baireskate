@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { CAN_INK, CAN_PRICE, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
+import { QUEST_REWARDS } from "@/lib/quests/rewards";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import {
   BOARD_PRICE,
@@ -126,8 +127,8 @@ export function rankedAs(op: { name?: unknown; char?: unknown }): { name: string
 /** A combo's points as the server counts them (a combo can't be worth more than this, to keep typos out). */
 export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math.max(0, Math.round(Number(points) || 0)));
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" | "quest" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile", "quest"]);
 
 export interface ProfileResult {
   profile: PlayerProfile;
@@ -150,6 +151,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     activeBoard: boards.some((b) => b.id === saved?.activeBoard) ? saved!.activeBoard! : boards[0]!.id,
     paint: paintOf({ owned: saved?.owned ?? [], paint: saved?.paint }),
     ...(saved?.session ? { session: saved.session } : {}),
+    ...(saved?.quests ? { quests: saved.quests } : {}),
   };
   let dirty = !saved || !saved.paint;
   // Items taken out of the shop are refunded.
@@ -175,6 +177,19 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       profile.bestCombo = Math.max(profile.bestCombo, points);
       // (without the boards: their drawings are heavy and haven't changed)
       return { profile, reply: { profile: { ...profile, boards: [] }, coins }, dirty: true };
+    }
+    case "quest": {
+      // A quest done: its reward, once, and only after the ones it needs (quests.ts says what's done).
+      const quest = String(op.quest);
+      const reward = QUEST_REWARDS[quest];
+      if (!reward) throw new Error("no existe esa misión");
+      const done = profile.quests ?? {};
+      if (done[quest]) return { profile, reply: { profile }, dirty };
+      if (reward.requires.some((r) => !done[r])) throw new Error("todavía no");
+      profile.quests = { ...done, [quest]: Date.now() };
+      if (reward.coins) profile.coins += reward.coins;
+      if (reward.board && !profile.boards.some((b) => b.id === reward.board!.id)) profile.boards = [...profile.boards, { ...reward.board }];
+      return { profile, reply: { profile, coins: reward.coins ?? 0 }, dirty: true };
     }
     case "boardBuy": {
       if (profile.boards.length >= MAX_BOARDS) throw new Error("la colección está llena");
