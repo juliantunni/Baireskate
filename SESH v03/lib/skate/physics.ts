@@ -1015,7 +1015,7 @@ export class SkaterSim {
     this.backToOllie();
   }
 
-  /** Into a manual: a nose manual in nollie position, otherwise a manual. */
+  /** Into a manual (on the tail) or a nose manual. */
   private startManual(nose: boolean): void {
     const s = this.s;
     s.manual = { nose, balance: (Math.random() - 0.5) * 0.12, balanceVel: (Math.random() - 0.5) * 0.3, time: 0 };
