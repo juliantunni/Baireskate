@@ -79,12 +79,12 @@ check("players from before cans get a full can of every colour they had", () => 
   assert.equal(p.paint?.["color:rosa"], CAN_INK);
 });
 
-console.log("Paint zone (1 m round the skater, from their feet up)");
+console.log("Paint zone (2 m to each side of the skater, 2 m up from their feet)");
 check("inside and outside the box", () => {
   const feet = { x: 0, y: 0, z: 0 };
-  assert.ok(inPaintZone({ x: 7, y: 14, z: -7 }, feet));
-  assert.ok(!inPaintZone({ x: 8, y: 5, z: 0 }, feet));
-  assert.ok(!inPaintZone({ x: 0, y: 16, z: 0 }, feet));
+  assert.ok(inPaintZone({ x: 29, y: 29, z: -29 }, feet));
+  assert.ok(!inPaintZone({ x: 31, y: 5, z: 0 }, feet));
+  assert.ok(!inPaintZone({ x: 0, y: 31, z: 0 }, feet));
   assert.ok(!inPaintZone({ x: 0, y: -3, z: 0 }, feet));
 });
 check("the server refuses a line bigger than the box", () => {

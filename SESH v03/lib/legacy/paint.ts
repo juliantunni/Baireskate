@@ -15,11 +15,11 @@ export const CAN_PRICE = 15;
 export const STARTER_COLORS: readonly string[] = ["color:negro", "color:blanco"];
 
 /**
- * Where you can paint: a box round the skater's feet, 1 m across (half that
- * either side) and 1 m up from their base; a little below it too, for the floor.
+ * Where you can paint: a box round the skater's feet, 2 m out to each side and
+ * 2 m up from their base (15 units = 1 m); a little below it too, for the floor.
  */
-export const PAINT_HALF = 7.5;
-export const PAINT_UP = 15;
+export const PAINT_HALF = 30;
+export const PAINT_UP = 30;
 export const PAINT_BELOW = 1.5;
 
 /** Is a point (three.js x, height, z) inside the paint zone round a skater standing at `base`? */

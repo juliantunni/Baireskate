@@ -18,7 +18,7 @@ export const SESSION_COIN_CAP = 50;
  * A new session starts its count from zero only if the last one started at
  * least this long ago (so reloading the page doesn't reset the cap).
  */
-export const SESSION_MIN_MS = 10 * 60_000;
+export const SESSION_MIN_MS = 15 * 60_000;
 
 /** Coins per banked combo, by its points: [from, coins], biggest first. */
 const COIN_TIERS: readonly (readonly [number, number])[] = [
