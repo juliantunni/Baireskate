@@ -65,21 +65,24 @@ export function QuestTracker() {
   return (
     <>
       {active ? (
-        <div className="flex max-w-[15rem] flex-col gap-1 rounded-sm border-4 border-ink bg-card/90 px-2 py-1.5 text-card-foreground" aria-label="Misión actual">
-          <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Misión: {active.def.name}</span>
+        <div className="flex max-w-[14rem] flex-col gap-1 rounded-sm border-2 border-ink bg-card/85 px-2 py-1 text-card-foreground" aria-label="Misión actual">
+          <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">
+            Misión: {active.def.name} · {active.def.objectives.filter((o) => (active.progress[o.id] ?? 0) >= o.goal).length}/{active.def.objectives.length}
+          </span>
           <ul className="flex flex-col gap-0.5">
-            {active.def.objectives.map((o) => {
-              const p = active.progress[o.id] ?? 0;
-              const done = p >= o.goal;
-              const count = o.format ? o.format(p) : o.goal > 1 ? `${Math.floor(p)}/${o.goal}` : null;
-              return (
-                <li key={o.id} className={done ? "text-[11px] leading-snug text-muted-foreground line-through" : "text-[11px] leading-snug"}>
-                  {done ? "✓ " : "· "}
-                  {o.label}
-                  {count && !done ? <span className="tabular-nums text-muted-foreground"> ({count})</span> : null}
-                </li>
-              );
-            })}
+            {/* Only what's left (discreet); how many are done goes in the title. */}
+            {active.def.objectives
+              .filter((o) => (active.progress[o.id] ?? 0) < o.goal)
+              .map((o) => {
+                const p = active.progress[o.id] ?? 0;
+                const count = o.format ? o.format(p) : o.goal > 1 ? `${Math.floor(p)}/${o.goal}` : null;
+                return (
+                  <li key={o.id} className="text-[10px] leading-snug">
+                    · {o.label}
+                    {count ? <span className="tabular-nums text-muted-foreground"> ({count})</span> : null}
+                  </li>
+                );
+              })}
           </ul>
         </div>
       ) : null}
