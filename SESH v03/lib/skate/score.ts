@@ -5,21 +5,43 @@ import type { SkateEvent, SkaterMode } from "./physics";
  * After landing, a new trick (or a manual, grind or stall) within this window
  * keeps the combo going; roll away clean past it and the combo is banked.
  */
-const LINE_GRACE_S = 0.6;
-const GRIND_ENTRY_POINTS = { grind: 150, crooked: 180, slide: 200, stall: 220 } as const;
+export const LINE_GRACE_S = 0.4;
+const GRIND_ENTRY_POINTS = { grind: 150, crooked: 180, slide: 200, stall: 100 } as const;
 const GRIND_POINTS_PER_S = 240;
+/** Stalls sit still on the edge: they pay less while held than a grind that's moving. */
+const STALL_POINTS_PER_S = 100;
 const MANUAL_ENTRY_POINTS = 120;
 const MANUAL_POINTS_PER_S = 200;
 const GRAB_ENTRY_POINTS = 150;
 const GRAB_POINTS_PER_S = 260;
-/** Each time a trick repeats in the same line it's worth this much less (points and its share of the multiplier). */
-const REPEAT_FACTOR = 0.9;
+/** Each time the very same trick repeats in a line its points halve again (100%, 50%, 25%…). */
+export const REPEAT_FACTOR = 0.5;
+
+/** Stance words that make a variant of a trick rather than a different trick. */
+const STANCE_WORDS = /^(Switch|Fakie|Nollie) /;
+
+/**
+ * What a piece of a line is a variant of, for the multiplier: its name without
+ * the stance it was done in. "Kickflip", "Fakie Kickflip", "Switch Kickflip",
+ * "Nollie Kickflip" and "Switch Fakie Kickflip" are all the kickflip; "Nollie"
+ * is the ollie off the nose. Everything else stays apart: a heelflip, a pop
+ * shuvit and an FS pop shuvit are different tricks; FS and BS grinds are
+ * different grinds (but a switch one is a variant); a manual and a nose manual,
+ * each stall, each grab and each spin (FS 360 / BS 360) are their own.
+ */
+export function trickFamily(name: string): string {
+  let family = name;
+  while (STANCE_WORDS.test(family)) family = family.replace(STANCE_WORDS, "");
+  return family === "Nollie" || family === "" ? "Ollie" : family;
+}
 
 interface Entry {
   name: string;
   points: number;
-  /** REPEAT_FACTOR to the power of how many times this trick was already in the line. */
+  /** The share of its points it pays: REPEAT_FACTOR to the power of how many times it was already in the line. */
   weight: number;
+  /** What it adds to the multiplier: 1 for the first of its family (trickFamily) in the line, else 0. */
+  counts: number;
 }
 
 interface Holding {
@@ -29,9 +51,11 @@ interface Holding {
 
 /**
  * Combos, THPS style: every trick, grind, stall, manual, grab and spin you
- * chain adds its points; the total is multiplied by how many pieces it had.
- * Repeating a trick in the same line pays 10% less each time (and counts 10%
- * less toward the multiplier), so mashing the same grind doesn't blow it up.
+ * chain adds its points; the total is multiplied by how many different tricks
+ * it had. Repeating the very same trick in a line pays half as much each time
+ * (100%, 50%, 25%…) and adds nothing to the multiplier; a variant of one already
+ * in it (Fakie/Switch/Nollie, see trickFamily) pays in full but adds nothing to
+ * the multiplier either, so swapping stances can't pump it up.
  * It's banked when you stop doing tricks and roll away clean; a bail throws
  * the whole combo away. The best one is kept in detail for the results.
  */
@@ -65,7 +89,7 @@ export class ComboTracker {
         break;
       case "grindStart": {
         const entry = this.entry(event.name, GRIND_ENTRY_POINTS[event.style]);
-        this.holding = { entry, perSecond: GRIND_POINTS_PER_S * entry.weight };
+        this.holding = { entry, perSecond: (event.style === "stall" ? STALL_POINTS_PER_S : GRIND_POINTS_PER_S) * entry.weight };
         this.add(entry);
         break;
       }
@@ -131,11 +155,13 @@ export class ComboTracker {
     }
   }
 
-  /** A new piece of the line, worth less for each time it's already in it. */
+  /** A new piece of the line: half as much for each time it's already in it; only new tricks raise the multiplier. */
   private entry(name: string, points: number): Entry {
     const repeats = this.entries.filter((e) => e.name === name).length;
     const weight = REPEAT_FACTOR ** repeats;
-    return { name, points: points * weight, weight };
+    const family = trickFamily(name);
+    const counts = this.entries.some((e) => trickFamily(e.name) === family) ? 0 : 1;
+    return { name, points: points * weight, weight, counts };
   }
 
   private add(entry: Entry): void {
@@ -146,8 +172,8 @@ export class ComboTracker {
 
   private totals(): { base: number; multiplier: number } {
     const base = Math.round(this.entries.reduce((sum, e) => sum + e.points, 0));
-    const pieces = this.entries.reduce((sum, e) => sum + e.weight, 0);
-    return { base, multiplier: Math.max(1, Math.round(pieces * 10) / 10) };
+    const pieces = this.entries.reduce((sum, e) => sum + e.counts, 0);
+    return { base, multiplier: Math.max(1, pieces) };
   }
 
   private publish(): void {

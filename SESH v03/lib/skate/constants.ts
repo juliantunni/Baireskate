@@ -93,6 +93,8 @@ export const PHYS = {
   balanceDrift: 1.25,
   balanceGrowth: 0.32,
   balanceControl: 3.4,
+  /** Stalls use the same balance, growing harder faster: ~3 s hands-off, ~5 s correcting, ~8 s correcting well. */
+  stallBalanceGrowth: 0.7,
   regrindCooldown: 0.3,
   /** The right stick must be pressed at most this long before touching the obstacle to lock in. */
   grindPressWindow: 0.35,

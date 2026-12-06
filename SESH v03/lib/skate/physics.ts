@@ -201,6 +201,9 @@ export function horizontalSpeed(s: Skater): number {
   return Math.hypot(s.vx, s.vy);
 }
 
+/** Nobody holds a stall forever: past this you drop back in even with perfect balance. */
+const STALL_MAX_S = 12;
+
 /** A cradle carries you from this height up (below it the bowl's own floor does). */
 const SHELL_FLOOR = -12;
 
@@ -932,7 +935,19 @@ export class SkaterSim {
     s.trick = null;
     s.grab = null;
     const name = `${s.switchStance ? "Switch " : ""}${picked}`;
-    s.grind = { line, s: along, dir: 1, speed: 0, style: "stall", name, balance: 0, balanceVel: 0, time: 0, boardOffset: 0 };
+    s.grind = {
+      line,
+      s: along,
+      dir: 1,
+      speed: 0,
+      style: "stall",
+      name,
+      balance: (Math.random() - 0.5) * 0.16,
+      balanceVel: (Math.random() - 0.5) * 0.4,
+      time: 0,
+      boardOffset: 0,
+    };
+    controls.calibrateBalance();
     this.events.push({ type: "grindStart", name, style: "stall", kind: line.kind });
   }
 
@@ -1383,9 +1398,16 @@ export class SkaterSim {
           s.trick = { def, t: 0 };
           this.events.push({ type: "trick", trick: def });
         }
-      } else if ((acceptInput && !controls.grindHeld()) || g.time > 4) {
-        this.dropIn(0);
+        return;
       }
+      if (acceptInput && !controls.grindHeld()) {
+        this.dropIn(0);
+        return;
+      }
+      // Balance: the grinds' pendulum, but it gets away from you faster (a stall sits still, nothing carries
+      // you). Lose it and you drop back in off the coping: the stall is over but you ride on, no bail.
+      this.sway(g, dt, acceptInput, PHYS.stallBalanceGrowth);
+      if (Math.abs(g.balance) >= 1 || g.time > STALL_MAX_S) this.dropIn(0);
       return;
     }
     g.speed -= (g.style === "slide" ? PHYS.slideFriction : PHYS.grindFriction) * dt;
@@ -1401,12 +1423,7 @@ export class SkaterSim {
     }
     g.s += g.dir * g.speed * dt;
 
-    // Balance: an unstable pendulum that drifts harder the longer you hold it.
-    const lean = acceptInput ? controls.balanceInput() : 0;
-    const instability = PHYS.balanceDrift + g.time * PHYS.balanceGrowth;
-    g.balanceVel += (g.balance * instability * 2.2 + (Math.random() - 0.5) * instability * 1.6 - lean * PHYS.balanceControl) * dt;
-    g.balanceVel *= Math.exp(-dt * 2.4);
-    g.balance += g.balanceVel * dt;
+    this.sway(g, dt, acceptInput, PHYS.balanceGrowth);
 
     // Round rims are chains of segments: roll straight onto the next one.
     const linked = g.s >= g.line.length ? g.line.next : g.s <= 0 ? g.line.prev : undefined;
@@ -1464,6 +1481,15 @@ export class SkaterSim {
       s.vy += line.dx * side * 30;
       this.exitGrind(30);
     }
+  }
+
+  /** Grind and stall balance: an unstable pendulum that drifts harder the longer you hold it; lean to correct. */
+  private sway(g: GrindState, dt: number, acceptInput: boolean, growth: number): void {
+    const lean = acceptInput ? controls.balanceInput() : 0;
+    const instability = PHYS.balanceDrift + g.time * growth;
+    g.balanceVel += (g.balance * instability * 2.2 + (Math.random() - 0.5) * instability * 1.6 - lean * PHYS.balanceControl) * dt;
+    g.balanceVel *= Math.exp(-dt * 2.4);
+    g.balance += g.balanceVel * dt;
   }
 
   private exitGrind(vz: number): void {

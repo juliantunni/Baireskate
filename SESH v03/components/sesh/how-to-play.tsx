@@ -155,7 +155,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
           <Row input="Doble tap en la pantalla" keys="R">
             La cámara vuelve detrás del ratón.
           </Row>
-          <Row input="Grinds">Equilibrá con el stick izq. o inclinando el teléfono.</Row>
+          <Row input="Grinds y stalls">Equilibrá con el stick izq. o inclinando el teléfono. Si perdés el equilibrio en un stall, volvés a bajar a la rampa sin caerte.</Row>
         </ul>
         <GyroToggle />
       </div>

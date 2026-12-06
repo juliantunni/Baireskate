@@ -586,7 +586,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     post.render(renderer, scene, camera3, elapsed);
 
     while (trail.length > 0 && elapsed - (trail[0]?.t ?? elapsed) > 0.35) trail.shift();
-    const grindBalance = s.mode === "grind" && s.grind && s.grind.style !== "stall" ? s.grind.balance : null;
+    const grindBalance = s.mode === "grind" && s.grind ? s.grind.balance : null;
     const manualBalance = s.mode === "ride" && s.manual ? s.manual.balance : null;
     const ownChat = net.ownChat && net.ownChat.until > Date.now() && shown ? net.ownChat.text : null;
     overlay.update(
