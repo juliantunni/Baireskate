@@ -1,11 +1,11 @@
 import { cn } from "@/lib/utils";
 
-/** Gold/Silver text box: white paper inside a double ink frame, square corners, no drop shadow. */
+/** Comic panel: paper inside a heavy ink outline, rounded corners and a hard offset shadow. */
 export function GbcPanel({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "rounded-sm border-4 border-ink bg-card text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]",
+        "rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[5px_5px_0_0_var(--ink)]",
         className,
       )}
       {...props}
@@ -14,7 +14,7 @@ export function GbcPanel({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 export function PanelTitle({ className, ...props }: React.ComponentProps<"h2">) {
-  return <h2 className={cn("font-display text-xs uppercase leading-relaxed tracking-wide", className)} {...props} />;
+  return <h2 className={cn("font-display text-base uppercase leading-tight tracking-wide", className)} {...props} />;
 }
 
 type ButtonTone = "primary" | "paper" | "accent";
@@ -35,8 +35,8 @@ export function PixelButton({
     <button
       type={type}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-sm border-4 border-ink px-4 py-3 font-display text-[11px] uppercase leading-none shadow-[0_4px_0_0_var(--ink)]",
-        "enabled:active:translate-y-1 enabled:active:shadow-none",
+        "inline-flex items-center justify-center gap-2 rounded-lg border-[3px] border-ink px-4 py-3 font-display text-[14px] uppercase leading-none shadow-[3px_4px_0_0_var(--ink)] transition-transform",
+        "enabled:hover:-translate-y-0.5 enabled:active:translate-x-[3px] enabled:active:translate-y-1 enabled:active:shadow-none",
         "focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
         "disabled:cursor-not-allowed disabled:opacity-50",
         TONES[tone],
@@ -83,7 +83,7 @@ export function StatBar({
   return (
     <div className={cn("flex flex-col gap-1", className)}>
       <div className="flex items-center">
-        <span className="rounded-l-sm bg-ink px-1 py-0.5 font-display text-[8px] leading-none text-hp-warn">{label}:</span>
+        <span className="rounded-l-sm bg-ink px-1 py-0.5 font-display text-[11px] leading-none text-hp-warn">{label}:</span>
         <div
           role="meter"
           aria-label={label}
@@ -96,7 +96,7 @@ export function StatBar({
         </div>
       </div>
       {showNumbers ? (
-        <span className="self-end font-display text-[10px] leading-none tabular-nums">
+        <span className="self-end font-display text-[13px] leading-none tabular-nums">
           {Math.round(value)}/{max}
         </span>
       ) : null}

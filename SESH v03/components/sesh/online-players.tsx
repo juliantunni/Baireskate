@@ -19,7 +19,7 @@ interface Row {
   self: boolean;
 }
 
-const PILL = "rounded-sm border-2 border-ink bg-card/90 text-card-foreground";
+const PILL = "rounded-lg border-2 border-ink bg-card/90 text-card-foreground";
 
 /** Turns your voice chat (microphone and hearing the others) on or off. */
 function VoiceToggle() {
@@ -88,7 +88,7 @@ export function OnlinePlayers() {
     return (
       <div className={cn(PILL, "flex items-center gap-1.5 px-2 py-1")} role="status">
         <Users className="size-3.5" aria-hidden="true" />
-        <span className="font-display text-[8px] uppercase leading-none">{view.status === "full" ? "Parque lleno" : "Conectando…"}</span>
+        <span className="font-display text-[11px] uppercase leading-none">{view.status === "full" ? "Parque lleno" : "Conectando…"}</span>
       </div>
     );
   }
@@ -113,13 +113,13 @@ export function OnlinePlayers() {
           )}
         >
           <Users className="size-3.5" aria-hidden="true" />
-          <span className="font-display text-[8px] uppercase leading-none tabular-nums">{view.count}</span>
+          <span className="font-display text-[11px] uppercase leading-none tabular-nums">{view.count}</span>
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
         <VoiceToggle />
       </div>
       {talk.error ? (
-        <p role="alert" className="rounded-sm bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
+        <p role="alert" className="rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
           {talk.error}
         </p>
       ) : null}
@@ -127,9 +127,9 @@ export function OnlinePlayers() {
       {open ? (
         <div
           id={listId}
-          className="pointer-events-auto absolute left-0 top-full z-20 mt-1.5 flex w-[min(17rem,70vw)] flex-col rounded-sm border-4 border-ink bg-card text-card-foreground shadow-[0_3px_0_0_var(--ink)]"
+          className="pointer-events-auto absolute left-0 top-full z-20 mt-1.5 flex w-[min(17rem,70vw)] flex-col rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[3px_3px_0_0_var(--ink)]"
         >
-          <p className="border-b-4 border-ink px-2 py-1.5 font-display text-[8px] uppercase leading-none text-muted-foreground">
+          <p className="border-b-4 border-ink px-2 py-1.5 font-display text-[11px] uppercase leading-none text-muted-foreground">
             Mejor combo de cada uno
           </p>
           <ol className="flex max-h-[min(16rem,50dvh)] flex-col overflow-y-auto py-1" aria-label="Jugadores online, de mayor a menor combo">
@@ -151,7 +151,7 @@ export function OnlinePlayers() {
                     {row.self ? <span className="text-muted-foreground"> (vos)</span> : null}
                   </span>
                   {row.voice ? <Mic className="size-3 shrink-0 text-muted-foreground" aria-label="Con chat de voz" /> : null}
-                  <span className="shrink-0 font-display text-[10px] leading-none tabular-nums">{formatPoints(row.best)}</span>
+                  <span className="shrink-0 font-display text-[13px] leading-none tabular-nums">{formatPoints(row.best)}</span>
                   {row.self ? (
                     <span className="size-6 shrink-0" aria-hidden="true" />
                   ) : (
@@ -164,7 +164,7 @@ export function OnlinePlayers() {
                       disabled={duelBusy}
                       aria-label={`Desafiar a ${row.name} a un duelo`}
                       title="Desafiar a duelo"
-                      className="flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-ink bg-card text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40"
+                      className="flex size-6 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40"
                     >
                       <Swords className="size-3.5" aria-hidden="true" />
                     </button>
@@ -180,7 +180,7 @@ export function OnlinePlayers() {
                       title={muted ? "Silenciado (solo para vos)" : "Silenciar (solo para vos)"}
                       disabled={!row.tag}
                       className={cn(
-                        "flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40",
+                        "flex size-6 shrink-0 items-center justify-center rounded-lg border-2 border-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40",
                         muted ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
                       )}
                     >

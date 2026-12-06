@@ -28,14 +28,14 @@ export function GyroToggle({ className }: { className?: string }) {
         else void controls.enableGyro();
       }}
       className={cn(
-        "flex items-center justify-between gap-3 rounded-sm border-4 border-ink bg-secondary px-3 py-2 text-left text-sm text-secondary-foreground",
+        "flex items-center justify-between gap-3 rounded-lg border-[3px] border-ink bg-secondary px-3 py-2 text-left text-sm text-secondary-foreground",
         "focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim disabled:opacity-50",
         className,
       )}
     >
       <span>{LABELS[gyro]}</span>
-      <span aria-hidden="true" className={cn("h-4 w-8 rounded-sm border-2 border-ink p-0.5", on ? "bg-accent" : "bg-muted")}>
-        <span className={cn("block size-2 bg-ink transition-transform", on && "translate-x-4")} />
+      <span aria-hidden="true" className={cn("h-4 w-8 rounded-full border-2 border-ink p-0.5", on ? "bg-accent" : "bg-muted")}>
+        <span className={cn("block size-2 rounded-full bg-ink transition-transform", on && "translate-x-4")} />
       </span>
     </button>
   );

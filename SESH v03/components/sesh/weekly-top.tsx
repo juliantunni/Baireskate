@@ -57,11 +57,11 @@ export function WeeklyTop({ className }: { className?: string }) {
               <li
                 key={entry.tag}
                 className={cn(
-                  "flex items-center gap-2 rounded-sm border-2 border-ink px-2 py-1.5",
+                  "flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5",
                   self ? "bg-secondary text-secondary-foreground" : "bg-card text-card-foreground",
                 )}
               >
-                <span className="flex w-5 shrink-0 justify-center font-display text-[10px] leading-none tabular-nums">
+                <span className="flex w-5 shrink-0 justify-center font-display text-[13px] leading-none tabular-nums">
                   {i === 0 ? (
                     <>
                       <Crown className="size-4 fill-accent text-ink" aria-hidden="true" />
@@ -78,7 +78,7 @@ export function WeeklyTop({ className }: { className?: string }) {
                   </span>
                   <span className="text-xs leading-snug text-muted-foreground">{characterName(entry.char)}</span>
                 </span>
-                <span className="shrink-0 font-display text-[10px] leading-none tabular-nums">{formatPoints(entry.best)}</span>
+                <span className="shrink-0 font-display text-[13px] leading-none tabular-nums">{formatPoints(entry.best)}</span>
               </li>
             );
           })}

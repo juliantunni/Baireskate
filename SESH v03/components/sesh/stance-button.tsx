@@ -50,7 +50,7 @@ export function StanceButton({ active }: { active: boolean }) {
         <Foot y={back} popping={!nollie} />
       </svg>
       {switchStance ? (
-        <span className="absolute -right-3 -top-2 rounded-sm border border-ink bg-destructive px-0.5 font-display text-[6px] leading-tight text-white">SW</span>
+        <span className="absolute -right-3 -top-2 rounded-md border border-ink bg-destructive px-0.5 font-display text-[9px] leading-tight text-white">SW</span>
       ) : null}
     </button>
   );

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { formatPoints } from "./use-hud";
 
 const TOOL =
-  "pointer-events-auto flex size-11 items-center justify-center rounded-sm border-4 border-ink shadow-[0_3px_0_0_var(--ink)] active:translate-y-0.5 active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
+  "pointer-events-auto flex size-11 items-center justify-center rounded-lg border-[3px] border-ink shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
 
 const ACTIONS: { id: GraffitiAction; label: string; Icon: typeof Brush }[] = [
   { id: "paint", label: "Pintar", Icon: Brush },
@@ -76,18 +76,18 @@ export function GraffitiPanel() {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
-      <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex max-w-[55vw] flex-col gap-1 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground">
-        <span className="font-display text-[10px] uppercase leading-none">Graffiti</span>
-        <span className="flex items-center gap-1 font-display text-[10px] leading-none tabular-nums">
+      <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex max-w-[55vw] flex-col gap-1 rounded-lg border-[3px] border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
+        <span className="font-display text-[13px] uppercase leading-none">Graffiti</span>
+        <span className="flex items-center gap-1 font-display text-[13px] leading-none tabular-nums">
           <Coins className="size-3.5 text-accent" aria-hidden="true" />
           {view.coins === null ? "…" : formatPoints(coins)}
           <span className="sr-only">monedas</span>
         </span>
-        <span className="font-display text-[8px] leading-tight text-muted-foreground">
+        <span className="font-display text-[11px] leading-tight text-muted-foreground">
           Los combos dan monedas: hasta {SESSION_COIN_CAP} por sesión ({formatPoints(view.sessionCoins)} ganadas).
         </span>
-        <span className="font-display text-[8px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>
-        {!view.online ? <span className="font-display text-[8px] leading-tight text-primary">Sin conexión: se guarda al volver</span> : null}
+        <span className="font-display text-[11px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>
+        {!view.online ? <span className="font-display text-[11px] leading-tight text-primary">Sin conexión: se guarda al volver</span> : null}
       </div>
 
       <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-end gap-2">
@@ -123,57 +123,57 @@ export function GraffitiPanel() {
 
       <div className="absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col items-start gap-2">
         {offer ? (
-          <div role="dialog" aria-label={`Comprar ${offer.name}`} className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground">
-            <span className="font-display text-[9px] uppercase leading-tight">
+          <div role="dialog" aria-label={`Comprar ${offer.name}`} className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-lg border-[3px] border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
+            <span className="font-display text-[12px] uppercase leading-tight">
               {offer.name}: {formatPoints(offer.price)} monedas
             </span>
             {refusal ? (
-              <span className="font-display text-[8px] leading-tight text-primary">{refusal}</span>
+              <span className="font-display text-[11px] leading-tight text-primary">{refusal}</span>
             ) : coins < offer.price ? (
-              <span className="font-display text-[8px] leading-tight text-muted-foreground">Te faltan {formatPoints(offer.price - coins)}</span>
+              <span className="font-display text-[11px] leading-tight text-muted-foreground">Te faltan {formatPoints(offer.price - coins)}</span>
             ) : (
               <button
                 type="button"
                 disabled={buying}
                 onClick={() => void buy(offer)}
-                className="flex h-7 items-center gap-1 rounded-sm border-2 border-ink bg-accent px-2 font-display text-[8px] uppercase leading-none text-accent-foreground disabled:opacity-50"
+                className="flex h-7 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
               >
                 <Coins className="size-3" aria-hidden="true" />
                 Comprar
               </button>
             )}
-            <button type="button" onClick={() => setOffer(null)} aria-label="Cerrar" className="flex size-7 items-center justify-center rounded-sm border-2 border-ink">
+            <button type="button" onClick={() => setOffer(null)} aria-label="Cerrar" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink">
               <X className="size-3.5" aria-hidden="true" />
             </button>
           </div>
         ) : null}
         {refused ? (
-          <p role="alert" className="rounded-sm border-2 border-ink bg-card px-2 py-1 font-display text-[8px] uppercase leading-tight text-primary">
+          <p role="alert" className="rounded-lg border-2 border-ink bg-card px-2 py-1 font-display text-[11px] uppercase leading-tight text-primary">
             {refused}
           </p>
         ) : null}
         {!offer && selectedLevel < 1 && view.coins !== null ? (
-          <div className="pointer-events-auto flex items-center gap-2 rounded-sm border-2 border-ink bg-card px-2 py-1 text-card-foreground">
-            <span className="font-display text-[8px] uppercase leading-none">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-lg border-2 border-ink bg-card px-2 py-1 text-card-foreground">
+            <span className="font-display text-[11px] uppercase leading-none">
               {selectedColor.name}: {selectedLevel <= 0 ? "lata vacía" : `queda ${Math.round(selectedLevel * 100)}%`}
             </span>
             {coins < CAN_PRICE ? (
-              <span className="font-display text-[8px] leading-none text-muted-foreground">Recargar: {CAN_PRICE} (te faltan {formatPoints(CAN_PRICE - coins)})</span>
+              <span className="font-display text-[11px] leading-none text-muted-foreground">Recargar: {CAN_PRICE} (te faltan {formatPoints(CAN_PRICE - coins)})</span>
             ) : (
               <button
                 type="button"
                 disabled={buying}
                 onClick={() => void refill()}
-                className="flex h-6 items-center gap-1 rounded-sm border-2 border-ink bg-accent px-2 font-display text-[8px] uppercase leading-none text-accent-foreground disabled:opacity-50"
+                className="flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
               >
                 <Coins className="size-3" aria-hidden="true" />
                 Recargar {CAN_PRICE}
               </button>
             )}
-            {refillNote ? <span className="font-display text-[8px] leading-none text-primary">{refillNote}</span> : null}
+            {refillNote ? <span className="font-display text-[11px] leading-none text-primary">{refillNote}</span> : null}
           </div>
         ) : null}
-        <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-sm border-4 border-ink bg-card p-1.5" role="radiogroup" aria-label="Color">
+        <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-lg border-[3px] border-ink bg-card p-1.5 shadow-[3px_3px_0_0_var(--ink)]" role="radiogroup" aria-label="Color">
           {COLORS.map((c) => {
             const full = level(c.id);
             // Never bought: shown in its colour, with a lock. Bought and used up: an empty can.
@@ -191,7 +191,7 @@ export function GraffitiPanel() {
                 onClick={() => (empty ? ask({ id: c.id, name: `Lata de ${c.name}`, price: CAN_PRICE, pick }) : pick())}
                 aria-label={locked ? `${c.name}: bloqueado, comprar por ${CAN_PRICE} monedas` : empty ? `${c.name}: lata vacía, comprar por ${CAN_PRICE} monedas` : `${c.name}: queda ${percent}%`}
                 title={locked ? `${c.name} · bloqueado · ${CAN_PRICE} monedas` : empty ? `${c.name} · lata vacía · ${CAN_PRICE} monedas` : `${c.name} · ${percent}%`}
-                className={cn("relative size-8 shrink-0 overflow-hidden rounded-sm border-2 border-ink bg-ink/15", selected && "outline-3 outline-offset-1 outline-ink")}
+                className={cn("relative size-8 shrink-0 overflow-hidden rounded-lg border-2 border-ink bg-ink/15", selected && "outline-3 outline-offset-1 outline-ink")}
               >
                 {/* The paint left: it drains from the top down. A locked colour shows what it looks like. */}
                 <span
@@ -200,7 +200,7 @@ export function GraffitiPanel() {
                   style={{ height: `${locked ? 100 : full * 100}%`, backgroundColor: c.hex }}
                 />
                 {locked ? (
-                  <span aria-hidden="true" className="absolute inset-0 m-auto flex size-4 items-center justify-center rounded-sm bg-card/85">
+                  <span aria-hidden="true" className="absolute inset-0 m-auto flex size-4 items-center justify-center rounded-md bg-card/85">
                     <Lock className="size-3 text-ink" />
                   </span>
                 ) : empty ? (
@@ -210,7 +210,7 @@ export function GraffitiPanel() {
             );
           })}
         </div>
-        <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-sm border-4 border-ink bg-card p-1.5" role="radiogroup" aria-label="Herramienta y grosor">
+        <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-lg border-[3px] border-ink bg-card p-1.5 shadow-[3px_3px_0_0_var(--ink)]" role="radiogroup" aria-label="Herramienta y grosor">
           {BRUSHES.map((b) => {
             const locked = !owns(view.owned, b);
             const selected = settings.brush === b.id;
@@ -224,7 +224,7 @@ export function GraffitiPanel() {
                 onClick={() => (locked ? ask({ id: b.id, name: b.name, price: b.price, pick }) : pick())}
                 title={locked ? `${b.name} · ${formatPoints(b.price)} monedas` : b.name}
                 className={cn(
-                  "flex h-8 shrink-0 items-center gap-1.5 rounded-sm border-2 border-ink px-2 font-display text-[8px] uppercase leading-none",
+                  "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase leading-none",
                   selected ? "bg-ink text-card" : "bg-card text-card-foreground",
                   locked && "opacity-60",
                 )}

@@ -16,7 +16,7 @@ import { WeeklyTop } from "./weekly-top";
 function Choice<K extends keyof Prefs>({ label, field, options, value }: { label: string; field: K; options: readonly { id: Prefs[K]; name: string }[]; value: Prefs[K] }) {
   return (
     <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1.5 font-display text-[8px] uppercase leading-none text-muted-foreground">{label}</legend>
+      <legend className="mb-1.5 font-display text-[11px] uppercase leading-none text-muted-foreground">{label}</legend>
       <div className={cn("grid gap-1.5", options.length === 4 ? "grid-cols-2" : options.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
         {options.map((option) => {
           const active = option.id === value;
@@ -27,7 +27,7 @@ function Choice<K extends keyof Prefs>({ label, field, options, value }: { label
               aria-pressed={active}
               onClick={() => prefs.set({ [field]: option.id } as Partial<Prefs>)}
               className={cn(
-                "rounded-sm border-4 border-ink px-1 py-1.5 text-center font-display text-[8px] uppercase leading-relaxed",
+                "rounded-lg border-[3px] border-ink px-1 py-1.5 text-center font-display text-[11px] uppercase leading-relaxed",
                 active ? "bg-secondary text-secondary-foreground" : "bg-card text-muted-foreground",
               )}
             >
@@ -55,7 +55,7 @@ export function StartScreen() {
       <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-3 overflow-y-auto md:max-w-[38rem] md:flex-row md:items-start md:overflow-visible">
       <GbcPanel className="flex w-full max-w-xs shrink-0 flex-col gap-4 p-5 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto">
         <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="font-display text-3xl leading-none tracking-wider text-primary [text-shadow:3px_3px_0_var(--ink)]">SESH</h1>
+          <h1 className="-rotate-3 font-display text-6xl font-black italic leading-none tracking-tight text-primary [-webkit-text-stroke:4px_var(--ink)] [paint-order:stroke_fill] [text-shadow:5px_5px_0_var(--ink)]">SESH</h1>
           <p className="text-sm leading-snug">Villa Luro. Sesión libre online: armá las mejores líneas con los que estén patinando.</p>
         </div>
 
@@ -63,7 +63,7 @@ export function StartScreen() {
 
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="sesh-name" className="font-display text-[8px] uppercase leading-none text-muted-foreground">
+            <label htmlFor="sesh-name" className="font-display text-[11px] uppercase leading-none text-muted-foreground">
               Tu nombre
             </label>
             <input
@@ -74,7 +74,7 @@ export function StartScreen() {
               placeholder="Skater"
               onChange={(event) => prefs.set({ name: event.target.value })}
               onBlur={() => prefs.set({ name: current.name.trim() })}
-              className="rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-sm leading-relaxed text-card-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+              className="rounded-lg border-[3px] border-ink bg-card px-2 py-1.5 text-sm leading-relaxed text-card-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim shadow-[3px_3px_0_0_var(--ink)]"
             />
           </div>
           <Choice label="Personaje" field="character" options={CHARACTERS} value={current.character} />

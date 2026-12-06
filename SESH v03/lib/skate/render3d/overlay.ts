@@ -183,7 +183,7 @@ export class Overlay2D {
       const y = Math.round(s.y - 6);
       // (an empty name shows no tag, just the bubble: Christian)
       if (p.name) {
-        ctx.font = `10px ${this.fontFamily}`;
+        ctx.font = `700 12px ${this.fontFamily}`;
         ctx.lineWidth = 4;
         ctx.strokeStyle = INK;
         ctx.strokeText(p.name, Math.round(s.x), y);
@@ -200,7 +200,7 @@ export class Overlay2D {
     ctx.textAlign = "start";
 
     // Floating trick names rise and fade.
-    ctx.font = `16px ${this.fontFamily}`;
+    ctx.font = `italic 900 19px ${this.fontFamily}`;
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       if (!f) continue;
@@ -212,8 +212,10 @@ export class Overlay2D {
       const s = project(f.x, f.y, f.z + skater.headHeight + 8 + f.age * 22);
       if (!s) continue;
       ctx.globalAlpha = f.age > LABEL_LIFE * 0.7 ? 1 - (f.age - LABEL_LIFE * 0.7) / (LABEL_LIFE * 0.3) : 1;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 6;
+      ctx.lineJoin = "round";
       ctx.strokeStyle = INK;
+      ctx.strokeText(f.text, Math.round(s.x) + 3, Math.round(s.y) + 3);
       ctx.strokeText(f.text, Math.round(s.x), Math.round(s.y));
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, Math.round(s.x), Math.round(s.y));
@@ -243,21 +245,33 @@ export class Overlay2D {
   /** A speech bubble whose tail points down at (x, bottom). */
   private bubble(ctx: CanvasRenderingContext2D, x: number, bottom: number, text: string): void {
     const lines = wrap(text);
-    ctx.font = `12px ${this.fontFamily}`;
+    ctx.font = `700 13px ${this.fontFamily}`;
     const lineH = 16;
     const width = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 16;
     const height = lines.length * lineH + 8;
     const left = Math.round(Math.min(Math.max(x - width / 2, 4), this.width - width - 4));
     const top = Math.round(bottom - 6 - height);
     const cx = Math.round(x);
+    // A comic speech balloon: rounded, ink outline with a hard offset shadow, a tail down to the speaker.
+    const balloon = (dx: number, dy: number) => {
+      ctx.beginPath();
+      ctx.roundRect(left + dx, top + dy, width, height, 8);
+      ctx.moveTo(cx - 6 + dx, top + height + dy);
+      ctx.lineTo(cx - 1 + dx, top + height + 8 + dy);
+      ctx.lineTo(cx + 5 + dx, top + height + dy);
+    };
     ctx.fillStyle = INK;
-    ctx.fillRect(left - 2, top - 2, width + 4, height + 4);
-    ctx.fillRect(cx - 5, top + height, 10, 4);
-    ctx.fillRect(cx - 3, top + height + 4, 6, 3);
+    balloon(2, 2);
+    ctx.fill();
     ctx.fillStyle = PAPER;
-    ctx.fillRect(left, top, width, height);
-    ctx.fillRect(cx - 3, top + height, 6, 3);
-    ctx.fillRect(cx - 1, top + height + 3, 2, 2);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    balloon(0, 0);
+    ctx.fill();
+    ctx.stroke();
+    // (repaint the seam where the tail meets the balloon)
+    ctx.fillRect(cx - 5, top + height - 2, 9, 3);
     ctx.fillStyle = INK;
     ctx.textAlign = "center";
     lines.forEach((line, i) => ctx.fillText(line, left + width / 2, top + 4 + lineH * (i + 1) - 4));

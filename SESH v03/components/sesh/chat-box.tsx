@@ -54,12 +54,12 @@ export function ChatLog() {
       <ol className="flex flex-col items-start gap-1" aria-live="polite" aria-label="Chat del parque">
         {recent.map((line) =>
           line.system ? (
-            <li key={line.key} className="flex items-center gap-1.5 rounded-sm border-2 border-ink bg-accent px-2 py-1 text-xs font-bold leading-snug text-accent-foreground">
+            <li key={line.key} className="flex items-center gap-1.5 rounded-lg border-2 border-ink bg-accent px-2 py-1 text-xs font-bold leading-snug text-accent-foreground">
               <Crown className="size-3.5 shrink-0" aria-hidden="true" />
               {line.text}
             </li>
           ) : (
-            <li key={line.key} className="rounded-sm bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
+            <li key={line.key} className="rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
               <span className={cn("font-bold", line.self ? "text-accent" : "text-trim")}>{line.name || "Skater"}:</span> {line.text}
             </li>
           ),
@@ -108,7 +108,7 @@ export function ChatInput() {
   };
   return (
     <form
-      className="pointer-events-auto flex w-[min(28rem,86vw)] items-center gap-2 rounded-sm border-4 border-ink bg-card p-1.5 shadow-[0_3px_0_0_var(--ink)]"
+      className="pointer-events-auto flex w-[min(28rem,86vw)] items-center gap-2 rounded-lg border-[3px] border-ink bg-card p-1.5 shadow-[3px_3px_0_0_var(--ink)]"
       onSubmit={(event) => {
         event.preventDefault();
         net.say(text);
@@ -142,7 +142,7 @@ export function ChatInput() {
       <button
         type="submit"
         onMouseDown={(event) => event.preventDefault()}
-        className="rounded-sm border-4 border-ink bg-secondary px-2 py-1 font-display text-[8px] uppercase leading-none text-secondary-foreground"
+        className="rounded-lg border-[3px] border-ink bg-secondary px-2 py-1 font-display text-[11px] uppercase leading-none text-secondary-foreground"
       >
         Enviar
       </button>

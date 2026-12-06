@@ -34,7 +34,7 @@ export function KickButton({ active }: { active: boolean }) {
       }}
       aria-label="Patear para avanzar"
       className={cn(
-        "pointer-events-auto flex size-[4.75rem] touch-none select-none items-center justify-center rounded-full border-4 border-ink bg-primary text-ink shadow-[0_4px_0_0_var(--ink)] active:translate-y-1 active:shadow-none",
+        "pointer-events-auto flex size-[4.75rem] touch-none select-none items-center justify-center rounded-full border-[3px] border-ink bg-primary text-ink shadow-[3px_4px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-1 active:shadow-none",
         !active && "opacity-50",
       )}
     >

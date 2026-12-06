@@ -20,19 +20,19 @@ export function PhysicsPanel({ onClose }: { onClose: () => void }) {
   return (
     <aside
       aria-label="Ajustes de física"
-      className="pointer-events-auto absolute inset-y-2 right-2 z-30 flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-sm border-4 border-ink bg-card/95 text-card-foreground shadow-[0_4px_0_0_var(--ink)]"
+      className="pointer-events-auto absolute inset-y-2 right-2 z-30 flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-lg border-[3px] border-ink bg-card/95 text-card-foreground shadow-[3px_4px_0_0_var(--ink)]"
     >
       <header className="flex items-center justify-between gap-2 border-b-4 border-ink px-3 py-2">
-        <h2 className="font-display text-[10px] uppercase leading-none">Física (prueba)</h2>
+        <h2 className="font-display text-[13px] uppercase leading-none">Física (prueba)</h2>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => tuning.reset()}
-            className="rounded-sm border-2 border-ink bg-secondary px-2 py-1 font-display text-[8px] uppercase leading-none"
+            className="rounded-lg border-2 border-ink bg-secondary px-2 py-1 font-display text-[11px] uppercase leading-none"
           >
             Restablecer
           </button>
-          <button type="button" onClick={onClose} aria-label="Cerrar ajustes de física" className="flex size-7 items-center justify-center rounded-sm border-2 border-ink bg-card">
+          <button type="button" onClick={onClose} aria-label="Cerrar ajustes de física" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink bg-card">
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -40,7 +40,7 @@ export function PhysicsPanel({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-4 overflow-y-auto px-3 py-3">
         {TUNABLE_GROUPS.map((group) => (
           <section key={group.title} className="flex flex-col gap-3">
-            <h3 className="font-display text-[8px] uppercase leading-none text-muted-foreground">{group.title}</h3>
+            <h3 className="font-display text-[11px] uppercase leading-none text-muted-foreground">{group.title}</h3>
             {group.items.map((t) => {
               const value = tuning.get(t.key);
               const changed = value !== tuning.defaultOf(t.key);
@@ -51,7 +51,7 @@ export function PhysicsPanel({ onClose }: { onClose: () => void }) {
                     <label htmlFor={id} className="text-xs leading-tight">
                       {t.label}
                     </label>
-                    <span className={`font-display text-[9px] tabular-nums ${changed ? "text-primary" : "text-muted-foreground"}`}>{show(value, t.step)}</span>
+                    <span className={`font-display text-[12px] tabular-nums ${changed ? "text-primary" : "text-muted-foreground"}`}>{show(value, t.step)}</span>
                   </div>
                   <input
                     id={id}
@@ -69,7 +69,7 @@ export function PhysicsPanel({ onClose }: { onClose: () => void }) {
             })}
           </section>
         ))}
-        <p className="text-[11px] leading-snug text-muted-foreground">Doble clic en un control lo vuelve a su valor original. Los cambios se guardan en este dispositivo.</p>
+        <p className="text-[14px] leading-snug text-muted-foreground">Doble clic en un control lo vuelve a su valor original. Los cambios se guardan en este dispositivo.</p>
       </div>
     </aside>
   );

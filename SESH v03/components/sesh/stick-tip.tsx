@@ -23,7 +23,7 @@ function StickDrawing({ move }: { move: StickMove }) {
         {prev ? <path d={`M${head(0.5)} L${end[0].toFixed(1)} ${end[1].toFixed(1)} L${head(-0.5)}`} fill="none" className="stroke-primary" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" /> : null}
         {move.hold ? <circle cx={end[0]} cy={end[1]} r={5} className="fill-accent stroke-ink" strokeWidth={1.5} /> : null}
       </svg>
-      <figcaption className="font-display text-[7px] uppercase leading-none text-muted-foreground">
+      <figcaption className="font-display text-[10px] uppercase leading-none text-muted-foreground">
         {move.label ?? ""} · {move.stick}
       </figcaption>
     </figure>
@@ -36,7 +36,7 @@ export function StickTip({ tip, text = false }: { tip: Tip; text?: boolean }) {
   const label = moves.map((m) => `${m.label ?? ""} con el stick ${m.stick === "izq" ? "izquierdo" : "derecho"}${m.hold ? ", mantenido" : ""}`).join("; ");
   return (
     <div className="flex flex-col gap-1">
-      {text ? <p className="text-[11px] leading-snug">{tip.text}</p> : null}
+      {text ? <p className="text-[14px] leading-snug">{tip.text}</p> : null}
       {moves.length ? (
         <div className="flex flex-wrap items-end gap-2" role="img" aria-label={label}>
           {moves.map((m, i) => (
@@ -44,7 +44,7 @@ export function StickTip({ tip, text = false }: { tip: Tip; text?: boolean }) {
           ))}
         </div>
       ) : null}
-      {tip.keys ? <p className="font-display text-[7px] uppercase leading-tight text-muted-foreground">Teclado: {tip.keys}</p> : null}
+      {tip.keys ? <p className="font-display text-[10px] uppercase leading-tight text-muted-foreground">Teclado: {tip.keys}</p> : null}
     </div>
   );
 }

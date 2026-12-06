@@ -21,7 +21,7 @@ function Row({ input, keys, children }: { input: string; keys?: string; children
   if (touch) keys = undefined;
   return (
     <li className="flex flex-col gap-0.5">
-      <span className="font-display text-[9px] uppercase leading-relaxed">
+      <span className="font-display text-[12px] uppercase leading-relaxed">
         {input}
         {keys ? <span className="ml-1 text-muted-foreground">({keys})</span> : null}
       </span>
@@ -220,7 +220,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="howto-title" className="flex w-full max-w-sm flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <span className="font-display text-[8px] uppercase text-muted-foreground">
+            <span className="font-display text-[11px] uppercase text-muted-foreground">
               Cómo jugar · {index + 1}/{SLIDES.length}
             </span>
             <PanelTitle id="howto-title">{slide.title}</PanelTitle>
@@ -229,7 +229,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="flex size-9 shrink-0 items-center justify-center rounded-sm border-4 border-ink bg-card focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-card focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim shadow-[3px_3px_0_0_var(--ink)]"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -257,7 +257,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
             onClick={() => go(index - 1)}
             disabled={index === 0}
             aria-label="Anterior"
-            className="flex size-10 items-center justify-center rounded-sm border-4 border-ink bg-card shadow-[0_3px_0_0_var(--ink)] enabled:active:translate-y-0.5 enabled:active:shadow-none disabled:opacity-30"
+            className="flex size-10 items-center justify-center rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)] enabled:active:translate-y-0.5 enabled:active:shadow-none disabled:opacity-30"
           >
             <ChevronLeft className="size-5" aria-hidden="true" />
           </button>
@@ -278,7 +278,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={() => (index === last ? onClose() : go(index + 1))}
             aria-label={index === last ? "Listo" : "Siguiente"}
-            className="flex h-10 min-w-10 items-center justify-center rounded-sm border-4 border-ink bg-primary px-2 font-display text-[9px] uppercase shadow-[0_3px_0_0_var(--ink)] active:translate-y-0.5 active:shadow-none"
+            className="flex h-10 min-w-10 items-center justify-center rounded-lg border-[3px] border-ink bg-primary px-2 font-display text-[12px] uppercase shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
           >
             {index === last ? "Listo" : <ChevronRight className="size-5" aria-hidden="true" />}
           </button>

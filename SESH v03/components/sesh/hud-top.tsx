@@ -12,7 +12,7 @@ import { session } from "@/lib/skate/session";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
 const SQUARE_BUTTON =
-  "pointer-events-auto flex size-11 items-center justify-center rounded-sm border-4 border-ink bg-card text-card-foreground shadow-[0_3px_0_0_var(--ink)] active:translate-y-0.5 active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
+  "pointer-events-auto flex size-11 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
 
 /** Top left: your coins (spent on graffiti), and below them this session's best combo. Bare text over the game, no boxes. */
 export function HudClock() {
@@ -26,18 +26,18 @@ export function HudClock() {
         </span>
         <span className="sr-only">monedas</span>
         {view.sessionCoins >= SESSION_COIN_CAP ? (
-          <span className="hud-ink font-display text-[7px] uppercase leading-none text-card" title={`Ya ganaste las ${SESSION_COIN_CAP} monedas de esta sesión`}>
+          <span className="hud-ink font-display text-[10px] uppercase leading-none text-card" title={`Ya ganaste las ${SESSION_COIN_CAP} monedas de esta sesión`}>
             máx
           </span>
         ) : null}
         {view.earned ? (
-          <span key={view.earned.id} className="coin-pop hud-ink absolute left-full ml-2 font-display text-[10px] leading-none text-[#7ad35a]" aria-live="polite">
+          <span key={view.earned.id} className="coin-pop hud-ink absolute left-full ml-2 font-display text-[13px] leading-none text-[#7ad35a]" aria-live="polite">
             +{formatPoints(view.earned.coins)}
           </span>
         ) : null}
       </div>
       <div className="flex flex-col gap-1">
-        <span className="hud-ink font-display text-[8px] uppercase leading-none text-secondary">Mejor combo</span>
+        <span className="hud-ink font-display text-[11px] uppercase leading-none text-secondary">Mejor combo</span>
         <span className="hud-ink font-display text-sm leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>
       </div>
     </div>
@@ -60,9 +60,9 @@ function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void 
       void document.documentElement
         .requestFullscreen({ navigationUI: "hide" })
         .then(() => {
-          // Landscape when the device lets a page lock it (Android).
+          // Portrait only, when the device lets a page lock it (Android): turning the phone doesn't rotate the game.
           const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-          return orientation.lock?.("landscape").catch(() => undefined);
+          return orientation.lock?.("portrait-primary").catch(() => undefined);
         })
         .catch(() => undefined);
   };

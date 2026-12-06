@@ -82,7 +82,7 @@ export function DuelPanel() {
     const toStart = view.startsAt - now;
     return (
       <div className="flex flex-col items-center gap-2" aria-live="polite">
-        <div className="flex items-center gap-2 rounded-sm border-4 border-ink bg-ink/85 px-3 py-1.5 font-display text-[10px] leading-none text-foreground tabular-nums">
+        <div className="flex items-center gap-2 rounded-lg border-[3px] border-ink bg-ink/85 px-3 py-1.5 font-display text-[13px] leading-none text-foreground tabular-nums">
           <span className="text-accent">{view.phase === "live" ? `0:${String(seconds(view.endsAt - now)).padStart(2, "0")}` : "DUELO"}</span>
           <span>VOS {formatPoints(view.mine)}</span>
           <span className="text-muted-foreground">·</span>
@@ -97,7 +97,7 @@ export function DuelPanel() {
         ) : now - view.startsAt < 900 ? (
           <p className="combo-pop font-display text-3xl leading-none text-accent [text-shadow:3px_3px_0_var(--ink)]">¡YA!</p>
         ) : now > view.endsAt ? (
-          <p className="font-display text-[10px] leading-none text-foreground [text-shadow:2px_2px_0_var(--ink)]">¡Tiempo! Contando…</p>
+          <p className="font-display text-[13px] leading-none text-foreground [text-shadow:2px_2px_0_var(--ink)]">¡Tiempo! Contando…</p>
         ) : null}
       </div>
     );
@@ -120,7 +120,7 @@ export function DuelPanel() {
   }
 
   return note ? (
-    <p className="rounded-sm bg-ink/75 px-2 py-1 text-xs leading-snug text-card" role="status">
+    <p className="rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card" role="status">
       {note}
     </p>
   ) : null;

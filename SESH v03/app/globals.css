@@ -5,8 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: var(--font-pixelify), 'Pixelify Sans', ui-monospace, monospace;
-  --font-display: var(--font-press-start), 'Press Start 2P', ui-monospace, monospace;
+  --font-sans: var(--font-rubik), 'Rubik', ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-rubik), 'Rubik', ui-sans-serif, system-ui, sans-serif;
 
   --color-ring: var(--ring);
   --color-input: var(--input);
@@ -66,7 +66,7 @@
   --ink: #181820;
   --hp-warn: #f8b800;
   --trim: #a8b0c8;
-  --radius: 0.25rem;
+  --radius: 0.75rem;
 }
 
 @layer base {
@@ -80,52 +80,34 @@
   }
   body {
     @apply bg-background text-foreground font-sans;
-    -webkit-font-smoothing: none;
+    font-weight: 500;
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
   }
-  canvas,
   .pixelated {
     image-rendering: pixelated;
   }
 }
 
-/* Ragnarena's CRT layer for the whole screen (HUD included). */
+/* Comic book look: heavy lettering, ink outlines with hard offset shadows, a faint halftone at the edges. */
 @layer components {
-  .crt-scanlines {
-    background: repeating-linear-gradient(
-      to bottom,
-      transparent 0,
-      transparent 2px,
-      color-mix(in srgb, var(--ink) 24%, transparent) 2px,
-      color-mix(in srgb, var(--ink) 24%, transparent) 3px
-    );
-  }
-  .crt-vignette {
-    background: radial-gradient(ellipse at center, transparent 58%, color-mix(in srgb, var(--ink) 60%, transparent) 100%);
-    box-shadow: inset 0 0 5rem color-mix(in srgb, var(--ink) 45%, transparent);
-  }
-  .crt-roll {
-    height: 22vh;
-    background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--foreground) 5%, transparent) 50%, transparent);
-    animation: crt-roll 9s linear infinite;
-  }
-  .crt-flicker {
-    background: var(--foreground);
-    animation: crt-flicker 0.16s steps(2, jump-none) infinite;
+  .comic-vignette {
+    background: radial-gradient(circle, color-mix(in srgb, var(--ink) 55%, transparent) 1px, transparent 1.6px) 0 0 / 5px 5px;
+    -webkit-mask-image: radial-gradient(ellipse at center, transparent 62%, black 100%);
+    mask-image: radial-gradient(ellipse at center, transparent 62%, black 100%);
   }
   .combo-pop {
-    animation: combo-pop 0.28s steps(4, end) 1;
+    animation: combo-pop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
   }
   .bail-shake {
-    animation: bail-shake 0.36s steps(1, end) 1;
+    animation: bail-shake 0.36s ease-out 1;
   }
 }
 
 /* Coins earned by a combo: rise and fade out next to the counter. */
 .coin-pop {
-  animation: coin-pop 1.6s steps(8, end) 1 forwards;
+  animation: coin-pop 1.6s ease-out 1 forwards;
 }
 
 @keyframes coin-pop {
@@ -140,24 +122,6 @@
   100% {
     opacity: 0;
     transform: translateY(-10px);
-  }
-}
-
-@keyframes crt-roll {
-  from {
-    transform: translateY(-25vh);
-  }
-  to {
-    transform: translateY(105vh);
-  }
-}
-
-@keyframes crt-flicker {
-  from {
-    opacity: 0.012;
-  }
-  to {
-    opacity: 0.028;
   }
 }
 
@@ -192,8 +156,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .crt-roll,
-  .crt-flicker,
   .combo-pop,
   .bail-shake {
     animation: none;
@@ -203,12 +165,15 @@
   }
 }
 
-/* HUD text straight over the game: an ink outline so it reads on any background. */
+/* HUD text straight over the game: a thick ink outline and a hard drop, like comic lettering. */
 .hud-ink {
-  text-shadow:
-    -1px -1px 0 var(--ink),
-    1px -1px 0 var(--ink),
-    -1px 1px 0 var(--ink),
-    1px 1px 0 var(--ink),
-    0 2px 0 var(--ink);
+  -webkit-text-stroke: 3px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+/* Display lettering: Rubik at its heaviest, a touch condensed in spacing. */
+.font-display {
+  font-weight: 800;
+  letter-spacing: 0.01em;
 }

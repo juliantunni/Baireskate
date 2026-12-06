@@ -34,7 +34,7 @@ function outline(ctx: CanvasRenderingContext2D, w: number, h: number): void {
 function Swatches({ label, value, onPick }: { label: string; value: string; onPick: (hex: string) => void }) {
   return (
     <fieldset className="flex flex-col gap-1">
-      <legend className="mb-1 font-display text-[8px] uppercase leading-none text-muted-foreground">{label}</legend>
+      <legend className="mb-1 font-display text-[11px] uppercase leading-none text-muted-foreground">{label}</legend>
       <div className="flex flex-wrap gap-1">
         {COLORS.map((c) => (
           <button
@@ -44,11 +44,11 @@ function Swatches({ label, value, onPick }: { label: string; value: string; onPi
             aria-pressed={value === c.hex}
             title={c.name}
             onClick={() => onPick(c.hex)}
-            className={cn("size-6 rounded-sm border-2 border-ink", value === c.hex && "outline-3 outline-offset-1 outline-ink")}
+            className={cn("size-6 rounded-lg border-2 border-ink", value === c.hex && "outline-3 outline-offset-1 outline-ink")}
             style={{ backgroundColor: c.hex }}
           />
         ))}
-        <label className="relative size-6 cursor-pointer overflow-hidden rounded-sm border-2 border-dashed border-ink" title="Otro color">
+        <label className="relative size-6 cursor-pointer overflow-hidden rounded-lg border-2 border-dashed border-ink" title="Otro color">
           <span className="sr-only">Otro color</span>
           <input type="color" value={value} onChange={(e) => onPick(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
           <span aria-hidden="true" className="absolute inset-0" style={{ background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }} />
@@ -205,11 +205,11 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="tuner-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-4">
         <div className="flex items-center justify-between gap-2">
           <PanelTitle id="tuner-title">Tunear tabla</PanelTitle>
-          <span className="flex items-center gap-1 font-display text-[10px] tabular-nums">
+          <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
             <Coins className="size-3.5 text-accent" aria-hidden="true" />
             {view.coins === null ? "…" : formatPoints(coins)}
           </span>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-sm border-2 border-ink">
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -224,7 +224,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
               aria-checked={b.id === view.activeBoard}
               onClick={() => void legacy.selectBoard(b.id)}
               className={cn(
-                "flex shrink-0 flex-col items-center gap-1 rounded-sm border-4 border-ink px-2 py-1.5 font-display text-[8px] uppercase leading-none",
+                "flex shrink-0 flex-col items-center gap-1 rounded-lg border-[3px] border-ink px-2 py-1.5 font-display text-[11px] uppercase leading-none",
                 b.id === view.activeBoard ? "bg-secondary text-secondary-foreground" : "bg-card text-muted-foreground",
               )}
             >
@@ -241,7 +241,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={() => void buy()}
               disabled={coins < BOARD_PRICE}
-              className="flex shrink-0 flex-col items-center justify-center gap-1 rounded-sm border-4 border-dashed border-ink bg-card px-2 py-1.5 font-display text-[8px] uppercase leading-none text-card-foreground disabled:opacity-50"
+              className="flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg border-[3px] border-dashed border-ink bg-card px-2 py-1.5 font-display text-[11px] uppercase leading-none text-card-foreground disabled:opacity-50"
               title={coins < BOARD_PRICE ? `Te faltan ${formatPoints(BOARD_PRICE - coins)} monedas` : undefined}
             >
               <Plus className="size-3.5" aria-hidden="true" />
@@ -252,7 +252,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
             </button>
           ) : null}
         </div>
-        {message ? <p className="font-display text-[8px] leading-tight text-primary">{message}</p> : null}
+        {message ? <p className="font-display text-[11px] leading-tight text-primary">{message}</p> : null}
 
         <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
           <div className="flex flex-col gap-2">
@@ -269,7 +269,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
                   role="radio"
                   aria-checked={side === id}
                   onClick={() => setSide(id)}
-                  className={cn("flex-1 rounded-sm border-4 border-ink py-1 font-display text-[8px] uppercase", side === id ? "bg-ink text-card" : "bg-card text-card-foreground")}
+                  className={cn("flex-1 rounded-lg border-[3px] border-ink py-1 font-display text-[11px] uppercase", side === id ? "bg-ink text-card" : "bg-card text-card-foreground")}
                 >
                   {name}
                 </button>
@@ -301,7 +301,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
                 type="button"
                 aria-pressed={!erasing}
                 onClick={() => setErasing(false)}
-                className={cn("flex h-8 items-center gap-1 rounded-sm border-2 border-ink px-2 font-display text-[8px] uppercase", !erasing ? "bg-ink text-card" : "bg-card")}
+                className={cn("flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", !erasing ? "bg-ink text-card" : "bg-card")}
               >
                 <Pencil className="size-3.5" aria-hidden="true" /> Marcador
               </button>
@@ -309,7 +309,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
                 type="button"
                 aria-pressed={erasing}
                 onClick={() => setErasing(true)}
-                className={cn("flex h-8 items-center gap-1 rounded-sm border-2 border-ink px-2 font-display text-[8px] uppercase", erasing ? "bg-ink text-card" : "bg-card")}
+                className={cn("flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", erasing ? "bg-ink text-card" : "bg-card")}
               >
                 <Eraser className="size-3.5" aria-hidden="true" /> Borrar
               </button>
@@ -319,13 +319,13 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
                   type="button"
                   aria-pressed={size === s.px}
                   onClick={() => setSize(s.px)}
-                  className={cn("flex h-8 items-center gap-1 rounded-sm border-2 border-ink px-2 font-display text-[8px] uppercase", size === s.px ? "bg-ink text-card" : "bg-card")}
+                  className={cn("flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", size === s.px ? "bg-ink text-card" : "bg-card")}
                 >
                   <span aria-hidden="true" className="inline-block rounded-full bg-current" style={{ width: 2 + s.px / 2, height: 2 + s.px / 2 }} />
                   {s.id}
                 </button>
               ))}
-              <button type="button" onClick={clearSide} className="ml-auto flex h-8 items-center gap-1 rounded-sm border-2 border-ink bg-card px-2 font-display text-[8px] uppercase">
+              <button type="button" onClick={clearSide} className="ml-auto flex h-8 items-center gap-1 rounded-lg border-2 border-ink bg-card px-2 font-display text-[11px] uppercase">
                 <Trash2 className="size-3.5" aria-hidden="true" /> Limpiar lado
               </button>
             </div>
@@ -333,7 +333,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="flex flex-col gap-2">
-            <RiderPreview character={null} board={draft} className="h-48 rounded-sm border-4 border-ink bg-card" />
+            <RiderPreview character={null} board={draft} className="h-48 rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]" />
             <Swatches label="Abajo (tabla)" value={draft.deck} onPick={(hex) => save({ ...draft, deck: hex })} />
             <Swatches label="Lija" value={draft.grip} onPick={(hex) => save({ ...draft, grip: hex })} />
             <Swatches label="Ruedas" value={draft.wheels} onPick={(hex) => save({ ...draft, wheels: hex })} />

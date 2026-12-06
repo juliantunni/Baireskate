@@ -90,7 +90,7 @@ export function FlickStick({ active }: { active: boolean }) {
       onPointerUp={release}
       onPointerCancel={release}
       className={cn(
-        "pointer-events-auto relative flex size-38 shrink-0 touch-none items-center justify-center rounded-full border-4 border-ink bg-muted",
+        "pointer-events-auto relative flex size-38 shrink-0 touch-none items-center justify-center rounded-full border-[3px] border-ink bg-muted",
         // Half see-through, so the park shows behind them (fainter still while not riding).
         active ? "opacity-50" : "opacity-25",
       )}
@@ -104,7 +104,7 @@ export function FlickStick({ active }: { active: boolean }) {
       ) : null}
       <span
         aria-hidden="true"
-        className="relative size-16 rounded-full border-4 border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
+        className="relative size-16 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
       <span className="sr-only">Stick derecho: deslizá para trucos, llevalo a fondo abajo o arriba y mantenelo para manual o nose manual, mantené una dirección en el aire para grabs, apretá y mantené al tocar un obstáculo para grindar</span>

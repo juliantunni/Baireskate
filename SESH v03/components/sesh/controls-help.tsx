@@ -14,7 +14,7 @@ export function TrickTable() {
     <table className="w-full border-collapse text-left text-xs">
       <caption className="sr-only">Gestos del stick derecho y teclas equivalentes</caption>
       <thead>
-        <tr className="font-display text-[8px] uppercase">
+        <tr className="font-display text-[11px] uppercase">
           <th scope="col" className="border-b-2 border-ink pb-1">
             Flick
           </th>
@@ -29,7 +29,7 @@ export function TrickTable() {
       <tbody>
         {FLICKS.map(([gesture, trick, key]) => (
           <tr key={trick}>
-            <td className="py-0.5 font-display text-[10px]">{gesture}</td>
+            <td className="py-0.5 font-display text-[13px]">{gesture}</td>
             <td className="py-0.5">{trick}</td>
             <td className="py-0.5 text-right text-muted-foreground">{key}</td>
           </tr>
