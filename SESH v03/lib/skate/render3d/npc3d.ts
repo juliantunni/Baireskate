@@ -3,7 +3,7 @@ import { toonMaterial } from "./toon";
 
 /**
  * Christian, the instructor at the entrance: a person in the riders' toon style,
- * at their size. Leather jacket worn open over his bare, hairy chest, black beret, straight black hair down to the
+ * at their size. Leather jacket worn open over his bare, hairy chest, black leather captain's cap, straight black hair down to the
  * shoulders, a heavy black unibrow and two dot eyes under it. He faces +x.
  */
 
@@ -13,6 +13,8 @@ const LEATHER_LIGHT = 0x4a3a32;
 const JEANS = 0x3c4a66;
 const BOOTS = 0x1c1614;
 const BLACK = 0x141418;
+/** The cap's leather: a hair lighter than his hair, so its shape reads. */
+const CAP = 0x1f1f24;
 
 const mat = (color: number) => toonMaterial(color);
 
@@ -101,11 +103,30 @@ export function buildProfe(): NpcRig {
   head.add(ball(1.95, SKIN, 0.55, -0.2, 0, 0.9, 1.05, 0.95));
   // Black sideburns down each cheek, from the hair in front of the ears to about the mouth.
   for (const side of [-1, 1]) head.add(ball(0.5, BLACK, 1.05, -0.45, side * 1.62, 0.75, 1.7, 0.45));
-  // The black beret: a wide flat disc tilted to one side, a little stalk on top.
-  const beret = ball(2.45, BLACK, -0.2, 1.75, 0.35, 1.05, 0.38, 1.05);
-  beret.rotation.x = 0.18;
-  head.add(beret);
-  head.add(ball(0.22, BLACK, -0.2, 2.75, 0.5, 1, 1.6, 1));
+  // A black leather captain's cap (cadet style): a straight band round the head, a flat top a
+  // little wider and tipped forward, a strap at the bottom, and a short curved brim over the brow.
+  const cap = new THREE.Group();
+  cap.position.set(-0.15, 1.5, 0);
+  cap.rotation.z = -0.08;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(2.42, 2.36, 1.1, 24), mat(CAP));
+  band.scale.z = 0.95;
+  cap.add(band);
+  const strap = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.45, 0.24, 24), mat(BLACK));
+  strap.position.y = -0.4;
+  strap.scale.z = 0.96;
+  cap.add(strap);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(2.62, 2.42, 0.85, 24), mat(CAP));
+  crown.position.set(0.1, 0.95, 0);
+  crown.rotation.z = -0.06;
+  crown.scale.z = 0.95;
+  cap.add(crown);
+  // The brim: half a thin disc out the front (+x), tipped down.
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.14, 20, 1, false, 0, Math.PI), mat(BLACK));
+  brim.position.set(1.95, -0.42, 0);
+  brim.scale.set(1, 1, 1.35);
+  brim.rotation.z = -0.28;
+  cap.add(brim);
+  head.add(cap);
   // The unibrow: one heavy black bar right across the forehead…
   const brow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 2.3), mat(BLACK));
   brow.position.set(2.2, 0.5, 0);
