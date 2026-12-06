@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, Crown, LoaderCircle, Mic, MicOff, Users, Volume2, VolumeX } from "lucide-react";
+import { ChevronDown, Crown, LoaderCircle, Mic, MicOff, Swords, Users, Volume2, VolumeX } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
+import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
 import { voice } from "@/lib/multiplayer/voice";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
@@ -54,6 +55,9 @@ export function OnlinePlayers() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
   const me = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const talk = useSyncExternalStore(voice.subscribe, voice.get, voice.get);
+  // (re-render when a duel starts or ends: the challenge buttons turn off while you're in one)
+  useSyncExternalStore(duel.subscribe, duel.get, duel.get);
+  const duelBusy = duel.busy;
   const { bestLine } = useHud();
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -148,6 +152,23 @@ export function OnlinePlayers() {
                   </span>
                   {row.voice ? <Mic className="size-3 shrink-0 text-muted-foreground" aria-label="Con chat de voz" /> : null}
                   <span className="shrink-0 font-display text-[10px] leading-none tabular-nums">{formatPoints(row.best)}</span>
+                  {row.self ? (
+                    <span className="size-6 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        duel.invite(row.id, row.name);
+                        setOpen(false);
+                      }}
+                      disabled={duelBusy}
+                      aria-label={`Desafiar a ${row.name} a un duelo`}
+                      title="Desafiar a duelo"
+                      className="flex size-6 shrink-0 items-center justify-center rounded-sm border-2 border-ink bg-card text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40"
+                    >
+                      <Swords className="size-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                   {row.self ? (
                     <span className="size-6 shrink-0" aria-hidden="true" />
                   ) : (

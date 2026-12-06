@@ -20,10 +20,13 @@ import { WearLayer } from "./wear";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { GraffitiPainter } from "./graffiti-paint";
 import { legacy } from "../../legacy/client";
+import { duel } from "../../multiplayer/duel";
 import { net } from "../../multiplayer/net";
-import { RemoteSkaters, encodeState, type PoseState } from "./remote-skaters";
+import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 
 const STEP = 1 / 120;
+/** How close (px) to another player a tap must land to pick them. */
+const PICK_PX = 36;
 const MAX_STEPS = 8;
 const LOOK_AHEAD_S = 0.22;
 /** The feet stand this far above the floor (board + wheels). */
@@ -261,8 +264,58 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     now: () => elapsed,
     recenter: () => camera.recenter(sim.s.heading),
     unlock: () => sfx.unlock(),
+    // Tapping another player challenges them to a duel (after asking).
+    pick: (at) => {
+      if (duel.busy) return false;
+      let best: { id: string; name: string; d: number } | null = null;
+      for (const tag of lastTags) {
+        // Anywhere from their feet to their head.
+        for (const h of [tag.h, tag.h * 0.5]) {
+          const s = project(tag.x, tag.y, h);
+          if (!s) continue;
+          const d = Math.hypot(s.x - at.x, s.y - at.y);
+          if (d < PICK_PX && (!best || d < best.d)) best = { id: tag.id, name: tag.name, d };
+        }
+      }
+      if (!best) return false;
+      duel.ask(best.id, best.name);
+      return true;
+    },
   });
   const trail = playfield.trail;
+  let lastTags: RemoteTag[] = [];
+
+  /** Duel commands: go to the challenger, drop the line at the bell, bank it at the end. */
+  const duelCommands = () => {
+    const c = duel.commands;
+    if (c.teleport || c.discard) {
+      // A duel starting pulls you out of graffiti mode or the pause menu.
+      const phase = hud.getSnapshot().phase;
+      if (phase === "graffiti") session.closeGraffiti();
+      else if (phase === "paused") session.resume();
+    }
+    if (c.teleport) {
+      const { x, y } = c.teleport;
+      c.teleport = null;
+      // Next to them, on the same surface they're on (not up on a ledge or down a bowl).
+      const ground = heightAt(x, y);
+      const spot = [[10, 0], [-10, 0], [0, 10], [0, -10], [0, 0]].map(([dx, dy]) => ({ x: x + dx!, y: y + dy! })).find((p) => Math.abs(heightAt(p.x, p.y) - ground) < 1) ?? { x, y };
+      const { stance, switchStance, heading } = sim.s;
+      sim.reset();
+      Object.assign(sim.s, { x: spot.x, y: spot.y, stance, switchStance, heading });
+      sim.s.z = heightAt(spot.x, spot.y);
+      combo.discard();
+      camera.snapYaw(sim.s.heading);
+    }
+    if (c.discard) {
+      c.discard = false;
+      combo.discard();
+    }
+    if (c.finish) {
+      c.finish = false;
+      combo.finish(sim.s.mode);
+    }
+  };
 
   // --- Events -> audio, effects, score -----------------------------------------
   const handle = (event: SkateEvent) => {
@@ -513,6 +566,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         appliedBlend = -1;
       }
     }
+    duelCommands();
     if (phase !== "paused" && phase !== "graffiti") {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
@@ -582,6 +636,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown), shown !== wasShown);
     wasShown = shown;
     const tags = remotes.update(net.players, now, elapsed);
+    lastTags = tags;
     lights.follow(s.x, s.z, s.y);
     post.render(renderer, scene, camera3, elapsed);
 

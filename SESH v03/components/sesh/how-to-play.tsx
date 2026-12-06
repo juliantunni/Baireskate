@@ -148,6 +148,16 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     ),
   },
   {
+    title: "Duelos",
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Tocá a otro jugador">O las espadas en la lista de jugadores online: lo desafiás a un duelo.</Row>
+        <Row input="Si acepta">Va hasta donde estás, cuenta regresiva y tienen 30 segundos.</Row>
+        <Row input="Gana">El que suma más puntos con sus combos. Una caída pierde ese combo, no el duelo.</Row>
+      </ul>
+    ),
+  },
+  {
     title: "Cámara y equilibrio",
     body: (
       <div className="flex flex-col gap-4">

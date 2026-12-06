@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
+import { createDuels } from "./duel.mjs";
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 32);
@@ -72,6 +73,12 @@ const leader = () => {
   for (const p of players.values()) if (p.best > 0 && (!top || p.best > top.best)) top = p;
   return top;
 };
+
+// (DUEL_MS / DUEL_COUNTDOWN_MS only shorten a duel for testing)
+const duels = createDuels(
+  { players, send, broadcast },
+  { durationMs: Number(process.env.DUEL_MS) || undefined, countdownMs: Number(process.env.DUEL_COUNTDOWN_MS) || undefined },
+);
 
 const http = createServer((req, res) => {
   if (req.url === "/" || req.url === "/health") {
@@ -193,6 +200,9 @@ wss.on("connection", (ws) => {
         broadcast({ t: "voice", id: me.id, on: me.voice }, me.id);
         return;
       }
+      case "duel":
+        duels.message(me, msg);
+        return;
       case "rtc": {
         // Voice is peer to peer; this only passes the handshake between two players who both have it on.
         const to = players.get(String(msg.to ?? ""));
@@ -209,6 +219,7 @@ wss.on("connection", (ws) => {
   ws.on("close", () => {
     clearTimeout(hello);
     if (!me) return;
+    duels.leave(me);
     players.delete(me.id);
     broadcast({ t: "leave", id: me.id });
   });

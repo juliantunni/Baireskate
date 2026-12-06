@@ -1,6 +1,7 @@
 import { legacy } from "../legacy/client";
 import type { GraffitiStroke } from "../legacy/types";
 import { hud } from "../skate/hud-store";
+import { duel } from "./duel";
 import { CHARACTERS, prefs, type CharacterId } from "../skate/prefs";
 
 /**
@@ -25,7 +26,7 @@ export interface RemotePlayer extends RemoteLook {
   id: string;
   /** Public, stable between visits (unlike `id`): what you mute them by. */
   tag: string;
-  /** Their best combo ever. */
+  /** Their best combo this session. */
   best: number;
   /** They have voice chat on. */
   voice: boolean;
@@ -138,6 +139,7 @@ class Net {
       else this.send({ t: "best", v: now, reset: true });
       best = now;
     });
+    duel.attach((msg) => this.send(msg));
     prefs.subscribe(() => this.sendLook());
     legacy.subscribe(() => this.sendLook());
     this.connect();
@@ -181,6 +183,7 @@ class Net {
       this.selfId = "";
       this.players.clear();
       this.voiceHooks?.drop();
+      duel.reset();
       if (this.view.status !== "full") this.set({ status: "connecting", count: 0, roster: [] });
       this.scheduleRetry();
     };
@@ -316,6 +319,9 @@ class Net {
         this.line(player.name, text, false);
         return;
       }
+      case "duel":
+        duel.receive(msg);
+        return;
       case "stroke":
         if (msg.stroke && typeof msg.stroke === "object") legacy.receiveStroke(msg.stroke as GraffitiStroke);
         return;

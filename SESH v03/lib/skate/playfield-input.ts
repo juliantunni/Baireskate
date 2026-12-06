@@ -18,6 +18,8 @@ export interface PlayfieldInputOptions {
   recenter(): void;
   /** First user gesture: lets audio start. */
   unlock(): void;
+  /** A press on something on screen (another player): true takes it, so it's not a trick. */
+  pick?(at: { x: number; y: number }): boolean;
 }
 
 /**
@@ -125,6 +127,7 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
     lastTouchAt = performance.now();
     if (!options.playing()) return;
     const at = local(event);
+    if (!flick && options.pick?.(at)) return;
     tapped(at);
     if (flick) return;
     el.setPointerCapture(event.pointerId);
@@ -146,6 +149,7 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
     const at = local(event);
     lastMouse = at;
     if (event.button === 0) {
+      if (!flick && options.pick?.(at)) return;
       tapped(at);
       flickStart(at, -1);
     } else if (event.button === 2) {

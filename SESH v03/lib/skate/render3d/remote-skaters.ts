@@ -53,6 +53,8 @@ interface Remote {
 }
 
 export interface RemoteTag {
+  /** The player's id in the live room (to challenge them). */
+  id: string;
   x: number;
   y: number;
   h: number;
@@ -160,6 +162,7 @@ export class RemoteSkaters {
       // World (x, y, h) is three (x, h, y).
       const root = r.rig.root.position;
       tags.push({
+        id: player.id,
         x: root.x,
         y: root.z,
         h: root.y + this.opts.headHeight,

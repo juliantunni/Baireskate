@@ -2,6 +2,7 @@
 
 import { ChatInput, ChatLog } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
+import { DuelPanel } from "./duel-ui";
 import { FlickStick } from "./flick-stick";
 import { GameCanvas } from "./game-canvas";
 import { GraffitiPanel } from "./graffiti-panel";
@@ -42,6 +43,7 @@ export function SeshApp() {
         </div>
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-center gap-3">
           <ComboDisplay />
+          <DuelPanel />
           <ChatInput />
         </div>
 

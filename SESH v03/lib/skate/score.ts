@@ -147,6 +147,15 @@ export class ComboTracker {
     }
   }
 
+  /** A fresh start (a duel's bell): whatever line is in progress is dropped, not banked. */
+  discard(): void {
+    this.entries = [];
+    this.holding = null;
+    this.grab = null;
+    this.graceLeft = 0;
+    hud.update({ combo: null });
+  }
+
   /** Session over: whatever is still in the air counts if you were rolling clean. */
   finish(mode: SkaterMode): void {
     if (mode === "ride" && this.entries.length > 0) {
@@ -185,7 +194,8 @@ export class ComboTracker {
     const { base, multiplier } = this.totals();
     const points = Math.round(base * multiplier);
     this.score += points;
-    const best = points > this.bestLine ? { names: this.entries.map((e) => e.name), base, multiplier, points } : null;
+    const names = this.entries.map((e) => e.name);
+    const best = points > this.bestLine ? { names, base, multiplier, points } : null;
     this.bestLine = Math.max(this.bestLine, points);
     this.bankId += 1;
     this.entries = [];
@@ -194,7 +204,7 @@ export class ComboTracker {
     hud.update({
       score: this.score,
       combo: null,
-      banked: { points, id: this.bankId },
+      banked: { points, id: this.bankId, names, base, multiplier },
       bestLine: this.bestLine,
       ...(best ? { bestCombo: best } : {}),
       landedTricks: this.landed,
