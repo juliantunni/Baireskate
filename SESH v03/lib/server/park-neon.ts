@@ -6,6 +6,9 @@ import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type Par
 import type { ApplyResult, ParkStore } from "./park-db";
 import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
+/** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
+const ECONOMY_RESET = "v04-economy";
+
 /** Strokes per answer at most, and roughly how many bytes of them (Vercel refuses answers over 4.5 MB). */
 const STROKE_PAGE = 2000;
 const PAGE_BYTES = 2_500_000;
@@ -28,6 +31,7 @@ export class NeonParkStore implements ParkStore {
       .insert(parkMeta)
       .values({ id: 1 })
       .onConflictDoNothing()
+      .then(() => this.resetOnce())
       .then(() => {
         void this.upgrade();
       })
@@ -36,6 +40,23 @@ export class NeonParkStore implements ParkStore {
         throw error;
       });
     return this.ready;
+  }
+
+  /**
+   * One-off resets, each run exactly once for the whole park (whichever server
+   * gets there first records it in park_resets, in the same transaction).
+   * v04: everyone's coins and best combo back to 0, and the weekly ranking
+   * cleared. What players bought (colours, tools, boards) stays theirs.
+   */
+  private async resetOnce(): Promise<void> {
+    await this.db.execute(sql`create table if not exists park_resets (id text primary key, at timestamptz not null default now())`);
+    await this.db.transaction(async (tx) => {
+      const claimed = await tx.execute(sql`insert into park_resets (id) values (${ECONOMY_RESET}) on conflict do nothing returning id`);
+      if (claimed.rows.length === 0) return;
+      await tx.execute(sql`delete from park_weekly`);
+      await tx.execute(sql`update park_profiles set data = jsonb_set(jsonb_set(data, '{coins}', '0'), '{bestCombo}', '0'), updated_at = now()`);
+      console.log(`[park] reset ${ECONOMY_RESET}: coins, best combos and the weekly ranking`);
+    });
   }
 
   private upgraded = false;
