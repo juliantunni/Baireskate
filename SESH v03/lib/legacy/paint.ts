@@ -7,8 +7,8 @@ import type { GraffitiStroke, PlayerProfile } from "./types";
  * show the can and stop the line) and on the server (which keeps the cans).
  */
 
-/** What a full can holds: area in world units² (15 units = 1 m), about 1.5 m² of paint. */
-export const CAN_INK = 340;
+/** What a full can holds: area in world units² (15 units = 1 m), about 1.8 m² of paint. */
+export const CAN_INK = 408;
 /** A can of any colour (a new one, or refilling an empty or half-used one). */
 export const CAN_PRICE = 15;
 /** Cans you start with, full. */

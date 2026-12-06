@@ -426,7 +426,9 @@ class LegacyClient {
     this.set({
       coins: profile.coins,
       owned: profile.owned,
-      paint: paintOf(profile),
+      // (a profile without cans comes from a server older than them: keep what we know rather than
+      // showing every can full)
+      paint: profile.paint || Object.keys(this.view.paint).length === 0 ? paintOf(profile) : this.view.paint,
       ...(session && session.id === this.session ? { sessionCoins: session.earned } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
       // (answers to combos leave the boards out)

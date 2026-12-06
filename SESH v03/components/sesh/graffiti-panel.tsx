@@ -59,6 +59,16 @@ export function GraffitiPanel() {
     setOffer(null);
   };
 
+  /** Refill the selected colour's can straight away (one tap: the button already says what it costs). */
+  const [refillNote, setRefillNote] = useState<string | null>(null);
+  const refill = async () => {
+    setBuying(true);
+    setRefillNote(null);
+    const why = await legacy.buy(selectedColor.id);
+    setBuying(false);
+    if (why) setRefillNote(why);
+  };
+
   const ask = (item: ShopItem) => {
     setRefusal(null);
     setOffer(item);
@@ -147,14 +157,20 @@ export function GraffitiPanel() {
             <span className="font-display text-[8px] uppercase leading-none">
               {selectedColor.name}: {selectedLevel <= 0 ? "lata vacía" : `queda ${Math.round(selectedLevel * 100)}%`}
             </span>
-            <button
-              type="button"
-              onClick={() => ask({ id: selectedColor.id, name: `Lata de ${selectedColor.name}`, price: CAN_PRICE, pick: () => graffitiMode.set({ color: selectedColor.hex }) })}
-              className="flex h-6 items-center gap-1 rounded-sm border-2 border-ink bg-accent px-2 font-display text-[8px] uppercase leading-none text-accent-foreground"
-            >
-              <Coins className="size-3" aria-hidden="true" />
-              {selectedLevel <= 0 ? "Comprar" : "Recargar"} {CAN_PRICE}
-            </button>
+            {coins < CAN_PRICE ? (
+              <span className="font-display text-[8px] leading-none text-muted-foreground">Recargar: {CAN_PRICE} (te faltan {formatPoints(CAN_PRICE - coins)})</span>
+            ) : (
+              <button
+                type="button"
+                disabled={buying}
+                onClick={() => void refill()}
+                className="flex h-6 items-center gap-1 rounded-sm border-2 border-ink bg-accent px-2 font-display text-[8px] uppercase leading-none text-accent-foreground disabled:opacity-50"
+              >
+                <Coins className="size-3" aria-hidden="true" />
+                Recargar {CAN_PRICE}
+              </button>
+            )}
+            {refillNote ? <span className="font-display text-[8px] leading-none text-primary">{refillNote}</span> : null}
           </div>
         ) : null}
         <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-sm border-4 border-ink bg-card p-1.5" role="radiogroup" aria-label="Color">
