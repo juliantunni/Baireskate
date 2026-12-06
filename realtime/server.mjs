@@ -172,6 +172,13 @@ wss.on("connection", (ws) => {
       case "best": {
         // Your best combo (`banked`: you just landed it, rather than your profile loading).
         const best = cleanBest(msg.v);
+        // A new session: your best starts over (the week's best is kept by the game's server).
+        if (msg.reset === true) {
+          if (best === me.best) return;
+          me.best = best;
+          broadcast({ t: "best", id: me.id, best });
+          return;
+        }
         if (best <= me.best) return;
         const before = leader();
         me.best = best;

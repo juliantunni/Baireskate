@@ -96,8 +96,6 @@ class LegacyClient {
   relay: {
     stroke?: (stroke: GraffitiStroke) => void;
     erase?: (ids: string[]) => void;
-    /** A new best combo (`banked`: just landed, rather than your profile loading). */
-    best?: (points: number, banked: boolean) => void;
   } = {};
 
   /** How the others (and the weekly ranking) see you; empty until the server answers. */
@@ -391,7 +389,6 @@ class LegacyClient {
 
   private takeProfile(profile: PlayerProfile | undefined): void {
     if (!profile) return;
-    if (profile.bestCombo > this.view.bestCombo) this.relay.best?.(profile.bestCombo, false);
     this.set({
       coins: profile.coins,
       owned: profile.owned,
@@ -472,7 +469,6 @@ class LegacyClient {
   private async bankCombo(points: number): Promise<void> {
     // Shown at once; the server's count wins when it answers.
     const coins = coinsFor(points);
-    if (points > this.view.bestCombo) this.relay.best?.(points, true);
     this.earnedId += 1;
     this.set({
       coins: (this.view.coins ?? 0) + coins,

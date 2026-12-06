@@ -52,7 +52,6 @@ function VoiceToggle() {
 /** "N online": opens the list of who's riding, biggest combo first (the best one wears the crown). */
 export function OnlinePlayers() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
-  const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const me = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const talk = useSyncExternalStore(voice.subscribe, voice.get, voice.get);
   const { bestLine } = useHud();
@@ -91,7 +90,7 @@ export function OnlinePlayers() {
   }
 
   const rows: Row[] = [
-    { id: net.id || "self", tag: legacy.myTag, name: me.name.trim() || "Skater", best: Math.max(bestLine, park.bestCombo), voice: talk.on, self: true },
+    { id: net.id || "self", tag: legacy.myTag, name: me.name.trim() || "Skater", best: bestLine, voice: talk.on, self: true },
     ...view.roster.map((p) => ({ ...p, self: false })),
   ].sort((a, b) => b.best - a.best);
 

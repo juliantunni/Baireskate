@@ -13,11 +13,11 @@ import { formatPoints, useHud, useMuted } from "./use-hud";
 const SQUARE_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-sm border-4 border-ink bg-card text-card-foreground shadow-[0_3px_0_0_var(--ink)] active:translate-y-0.5 active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
 
-/** Top left: your coins (spent on graffiti), and below them your best combo ever (free session: no clock). */
+/** Top left: your coins (spent on graffiti), and below them this session's best combo (free session: no clock). */
 export function HudClock() {
   const { bestLine } = useHud();
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
-  const best = Math.max(bestLine, view.bestCombo);
+  const best = bestLine;
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="relative flex min-w-24 items-center gap-1.5 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">

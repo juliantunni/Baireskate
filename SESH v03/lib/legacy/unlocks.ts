@@ -1,15 +1,25 @@
 import type { GraffitiTool } from "./types";
 
 /**
- * Coins: every combo you bank pays coins, more the bigger it is (under 300
- * points it pays nothing; past 5,000 each point is worth half again as much,
- * past 20,000 twice as much). Coins buy paint colours and tools.
+ * Coins: every combo you bank pays coins by tier: under 300 points nothing,
+ * 300 → 1, 1,000 → 2, 2,500 → 4, 5,000 → 6, 10,000 → 9, 20,000 or more → 12.
+ * They add up and stay with you between sessions (the server keeps them).
+ * Coins buy paint colours and tools.
  */
 export function coinsFor(points: number): number {
-  if (points < 300) return 0;
-  const rate = points >= 20000 ? 2 : points >= 5000 ? 1.5 : 1;
-  return Math.floor((points / 300) * rate);
+  for (const [min, coins] of COIN_TIERS) if (points >= min) return coins;
+  return 0;
 }
+
+/** Coins per banked combo, by its points: [from, coins], biggest first. */
+const COIN_TIERS: readonly (readonly [number, number])[] = [
+  [20000, 12],
+  [10000, 9],
+  [5000, 6],
+  [2500, 4],
+  [1000, 2],
+  [300, 1],
+];
 
 /** Shop items: paint colours and tools (with their width in world units; 15 = 1 m). Price 0 = you start with it. */
 export const COLORS: readonly { id: string; hex: string; name: string; price: number }[] = [

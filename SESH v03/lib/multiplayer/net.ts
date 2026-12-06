@@ -1,5 +1,6 @@
 import { legacy } from "../legacy/client";
 import type { GraffitiStroke } from "../legacy/types";
+import { hud } from "../skate/hud-store";
 import { CHARACTERS, prefs, type CharacterId } from "../skate/prefs";
 
 /**
@@ -126,8 +127,17 @@ class Net {
     legacy.relay = {
       stroke: (stroke: GraffitiStroke) => this.send({ t: "stroke", stroke }),
       erase: (ids: string[]) => this.send({ t: "erase", ids }),
-      best: (v: number, banked: boolean) => this.send({ t: "best", v, banked }),
     };
+    // What the others see as your best is this session's (it starts over each time you go skate);
+    // the weekly ranking keeps the week's best on the server.
+    let best = hud.getSnapshot().bestLine;
+    hud.subscribe(() => {
+      const now = hud.getSnapshot().bestLine;
+      if (now === best) return;
+      if (now > best) this.send({ t: "best", v: now, banked: true });
+      else this.send({ t: "best", v: now, reset: true });
+      best = now;
+    });
     prefs.subscribe(() => this.sendLook());
     legacy.subscribe(() => this.sendLook());
     this.connect();
@@ -156,7 +166,7 @@ class Net {
     ws.onopen = () => {
       const look = this.look();
       this.lastLook = JSON.stringify(look);
-      ws.send(JSON.stringify({ t: "hello", player: legacy.player, best: legacy.get().bestCombo, ...look }));
+      ws.send(JSON.stringify({ t: "hello", player: legacy.player, best: hud.getSnapshot().bestLine, ...look }));
     };
     ws.onmessage = (event) => {
       try {
@@ -245,7 +255,7 @@ class Net {
         this.set({ status: "online" });
         this.refreshRoster();
         // (a best combo banked while offline)
-        const best = legacy.get().bestCombo;
+        const best = hud.getSnapshot().bestLine;
         if (best > 0) this.send({ t: "best", v: best, banked: false });
         this.voiceHooks?.welcome();
         return;

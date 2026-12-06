@@ -10,6 +10,7 @@ import { SkaterSim, type SkateEvent, type SkaterMode } from "../lib/skate/physic
 import { ComboTracker, LINE_GRACE_S, trickFamily } from "../lib/skate/score";
 import { TRICKS, type TrickDef } from "../lib/skate/tricks";
 import { GRIND_LINES, heightAt } from "../lib/skate/world";
+import { coinsFor } from "../lib/legacy/unlocks";
 
 /** Both engines step the simulation (and tick the combo) at this rate. */
 const STEP = 1 / 120;
@@ -99,6 +100,24 @@ check("families: what's a variant and what's a different trick", () => {
   assert.notEqual(trickFamily("FS 50-50 Grind"), trickFamily("BS 50-50 Grind"));
   assert.equal(trickFamily("Switch Axle Stall"), "Axle Stall");
   assert.notEqual(trickFamily("Manual"), trickFamily("Nose Manual"));
+});
+
+console.log("Coins per banked combo");
+check("tiers: <300 $0, 300 $1, 1000 $2, 2500 $4, 5000 $6, 10000 $9, 20000+ $12", () => {
+  const cases: [number, number][] = [
+    [0, 0], [299, 0], [300, 1], [999, 1], [1000, 2], [2499, 2], [2500, 4], [4999, 4],
+    [5000, 6], [9999, 6], [10000, 9], [19999, 9], [20000, 12], [250000, 12],
+  ];
+  for (const [points, coins] of cases) assert.equal(coinsFor(points), coins, `${points} points`);
+});
+check("the session's best combo starts over with the session", () => {
+  const c = tracker();
+  c.handle(trick(TRICKS.kickflip));
+  c.handle(land());
+  ride(c, 0.5);
+  assert.equal(hud.getSnapshot().bestLine, 300);
+  c.reset();
+  assert.equal(hud.getSnapshot().bestLine, 0);
 });
 
 console.log("Stalls");
