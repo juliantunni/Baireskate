@@ -36,7 +36,7 @@ export function StickTip({ tip, text = false }: { tip: Tip; text?: boolean }) {
   const label = moves.map((m) => `${m.label ?? ""} con el stick ${m.stick === "izq" ? "izquierdo" : "derecho"}${m.hold ? ", mantenido" : ""}`).join("; ");
   return (
     <div className="flex flex-col gap-1">
-      {text ? <p className="text-[14px] leading-snug">{tip.text}</p> : null}
+      {text ? <p className="text-base font-medium leading-snug">{tip.text}</p> : null}
       {moves.length ? (
         <div className="flex flex-wrap items-end gap-2" role="img" aria-label={label}>
           {moves.map((m, i) => (

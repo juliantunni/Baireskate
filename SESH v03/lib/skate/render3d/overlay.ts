@@ -82,7 +82,12 @@ export class Overlay2D {
   private height = 1;
   private dpr = 1;
 
+  /** Rubik, for names and trick names; the body font (Barlow Condensed) stays for speech bubbles. */
+  private readonly displayFamily: string;
+
   constructor(private readonly fontFamily: string) {
+    const rubik = typeof document !== "undefined" ? getComputedStyle(document.documentElement).getPropertyValue("--font-rubik").trim() : "";
+    this.displayFamily = rubik || fontFamily;
     this.ctx = this.canvas.getContext("2d");
     Object.assign(this.canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
   }
@@ -183,7 +188,7 @@ export class Overlay2D {
       const y = Math.round(s.y - 6);
       // (an empty name shows no tag, just the bubble: Christian)
       if (p.name) {
-        ctx.font = `700 12px ${this.fontFamily}`;
+        ctx.font = `700 12px ${this.displayFamily}`;
         ctx.lineWidth = 4;
         ctx.strokeStyle = INK;
         ctx.strokeText(p.name, Math.round(s.x), y);
@@ -200,7 +205,7 @@ export class Overlay2D {
     ctx.textAlign = "start";
 
     // Floating trick names rise and fade.
-    ctx.font = `italic 900 19px ${this.fontFamily}`;
+    ctx.font = `italic 900 19px ${this.displayFamily}`;
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       if (!f) continue;
@@ -245,7 +250,7 @@ export class Overlay2D {
   /** A speech bubble whose tail points down at (x, bottom). */
   private bubble(ctx: CanvasRenderingContext2D, x: number, bottom: number, text: string): void {
     const lines = wrap(text);
-    ctx.font = `700 13px ${this.fontFamily}`;
+    ctx.font = `600 15px ${this.fontFamily}`;
     const lineH = 16;
     const width = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 16;
     const height = lines.length * lineH + 8;

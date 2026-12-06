@@ -31,7 +31,7 @@ export function NpcDialog() {
   return (
     <GbcPanel className="pointer-events-auto flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${NPC_NAME} te habla`}>
       <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{NPC_NAME}</p>
-      <p className="text-pretty text-sm leading-snug" aria-live="polite">
+      <p className="text-pretty text-base font-medium leading-snug" aria-live="polite">
         {d.lines[d.index]?.text}
       </p>
       {d.lines[d.index]?.tip ? <StickTip tip={d.lines[d.index]!.tip!} /> : null}
@@ -83,7 +83,7 @@ export function QuestTracker() {
               const p = active.progress[o.id] ?? 0;
               const count = o.format ? o.format(p) : o.goal > 1 ? `${Math.floor(p)}/${o.goal}` : null;
               return (
-                <li key={o.id} className={cn("hud-ink flex items-center gap-1.5 text-sm leading-tight text-card", i > 0 && "opacity-55")}>
+                <li key={o.id} className={cn("hud-ink flex items-center gap-1.5 text-base font-semibold leading-tight text-card", i > 0 && "opacity-55")}>
                   <span>
                     {o.label}
                     {count && i === 0 ? <span className="tabular-nums text-secondary"> ({count})</span> : null}
@@ -121,7 +121,7 @@ export function QuestTracker() {
       {notice ? (
         <div key={notice.id} className="combo-pop rounded-lg border-2 border-ink bg-accent px-2 py-1.5 text-accent-foreground" role="status">
           <p className="font-display text-[12px] uppercase leading-tight">¡Misión cumplida! {notice.quest}</p>
-          <p className="font-display text-[11px] leading-tight">Ganaste {notice.reward}. Pasá a ver a {NPC_NAME}.</p>
+          <p className="text-sm font-semibold leading-tight">Ganaste {notice.reward}. Pasá a ver a {NPC_NAME}.</p>
         </div>
       ) : null}
     </>
