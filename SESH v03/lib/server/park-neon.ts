@@ -2,9 +2,9 @@ import { and, asc, count, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWeekly } from "@/lib/db/schema";
 import { simplifyStroke } from "@/lib/legacy/simplify";
-import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore } from "./park-db";
-import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -178,6 +178,15 @@ export class NeonParkStore implements ParkStore {
             .onConflictDoNothing()
             .returning({ id: parkStrokes.id });
           if (inserted.length === 0) return { rev };
+          // Its paint comes out of the painter's can (refused, and nothing saved, if it's empty).
+          if (!ID.test(stroke.author)) throw new Error("jugador inválido");
+          const [row] = await tx.select({ data: parkProfiles.data }).from(parkProfiles).where(eq(parkProfiles.id, stroke.author)).for("update");
+          const spent = spendPaint(row?.data, stroke);
+          const data = spent.profile as PlayerProfile;
+          await tx
+            .insert(parkProfiles)
+            .values({ id: stroke.author, data })
+            .onConflictDoUpdate({ target: parkProfiles.id, set: { data, updatedAt: new Date() } });
           await tx.delete(parkErased).where(eq(parkErased.id, stroke.id));
           // The oldest pieces go first if the park ever fills up.
           const [total] = await tx.select({ n: count() }).from(parkStrokes);
@@ -191,7 +200,7 @@ export class NeonParkStore implements ParkStore {
               rev,
             );
           }
-          return { rev };
+          return { rev, paint: { color: spent.color, left: spent.left } };
         });
       }
       case "erase":

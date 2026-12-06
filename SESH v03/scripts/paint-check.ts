@@ -1,0 +1,124 @@
+/**
+ * Paint cans, the paint zone and the coins-per-session cap, as the server
+ * applies them: `npx tsx scripts/paint-check.ts`.
+ */
+import assert from "node:assert/strict";
+import { CAN_INK, CAN_PRICE, PAINT_HALF, inPaintZone, strokeInk } from "../lib/legacy/paint";
+import type { GraffitiStroke, PlayerProfile } from "../lib/legacy/types";
+import { SESSION_COIN_CAP, SESSION_MIN_MS } from "../lib/legacy/unlocks";
+import { applyProfileOp, cleanStroke, spendPaint } from "../lib/server/park-rules";
+
+let failures = 0;
+const check = (label: string, fn: () => void) => {
+  try {
+    fn();
+    console.log(`  ok   ${label}`);
+  } catch (error) {
+    failures += 1;
+    console.log(`  FAIL ${label}\n       ${(error as Error).message}`);
+  }
+};
+
+const PLAYER = "p-paint-check-01";
+/** A straight line `length` long on the floor at (x, z), `width` wide. */
+const line = (length: number, width = 1, color = "#141418", x = 100, z = 100): GraffitiStroke => {
+  const pts: number[] = [];
+  const n = Math.max(2, Math.ceil(length / 0.5) + 1);
+  for (let i = 0; i < n; i++) pts.push(x + (length * i) / (n - 1), 0, z, 0, 1, 0);
+  return { id: `g-test-${Math.random().toString(36).slice(2, 8)}`, author: PLAYER, tool: "marker", color, width, pts, breaks: [], at: 1 };
+};
+const fresh = (): Partial<PlayerProfile> => applyProfileOp(undefined, { op: "profile", player: PLAYER }).profile;
+
+console.log("Cans");
+check("a new player starts with full black and white cans, the rest empty", () => {
+  const p = fresh();
+  assert.equal(p.paint?.["color:negro"], CAN_INK);
+  assert.equal(p.paint?.["color:blanco"], CAN_INK);
+  assert.equal(p.paint?.["color:rojo"] ?? 0, 0);
+});
+check("painting spends length × width", () => {
+  const stroke = line(10, 1);
+  assert.ok(Math.abs(strokeInk(stroke) - 10) < 1e-9);
+  const { left } = spendPaint(fresh(), stroke);
+  assert.equal(left, CAN_INK - 10);
+});
+check("a can runs out, then strokes are refused", () => {
+  let p = fresh();
+  let painted = 0;
+  for (;;) {
+    try {
+      p = spendPaint(p, line(12, 1.4)).profile;
+      painted += 1;
+    } catch (error) {
+      assert.equal((error as Error).message, "se acabó la pintura");
+      break;
+    }
+    assert.ok(painted < 100, "never runs out");
+  }
+  console.log(`       (a can of black: ${painted} lines of 80 cm with the thick marker)`);
+  assert.ok(painted >= 15 && painted <= 30, `${painted} lines`);
+});
+check("a colour you never bought can't paint", () => {
+  assert.throws(() => spendPaint(fresh(), line(2, 1, "#e8322e")), /se acabó la pintura/);
+});
+check(`any colour costs ${CAN_PRICE} a can; refilling a used one too; a full one can't be bought`, () => {
+  const rich = { ...fresh(), coins: 40 };
+  const red = applyProfileOp(rich, { op: "buy", player: PLAYER, item: "color:rojo" }).profile;
+  assert.equal(red.coins, 40 - CAN_PRICE);
+  assert.equal(red.paint?.["color:rojo"], CAN_INK);
+  assert.throws(() => applyProfileOp(red, { op: "buy", player: PLAYER, item: "color:rojo" }), /llena/);
+  const used = spendPaint(red, line(20, 1, "#e8322e")).profile;
+  const refilled = applyProfileOp(used, { op: "buy", player: PLAYER, item: "color:rojo" }).profile;
+  assert.equal(refilled.paint?.["color:rojo"], CAN_INK);
+  assert.equal(refilled.coins, 40 - 2 * CAN_PRICE);
+  assert.throws(() => applyProfileOp({ ...refilled, coins: 3 }, { op: "buy", player: PLAYER, item: "color:dorado" }), /no alcanzan/);
+});
+check("players from before cans get a full can of every colour they had", () => {
+  const old = { id: PLAYER, coins: 0, owned: ["color:rosa"], bestCombo: 0, boards: [], activeBoard: "b-1" };
+  const p = applyProfileOp(old, { op: "profile", player: PLAYER }).profile;
+  assert.equal(p.paint?.["color:rosa"], CAN_INK);
+});
+
+console.log("Paint zone (1 m round the skater, from their feet up)");
+check("inside and outside the box", () => {
+  const feet = { x: 0, y: 0, z: 0 };
+  assert.ok(inPaintZone({ x: 7, y: 14, z: -7 }, feet));
+  assert.ok(!inPaintZone({ x: 8, y: 5, z: 0 }, feet));
+  assert.ok(!inPaintZone({ x: 0, y: 16, z: 0 }, feet));
+  assert.ok(!inPaintZone({ x: 0, y: -3, z: 0 }, feet));
+});
+check("the server refuses a line bigger than the box", () => {
+  assert.doesNotThrow(() => cleanStroke(line(PAINT_HALF * 2, 1)));
+  assert.throws(() => cleanStroke(line(PAINT_HALF * 2 + 5, 1)), /cerca tuyo/);
+});
+
+console.log(`Coins: at most ${SESSION_COIN_CAP} a session`);
+const combo = (p: Partial<PlayerProfile>, session: string, points = 25000) => applyProfileOp(p, { op: "combo", player: PLAYER, points, session });
+check("12 coins a big combo, until the session's 50", () => {
+  let p = fresh();
+  const got: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const r = combo(p, "s-a");
+    got.push(r.reply.coins ?? 0);
+    p = r.profile;
+  }
+  assert.deepEqual(got, [12, 12, 12, 12, 2, 0]);
+  assert.equal(p.coins, 50);
+});
+check("going skating again right away doesn't reset it", () => {
+  let p = fresh();
+  for (let i = 0; i < 5; i++) p = combo(p, "s-a").profile;
+  const again = combo(p, "s-b");
+  assert.equal(again.reply.coins, 0);
+});
+check(`a new session after ${SESSION_MIN_MS / 60000} minutes pays again; coins add up`, () => {
+  let p = fresh();
+  for (let i = 0; i < 5; i++) p = combo(p, "s-a").profile;
+  p = { ...p, session: { ...p.session!, since: Date.now() - SESSION_MIN_MS - 1 } };
+  const next = combo(p, "s-b");
+  assert.equal(next.reply.coins, 12);
+  assert.equal(next.profile.coins, 62);
+});
+
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

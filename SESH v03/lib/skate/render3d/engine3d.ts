@@ -558,7 +558,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (painting) {
         wear.settle();
         post.setFisheye(false);
-        painter.enter(new THREE.Vector3(sim.s.x, sim.s.z + 5, sim.s.y));
+        painter.enter(new THREE.Vector3(sim.s.x, sim.s.z + 5, sim.s.y), new THREE.Vector3(sim.s.x, sim.s.z, sim.s.y));
       } else {
         painter.exit();
         // Back to the picked camera (and its lens).

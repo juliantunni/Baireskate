@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
-import { Brush, Check, Coins, Eraser, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Brush, Check, Coins, Eraser, Move, ScanEye, Undo2, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { graffitiMode, type GraffitiAction } from "@/lib/legacy/graffiti-mode";
-import { BRUSHES, COLORS, owns } from "@/lib/legacy/unlocks";
+import { CAN_INK, CAN_PRICE } from "@/lib/legacy/paint";
+import { BRUSHES, COLORS, SESSION_COIN_CAP, owns } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { formatPoints } from "./use-hud";
@@ -22,8 +23,10 @@ type ShopItem = { id: string; name: string; price: number; pick: () => void };
 
 /**
  * Graffiti mode: tools on the right, colours and brushes along the bottom,
- * coins top left. Locked colours and brushes show their price: tap one to buy it.
- * The middle of the screen is left free to paint on.
+ * coins top left. Each colour is a can that empties as you paint (its square
+ * drains from the top); an empty one, or a refill, costs CAN_PRICE. Locked
+ * brushes show their price: tap one to buy it. You paint only inside the frame
+ * round your skater. The middle of the screen is left free to paint on.
  */
 export function GraffitiPanel() {
   const settings = useSyncExternalStore(graffitiMode.subscribe, graffitiMode.get, graffitiMode.get);
@@ -32,6 +35,17 @@ export function GraffitiPanel() {
   const [offer, setOffer] = useState<ShopItem | null>(null);
   const [buying, setBuying] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // A stroke the server turned down (an empty can…): say so for a moment.
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => {
+    if (!view.outOfPaint) return;
+    setRefused(view.outOfPaint.text);
+    const timer = setTimeout(() => setRefused(null), 3500);
+    return () => clearTimeout(timer);
+  }, [view.outOfPaint]);
+  const selectedColor = COLORS.find((c) => c.hex === settings.color) ?? COLORS[0]!;
+  const level = (id: string) => Math.max(0, Math.min(1, (view.paint[id] ?? 0) / CAN_INK));
+  const selectedLevel = level(selectedColor.id);
 
   const buy = async (item: ShopItem) => {
     setBuying(true);
@@ -59,7 +73,10 @@ export function GraffitiPanel() {
           {view.coins === null ? "…" : formatPoints(coins)}
           <span className="sr-only">monedas</span>
         </span>
-        <span className="font-display text-[8px] leading-tight text-muted-foreground">Los combos dan monedas: cuanto más grande, más.</span>
+        <span className="font-display text-[8px] leading-tight text-muted-foreground">
+          Los combos dan monedas: hasta {SESSION_COIN_CAP} por sesión ({formatPoints(view.sessionCoins)} ganadas).
+        </span>
+        <span className="font-display text-[8px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>
         {!view.online ? <span className="font-display text-[8px] leading-tight text-primary">Sin conexión: se guarda al volver</span> : null}
       </div>
 
@@ -120,24 +137,47 @@ export function GraffitiPanel() {
             </button>
           </div>
         ) : null}
+        {refused ? (
+          <p role="alert" className="rounded-sm border-2 border-ink bg-card px-2 py-1 font-display text-[8px] uppercase leading-tight text-primary">
+            {refused}
+          </p>
+        ) : null}
+        {!offer && selectedLevel < 1 && view.coins !== null ? (
+          <div className="pointer-events-auto flex items-center gap-2 rounded-sm border-2 border-ink bg-card px-2 py-1 text-card-foreground">
+            <span className="font-display text-[8px] uppercase leading-none">
+              {selectedColor.name}: {selectedLevel <= 0 ? "lata vacía" : `queda ${Math.round(selectedLevel * 100)}%`}
+            </span>
+            <button
+              type="button"
+              onClick={() => ask({ id: selectedColor.id, name: `Lata de ${selectedColor.name}`, price: CAN_PRICE, pick: () => graffitiMode.set({ color: selectedColor.hex }) })}
+              className="flex h-6 items-center gap-1 rounded-sm border-2 border-ink bg-accent px-2 font-display text-[8px] uppercase leading-none text-accent-foreground"
+            >
+              <Coins className="size-3" aria-hidden="true" />
+              {selectedLevel <= 0 ? "Comprar" : "Recargar"} {CAN_PRICE}
+            </button>
+          </div>
+        ) : null}
         <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-sm border-4 border-ink bg-card p-1.5" role="radiogroup" aria-label="Color">
           {COLORS.map((c) => {
-            const locked = !owns(view.owned, c);
+            const full = level(c.id);
+            const empty = full <= 0;
             const selected = settings.color === c.hex;
             const pick = () => graffitiMode.set({ color: c.hex });
+            const percent = Math.round(full * 100);
             return (
               <button
                 key={c.id}
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                onClick={() => (locked ? ask({ id: c.id, name: c.name, price: c.price, pick }) : pick())}
-                aria-label={locked ? `${c.name}: comprar por ${formatPoints(c.price)} monedas` : c.name}
-                title={locked ? `${c.name} · ${formatPoints(c.price)} monedas` : c.name}
-                className={cn("relative size-8 shrink-0 rounded-sm border-2 border-ink", selected && "outline-3 outline-offset-1 outline-ink", locked && "opacity-45")}
-                style={{ backgroundColor: c.hex }}
+                onClick={() => (empty ? ask({ id: c.id, name: `Lata de ${c.name}`, price: CAN_PRICE, pick }) : pick())}
+                aria-label={empty ? `${c.name}: lata vacía, comprar por ${CAN_PRICE} monedas` : `${c.name}: queda ${percent}%`}
+                title={empty ? `${c.name} · lata vacía · ${CAN_PRICE} monedas` : `${c.name} · ${percent}%`}
+                className={cn("relative size-8 shrink-0 overflow-hidden rounded-sm border-2 border-ink bg-ink/15", selected && "outline-3 outline-offset-1 outline-ink")}
               >
-                {locked ? <Lock className="absolute inset-0 m-auto size-3.5 text-ink mix-blend-difference" aria-hidden="true" /> : null}
+                {/* The paint left: it drains from the top down. */}
+                <span aria-hidden="true" className="absolute inset-x-0 bottom-0 transition-[height] duration-300" style={{ height: `${full * 100}%`, backgroundColor: c.hex }} />
+                {empty ? <Coins className="absolute inset-0 m-auto size-3.5 text-ink" aria-hidden="true" /> : null}
               </button>
             );
           })}

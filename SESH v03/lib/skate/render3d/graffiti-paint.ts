@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { legacy } from "../../legacy/client";
 import { graffitiMode } from "../../legacy/graffiti-mode";
+import { PAINT_BELOW, PAINT_HALF, PAINT_UP, inPaintZone } from "../../legacy/paint";
 import type { GraffitiStroke, GraffitiTool } from "../../legacy/types";
 import { MAX_STROKE_POINTS } from "../../legacy/types";
 import { WORLD_H, WORLD_W, terrainAt } from "../world";
@@ -273,7 +274,11 @@ export class GraffitiPainter {
   // Pointers.
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: { d: number; mx: number; my: number } | null = null;
-  private drawing: { stroke: GraffitiStroke; lastX: number; lastY: number; last: Hit | null; hits: Hit[] } | null = null;
+  /** `ink`: paint the line has used so far; `left`: what the can had when it started. */
+  private drawing: { stroke: GraffitiStroke; lastX: number; lastY: number; last: Hit | null; hits: Hit[]; ink: number; left: number } | null = null;
+  /** The skater's feet while painting: you only paint in the box round them (shown as a frame). */
+  private readonly base = new THREE.Vector3();
+  private readonly zone: THREE.LineSegments;
   private readonly probe = new THREE.Raycaster();
   private erasing: { lastX: number; lastY: number; last: Hit | null } | null = null;
   private orbiting: { x: number; y: number; pan: boolean } | null = null;
@@ -282,6 +287,13 @@ export class GraffitiPainter {
   private unsubscribe: (() => void)[] = [];
 
   constructor(private readonly opts: GraffitiPainterOptions) {
+    const box = new THREE.BoxGeometry(PAINT_HALF * 2, PAINT_UP + PAINT_BELOW, PAINT_HALF * 2);
+    box.translate(0, (PAINT_UP - PAINT_BELOW) / 2, 0);
+    this.zone = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85, depthTest: false }));
+    this.zone.layers.set(NO_INK_LAYER);
+    this.zone.renderOrder = 4;
+    this.zone.visible = false;
+    this.group.add(this.zone);
     this.live = this.paintMesh("marker");
     // (the line being painted shows over everything already there)
     this.live.renderOrder = 3;
@@ -365,9 +377,13 @@ export class GraffitiPainter {
   // --- Mode -------------------------------------------------------------------
 
   /** Into graffiti mode: the camera starts where it is, orbiting the skater. */
-  enter(pivot: THREE.Vector3): void {
+  /** `pivot`: where the camera orbits (over the skater); `feet`: the skater's base (the paint zone's floor). */
+  enter(pivot: THREE.Vector3, feet: THREE.Vector3): void {
     this.active = true;
     this.pivot.copy(pivot);
+    this.base.copy(feet);
+    this.zone.position.copy(feet);
+    this.zone.visible = true;
     const off = this.opts.camera.position.clone().sub(pivot);
     this.dist = Math.min(70, Math.max(ORBIT_MIN, off.length()));
     this.yaw = Math.atan2(off.z, off.x);
@@ -376,6 +392,7 @@ export class GraffitiPainter {
 
   exit(): void {
     this.active = false;
+    this.zone.visible = false;
     this.cancel();
     this.pointers.clear();
     this.pinch = null;
@@ -466,7 +483,11 @@ export class GraffitiPainter {
     const n = stroke.pts.length / 6;
     if (n >= MAX_STROKE_POINTS) return;
     let broke = false;
-    if (prev) {
+    // Back in after leaving the paint zone (or the can's edge): a new piece.
+    if (!prev && n > 0) {
+      broke = true;
+      stroke.breaks.push(n);
+    } else if (prev) {
       broke = hit.p.distanceTo(prev.p) > Math.max(JUMP, stroke.width * 2.5) || hit.n.dot(prev.n) < SHARP;
       if (broke) stroke.breaks.push(n);
     }
@@ -669,6 +690,9 @@ export class GraffitiPainter {
       return;
     }
     const brush = graffitiMode.brush();
+    // An empty can paints nothing (the panel offers a new one).
+    const left = legacy.paintLeft(color);
+    if (left <= 0) return;
     const stroke: GraffitiStroke = {
       id: `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       author: legacy.player,
@@ -679,8 +703,8 @@ export class GraffitiPainter {
       breaks: [],
       at: Date.now(),
     };
-    this.drawing = { stroke, lastX: event.clientX, lastY: event.clientY, last: null, hits: [] };
-    if (hit) {
+    this.drawing = { stroke, lastX: event.clientX, lastY: event.clientY, last: null, hits: [], ink: 0, left };
+    if (hit && inPaintZone(hit.p, this.base)) {
       this.push(stroke, hit, null, this.drawing.hits);
       this.drawing.last = hit;
     }
@@ -722,6 +746,18 @@ export class GraffitiPainter {
         event.clientX,
         event.clientY,
         (hit) => {
+          // Only round the skater: outside the box the line stops (and starts again when it's back in).
+          if (!inPaintZone(hit.p, this.base)) {
+            draw.last = null;
+            return;
+          }
+          // The can runs dry: no more line.
+          const step = draw.last ? hit.p.distanceTo(draw.last.p) * draw.stroke.width : 0;
+          if (draw.ink + step > draw.left) {
+            draw.left = -1;
+            return;
+          }
+          draw.ink += step;
           this.push(draw.stroke, hit, draw.last, draw.hits);
           draw.last = hit;
         },

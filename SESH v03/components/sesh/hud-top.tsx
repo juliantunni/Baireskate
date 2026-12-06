@@ -7,6 +7,7 @@ import { legacy } from "@/lib/legacy/client";
 import { net } from "@/lib/multiplayer/net";
 import { chatPanel } from "./chat-box";
 import { sfx } from "@/lib/skate/audio/sfx";
+import { SESSION_COIN_CAP } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
@@ -26,6 +27,11 @@ export function HudClock() {
         </span>
         <span className="font-display text-xs leading-none tabular-nums">{view.coins === null ? "…" : formatPoints(view.coins)}</span>
         <span className="sr-only">monedas</span>
+        {view.sessionCoins >= SESSION_COIN_CAP ? (
+          <span className="font-display text-[7px] uppercase leading-none text-muted-foreground" title={`Ya ganaste las ${SESSION_COIN_CAP} monedas de esta sesión`}>
+            máx
+          </span>
+        ) : null}
         {view.earned ? (
           <span key={view.earned.id} className="coin-pop absolute left-full ml-2 font-display text-[10px] leading-none text-accent [text-shadow:1px_1px_0_var(--ink)]" aria-live="polite">
             +{formatPoints(view.earned.coins)}

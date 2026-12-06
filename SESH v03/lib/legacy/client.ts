@@ -1,7 +1,8 @@
 import { hud } from "../skate/hud-store";
 import { prefs } from "../skate/prefs";
+import { colorIdOf, paintOf, strokeInk } from "./paint";
 import { simplifyStroke } from "./simplify";
-import { coinsFor } from "./unlocks";
+import { SESSION_COIN_CAP, coinsFor } from "./unlocks";
 import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
 /**
@@ -39,6 +40,12 @@ export interface LegacyView {
   online: boolean;
   /** The park is shared online: you erase only your own graffiti and nobody cleans the floor. */
   shared: boolean;
+  /** Paint left in each colour's can (0..CAN_INK); empty until the server answers. */
+  paint: Readonly<Record<string, number>>;
+  /** Coins earned this session (at most SESSION_COIN_CAP). */
+  sessionCoins: number;
+  /** The last stroke was refused (an empty can, painted too far away…), and why. */
+  outOfPaint: { id: number; text: string } | null;
 }
 
 function playerId(): string {
@@ -68,7 +75,10 @@ async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null };
+  /** This session's id (a new one each time you go skate): coins are capped per session. */
+  private session = "";
+  private refusedId = 0;
   private listeners = new Set<() => void>();
   private strokeListeners = new Set<(strokes: GraffitiStroke[]) => void>();
   private wearListeners = new Set<(update: WearUpdate) => void>();
@@ -177,6 +187,9 @@ class LegacyClient {
   addStroke(painted: GraffitiStroke): void {
     // Thinned out right away, so it looks here exactly as it will for everyone.
     const stroke = simplifyStroke(painted);
+    // Out of the can now (the server keeps the real count and answers with it).
+    const color = colorIdOf(stroke.color);
+    if (color) this.set({ paint: { ...this.view.paint, [color]: Math.max(0, (this.view.paint[color] ?? 0) - strokeInk(stroke)) } });
     this.strokes.set(stroke.id, stroke);
     this.unsentStrokes.set(stroke.id, stroke);
     this.emitStrokes();
@@ -203,12 +216,32 @@ class LegacyClient {
 
   private async sendStroke(stroke: GraffitiStroke, leaving = false): Promise<void> {
     try {
-      await post({ op: "stroke", stroke }, leaving && JSON.stringify(stroke).length < KEEPALIVE_BYTES);
+      const { paint } = await post<{ paint?: { color: string; left: number } }>({ op: "stroke", stroke }, leaving && JSON.stringify(stroke).length < KEEPALIVE_BYTES);
       this.unsentStrokes.delete(stroke.id);
-      this.set({ online: true });
-    } catch {
+      this.set({ online: true, ...(paint ? { paint: { ...this.view.paint, [paint.color]: paint.left } } : {}) });
+    } catch (error) {
+      if (error instanceof Refused) {
+        // The server said no (the can was empty…): the stroke goes.
+        this.unsentStrokes.delete(stroke.id);
+        if (this.strokes.delete(stroke.id)) this.emitStrokes();
+        this.refusedId += 1;
+        this.set({ outOfPaint: { id: this.refusedId, text: error.message } });
+        return;
+      }
       this.set({ online: false });
     }
+  }
+
+  /** Paint left in the can of this colour (CSS hex), in world units². */
+  paintLeft(hex: string): number {
+    const id = colorIdOf(hex);
+    return id ? (this.view.paint[id] ?? 0) : 0;
+  }
+
+  /** Going skating: a new session (its coins start counting from zero, see the server's rules). */
+  newSession(): void {
+    this.session = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    this.set({ sessionCoins: 0 });
   }
 
   erase(wanted: string[]): void {
@@ -389,9 +422,12 @@ class LegacyClient {
 
   private takeProfile(profile: PlayerProfile | undefined): void {
     if (!profile) return;
+    const session = profile.session;
     this.set({
       coins: profile.coins,
       owned: profile.owned,
+      paint: paintOf(profile),
+      ...(session && session.id === this.session ? { sessionCoins: session.earned } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
       // (answers to combos leave the boards out)
       ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard } : {}),
@@ -468,10 +504,11 @@ class LegacyClient {
 
   private async bankCombo(points: number): Promise<void> {
     // Shown at once; the server's count wins when it answers.
-    const coins = coinsFor(points);
+    const coins = Math.max(0, Math.min(coinsFor(points), SESSION_COIN_CAP - this.view.sessionCoins));
     this.earnedId += 1;
     this.set({
       coins: (this.view.coins ?? 0) + coins,
+      sessionCoins: this.view.sessionCoins + coins,
       bestCombo: Math.max(this.view.bestCombo, points),
       earned: coins > 0 ? { coins, id: this.earnedId } : this.view.earned,
     });
@@ -483,6 +520,7 @@ class LegacyClient {
         // (for the weekly ranking)
         name: prefs.get().name,
         char: prefs.get().character,
+        session: this.session,
       });
       this.takeProfile(profile);
     } catch {

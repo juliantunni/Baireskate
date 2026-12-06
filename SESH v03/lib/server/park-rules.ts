@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { coinsFor, priceOf } from "@/lib/legacy/unlocks";
+import { CAN_INK, CAN_PRICE, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
+import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import {
   BOARD_PRICE,
@@ -51,6 +52,18 @@ export function cleanStroke(k: GraffitiStroke | undefined): GraffitiStroke {
   if (reach === null || caps === null || (reach && pts && reach.length !== (pts.length / 6) * 2) || (caps && caps.length !== 2)) throw new Error("trazo inválido");
   if (!k || !ID.test(k.id) || !HEX.test(k.color) || !pts || pts.length % 6 !== 0 || pts.length < 12 || !breaks) throw new Error("trazo inválido");
   if (k.tool !== "marker" && k.tool !== "spray") throw new Error("herramienta inválida");
+  // Painted from where you stand: the whole line fits in the paint zone (see paint.ts).
+  const span = (axis: number) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = axis; i < pts.length; i += 6) {
+      lo = Math.min(lo, pts[i]!);
+      hi = Math.max(hi, pts[i]!);
+    }
+    return hi - lo;
+  };
+  const margin = Number(k.width) || 1;
+  if (span(0) > PAINT_HALF * 2 + margin || span(2) > PAINT_HALF * 2 + margin || span(1) > PAINT_UP + PAINT_BELOW + margin) throw new Error("solo podés pintar cerca tuyo");
   // Always thinned here too (whatever the client says), so every stored stroke is light.
   return simplifyStroke({
     id: k.id,
@@ -135,8 +148,10 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     bestCombo: saved?.bestCombo ?? 0,
     boards,
     activeBoard: boards.some((b) => b.id === saved?.activeBoard) ? saved!.activeBoard! : boards[0]!.id,
+    paint: paintOf({ owned: saved?.owned ?? [], paint: saved?.paint }),
+    ...(saved?.session ? { session: saved.session } : {}),
   };
-  let dirty = !saved;
+  let dirty = !saved || !saved.paint;
   // Items taken out of the shop are refunded.
   for (const [item, price] of Object.entries(RETIRED)) {
     if (!profile.owned.includes(item)) continue;
@@ -148,7 +163,14 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     case "combo": {
       // The server works out the coins (a combo can't be worth more than this, to keep typos out).
       const points = comboPoints(op.points);
-      const coins = coinsFor(points);
+      // At most SESSION_COIN_CAP a session. A new session only starts from zero if the last one
+      // began a while ago (reloading the page doesn't reset it).
+      const now = Date.now();
+      const id = String(op.session ?? "").slice(0, 64) || "sin-sesion";
+      let session = profile.session ?? { id, earned: 0, since: now };
+      if (session.id !== id) session = now - session.since >= SESSION_MIN_MS ? { id, earned: 0, since: now } : { ...session, id };
+      const coins = Math.max(0, Math.min(coinsFor(points), SESSION_COIN_CAP - session.earned));
+      profile.session = { ...session, earned: session.earned + coins };
       profile.coins += coins;
       profile.bestCombo = Math.max(profile.bestCombo, points);
       // (without the boards: their drawings are heavy and haven't changed)
@@ -193,6 +215,14 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     case "buy": {
       const price = priceOf(String(op.item));
       if (price === null) throw new Error("no existe");
+      if (String(op.item).startsWith("color:")) {
+        // A can of paint: full again, whatever was left in the old one.
+        if ((profile.paint![op.item] ?? 0) >= CAN_INK) throw new Error("esa lata está llena");
+        if (profile.coins < CAN_PRICE) throw new Error("no alcanzan las monedas");
+        profile.coins -= CAN_PRICE;
+        profile.paint = { ...profile.paint, [op.item]: CAN_INK };
+        return { profile, reply: { profile }, dirty: true };
+      }
       if (price > 0 && !profile.owned.includes(op.item)) {
         if (profile.coins < price) throw new Error("no alcanzan las monedas");
         profile.coins -= price;
@@ -204,4 +234,21 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     default:
       return { profile, reply: { profile }, dirty };
   }
+}
+
+/**
+ * A stroke spends paint from its painter's can of that colour. Returns the
+ * profile with less paint (and what's left), or throws when the can is empty.
+ * A little over what's left is let through (the game stops the line as the can
+ * runs dry; thinning it out can make it read a touch longer).
+ */
+export function spendPaint(saved: Partial<PlayerProfile> | undefined, stroke: GraffitiStroke): { profile: Partial<PlayerProfile>; left: number; color: string } {
+  const color = colorIdOf(stroke.color);
+  if (!color) throw new Error("color inválido");
+  const paint = paintOf({ owned: saved?.owned ?? [], paint: saved?.paint });
+  const have = paint[color] ?? 0;
+  const ink = strokeInk(stroke);
+  if (have <= 0 || ink > have * 1.15 + 2) throw new Error("se acabó la pintura");
+  const left = Math.max(0, Math.round((have - ink) * 100) / 100);
+  return { profile: { ...saved, paint: { ...paint, [color]: left } }, left, color };
 }

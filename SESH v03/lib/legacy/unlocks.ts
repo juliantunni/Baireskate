@@ -3,13 +3,22 @@ import type { GraffitiTool } from "./types";
 /**
  * Coins: every combo you bank pays coins by tier: under 300 points nothing,
  * 300 → 1, 1,000 → 2, 2,500 → 4, 5,000 → 6, 10,000 → 9, 20,000 or more → 12.
- * They add up and stay with you between sessions (the server keeps them).
+ * They add up and stay with you between sessions (the server keeps them), but a
+ * session pays at most SESSION_COIN_CAP.
  * Coins buy paint colours and tools.
  */
 export function coinsFor(points: number): number {
   for (const [min, coins] of COIN_TIERS) if (points >= min) return coins;
   return 0;
 }
+
+/** Most coins one session can earn. */
+export const SESSION_COIN_CAP = 50;
+/**
+ * A new session starts its count from zero only if the last one started at
+ * least this long ago (so reloading the page doesn't reset the cap).
+ */
+export const SESSION_MIN_MS = 10 * 60_000;
 
 /** Coins per banked combo, by its points: [from, coins], biggest first. */
 const COIN_TIERS: readonly (readonly [number, number])[] = [
@@ -21,22 +30,26 @@ const COIN_TIERS: readonly (readonly [number, number])[] = [
   [300, 1],
 ];
 
-/** Shop items: paint colours and tools (with their width in world units; 15 = 1 m). Price 0 = you start with it. */
+/**
+ * Shop items: paint colours and tools (with their width in world units; 15 = 1 m).
+ * A colour is a can of paint that runs out (see paint.ts): any colour costs 15
+ * a can. A tool with price 0 is yours from the start.
+ */
 export const COLORS: readonly { id: string; hex: string; name: string; price: number }[] = [
-  { id: "color:negro", hex: "#141418", name: "Negro", price: 0 },
-  { id: "color:blanco", hex: "#f4f2ec", name: "Blanco", price: 0 },
-  { id: "color:rojo", hex: "#e8322e", name: "Rojo", price: 10 },
-  { id: "color:amarillo", hex: "#ffd23f", name: "Amarillo", price: 10 },
+  { id: "color:negro", hex: "#141418", name: "Negro", price: 15 },
+  { id: "color:blanco", hex: "#f4f2ec", name: "Blanco", price: 15 },
+  { id: "color:rojo", hex: "#e8322e", name: "Rojo", price: 15 },
+  { id: "color:amarillo", hex: "#ffd23f", name: "Amarillo", price: 15 },
   { id: "color:azul", hex: "#1f5fd7", name: "Azul", price: 15 },
   { id: "color:verde", hex: "#2fbf71", name: "Verde", price: 15 },
-  { id: "color:rosa", hex: "#ff5fb0", name: "Rosa", price: 25 },
-  { id: "color:violeta", hex: "#7b3fe0", name: "Violeta", price: 25 },
-  { id: "color:naranja", hex: "#ff8a1f", name: "Naranja", price: 25 },
-  { id: "color:celeste", hex: "#45c9f0", name: "Celeste", price: 35 },
-  { id: "color:menta", hex: "#62f2b0", name: "Menta", price: 35 },
-  { id: "color:marron", hex: "#8b5a2b", name: "Marrón", price: 35 },
-  { id: "color:plateado", hex: "#b9c0cc", name: "Plateado", price: 80 },
-  { id: "color:dorado", hex: "#d4a72c", name: "Dorado", price: 120 },
+  { id: "color:rosa", hex: "#ff5fb0", name: "Rosa", price: 15 },
+  { id: "color:violeta", hex: "#7b3fe0", name: "Violeta", price: 15 },
+  { id: "color:naranja", hex: "#ff8a1f", name: "Naranja", price: 15 },
+  { id: "color:celeste", hex: "#45c9f0", name: "Celeste", price: 15 },
+  { id: "color:menta", hex: "#62f2b0", name: "Menta", price: 15 },
+  { id: "color:marron", hex: "#8b5a2b", name: "Marrón", price: 15 },
+  { id: "color:plateado", hex: "#b9c0cc", name: "Plateado", price: 15 },
+  { id: "color:dorado", hex: "#d4a72c", name: "Dorado", price: 15 },
 ];
 
 export const BRUSHES: readonly { id: string; tool: GraffitiTool; width: number; name: string; price: number }[] = [

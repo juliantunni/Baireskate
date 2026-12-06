@@ -3,7 +3,7 @@ import path from "node:path";
 import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
-import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -12,7 +12,7 @@ import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, cleanIds, cleanMark
  * player. Without one (playing on your own computer) it lives in files next to
  * the game (.data/park/). Both follow the same rules (park-rules.ts).
  */
-export type ApplyResult = { rev: number; profile?: PlayerProfile; seqs?: number[]; coins?: number };
+export type ApplyResult = { rev: number; profile?: PlayerProfile; seqs?: number[]; coins?: number; paint?: { color: string; left: number } };
 
 export interface ParkStore {
   /** Shared online: players erase only their own graffiti, and nobody cleans the floor for everyone. */
@@ -142,11 +142,14 @@ class FileParkStore implements ParkStore {
         case "stroke": {
           const k = cleanStroke(op.stroke);
           if (s.strokes.some((o) => o.id === k.id)) return { rev: s.rev };
+          // Its paint comes out of the painter's can.
+          const spent = spendPaint(s.profiles[k.author], k);
+          s.profiles[k.author] = spent.profile as PlayerProfile;
           s.strokes.push(k);
           // The oldest pieces go first if the park ever fills up.
           if (s.strokes.length > MAX_STROKES) s.strokes.splice(0, s.strokes.length - MAX_STROKES);
           bump();
-          return { rev: s.rev };
+          return { rev: s.rev, paint: { color: spent.color, left: spent.left } };
         }
         case "erase": {
           const ids = new Set(cleanIds(op.ids));

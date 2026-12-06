@@ -1,3 +1,4 @@
+import { legacy } from "../legacy/client";
 import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
 import { controls } from "./input";
@@ -9,6 +10,8 @@ export const session = {
   start(): void {
     sfx.unlock();
     sfx.play("go");
+    // Coins are capped per session: this is a new one.
+    legacy.newSession();
     sfx.setAmbient(true);
     resetRequested = true;
     hud.reset("playing");

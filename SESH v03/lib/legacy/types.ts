@@ -140,6 +140,10 @@ export interface PlayerProfile {
   owned: string[];
   /** The biggest combo ever banked. */
   bestCombo: number;
+  /** Paint left in each colour's can (see legacy/paint.ts); missing in profiles from before cans. */
+  paint?: Record<string, number>;
+  /** Coins earned this session (capped at SESSION_COIN_CAP), and when it started. */
+  session?: { id: string; earned: number; since: number };
 }
 
 /** Requests to the park server (POST /api/park). */
@@ -150,7 +154,7 @@ export type ParkOp =
   | { op: "marks"; marks: Omit<WearMark, "seq">[] }
   | { op: "wearBase"; png: string; upto: number; epoch: number }
   | { op: "clearWear" }
-  | { op: "combo"; player: string; points: number; name?: string; char?: string }
+  | { op: "combo"; player: string; points: number; name?: string; char?: string; session?: string }
   | { op: "boardSave"; player: string; board: BoardDesign }
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
