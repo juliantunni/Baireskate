@@ -158,7 +158,6 @@ export class WearLayer {
       }
     }
     this.group.name = "wear";
-    legacy.wearPicture = () => this.picture();
     legacy.closeMarks = () => this.settle();
     this.unsubscribe = legacy.onWear((update) => this.apply(update));
   }
@@ -233,27 +232,6 @@ export class WearLayer {
       ctx.restore();
       t.dirty = true;
     }
-  }
-
-  /** The whole floor as one PNG, to save as the new base. */
-  picture(): string | null {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil(WORLD_W * WEAR_PX);
-    canvas.height = Math.ceil(WORLD_H * WEAR_PX);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // Each tile's own part (not its overlap), in order.
-    const tw = WORLD_W / TILES_X;
-    const th = WORLD_H / TILES_Y;
-    this.tiles.forEach((t, i) => {
-      const sx = (TILE_PAD * WEAR_PX) | 0;
-      const dx = (i % TILES_X) * tw * WEAR_PX;
-      const dy = Math.floor(i / TILES_X) * th * WEAR_PX;
-      ctx.drawImage(t.canvas, sx, sx, tw * WEAR_PX, th * WEAR_PX, dx, dy, tw * WEAR_PX, th * WEAR_PX);
-    });
-    return canvas.toDataURL("image/png");
   }
 
   // --- Marks from riding -----------------------------------------------------
@@ -364,7 +342,6 @@ export class WearLayer {
     this.settle();
     this.close("clean");
     this.unsubscribe();
-    legacy.wearPicture = null;
     legacy.closeMarks = null;
     for (const t of this.tiles) t.texture.dispose();
   }

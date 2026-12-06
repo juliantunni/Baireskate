@@ -1,9 +1,9 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb } from "@/lib/db";
-import { MAX_STROKES, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
-import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, checkWearPng, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -99,7 +99,7 @@ class FileParkStore implements ParkStore {
 
   async wearBase(): Promise<WearBase> {
     const s = await this.load();
-    return { epoch: s.wear.epoch, upto: s.wear.upto, base: this.base, marks: s.wear.marks };
+    return { epoch: s.wear.epoch, upto: s.wear.upto, base: null, marks: s.wear.marks };
   }
 
   async weekly(): Promise<WeeklyTop> {
@@ -166,20 +166,14 @@ class FileParkStore implements ParkStore {
             s.wear.marks.push({ seq, ...m });
             seqs.push(seq);
           }
+          // The floor keeps the newest marks only.
+          if (s.wear.marks.length > WEAR_MAX_MARKS) s.wear.marks.splice(0, s.wear.marks.length - WEAR_MAX_MARKS);
           if (seqs.length) bump();
           return { rev: s.rev, seqs };
         }
-        case "wearBase": {
-          // A client folded the marks up to `upto` into a new picture of the floor.
-          checkWearPng(op.png);
-          if (op.epoch !== s.wear.epoch || op.upto <= s.wear.upto) return { rev: s.rev };
-          this.base = op.png;
-          s.wear.upto = op.upto;
-          s.wear.marks = s.wear.marks.filter((m) => m.seq > op.upto);
-          await this.writeAtomic("wear.png.txt", op.png);
-          bump();
+        case "wearBase":
+          // (older games still send a picture of the floor; the floor now keeps its newest marks instead)
           return { rev: s.rev };
-        }
         case "clearWear":
           this.base = null;
           s.wear = { upto: s.wear.nextSeq - 1, marks: [], epoch: s.wear.epoch + 1, nextSeq: s.wear.nextSeq };

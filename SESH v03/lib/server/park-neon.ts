@@ -1,9 +1,14 @@
 import { and, asc, count, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWeekly } from "@/lib/db/schema";
-import { MAX_STROKES, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
+import { simplifyStroke } from "@/lib/legacy/simplify";
+import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore } from "./park-db";
-import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, checkWearPng, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+
+/** Strokes per answer at most, and roughly how many bytes of them (Vercel refuses answers over 4.5 MB). */
+const STROKE_PAGE = 2000;
+const PAGE_BYTES = 2_500_000;
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -23,11 +28,27 @@ export class NeonParkStore implements ParkStore {
       .insert(parkMeta)
       .values({ id: 1 })
       .onConflictDoNothing()
+      .then(() => {
+        void this.upgrade();
+      })
       .catch((error: unknown) => {
         this.ready = null;
         throw error;
       });
     return this.ready;
+  }
+
+  private upgraded = false;
+
+  /** Once per server: an index to page strokes by revision. Best effort. */
+  private async upgrade(): Promise<void> {
+    if (this.upgraded) return;
+    this.upgraded = true;
+    try {
+      await this.db.execute(sql`create index if not exists park_strokes_rev_idx on park_strokes (rev)`);
+    } catch (error) {
+      console.error("[park] index", error);
+    }
   }
 
   /** The next revision (and `marks` new wear sequence numbers), locking the park row until commit. */
@@ -60,31 +81,55 @@ export class NeonParkStore implements ParkStore {
     // A client from before a reset (or brand new) gets the whole list.
     const full = !since || since > m.rev || since <= m.cleared;
     const after = Math.max(seq, m.upto);
-    const [strokes, erased, marks] = await Promise.all([
+    const [rows, marks] = await Promise.all([
+      // In revision order, one page at a time (a response can't be bigger than a few MB).
       this.db
-        .select({ data: parkStrokes.data })
+        .select({ rev: parkStrokes.rev, data: parkStrokes.data })
         .from(parkStrokes)
         .where(full ? undefined : gt(parkStrokes.rev, since))
-        .orderBy(asc(parkStrokes.at)),
-      full ? Promise.resolve([]) : this.db.select({ id: parkErased.id }).from(parkErased).where(gt(parkErased.rev, since)),
-      this.db.select().from(parkWearMarks).where(gt(parkWearMarks.seq, after)).orderBy(asc(parkWearMarks.seq)).limit(20_000),
+        .orderBy(asc(parkStrokes.rev))
+        .limit(STROKE_PAGE + 1),
+      this.db.select().from(parkWearMarks).where(gt(parkWearMarks.seq, after)).orderBy(asc(parkWearMarks.seq)).limit(WEAR_MAX_MARKS),
     ]);
+    const strokes: GraffitiStroke[] = [];
+    let bytes = 0;
+    let more = false;
+    for (const row of rows) {
+      // (graffiti saved before strokes were thinned out is thinned on the way out: same look, a fraction of the size)
+      const stroke = simplifyStroke(row.data);
+      bytes += JSON.stringify(stroke).length;
+      if (strokes.length === STROKE_PAGE || (strokes.length > 0 && bytes > PAGE_BYTES)) {
+        more = true;
+        break;
+      }
+      strokes.push(publicStroke(stroke));
+    }
+    // A partial answer stands for the revision of its last stroke: the next ask picks up from there.
+    const rev = more ? Number(rows[strokes.length - 1]!.rev) : m.rev;
+    const erased = full
+      ? []
+      : await this.db
+          .select({ id: parkErased.id })
+          .from(parkErased)
+          .where(and(gt(parkErased.rev, since), lte(parkErased.rev, rev)));
     return {
-      rev: m.rev,
+      rev,
       full,
-      strokes: strokes.map((r) => publicStroke(r.data)),
+      strokes,
       erased: erased.map((r) => r.id),
       wear: { epoch: m.epoch, upto: m.upto, marks: marks.map((r) => ({ ...r.data, seq: r.seq })) },
       shared: true,
+      ...(more ? { more } : {}),
     };
   }
 
+  /** The floor: its newest marks (there's no picture any more: old marks wear off instead). */
   async wearBase(): Promise<WearBase> {
     await this.ensure();
-    const [m] = await this.db.select({ epoch: parkMeta.wearEpoch, upto: parkMeta.wearUpto, base: parkMeta.wearBase }).from(parkMeta).where(eq(parkMeta.id, 1));
+    const [m] = await this.db.select({ epoch: parkMeta.wearEpoch, upto: parkMeta.wearUpto }).from(parkMeta).where(eq(parkMeta.id, 1));
     if (!m) throw new Error("parque sin inicializar");
-    const marks = await this.db.select().from(parkWearMarks).where(gt(parkWearMarks.seq, m.upto)).orderBy(asc(parkWearMarks.seq)).limit(20_000);
-    return { epoch: m.epoch, upto: m.upto, base: m.base, marks: marks.map((r) => ({ ...r.data, seq: r.seq })) };
+    const marks = await this.db.select().from(parkWearMarks).where(gt(parkWearMarks.seq, m.upto)).orderBy(asc(parkWearMarks.seq)).limit(WEAR_MAX_MARKS);
+    return { epoch: m.epoch, upto: m.upto, base: null, marks: marks.map((r) => ({ ...r.data, seq: r.seq })) };
   }
 
   async weekly(): Promise<WeeklyTop> {
@@ -157,30 +202,14 @@ export class NeonParkStore implements ParkStore {
           const first = nextSeq - marks.length;
           const seqs = marks.map((_, i) => first + i);
           await tx.insert(parkWearMarks).values(marks.map((data, i) => ({ seq: first + i, data })));
+          // The floor keeps the newest marks only: these rub out as many of the oldest.
+          await tx.delete(parkWearMarks).where(lte(parkWearMarks.seq, nextSeq - 1 - WEAR_MAX_MARKS));
           return { rev, seqs };
         });
       }
-      case "wearBase": {
-        // A client folded the marks up to `upto` into a new picture of the floor.
-        checkWearPng(op.png);
-        return this.db.transaction(async (tx) => {
-          const [m] = await tx
-            .select({ rev: parkMeta.rev, epoch: parkMeta.wearEpoch, upto: parkMeta.wearUpto, nextSeq: parkMeta.wearNextSeq })
-            .from(parkMeta)
-            .where(eq(parkMeta.id, 1))
-            .for("update");
-          if (!m) throw new Error("parque sin inicializar");
-          const upto = Math.round(Number(op.upto));
-          if (op.epoch !== m.epoch || !(upto > m.upto) || upto >= m.nextSeq) return { rev: m.rev };
-          const [next] = await tx
-            .update(parkMeta)
-            .set({ rev: sql`${parkMeta.rev} + 1`, wearBase: op.png, wearUpto: upto })
-            .where(eq(parkMeta.id, 1))
-            .returning({ rev: parkMeta.rev });
-          await tx.delete(parkWearMarks).where(lte(parkWearMarks.seq, upto));
-          return { rev: next?.rev ?? m.rev };
-        });
-      }
+      case "wearBase":
+        // (older games still send a picture of the floor; the floor now keeps its newest marks instead)
+        return { rev: 0 };
       case "clearWear":
         throw new Error("en el parque online el piso no se limpia");
       default:

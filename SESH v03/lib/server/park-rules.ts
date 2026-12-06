@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { coinsFor, priceOf } from "@/lib/legacy/unlocks";
+import { simplifyStroke } from "@/lib/legacy/simplify";
 import {
   BOARD_PRICE,
   DEFAULT_BOARD,
@@ -50,7 +51,8 @@ export function cleanStroke(k: GraffitiStroke | undefined): GraffitiStroke {
   if (reach === null || caps === null || (reach && pts && reach.length !== (pts.length / 6) * 2) || (caps && caps.length !== 2)) throw new Error("trazo inválido");
   if (!k || !ID.test(k.id) || !HEX.test(k.color) || !pts || pts.length % 6 !== 0 || pts.length < 12 || !breaks) throw new Error("trazo inválido");
   if (k.tool !== "marker" && k.tool !== "spray") throw new Error("herramienta inválida");
-  return {
+  // Always thinned here too (whatever the client says), so every stored stroke is light.
+  return simplifyStroke({
     id: k.id,
     author: String(k.author ?? "").slice(0, 64),
     tool: k.tool,
@@ -61,7 +63,7 @@ export function cleanStroke(k: GraffitiStroke | undefined): GraffitiStroke {
     ...(reach ? { reach } : {}),
     ...(caps ? { caps: [caps[0] ?? 0, caps[1] ?? 0] as [number, number] } : {}),
     at: Date.now(),
-  };
+  });
 }
 
 /** The valid marks of a batch (bad ones are skipped). */

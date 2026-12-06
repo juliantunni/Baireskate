@@ -37,6 +37,8 @@ export interface GraffitiStroke {
   caps?: [number, number];
   /** Milliseconds since 1970, when it was painted. */
   at: number;
+  /** Already thinned out (lib/legacy/simplify.ts). */
+  lite?: true;
 }
 
 /**
@@ -90,6 +92,8 @@ export interface ParkSync {
   wear: { epoch: number; upto: number; marks: WearMark[] };
   /** The park is shared online: each player can only erase their own graffiti and nobody cleans the floor. */
   shared: boolean;
+  /** There's more to come (a big park arrives in parts): ask again right away, from `rev` and the last mark. */
+  more?: boolean;
 }
 
 /** Answer to GET /api/park?wear=1: the floor's picture and every mark after it. */
@@ -175,4 +179,6 @@ export const WEAR_PX = 3;
 export const WEAR_COMPACT_POINTS = 6000;
 /** Limits the server enforces. */
 export const MAX_STROKE_POINTS = 4000;
-export const MAX_STROKES = 3000;
+export const MAX_STROKES = 15000;
+/** The floor keeps this many marks: each new one rubs out the oldest. */
+export const WEAR_MAX_MARKS = 3000;

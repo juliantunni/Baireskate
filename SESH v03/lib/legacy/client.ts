@@ -1,7 +1,8 @@
 import { hud } from "../skate/hud-store";
 import { prefs } from "../skate/prefs";
+import { simplifyStroke } from "./simplify";
 import { coinsFor } from "./unlocks";
-import { DEFAULT_BOARD, WEAR_COMPACT_POINTS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
+import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
 /**
  * The game's side of Legacy: keeps the park's graffiti and floor wear in step
@@ -89,9 +90,6 @@ class LegacyClient {
   private started = false;
   private timers: ReturnType<typeof setInterval>[] = [];
   private lastBank = 0;
-  private compacting = false;
-  /** Set by the renderer: the floor as a PNG, to fold marks into a new base. */
-  wearPicture: (() => string | null) | null = null;
   /** Set by the renderer: ends the marks being laid down right now, so they can be sent. */
   closeMarks: (() => void) | null = null;
   /** Set by the live connection: passes your strokes and erasures on to the players in the park right now. */
@@ -178,7 +176,9 @@ class LegacyClient {
     return !this.view.shared || this.isMine(stroke);
   }
 
-  addStroke(stroke: GraffitiStroke): void {
+  addStroke(painted: GraffitiStroke): void {
+    // Thinned out right away, so it looks here exactly as it will for everyone.
+    const stroke = simplifyStroke(painted);
     this.strokes.set(stroke.id, stroke);
     this.unsentStrokes.set(stroke.id, stroke);
     this.emitStrokes();
@@ -291,7 +291,23 @@ class LegacyClient {
 
   // --- Sync -------------------------------------------------------------------
 
+  private polling = false;
+
   private async poll(first: boolean): Promise<void> {
+    if (this.polling) return;
+    this.polling = true;
+    let more = false;
+    try {
+      more = await this.pollOnce(first);
+    } finally {
+      this.polling = false;
+    }
+    // A big park arrives in parts: the next one right away.
+    if (more) void this.poll(false);
+  }
+
+  /** One ask to the server; true when it has more to send. */
+  private async pollOnce(first: boolean): Promise<boolean> {
     let sync: ParkSync | { rev: number };
     try {
       // (first: the whole park, and a full redraw of the floor)
@@ -301,11 +317,11 @@ class LegacyClient {
       this.set({ online: true });
     } catch {
       this.set({ online: false });
-      return;
+      return false;
     }
     // Strokes painted while offline go up now.
     for (const stroke of this.unsentStrokes.values()) void this.sendStroke(stroke);
-    if (!("strokes" in sync)) return;
+    if (!("strokes" in sync)) return false;
     this.rev = sync.rev;
     if (sync.shared !== this.view.shared) this.set({ shared: sync.shared });
 
@@ -333,6 +349,8 @@ class LegacyClient {
       if (fresh.length) {
         this.lastSeq = fresh.at(-1)?.seq ?? this.lastSeq;
         this.serverMarks.push(...fresh);
+        // (the floor keeps the newest marks only; older ones are gone from the server too)
+        if (this.serverMarks.length > WEAR_MAX_MARKS) this.serverMarks.splice(0, this.serverMarks.length - WEAR_MAX_MARKS);
         const others = fresh.filter((m) => !this.ownSeqs.has(m.seq));
         if (others.length) this.wearListeners.forEach((l) => l({ reset: false, marks: others }));
       }
@@ -343,7 +361,7 @@ class LegacyClient {
         void this.loadFloor(true);
       }
     }
-    void this.compact();
+    return sync.more === true;
   }
 
   /** The floor's picture and the marks after it; `quiet` keeps what's drawn (only the base is updated). */
@@ -367,26 +385,6 @@ class LegacyClient {
     this.lastSeq = Math.max(floor.marks.at(-1)?.seq ?? 0, floor.upto);
     const marks = this.allMarks();
     this.wearListeners.forEach((l) => l({ reset: true, base: this.base, marks }));
-  }
-
-  /** Too many marks on top of the base: fold them into a new picture of the floor. */
-  private async compact(): Promise<void> {
-    if (this.compacting || this.pending.length || this.sending.length || !this.wearPicture) return;
-    const points = this.serverMarks.reduce((n, m) => n + m.pts.length / 2, 0);
-    if (points < WEAR_COMPACT_POINTS) return;
-    const png = this.wearPicture();
-    if (!png) return;
-    this.compacting = true;
-    try {
-      await post({ op: "wearBase", png, upto: this.lastSeq, epoch: this.epoch });
-      this.base = png;
-      this.upto = this.lastSeq;
-      this.serverMarks = this.serverMarks.filter((m) => m.seq > this.lastSeq);
-    } catch {
-      // Next time.
-    } finally {
-      this.compacting = false;
-    }
   }
 
   // --- Coins and shop ---------------------------------------------------------

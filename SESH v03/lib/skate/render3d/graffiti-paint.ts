@@ -241,10 +241,25 @@ export interface GraffitiPainterOptions {
   wear: WearLayer;
 }
 
+const segA = new THREE.Vector3();
+const segB = new THREE.Vector3();
+const segP = new THREE.Vector3();
+const segLine = new THREE.Line3();
+
+/** Strokes per batch. */
+const CHUNK = 200;
+interface Chunk {
+  ids: string[];
+  marker: THREE.Mesh;
+  spray: THREE.Mesh;
+}
+
 export class GraffitiPainter {
   readonly group = new THREE.Group();
   private readonly materials: Record<GraffitiTool, THREE.MeshToonMaterial> = { marker: paintMaterial("marker"), spray: paintMaterial("spray") };
-  private readonly meshes: Record<GraffitiTool, THREE.Mesh>;
+  /** The park's graffiti in batches, in painting order: a new or erased stroke rebuilds only its batch. */
+  private chunks: Chunk[] = [];
+  private chunkOf = new Map<string, Chunk>();
   private readonly live: THREE.Mesh;
   private strokes: GraffitiStroke[] = [];
   private active = false;
@@ -267,18 +282,9 @@ export class GraffitiPainter {
   private unsubscribe: (() => void)[] = [];
 
   constructor(private readonly opts: GraffitiPainterOptions) {
-    this.meshes = {
-      marker: new THREE.Mesh(new THREE.BufferGeometry(), this.materials.marker),
-      spray: new THREE.Mesh(new THREE.BufferGeometry(), this.materials.spray),
-    };
-    this.live = new THREE.Mesh(new THREE.BufferGeometry(), this.materials.marker);
-    for (const mesh of [this.meshes.marker, this.meshes.spray, this.live]) {
-      mesh.layers.set(NO_INK_LAYER);
-      mesh.renderOrder = 2;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      this.group.add(mesh);
-    }
+    this.live = this.paintMesh("marker");
+    // (the line being painted shows over everything already there)
+    this.live.renderOrder = 3;
     this.group.name = "graffiti";
     this.raycaster.layers.enableAll();
     this.unsubscribe.push(legacy.onStrokes((list) => this.setStrokes(list)));
@@ -296,12 +302,64 @@ export class GraffitiPainter {
     c.addEventListener("wheel", this.onWheel, { passive: false });
   }
 
+  private paintMesh(tool: GraffitiTool): THREE.Mesh {
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materials[tool]);
+    mesh.layers.set(NO_INK_LAYER);
+    mesh.renderOrder = 2;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    return mesh;
+  }
+
   private setStrokes(list: GraffitiStroke[]): void {
     this.strokes = list;
-    for (const tool of ["marker", "spray"] as const) {
-      this.meshes[tool].geometry.dispose();
-      this.meshes[tool].geometry = ribbonGeometry(list.filter((s) => s.tool === tool));
+    const byId = new Map(list.map((s) => [s.id, s]));
+    const dirty = new Set<Chunk>();
+    // Gone (erased, or the park reloaded without them).
+    for (const chunk of this.chunks) {
+      const kept = chunk.ids.filter((id) => byId.has(id));
+      if (kept.length === chunk.ids.length) continue;
+      for (const id of chunk.ids) if (!byId.has(id)) this.chunkOf.delete(id);
+      chunk.ids = kept;
+      dirty.add(chunk);
     }
+    // New ones go on top, into the newest batch while it has room.
+    for (const s of list) {
+      if (this.chunkOf.has(s.id)) continue;
+      let chunk = this.chunks.at(-1);
+      if (!chunk || chunk.ids.length >= CHUNK) {
+        chunk = { ids: [], marker: this.paintMesh("marker"), spray: this.paintMesh("spray") };
+        this.chunks.push(chunk);
+      }
+      chunk.ids.push(s.id);
+      this.chunkOf.set(s.id, chunk);
+      dirty.add(chunk);
+    }
+    for (const chunk of dirty) {
+      const strokes = chunk.ids.map((id) => byId.get(id)!).sort((a, b) => a.at - b.at);
+      const layer = this.chunks.indexOf(chunk) * CHUNK;
+      for (const tool of ["marker", "spray"] as const) {
+        chunk[tool].geometry.dispose();
+        chunk[tool].geometry = ribbonGeometry(
+          strokes.filter((s) => s.tool === tool),
+          layer,
+        );
+      }
+    }
+    // Empty batches go; the rest draw oldest first, so newer paint covers older.
+    this.chunks = this.chunks.filter((chunk) => {
+      if (chunk.ids.length > 0) return true;
+      for (const mesh of [chunk.marker, chunk.spray]) {
+        mesh.geometry.dispose();
+        this.group.remove(mesh);
+      }
+      return false;
+    });
+    this.chunks.forEach((chunk, i) => {
+      chunk.marker.renderOrder = 2 + i * 0.001;
+      chunk.spray.renderOrder = 2 + i * 0.001 + 0.0005;
+    });
   }
 
   // --- Mode -------------------------------------------------------------------
@@ -541,15 +599,17 @@ export class GraffitiPainter {
     const ids: string[] = [];
     for (const s of this.strokes) {
       const reach = (r + s.width / 2) ** 2;
-      for (let i = 0; i < s.pts.length; i += 6) {
-        const dx = (s.pts[i] ?? 0) - hit.p.x;
-        const dy = (s.pts[i + 1] ?? 0) - hit.p.y;
-        const dz = (s.pts[i + 2] ?? 0) - hit.p.z;
-        if (dx * dx + dy * dy + dz * dz < reach) {
-          ids.push(s.id);
-          break;
+      // Along the line, not only at its points (thinned strokes have long straight runs).
+      const touches = pieces(s).some(([a, b]) => {
+        for (let i = a; i < b; i++) {
+          const j = Math.min(i + 1, b - 1);
+          segA.set(s.pts[i * 6]!, s.pts[i * 6 + 1]!, s.pts[i * 6 + 2]!);
+          segB.set(s.pts[j * 6]!, s.pts[j * 6 + 1]!, s.pts[j * 6 + 2]!);
+          if (segLine.set(segA, segB).closestPointToPoint(hit.p, true, segP).distanceToSquared(hit.p) < reach) return true;
         }
-      }
+        return false;
+      });
+      if (touches) ids.push(s.id);
     }
     if (ids.length) legacy.erase(ids);
     if (hit.ground) this.opts.wear.scrub(hit.p.x, hit.p.z);
@@ -568,7 +628,7 @@ export class GraffitiPainter {
     const ids: string[] = [];
     const near = Math.max(80, this.dist * 2.2);
     for (const s of this.strokes) {
-      for (let i = 0; i < s.pts.length; i += 6 * 4) {
+      for (let i = 0; i < s.pts.length; i += 6) {
         v.set(s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pts[i + 2] ?? 0);
         if (v.distanceTo(cam.position) > near) continue;
         v.project(cam);
