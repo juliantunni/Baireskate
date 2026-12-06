@@ -13,8 +13,8 @@ export interface QuestReward {
   board?: BoardDesign;
 }
 
-/** The board the last of the first quests gives: the Profe's colours. */
-export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla del Profe", deck: "#2b2420", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null };
+/** The board the last of the first quests gives: Christian's colours. */
+export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla de Christian", deck: "#2b2420", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null };
 
 export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
   "q1-primeros-pasos": { requires: [], coins: 5 },

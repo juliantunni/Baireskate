@@ -4,13 +4,14 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { MessageCircle } from "lucide-react";
 import { NPC_NAME, npc, type NpcView } from "@/lib/quests/npc";
 import { quests, type QuestView } from "@/lib/quests/tracker";
+import { StickTip } from "./stick-tip";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
 const NPC_IDLE: NpcView = { near: false, dialog: null, hasQuest: false };
 const QUEST_IDLE: QuestView = { active: null, done: [], finished: null };
 
-/** What the Profe says: one line at a time; on the last one, the choices. */
+/** What Christian says: one line at a time (with the stick moves drawn when he explains one); on the last, the choices. */
 export function NpcDialog() {
   const view = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
   const { phase } = useHud();
@@ -30,8 +31,9 @@ export function NpcDialog() {
     <GbcPanel className="pointer-events-auto flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${NPC_NAME} te habla`}>
       <p className="font-display text-[9px] uppercase leading-none text-muted-foreground">{NPC_NAME}</p>
       <p className="text-pretty text-sm leading-snug" aria-live="polite">
-        {d.lines[d.index]}
+        {d.lines[d.index]?.text}
       </p>
+      {d.lines[d.index]?.tip ? <StickTip tip={d.lines[d.index]!.tip!} /> : null}
       <div className="flex flex-wrap justify-end gap-2">
         {last ? (
           d.options.map((o, i) => (
@@ -54,6 +56,7 @@ export function QuestTracker() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
   const [notice, setNotice] = useState<QuestView["finished"]>(null);
+  const [showHow, setShowHow] = useState(true);
   useEffect(() => {
     if (!view.finished) return;
     setNotice(view.finished);
@@ -84,12 +87,29 @@ export function QuestTracker() {
                 );
               })}
           </ul>
+          {(() => {
+            // How to do the next thing left, drawn (tap to hide it).
+            const next = active.def.objectives.find((o) => (active.progress[o.id] ?? 0) < o.goal && o.tip);
+            if (!next?.tip) return null;
+            return (
+              <div className="pointer-events-auto border-t-2 border-ink/30 pt-1">
+                <button type="button" onClick={() => setShowHow((v) => !v)} className="font-display text-[7px] uppercase leading-none text-muted-foreground underline" aria-expanded={showHow}>
+                  {showHow ? "Ocultar cómo" : "¿Cómo se hace?"}
+                </button>
+                {showHow ? (
+                  <div className="mt-1">
+                    <StickTip tip={next.tip} text />
+                  </div>
+                ) : null}
+              </div>
+            );
+          })()}
         </div>
       ) : null}
       {notice ? (
         <div key={notice.id} className="combo-pop rounded-sm border-4 border-ink bg-accent px-2 py-1.5 text-accent-foreground" role="status">
           <p className="font-display text-[9px] uppercase leading-tight">¡Misión cumplida! {notice.quest}</p>
-          <p className="font-display text-[8px] leading-tight">Ganaste {notice.reward}. Pasá a ver al Profe.</p>
+          <p className="font-display text-[8px] leading-tight">Ganaste {notice.reward}. Pasá a ver a {NPC_NAME}.</p>
         </div>
       ) : null}
     </>

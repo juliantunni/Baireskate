@@ -37,6 +37,25 @@ export interface QuestMarker {
 }
 
 /**
+ * A move on one of the sticks, to draw: the path the thumb follows from the
+ * centre (x right, y down, -1..1); `hold` keeps it there at the end.
+ */
+export interface StickMove {
+  stick: "izq" | "der";
+  path: readonly (readonly [number, number])[];
+  hold?: boolean;
+  /** What it does ("Kickflip"…), under the drawing. */
+  label?: string;
+}
+
+/** How to do something: what Christian says, the keys on a keyboard, and the stick moves drawn. */
+export interface Tip {
+  text: string;
+  keys?: string;
+  moves?: readonly StickMove[];
+}
+
+/**
  * One thing to do. `update` sees everything that happens while its quest is
  * active and returns the new progress (0..goal); `mem` is its scratch space for
  * the session (not saved: only the progress is). Objectives of a quest run side
@@ -49,6 +68,8 @@ export interface ObjectiveDef {
   /** How progress reads in the HUD ("2/3", "1,4 s"…); default "n/goal" (hidden when goal is 1). */
   format?: (progress: number) => string;
   markers?: readonly QuestMarker[];
+  /** How to do it (Christian explains it, and the HUD draws it). */
+  tip?: Tip;
   update(input: QuestInput, progress: number, mem: Record<string, unknown>): number;
 }
 
@@ -56,7 +77,7 @@ export interface QuestDef {
   id: string;
   name: string;
   description: string;
-  /** What the Profe says when he offers it, and when it's done. */
+  /** What Christian says when he offers it, and when it's done. */
   offer: readonly string[];
   done: readonly string[];
   /** What the reward is, in words (the server pays it: rewards.ts). */

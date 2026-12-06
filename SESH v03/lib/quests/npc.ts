@@ -1,8 +1,9 @@
-import { QUESTS } from "./quests";
+import { QUESTS, QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
+import type { QuestDef, Tip } from "./types";
 
 /**
- * El Profe: the instructor by the park's entrance. Stand next to him and talk
+ * Christian: the instructor by the park's entrance. Stand next to him and talk
  * (E, the A button, or the "Hablar" button on a phone): he welcomes you, offers
  * the next quest, tells you what's left of the one you're on, and congratulates
  * you when it's done. He never stops you from riding: he's only there if you
@@ -11,19 +12,30 @@ import { quests } from "./tracker";
 
 /** Where he stands (park x, y) and which way he faces at rest. */
 export const NPC_SPOT = { x: 1200, y: 252, heading: 0.35 };
-export const NPC_NAME = "El Profe";
+export const NPC_NAME = "Christian";
 /** Close enough to talk. */
 const TALK_RANGE = 26;
 const MET_KEY = "sesh-profe-met";
 
 export interface DialogOption {
-  id: "accept" | "later" | "close";
+  id: "accept" | "how" | "later" | "close";
   label: string;
 }
 
+/** One thing he says; with how to do something, the HUD draws it. */
+export interface DialogLine {
+  text: string;
+  tip?: Tip;
+}
+
+const say = (text: string): DialogLine => ({ text });
+/** What he says to explain each objective (the ones with a tip). */
+const tips = (def: QuestDef, only?: (id: string) => boolean): DialogLine[] =>
+  def.objectives.filter((o) => o.tip && (!only || only(o.id))).map((o) => ({ text: `${o.label}: ${o.tip!.text}`, tip: o.tip }));
+
 export interface NpcView {
   near: boolean;
-  dialog: { lines: readonly string[]; index: number; options: readonly DialogOption[]; offer: string | null } | null;
+  dialog: { lines: readonly DialogLine[]; index: number; options: readonly DialogOption[]; offer: string | null } | null;
   /** He has a quest for you (the "!" over his head). */
   hasQuest: boolean;
 }
@@ -68,43 +80,42 @@ class Npc {
   private open(): void {
     const met = this.met();
     const active = quests.get().active;
-    const lines: string[] = [];
+    const lines: DialogLine[] = [];
     if (!met) {
-      lines.push("¡Eh, bienvenido a Villa Luro! Yo soy el Profe. Hace como veinte años que ando por acá.");
-      lines.push("Si querés aprender a moverte en serio, te doy unas misiones. Si no, andá y patiná tranqui, que el park es de todos.");
+      lines.push(say("¡Eh, bienvenido a Villa Luro! Yo soy Christian. Hace como veinte años que ando por acá."));
+      lines.push(say("Si querés aprender a moverte en serio, te doy unas misiones y te explico cómo se hace cada cosa. Si no, andá y patiná tranqui, que el park es de todos."));
       this.markMet();
     }
     // Congratulate the quests done since last time.
     for (const id of quests.get().done) {
       if (this.praised.has(id)) continue;
       this.praised.add(id);
-      if (met) lines.push(...(QUESTS.find((q) => q.id === id)?.done ?? []));
+      if (met) lines.push(...(QUESTS.find((q) => q.id === id)?.done ?? []).map(say));
     }
     if (active) {
-      const left = active.def.objectives.filter((o) => (active.progress[o.id] ?? 0) < o.goal);
-      lines.push(`Seguís con "${active.def.name}". Te falta: ${left.map((o) => o.label.toLowerCase()).join("; ")}.`);
-      lines.push("Dale que sale. Si te perdés, mirá arriba a la izquierda.");
+      const left = (id: string) => (active.progress[id] ?? 0) < (active.def.objectives.find((o) => o.id === id)?.goal ?? 1);
+      lines.push(say(`Seguís con "${active.def.name}". Te cuento cómo se hace lo que te falta.`));
+      lines.push(...tips(active.def, left));
+      lines.push(say("Dale que sale. Lo que te falta lo ves arriba a la izquierda, con el dibujito de cómo se hace."));
       this.set({ dialog: { lines, index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
       return;
     }
     const next = quests.next();
     if (next) {
-      lines.push(`Misión: ${next.name}. ${next.offer[0] ?? ""}`, ...next.offer.slice(1), `Si la completás, te llevás ${next.rewardText}.`);
-      this.set({
-        dialog: {
-          lines,
-          index: 0,
-          options: [
-            { id: "accept", label: "¡De una!" },
-            { id: "later", label: "Después" },
-          ],
-          offer: next.id,
-        },
-      });
+      lines.push(say(`Misión: ${next.name}. ${next.offer[0] ?? ""}`), ...next.offer.slice(1).map(say), say(`Si la completás, te llevás ${next.rewardText}.`));
+      this.offer(lines, next.id, true);
       return;
     }
-    lines.push(quests.get().done.length >= QUESTS.length ? "Ya te enseñé todo lo que sé. Ahora el park te enseña el resto." : "Por ahora no tengo nada para vos. Patiná un rato.");
+    lines.push(say(quests.get().done.length >= QUESTS.length ? "Ya te enseñé todo lo que sé. Ahora el park te enseña el resto." : "Por ahora no tengo nada para vos. Patiná un rato."));
     this.set({ dialog: { lines, index: 0, options: [{ id: "close", label: "Nos vemos" }], offer: null } });
+  }
+
+  /** Ends on the choice: take it, hear how it's done first, or later. */
+  private offer(lines: DialogLine[], quest: string, withHow: boolean): void {
+    const options: DialogOption[] = [{ id: "accept", label: "¡De una!" }];
+    if (withHow) options.push({ id: "how", label: "¿Cómo se hace?" });
+    options.push({ id: "later", label: "Después" });
+    this.set({ dialog: { lines, index: 0, options, offer: quest } });
   }
 
   private advance(): void {
@@ -117,6 +128,13 @@ class Npc {
 
   choose(option: DialogOption["id"]): void {
     const d = this.view.dialog;
+    if (option === "how" && d?.offer) {
+      const def = QUEST_BY_ID.get(d.offer);
+      if (def) {
+        this.offer([say("Mirá, es así:"), ...tips(def)], def.id, false);
+        return;
+      }
+    }
     if (option === "accept" && d?.offer) quests.accept(d.offer);
     this.set({ dialog: null });
   }

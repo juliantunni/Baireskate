@@ -131,7 +131,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let rig = buildSkater(prefs.get().character);
   scene.add(rig.root);
 
-  // El Profe at the entrance (no collision: he never gets in the way), and the quest markers.
+  // Christian at the entrance (no collision: he never gets in the way), and the quest markers.
   quests.start();
   npc.start();
   const profe = buildProfe();
@@ -269,7 +269,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLElement && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) return;
     const phase = hud.getSnapshot().phase;
-    // Talking to the Profe: E (or Space) goes on, Esc walks away; the board waits.
+    // Talking to Christian: E (or Space) goes on, Esc walks away; the board waits.
     if (npc.talking && phase === "playing") {
       if (event.code === "KeyE" || event.code === "Space") npc.interact();
       else if (event.code === "Escape") npc.close();
@@ -705,7 +705,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const tags = remotes.update(net.players, now, elapsed);
     lastTags = tags;
 
-    // The Profe: near enough to talk? He turns to face you when you come over.
+    // Christian: near enough to talk? He turns to face you when you come over.
     if (playing) npc.update(s.x, s.y);
     else npc.close();
     const toYou = Math.atan2(s.y - NPC_SPOT.y, s.x - NPC_SPOT.x);

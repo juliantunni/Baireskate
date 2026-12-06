@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { toonMaterial } from "./toon";
 
 /**
- * El Profe, the instructor at the entrance: a person in the riders' toon style,
+ * Christian, the instructor at the entrance: a person in the riders' toon style,
  * at their size. Leather jacket, black beret, straight black hair down to the
  * shoulders, a heavy black unibrow and two dot eyes under it. He faces +x.
  */

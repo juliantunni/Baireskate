@@ -149,14 +149,14 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     ),
   },
   {
-    title: "El Profe",
+    title: "Christian",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="En la entrada">El Profe te da misiones para aprender: arrancar, ollies, flips, grinds y combos.</Row>
+        <Row input="En la entrada">Christian te da misiones para aprender: arrancar, ollies, flips, grinds y combos, y te explica cómo se hace cada cosa.</Row>
         <Row input="Acercate" keys="E">
           Hablale con E, el botón A del joystick o el botón Hablar. Cada misión da un premio, una sola vez.
         </Row>
-        <Row input="La misión">Arriba a la izquierda ves lo que te falta. Los puntos amarillos en el piso marcan dónde ir.</Row>
+        <Row input="La misión">Arriba a la izquierda ves lo que te falta y el dibujo de cómo mover los sticks. Los aros amarillos en el piso marcan dónde ir.</Row>
       </ul>
     ),
   },
