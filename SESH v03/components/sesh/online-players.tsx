@@ -19,7 +19,7 @@ interface Row {
   self: boolean;
 }
 
-const PILL = "rounded-sm border-4 border-ink bg-card text-card-foreground";
+const PILL = "rounded-sm border-2 border-ink bg-card/90 text-card-foreground";
 
 /** Turns your voice chat (microphone and hearing the others) on or off. */
 function VoiceToggle() {
@@ -35,7 +35,7 @@ function VoiceToggle() {
       disabled={state.starting}
       className={cn(
         PILL,
-        "pointer-events-auto flex size-7 items-center justify-center focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
+        "pointer-events-auto flex size-6 items-center justify-center focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
         state.on && "bg-accent text-accent-foreground",
       )}
     >
@@ -109,11 +109,11 @@ export function OnlinePlayers() {
           aria-label={`${view.count} online. Ver jugadores`}
           className={cn(
             PILL,
-            "pointer-events-auto flex h-7 items-center gap-1.5 px-2 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
+            "pointer-events-auto flex h-6 items-center gap-1 px-1.5 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
           )}
         >
           <Users className="size-3.5" aria-hidden="true" />
-          <span className="font-display text-[8px] uppercase leading-none tabular-nums">{view.count} online</span>
+          <span className="font-display text-[8px] uppercase leading-none tabular-nums">{view.count}</span>
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
         <VoiceToggle />

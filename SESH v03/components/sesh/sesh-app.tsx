@@ -1,6 +1,6 @@
 "use client";
 
-import { ChatInput, ChatLog } from "./chat-box";
+import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
 import { DuelPanel } from "./duel-ui";
 import { NpcDialog, QuestTracker } from "./quest-ui";
@@ -37,6 +37,7 @@ export function SeshApp() {
       <div className={painting ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
+          <OnlineBar />
           <QuestTracker />
           <ChatLog />
         </div>

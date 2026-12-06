@@ -29,7 +29,13 @@ export const chatPanel = {
 /** How long a line stays in the log on screen. */
 const LOG_MS = 12_000;
 
-/** Who's in the park, and the last few chat lines (they fade after a while). */
+/** Who's online (and the voice toggle), right under your combo. */
+export function OnlineBar() {
+  const view = useSyncExternalStore(net.subscribe, net.get, net.get);
+  return view.status === "off" ? null : <OnlinePlayers />;
+}
+
+/** The last few chat lines (they fade after a while). */
 export function ChatLog() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
   const [now, setNow] = useState(() => Date.now());
@@ -45,7 +51,6 @@ export function ChatLog() {
   if (view.status === "off") return null;
   return (
     <div className="flex max-w-[min(18rem,60vw)] flex-col items-start gap-1.5">
-      <OnlinePlayers />
       <ol className="flex flex-col items-start gap-1" aria-live="polite" aria-label="Chat del parque">
         {recent.map((line) =>
           line.system ? (

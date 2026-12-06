@@ -52,9 +52,9 @@ const how = (o: ObjectiveDef, tip: Tip): ObjectiveDef => ({ ...o, tip });
 
 // The stick moves, drawn in the HUD (x right, y down).
 const DIAG = 0.72;
-const OLLIE: StickMove = { stick: "der", path: [[0, 0], [0, 1], [0, -1]], label: "Ollie" };
-const KICKFLIP: StickMove = { stick: "der", path: [[0, 0], [0, 1], [-DIAG, -DIAG]], label: "Kickflip" };
-const HEELFLIP: StickMove = { stick: "der", path: [[0, 0], [0, 1], [DIAG, -DIAG]], label: "Heelflip" };
+const OLLIE: StickMove = { stick: "der", path: [[0, 0], [0, -1]], label: "Ollie" };
+const KICKFLIP: StickMove = { stick: "der", path: [[0, 0], [-DIAG, -DIAG]], label: "Kickflip" };
+const HEELFLIP: StickMove = { stick: "der", path: [[0, 0], [DIAG, -DIAG]], label: "Heelflip" };
 const TRE: StickMove = { stick: "der", path: [[0, 0], [0, 1], [-1, 0], [0, -1]], label: "360 Flip" };
 const MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, 1]], hold: true, label: "Manual" };
 const NOSE_MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, -1]], hold: true, label: "Nose manual" };
@@ -138,7 +138,7 @@ export const QUESTS: readonly QuestDef[] = [
       }), { text: "Para frenar, tirá el stick izquierdo para atrás y mantenelo hasta quedar quieto.", keys: "S", moves: [BRAKE] }),
       {
         id: "lap",
-        label: `Vuelta al plano principiante en menos de ${LAP_SECONDS} s`,
+        label: `Vuelta al plano en menos de ${LAP_SECONDS} s`,
         goal: 1,
         markers: LAP,
         tip: { text: "Pasá por los cuatro aros amarillos que rodean el plano inclinado, sin frenar. Tenés 40 segundos para todos." },
@@ -156,7 +156,7 @@ export const QUESTS: readonly QuestDef[] = [
       },
       how(seconds(
         "carve",
-        "Carveá adentro del piletón principiante",
+        "Carveá adentro del piletón bajo",
         3,
         ({ s }) =>
           s.mode === "ride" &&
@@ -180,7 +180,7 @@ export const QUESTS: readonly QuestDef[] = [
     rewardText: "$10",
     objectives: [
       how(once("stairs", "Ollie bajando las escaleras", downTheStairs), {
-        text: "El ollie: stick derecho para abajo y enseguida para arriba, de un tirón. Saltá justo antes del primer escalón.",
+        text: "El ollie: desde el centro, tirá el stick derecho para arriba de un tirón. Saltá justo antes del primer escalón.",
         keys: "Espacio o K",
         moves: [OLLIE],
       }),
@@ -222,7 +222,7 @@ export const QUESTS: readonly QuestDef[] = [
         label: "Tres flips distintos (aterrizados)",
         goal: 3,
         tip: {
-          text: "Los flips son como el ollie, pero el tirón para arriba termina en diagonal: a la izquierda es kickflip, a la derecha heelflip. Si das la vuelta por el costado, sale un 360 flip.",
+          text: "Los flips son como el ollie, pero el tirón va en diagonal: arriba a la izquierda es kickflip, arriba a la derecha heelflip. Para el 360 flip, arrancá abajo y subí dando la vuelta por la izquierda.",
           keys: "J kickflip · L heelflip · O 360 flip",
           moves: [KICKFLIP, HEELFLIP, TRE],
         },

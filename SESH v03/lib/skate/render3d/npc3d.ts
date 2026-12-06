@@ -85,6 +85,8 @@ export function buildProfe(): NpcRig {
   head.add(back);
   // The face in front of the hair: skin again where the hair would cover it.
   head.add(ball(1.95, SKIN, 0.55, -0.2, 0, 0.9, 1.05, 0.95));
+  // Black sideburns down each cheek, from the hair in front of the ears to about the mouth.
+  for (const side of [-1, 1]) head.add(ball(0.5, BLACK, 1.05, -0.45, side * 1.62, 0.75, 1.7, 0.45));
   // The black beret: a wide flat disc tilted to one side, a little stalk on top.
   const beret = ball(2.45, BLACK, -0.2, 1.75, 0.35, 1.05, 0.38, 1.05);
   beret.rotation.x = 0.18;

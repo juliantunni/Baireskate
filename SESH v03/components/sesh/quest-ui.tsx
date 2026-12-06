@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { NPC_NAME, npc, type NpcView } from "@/lib/quests/npc";
 import { quests, type QuestView } from "@/lib/quests/tracker";
 import { StickTip } from "./stick-tip";
@@ -51,12 +52,16 @@ export function NpcDialog() {
   );
 }
 
-/** The quest you're on, small, under your coins; and a notice when one is done. */
+/**
+ * The quest you're on: just what's left, as bare lines over the game (the one
+ * to do now bright, the rest faded). Its "?" opens how to do it, drawn; and a
+ * notice when a quest is done.
+ */
 export function QuestTracker() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
   const [notice, setNotice] = useState<QuestView["finished"]>(null);
-  const [showHow, setShowHow] = useState(true);
+  const [howFor, setHowFor] = useState<string | null>(null);
   useEffect(() => {
     if (!view.finished) return;
     setNotice(view.finished);
@@ -65,49 +70,56 @@ export function QuestTracker() {
   }, [view.finished]);
   if (phase !== "playing") return null;
   const active = view.active;
+  const left = active ? active.def.objectives.filter((o) => (active.progress[o.id] ?? 0) < o.goal) : [];
+  const current = left[0];
+  // The "how" popup belongs to the objective it was opened for: it closes by itself once that one is done.
+  const showing = current?.tip && howFor === current.id ? current.tip : null;
   return (
     <>
-      {active ? (
-        <div className="flex max-w-[14rem] flex-col gap-1 rounded-sm border-2 border-ink bg-card/85 px-2 py-1 text-card-foreground" aria-label="Misión actual">
-          <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">
-            Misión: {active.def.name} · {active.def.objectives.filter((o) => (active.progress[o.id] ?? 0) >= o.goal).length}/{active.def.objectives.length}
-          </span>
-          <ul className="flex flex-col gap-0.5">
-            {/* Only what's left (discreet); how many are done goes in the title. */}
-            {active.def.objectives
-              .filter((o) => (active.progress[o.id] ?? 0) < o.goal)
-              .map((o) => {
-                const p = active.progress[o.id] ?? 0;
-                const count = o.format ? o.format(p) : o.goal > 1 ? `${Math.floor(p)}/${o.goal}` : null;
-                return (
-                  <li key={o.id} className="text-[10px] leading-snug">
-                    · {o.label}
-                    {count ? <span className="tabular-nums text-muted-foreground"> ({count})</span> : null}
-                  </li>
-                );
-              })}
+      {active && left.length ? (
+        <div className="flex max-w-[min(15rem,60vw)] flex-col items-start gap-1.5">
+          <ul className="flex flex-col gap-0.5" aria-label={`Misión: ${active.def.name}`}>
+            {left.map((o, i) => {
+              const p = active.progress[o.id] ?? 0;
+              const count = o.format ? o.format(p) : o.goal > 1 ? `${Math.floor(p)}/${o.goal}` : null;
+              return (
+                <li key={o.id} className={cn("hud-ink flex items-center gap-1.5 text-sm leading-tight text-card", i > 0 && "opacity-55")}>
+                  <span>
+                    {o.label}
+                    {count && i === 0 ? <span className="tabular-nums text-secondary"> ({count})</span> : null}
+                  </span>
+                  {i === 0 && o.tip ? (
+                    <button
+                      type="button"
+                      onClick={() => setHowFor((id) => (id === o.id ? null : o.id))}
+                      className="pointer-events-auto flex size-5 shrink-0 items-center justify-center rounded-sm border-2 border-ink bg-card font-display text-[9px] leading-none text-card-foreground [text-shadow:none] focus-visible:outline-2 focus-visible:outline-trim"
+                      aria-expanded={showing !== null}
+                      aria-label={`Cómo se hace: ${o.label}`}
+                    >
+                      ?
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
-          {(() => {
-            // How to do the next thing left, drawn (tap to hide it).
-            const next = active.def.objectives.find((o) => (active.progress[o.id] ?? 0) < o.goal && o.tip);
-            if (!next?.tip) return null;
-            return (
-              <div className="pointer-events-auto border-t-2 border-ink/30 pt-1">
-                <button type="button" onClick={() => setShowHow((v) => !v)} className="font-display text-[7px] uppercase leading-none text-muted-foreground underline" aria-expanded={showHow}>
-                  {showHow ? "Ocultar cómo" : "¿Cómo se hace?"}
-                </button>
-                {showHow ? (
-                  <div className="mt-1">
-                    <StickTip tip={next.tip} text />
-                  </div>
-                ) : null}
-              </div>
-            );
-          })()}
+          {showing ? (
+            <GbcPanel className="pointer-events-auto relative w-[min(18rem,80vw)] p-2 pr-7" role="dialog" aria-label="Cómo se hace">
+              <button
+                type="button"
+                onClick={() => setHowFor(null)}
+                className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center text-card-foreground"
+                aria-label="Cerrar"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+              <StickTip tip={showing} text />
+            </GbcPanel>
+          ) : null}
         </div>
       ) : null}
       {notice ? (
-        <div key={notice.id} className="combo-pop rounded-sm border-4 border-ink bg-accent px-2 py-1.5 text-accent-foreground" role="status">
+        <div key={notice.id} className="combo-pop rounded-sm border-2 border-ink bg-accent px-2 py-1.5 text-accent-foreground" role="status">
           <p className="font-display text-[9px] uppercase leading-tight">¡Misión cumplida! {notice.quest}</p>
           <p className="font-display text-[8px] leading-tight">Ganaste {notice.reward}. Pasá a ver a {NPC_NAME}.</p>
         </div>

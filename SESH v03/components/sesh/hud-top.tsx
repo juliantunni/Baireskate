@@ -14,33 +14,31 @@ import { formatPoints, useHud, useMuted } from "./use-hud";
 const SQUARE_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-sm border-4 border-ink bg-card text-card-foreground shadow-[0_3px_0_0_var(--ink)] active:translate-y-0.5 active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
 
-/** Top left: your coins (spent on graffiti), and below them this session's best combo (free session: no clock). */
+/** Top left: your coins (spent on graffiti), and below them this session's best combo. Bare text over the game, no boxes. */
 export function HudClock() {
   const { bestLine } = useHud();
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
-  const best = bestLine;
   return (
-    <div className="flex flex-col items-start gap-2">
-      <div className="relative flex min-w-24 items-center gap-1.5 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
-        <span className="font-display text-xs leading-none text-accent [text-shadow:1px_1px_0_var(--ink)]" aria-hidden="true">
-          $
+    <div className="flex flex-col items-start gap-1.5">
+      <div className="relative flex items-baseline gap-1.5">
+        <span className="hud-ink font-display text-sm leading-none tabular-nums text-[#7ad35a]">
+          ${view.coins === null ? "…" : formatPoints(view.coins)}
         </span>
-        <span className="font-display text-xs leading-none tabular-nums">{view.coins === null ? "…" : formatPoints(view.coins)}</span>
         <span className="sr-only">monedas</span>
         {view.sessionCoins >= SESSION_COIN_CAP ? (
-          <span className="font-display text-[7px] uppercase leading-none text-muted-foreground" title={`Ya ganaste las ${SESSION_COIN_CAP} monedas de esta sesión`}>
+          <span className="hud-ink font-display text-[7px] uppercase leading-none text-card" title={`Ya ganaste las ${SESSION_COIN_CAP} monedas de esta sesión`}>
             máx
           </span>
         ) : null}
         {view.earned ? (
-          <span key={view.earned.id} className="coin-pop absolute left-full ml-2 font-display text-[10px] leading-none text-accent [text-shadow:1px_1px_0_var(--ink)]" aria-live="polite">
+          <span key={view.earned.id} className="coin-pop hud-ink absolute left-full ml-2 font-display text-[10px] leading-none text-[#7ad35a]" aria-live="polite">
             +{formatPoints(view.earned.coins)}
           </span>
         ) : null}
       </div>
-      <div className="flex min-w-24 flex-col gap-1 rounded-sm border-4 border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[inset_0_0_0_2px_var(--card),inset_0_0_0_4px_var(--ink)]">
-        <span className="font-display text-[8px] uppercase leading-none text-muted-foreground">Tu mejor combo</span>
-        <span className="font-display text-xs leading-none tabular-nums">{formatPoints(best)}</span>
+      <div className="flex flex-col gap-1">
+        <span className="hud-ink font-display text-[8px] uppercase leading-none text-secondary">Mejor combo</span>
+        <span className="hud-ink font-display text-sm leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>
       </div>
     </div>
   );

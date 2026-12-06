@@ -65,7 +65,8 @@ export function MoveStick({ active }: { active: boolean }) {
       onPointerCancel={release}
       className={cn(
         "pointer-events-auto relative flex size-38 shrink-0 touch-none items-center justify-center rounded-full border-4 border-ink bg-muted",
-        !active && "opacity-50",
+        // Half see-through, so the park shows behind them (fainter still while not riding).
+        active ? "opacity-50" : "opacity-25",
       )}
     >
       <span aria-hidden="true" className="absolute inset-4 rounded-full border-2 border-dashed border-ink/30" />

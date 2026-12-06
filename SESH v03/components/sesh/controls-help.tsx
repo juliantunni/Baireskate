@@ -1,9 +1,9 @@
 const FLICKS: ReadonlyArray<readonly [string, string, string]> = [
-  ["↓ ↑", "Ollie", "K"],
+  ["↑", "Ollie", "K"],
   ["↑ ↓", "Nollie", "I"],
-  ["↓ ↖", "Kickflip", "J"],
-  ["↓ ↗", "Heelflip", "L"],
-  ["↓ ←", "Pop Shuvit", "U"],
+  ["↖", "Kickflip", "J"],
+  ["↗", "Heelflip", "L"],
+  ["←", "Pop Shuvit", "U"],
   ["↓ ← ↑", "360 Flip", "O"],
   ["↓ → ↑", "Hardflip", "H"],
 ];
