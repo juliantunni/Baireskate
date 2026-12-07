@@ -10,7 +10,8 @@ import { clamp } from "../math";
 import { SkaterSim, boardPose, horizontalSpeed, stallKind, type SkateEvent } from "../physics";
 import { ComboTracker } from "../score";
 import { session } from "../session";
-import { AREAS, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
+import { spectate } from "../spectate";
+import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { Overlay2D, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
@@ -37,6 +38,9 @@ const PICK_PX = 36;
 /** A zombie's name over its head (Mancha zombi). */
 const ZOMBIE_RED = "#ff4b4b";
 const MAX_STEPS = 8;
+/** Watching: how fast the free camera flies (units a second), and the keys that fly it. */
+const WATCH_SPEED = 260;
+const WATCH_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const LOOK_AHEAD_S = 0.22;
 /** The feet stand this far above the floor (board + wheels). */
 const BOARD_STANDOFF = 3;
@@ -305,6 +309,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (event.code === "Escape") session.closeGraffiti();
       return;
     }
+    // Watching: Esc back to the menu, Tab / N the next player, WASD or arrows fly the free camera, Q / E turn it.
+    if (phase === "watching") {
+      if (event.code === "Escape") session.quit();
+      else if ((event.code === "Tab" || event.code === "KeyN") && !event.repeat) {
+        event.preventDefault();
+        spectate.cycle(event.shiftKey ? -1 : 1);
+      } else if (event.code === "KeyQ" || event.code === "KeyE") watchTurn = event.code === "KeyQ" ? -1 : 1;
+      else if (WATCH_KEYS.has(event.code) && controls.keyDown(event.code)) event.preventDefault();
+      return;
+    }
     if (event.code === "Escape" || event.code === "KeyP") {
       if (phase === "playing") session.pause();
       else if (phase === "paused") session.resume();
@@ -317,7 +331,30 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (controls.keyDown(event.code)) event.preventDefault();
   };
-  const onKeyUp = (event: KeyboardEvent) => controls.keyUp(event.code);
+  const onKeyUp = (event: KeyboardEvent) => {
+    controls.keyUp(event.code);
+    if (event.code === "KeyQ" || event.code === "KeyE") watchTurn = 0;
+  };
+  // Watching with a free camera: drag on the park to turn it.
+  let watchTurn = 0;
+  let watchDrag: { x: number; id: number } | null = null;
+  const watchingFree = () => hud.getSnapshot().phase === "watching" && spectate.get().mode === "free";
+  const onWatchDown = (event: PointerEvent) => {
+    if (!watchingFree()) return;
+    watchDrag = { x: event.clientX, id: event.pointerId };
+  };
+  const onWatchMove = (event: PointerEvent) => {
+    if (!watchDrag || watchDrag.id !== event.pointerId || !watchingFree()) return;
+    camera.snapYaw(camera.yaw + (event.clientX - watchDrag.x) * 0.006);
+    watchDrag.x = event.clientX;
+  };
+  const onWatchUp = (event: PointerEvent) => {
+    if (watchDrag?.id === event.pointerId) watchDrag = null;
+  };
+  canvas.addEventListener("pointerdown", onWatchDown);
+  window.addEventListener("pointermove", onWatchMove);
+  window.addEventListener("pointerup", onWatchUp);
+  window.addEventListener("pointercancel", onWatchUp);
   const onBlur = () => {
     controls.releaseAll();
     session.pause();
@@ -597,6 +634,42 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   /** Graffiti camera: below this height the highway's underside stays in view. */
   const CEILING_VIEW = 100;
   let wasShown = false;
+  /** Watching: where the camera's point is (the free camera flies it; following, it's the player's). */
+  const watchPoint = { x: AREAS[0]!.x, y: AREAS[0]!.y, z: 0, vx: 0, vy: 0, air: false, steer: false };
+  let watchPrev: { id: string; x: number; y: number } | null = null;
+  const watchSubject = (dt: number) => {
+    const v = spectate.get();
+    const target = v.mode === "follow" ? lastTags.find((t) => t.id === v.target) : undefined;
+    if (target) {
+      const feet = target.h - SKATER_HEIGHT * SKATER_SCALE - BOARD_STANDOFF;
+      const same = watchPrev?.id === target.id;
+      const vx = same && dt > 0 ? (target.x - watchPrev!.x) / dt : 0;
+      const vy = same && dt > 0 ? (target.y - watchPrev!.y) / dt : 0;
+      // (smoothed: positions arrive in steps)
+      watchPoint.vx += (vx - watchPoint.vx) * Math.min(1, dt * 6);
+      watchPoint.vy += (vy - watchPoint.vy) * Math.min(1, dt * 6);
+      watchPrev = { id: target.id, x: target.x, y: target.y };
+      Object.assign(watchPoint, { x: target.x, y: target.y, air: feet > heightAt(target.x, target.y) + 4, steer: true });
+      watchPoint.z = feet;
+      return watchPoint;
+    }
+    watchPrev = null;
+    // Free: the stick (or WASD) moves the point along the floor, relative to where the camera looks.
+    const move = controls.moveVector();
+    if (watchTurn) camera.snapYaw(camera.yaw + watchTurn * dt * 1.8);
+    const fx = Math.cos(camera.yaw);
+    const fy = Math.sin(camera.yaw);
+    const ahead = -move.y * WATCH_SPEED;
+    const side = move.x * WATCH_SPEED;
+    watchPoint.vx = 0;
+    watchPoint.vy = 0;
+    watchPoint.x = clamp(watchPoint.x + (fx * ahead - fy * side) * dt, 20, WORLD_W - 20);
+    watchPoint.y = clamp(watchPoint.y + (fy * ahead + fx * side) * dt, 20, WORLD_H - 20);
+    watchPoint.z = Math.max(0, heightAt(watchPoint.x, watchPoint.y));
+    watchPoint.air = false;
+    watchPoint.steer = false;
+    return watchPoint;
+  };
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const dtMs = Math.min(100, now - last);
@@ -648,7 +721,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
     }
     duelCommands();
-    if (phase !== "paused" && phase !== "graffiti") {
+    const watching = phase === "watching";
+    if (phase !== "paused" && phase !== "graffiti" && !watching) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
         sim.step(STEP, playing && !npc.talking && !comp.frozen);
@@ -708,11 +782,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
     // Same chase-cam logic as the 2.5D engine, fed into a real perspective camera.
     camera.update(dtMs);
-    camera.steer(s.vx, s.vy, s.mode === "air", s.mode === "bail" || (s.mode === "air" && s.vert));
-    // Down in the deep end the high view stays up at about deck height and looks down into it
-    // (sinking with you it would end up behind the highway's pillars).
-    const camZ = inDeep ? Math.max(s.z, DEEP_CAM_FLOOR) : s.z;
-    camera.follow(s.x + s.vx * LOOK_AHEAD_S, s.y + s.vy * LOOK_AHEAD_S, camZ, s.mode === "air" || s.mode === "bail");
+    if (watching) {
+      // Spectating: the camera goes after someone else, or flies free.
+      const w = watchSubject(dtMs / 1000);
+      if (w.steer) camera.steer(w.vx, w.vy, w.air, false);
+      camera.follow(w.x + w.vx * LOOK_AHEAD_S, w.y + w.vy * LOOK_AHEAD_S, w.z, w.air);
+    } else {
+      camera.steer(s.vx, s.vy, s.mode === "air", s.mode === "bail" || (s.mode === "air" && s.vert));
+      // Down in the deep end the high view stays up at about deck height and looks down into it
+      // (sinking with you it would end up behind the highway's pillars).
+      const camZ = inDeep ? Math.max(s.z, DEEP_CAM_FLOOR) : s.z;
+      camera.follow(s.x + s.vx * LOOK_AHEAD_S, s.y + s.vy * LOOK_AHEAD_S, camZ, s.mode === "air" || s.mode === "bail");
+    }
     const eye = camera.eye();
     const focus = camera.focusPoint();
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
@@ -726,13 +807,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
 
     updateSkater();
-    // You, for the others (hidden on the start screen); then them.
-    const shown = phase !== "intro";
+    // Watching: no skater of your own.
+    rig.root.visible = !watching;
+    board.visible = !watching;
+    // You, for the others (hidden on the start screen and while watching); then them.
+    const shown = phase !== "intro" && !watching;
     if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown), shown !== wasShown);
     wasShown = shown;
     const zombies = comp.zombies;
     const tags = remotes.update(net.players, now, elapsed).map((t) => (zombies.includes(t.id) ? { ...t, color: ZOMBIE_RED } : t));
     lastTags = tags;
+    spectate.setRiders(tags.map((t) => ({ id: t.id, name: t.name })));
     {
       const v = comp.get();
       race.update({ on: (v.phase === "countdown" || v.phase === "live") && v.mode === "race" && v.in, pass: v.phase === "countdown" ? 0 : comp.racePass }, elapsed);
@@ -793,6 +878,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       window.removeEventListener("sesh:dump", onDump);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      canvas.removeEventListener("pointerdown", onWatchDown);
+      window.removeEventListener("pointermove", onWatchMove);
+      window.removeEventListener("pointerup", onWatchUp);
+      window.removeEventListener("pointercancel", onWatchUp);
       window.removeEventListener("blur", onBlur);
       playfield.detach();
       document.removeEventListener("visibilitychange", onVisibility);

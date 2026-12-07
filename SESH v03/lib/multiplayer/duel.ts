@@ -124,7 +124,7 @@ class Duel {
         return;
       case "invited":
         // On the start screen (not in the park yet): no.
-        if (hud.getSnapshot().phase === "intro") {
+        if (hud.getSnapshot().phase === "intro" || hud.getSnapshot().phase === "watching") {
           this.send({ op: "decline", id });
           return;
         }

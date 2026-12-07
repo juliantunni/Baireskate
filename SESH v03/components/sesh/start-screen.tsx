@@ -94,6 +94,9 @@ export function StartScreen() {
           >
             Patinar
           </PixelButton>
+          <PixelButton tone="paper" onClick={() => session.watch()}>
+            Mirar (espectador)
+          </PixelButton>
           <PixelButton tone="paper" onClick={() => setTuning(true)}>
             Tunear tabla
           </PixelButton>

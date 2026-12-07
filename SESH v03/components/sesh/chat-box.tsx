@@ -80,7 +80,7 @@ export function ChatInput() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (chatPanel.get() || !net.canChat || phase !== "playing" || event.repeat) return;
+      if (chatPanel.get() || !net.canChat || (phase !== "playing" && phase !== "watching") || event.repeat) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (event.code === "KeyT" || event.code === "Enter") {
@@ -94,7 +94,7 @@ export function ChatInput() {
 
   // Leaving the ride (pause, graffiti) or losing the server closes it.
   useEffect(() => {
-    if (phase !== "playing" || !online) chatPanel.set(false);
+    if ((phase !== "playing" && phase !== "watching") || !online) chatPanel.set(false);
   }, [phase, online]);
 
   useEffect(() => {

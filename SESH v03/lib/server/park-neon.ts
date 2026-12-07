@@ -195,6 +195,23 @@ export class NeonParkStore implements ParkStore {
     return { epoch: m.epoch, upto: m.upto, base: null, marks: marks.map((r) => ({ ...r.data, seq: r.seq })) };
   }
 
+  /** Moderation: these strokes go, whoever painted them (clients drop them at their next sync). */
+  async moderate(ids: string[]): Promise<{ rev: number; erased: number }> {
+    await this.ensure();
+    const wanted = cleanIds(ids);
+    if (wanted.length === 0) return { rev: 0, erased: 0 };
+    return this.db.transaction(async (tx) => {
+      const { rev } = await this.bump(tx);
+      const gone = await tx.delete(parkStrokes).where(inArray(parkStrokes.id, wanted)).returning({ id: parkStrokes.id });
+      await this.erased(
+        tx,
+        gone.map((g) => g.id),
+        rev,
+      );
+      return { rev, erased: gone.length };
+    });
+  }
+
   async weekly(): Promise<WeeklyTop> {
     const { week, endsAt } = weekOf();
     const rows = await this.db

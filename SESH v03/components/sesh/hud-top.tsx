@@ -98,7 +98,7 @@ export function HudButtons() {
           onClick={() => chatPanel.set(true)}
           aria-label="Chat: hablarle al parque"
           title="Chat (T)"
-          disabled={phase !== "playing" || live.status !== "online"}
+          disabled={(phase !== "playing" && phase !== "watching") || live.status !== "online"}
         >
           <MessageCircle className="size-5" aria-hidden="true" />
         </button>

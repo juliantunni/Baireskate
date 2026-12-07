@@ -50,6 +50,8 @@ export interface LegacyView {
   outOfPaint: { id: number; text: string } | null;
   /** Prestige from competitions won (lib/comp/prestige.ts). */
   prestige: number;
+  /** Logged in as a moderator (at /admin): the eraser takes anyone's graffiti. */
+  admin: boolean;
 }
 
 function playerId(): string {
@@ -79,7 +81,7 @@ async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0 };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -145,6 +147,7 @@ class LegacyClient {
     this.loadCachedBoards();
     void this.poll(true);
     void this.loadProfile();
+    void this.checkAdmin();
     this.timers.push(setInterval(() => void this.poll(false), POLL_MS));
     this.timers.push(setInterval(() => void this.flush(), FLUSH_MS));
     // Banked combos pay coins.
@@ -183,9 +186,20 @@ class LegacyClient {
     return stroke.author === this.player || (this.tag !== "" && stroke.author === this.tag);
   }
 
-  /** Strokes you may erase: online only your own. */
+  /** Strokes you may erase: online only your own (a moderator, any). */
   erasable(stroke: GraffitiStroke): boolean {
-    return !this.view.shared || this.isMine(stroke);
+    return !this.view.shared || this.view.admin || this.isMine(stroke);
+  }
+
+  /** Logged in as a moderator in this browser? */
+  private async checkAdmin(): Promise<void> {
+    try {
+      const res = await fetch("/api/admin", { cache: "no-store" });
+      const { admin } = (await res.json()) as { admin?: boolean };
+      this.set({ admin: admin === true });
+    } catch {
+      // Not a moderator, then.
+    }
   }
 
   addStroke(painted: GraffitiStroke): void {
@@ -254,13 +268,20 @@ class LegacyClient {
       return k !== undefined && this.erasable(k);
     });
     if (ids.length === 0) return;
+    // (others hear live only about your own: their games drop anyone else's at the next sync)
+    const mine = ids.filter((id) => this.isMine(this.strokes.get(id)!));
     for (const id of ids) {
       this.strokes.delete(id);
       this.unsentStrokes.delete(id);
     }
     this.emitStrokes();
-    this.relay.erase?.(ids);
-    void post({ op: "erase", player: this.player, ids }).catch(() => this.set({ online: false }));
+    // A moderator's erase goes through the admin route (anyone's graffiti); everyone else's, their own only.
+    if (this.view.admin) {
+      void fetch("/api/admin/erase", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) }).catch(() => this.set({ online: false }));
+    } else {
+      void post({ op: "erase", player: this.player, ids }).catch(() => this.set({ online: false }));
+    }
+    if (mine.length) this.relay.erase?.(mine);
   }
 
   /** Erases the park's graffiti: online only yours. */

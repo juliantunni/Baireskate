@@ -24,6 +24,8 @@ export interface ParkStore {
   apply(op: ParkOp): Promise<ApplyResult>;
   /** This week's best skaters. */
   weekly(): Promise<WeeklyTop>;
+  /** Moderation (the admin page, lib/server/admin.ts): erases these strokes whoever painted them. */
+  moderate(ids: string[]): Promise<{ rev: number; erased: number }>;
 }
 
 interface Saved {
@@ -127,6 +129,21 @@ class FileParkStore implements ParkStore {
     return { week, endsAt, top };
   }
 
+  moderate(ids: string[]): Promise<{ rev: number; erased: number }> {
+    return this.serial(async () => {
+      const s = await this.load();
+      const wanted = new Set(cleanIds(ids));
+      const before = s.strokes.length;
+      s.strokes = s.strokes.filter((k) => !wanted.has(k.id));
+      const erased = before - s.strokes.length;
+      if (erased) {
+        s.rev += 1;
+        this.scheduleSave();
+      }
+      return { rev: s.rev, erased };
+    });
+  }
+
   apply(op: ParkOp): Promise<ApplyResult> {
     return this.serial(async () => {
       const s = await this.load();
@@ -206,7 +223,7 @@ class FileParkStore implements ParkStore {
 
 // One store per server process, kept across hot reloads in development (bump the version when
 // the store's code changes, so a reload swaps in the new one).
-const STORE_VERSION = 7;
+const STORE_VERSION = 8;
 const holder = globalThis as unknown as { __seshParkStore?: { version: number; store: ParkStore } };
 if (holder.__seshParkStore?.version !== STORE_VERSION) {
   const db = getDb();

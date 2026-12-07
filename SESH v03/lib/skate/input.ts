@@ -164,6 +164,11 @@ class Controls {
     return length > 1 ? { x: x / length, y: y / length } : { x, y };
   }
 
+  /** The left stick (or WASD / arrows) as it is, length at most 1; up (negative y) is forward. */
+  moveVector(): Vec2 {
+    return this.move();
+  }
+
   /** -1 (left) .. 1 (right): turn on the ground, spin in the air. */
   steer(): number {
     const raw = this.move().x;

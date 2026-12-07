@@ -17,6 +17,7 @@ import { StanceButton } from "./stance-button";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
 import { useHud } from "./use-hud";
+import { WatchPanel } from "./watch-ui";
 
 /**
  * Full-screen game: the 3D park underneath, the HUD on top. Clock and score
@@ -30,6 +31,8 @@ export function SeshApp() {
   const playing = phase === "playing";
   // Graffiti mode has its own panel; the riding HUD steps aside.
   const painting = phase === "graffiti";
+  // Watching: no skater of your own, so no kick or trick stick (the left stick flies the free camera).
+  const watching = phase === "watching";
 
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink">
@@ -47,6 +50,7 @@ export function SeshApp() {
         </div>
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-center gap-3">
           <ComboDisplay />
+          <WatchPanel />
           <DuelPanel />
           <CompPanel />
           <NpcDialog />
@@ -54,8 +58,8 @@ export function SeshApp() {
         </div>
 
         <div className="absolute inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] flex items-end justify-between px-[max(1rem,7vw)]">
-          <MoveStick active={playing} />
-          <div className="relative">
+          <MoveStick active={playing || watching} />
+          <div className={watching ? "invisible" : "relative"}>
             <div className="absolute bottom-full right-[4.25rem] mb-3 flex items-end gap-3">
               <KickButton active={playing} />
               <StanceButton active={playing} />

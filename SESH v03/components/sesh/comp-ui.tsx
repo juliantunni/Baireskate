@@ -34,7 +34,8 @@ const clock = (ms: number) => {
 /** The trophy next to who's online: start a group competition. */
 export function CompButton() {
   const view = useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
-  const busy = view.phase === "lobby" || view.phase === "countdown" || view.phase === "live" || duel.busy;
+  const { phase } = useHud();
+  const busy = view.phase === "lobby" || view.phase === "countdown" || view.phase === "live" || duel.busy || phase !== "playing";
   return (
     <button
       type="button"

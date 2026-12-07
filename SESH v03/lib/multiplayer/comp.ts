@@ -202,8 +202,8 @@ class Comp {
     const mode = (["race", "zombie", "combo"] as const).find((m) => m === msg.mode) ?? "race";
     switch (msg.op) {
       case "lobby": {
-        // On the start screen: not yet.
-        if (hud.getSnapshot().phase === "intro") return;
+        // On the start screen or watching: not for you.
+        if (hud.getSnapshot().phase === "intro" || hud.getSnapshot().phase === "watching") return;
         if (v.phase === "ignored" && v.id === id) return;
         if ((v.phase === "countdown" || v.phase === "live") && v.in) return;
         const host = msg.host as CompPlayer | undefined;

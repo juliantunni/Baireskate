@@ -2,6 +2,7 @@ import { legacy } from "../legacy/client";
 import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
 import { controls } from "./input";
+import { spectate } from "./spectate";
 
 let resetRequested = true;
 
@@ -15,6 +16,14 @@ export const session = {
     sfx.setAmbient(true);
     resetRequested = true;
     hud.reset("playing");
+  },
+  /** Watch the park instead of skating: follow someone, or a free camera. */
+  watch(): void {
+    sfx.unlock();
+    sfx.setAmbient(true);
+    controls.releaseAll();
+    spectate.reset();
+    hud.reset("watching");
   },
   pause(): void {
     if (hud.getSnapshot().phase !== "playing") return;

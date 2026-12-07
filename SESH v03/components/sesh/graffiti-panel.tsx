@@ -88,6 +88,9 @@ export function GraffitiPanel() {
         </span>
         <span className="font-display text-[11px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>
         {!view.online ? <span className="font-display text-[11px] leading-tight text-primary">Sin conexión: se guarda al volver</span> : null}
+        {view.admin ? (
+          <span className="rounded-md bg-primary px-1.5 py-0.5 font-display text-[11px] leading-tight text-primary-foreground">Moderación: el borrador borra el graffiti de cualquiera</span>
+        ) : null}
       </div>
 
       <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-end gap-2">

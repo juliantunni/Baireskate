@@ -1,8 +1,8 @@
 import { SESSION_SECONDS } from "./constants";
 import type { Stance } from "./input";
 
-/** "graffiti": the game stands still while you paint the park. */
-export type Phase = "intro" | "playing" | "paused" | "over" | "graffiti";
+/** "graffiti": the game stands still while you paint the park. "watching": spectating, no skater of your own. */
+export type Phase = "intro" | "playing" | "paused" | "over" | "graffiti" | "watching";
 
 export interface ComboView {
   names: readonly string[];
