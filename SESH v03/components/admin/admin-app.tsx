@@ -20,24 +20,25 @@ const PAGE = 60;
 const fmtDate = (at: number) =>
   new Date(at).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** The stroke flattened onto the surface it's painted on, fitted into the canvas. */
-function drawStroke(canvas: HTMLCanvasElement, stroke: GraffitiStroke): void {
+/**
+ * A piece (a few strokes painted together) flattened onto the surface it's
+ * painted on, fitted into the canvas; light paint goes on a dark background.
+ */
+function drawPiece(canvas: HTMLCanvasElement, strokes: readonly GraffitiStroke[]): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const W = canvas.width;
   const H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
-  const p = stroke.pts;
-  const n = Math.floor(p.length / 6);
-  if (n === 0) return;
-  // The surface's facing: the average of the normals.
+  // The surface's facing: the average of every normal.
   let nx = 0;
   let ny = 0;
   let nz = 0;
-  for (let i = 0; i < n; i++) {
-    nx += p[i * 6 + 3]!;
-    ny += p[i * 6 + 4]!;
-    nz += p[i * 6 + 5]!;
+  for (const k of strokes) {
+    for (let i = 0; i + 5 < k.pts.length; i += 6) {
+      nx += k.pts[i + 3]!;
+      ny += k.pts[i + 4]!;
+      nz += k.pts[i + 5]!;
+    }
   }
   const nl = Math.hypot(nx, ny, nz) || 1;
   nx /= nl;
@@ -52,55 +53,107 @@ function drawStroke(canvas: HTMLCanvasElement, stroke: GraffitiStroke): void {
   } else {
     const ul = Math.hypot(nz, nx) || 1;
     u = [nz / ul, 0, -nx / ul];
-    // v = n × u
     v = [ny * u[2] - nz * u[1], nz * u[0] - nx * u[2], nx * u[1] - ny * u[0]];
   }
-  const flat: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const x = p[i * 6]!;
-    const y = p[i * 6 + 1]!;
-    const z = p[i * 6 + 2]!;
-    flat.push([x * u[0] + y * u[1] + z * u[2], -(x * v[0] + y * v[1] + z * v[2])]);
-  }
-  const pad = stroke.width / 2 + 1;
-  const xs = flat.map((f) => f[0]);
-  const ys = flat.map((f) => f[1]);
-  const x0 = Math.min(...xs) - pad;
-  const x1 = Math.max(...xs) + pad;
-  const y0 = Math.min(...ys) - pad;
-  const y1 = Math.max(...ys) + pad;
+  const flat = strokes.map((k) => {
+    const out: [number, number][] = [];
+    for (let i = 0; i + 2 < k.pts.length; i += 6) {
+      const x = k.pts[i]!;
+      const y = k.pts[i + 1]!;
+      const z = k.pts[i + 2]!;
+      out.push([x * u[0] + y * u[1] + z * u[2], -(x * v[0] + y * v[1] + z * v[2])]);
+    }
+    return out;
+  });
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  flat.forEach((pts, j) => {
+    const pad = strokes[j]!.width / 2 + 1;
+    for (const [x, y] of pts) {
+      x0 = Math.min(x0, x - pad);
+      x1 = Math.max(x1, x + pad);
+      y0 = Math.min(y0, y - pad);
+      y1 = Math.max(y1, y + pad);
+    }
+  });
+  // Light paint (by average brightness) on dark, dark paint on light.
+  const light =
+    strokes.reduce((sum, k) => {
+      const c = parseInt(k.color.slice(1), 16);
+      return sum + (((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11) / 255;
+    }, 0) /
+      Math.max(1, strokes.length) >
+    0.62;
+  ctx.fillStyle = light ? "#3a3a46" : "#e8e6df";
+  ctx.fillRect(0, 0, W, H);
+  if (!Number.isFinite(x0)) return;
   const k = Math.min((W - 8) / (x1 - x0 || 1), (H - 8) / (y1 - y0 || 1));
   const ox = (W - (x1 - x0) * k) / 2 - x0 * k;
   const oy = (H - (y1 - y0) * k) / 2 - y0 * k;
-  ctx.strokeStyle = stroke.color;
-  ctx.lineWidth = Math.max(1.5, stroke.width * k);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  const starts = new Set([0, ...(stroke.breaks ?? [])]);
-  ctx.beginPath();
-  flat.forEach(([x, y], i) => {
-    if (starts.has(i)) ctx.moveTo(x * k + ox, y * k + oy);
-    else ctx.lineTo(x * k + ox, y * k + oy);
+  flat.forEach((pts, j) => {
+    const stroke = strokes[j]!;
+    ctx.strokeStyle = stroke.color;
+    ctx.lineWidth = Math.max(1.5, stroke.width * k);
+    const starts = new Set([0, ...(stroke.breaks ?? [])]);
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => {
+      if (starts.has(i)) ctx.moveTo(x * k + ox, y * k + oy);
+      else ctx.lineTo(x * k + ox, y * k + oy);
+    });
+    if (pts.length === 1) ctx.lineTo(pts[0]![0] * k + ox + 0.1, pts[0]![1] * k + oy);
+    ctx.stroke();
   });
-  // (a single dot)
-  if (n === 1) ctx.lineTo(flat[0]![0] * k + ox + 0.1, flat[0]![1] * k + oy);
-  ctx.stroke();
 }
 
-function StrokePreview({ stroke }: { stroke: GraffitiStroke }) {
+/** A piece: strokes by the same person, painted close together in place and time (a word, a tag…). */
+interface Piece {
+  id: string;
+  author: string;
+  at: number;
+  x: number;
+  y: number;
+  strokes: GraffitiStroke[];
+}
+const PIECE_GAP_MS = 3 * 60_000;
+const PIECE_REACH = 75;
+
+function piecesOf(strokes: readonly GraffitiStroke[]): Piece[] {
+  const out: Piece[] = [];
+  /** The newest open piece of each author. */
+  const open = new Map<string, Piece>();
+  // Oldest first, so each stroke joins what was painted just before it.
+  for (const k of [...strokes].sort((a, b) => a.at - b.at)) {
+    const x = k.pts[0] ?? 0;
+    const y = k.pts[2] ?? 0;
+    const p = open.get(k.author);
+    if (p && k.at - p.at < PIECE_GAP_MS && Math.hypot(x - p.x, y - p.y) < PIECE_REACH) {
+      p.strokes.push(k);
+      p.at = k.at;
+      continue;
+    }
+    const piece = { id: k.id, author: k.author, at: k.at, x, y, strokes: [k] };
+    open.set(k.author, piece);
+    out.push(piece);
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+function PiecePreview({ piece }: { piece: Piece }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (ref.current) drawStroke(ref.current, stroke);
-  }, [stroke]);
+    if (ref.current) drawPiece(ref.current, piece.strokes);
+  }, [piece]);
   return <canvas ref={ref} width={200} height={130} className="h-[130px] w-full rounded-md bg-[#e8e6df]" aria-hidden="true" />;
 }
 
 const OUTLINE = PARK.map((q) => `${q.x.toFixed(0)},${q.y.toFixed(0)}`).join(" ");
 
 /** Where it is in the park: a dot on its outline. */
-function ParkDot({ stroke }: { stroke: GraffitiStroke }) {
-  const x = stroke.pts[0] ?? 0;
-  const y = stroke.pts[2] ?? 0;
+function ParkDot({ x, y }: { x: number; y: number }) {
   return (
     <svg viewBox={`0 0 ${VILLA_LURO.width} ${VILLA_LURO.height}`} className="h-10 w-24 shrink-0" role="img" aria-label="Dónde está en el park">
       <polygon points={OUTLINE} className="fill-card stroke-ink" strokeWidth={8} />
@@ -188,7 +241,7 @@ export function AdminApp() {
       }
       const gone = new Set(ids);
       setStrokes((list) => list?.filter((k) => !gone.has(k.id)) ?? null);
-      setPicked((p) => new Set([...p].filter((id) => !gone.has(id))));
+      setPicked(new Set());
       setNote(`Listo: ${erased} ${erased === 1 ? "graffiti borrado" : "graffitis borrados"}.`);
     } catch {
       setNote("No se pudo borrar. Probá de nuevo.");
@@ -202,7 +255,9 @@ export function AdminApp() {
     for (const k of strokes ?? []) counts.set(k.author, (counts.get(k.author) ?? 0) + 1);
     return counts;
   }, [strokes]);
-  const list = useMemo(() => (strokes ?? []).filter((k) => !author || k.author === author), [strokes, author]);
+  const pieces = useMemo(() => piecesOf(strokes ?? []), [strokes]);
+  const list = useMemo(() => pieces.filter((p) => !author || p.author === author), [pieces, author]);
+  const idsOf = (ps: readonly Piece[]) => ps.flatMap((p) => p.strokes.map((k) => k.id));
 
   /** A delete button that asks once more before doing it. */
   const Sure = ({ id, label, ids, className }: { id: string; label: string; ids: string[]; className?: string }) =>
@@ -260,13 +315,13 @@ export function AdminApp() {
     );
   }
 
-  const selected = [...picked];
+  const selected = idsOf(pieces.filter((p) => picked.has(p.id)));
   return (
     <main className="fixed inset-0 overflow-y-auto bg-background p-3 text-foreground select-text md:p-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-4">
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-2xl uppercase leading-none">Moderación de graffitis</h1>
-          <span className="text-base text-muted-foreground">{strokes ? `${strokes.length} en el park` : "Cargando…"}</span>
+          <span className="text-base text-muted-foreground">{strokes ? `${pieces.length} piezas (${strokes.length} trazos) en el park` : "Cargando…"}</span>
           <span className="flex-1" />
           <a href="/" className="rounded-lg border-[3px] border-ink bg-card px-3 py-2 font-display text-[13px] uppercase text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
             Moderar en el park
@@ -279,27 +334,28 @@ export function AdminApp() {
           </PixelButton>
         </header>
         <p className="text-base leading-snug text-muted-foreground">
-          Lo más nuevo primero. Cada graffiti se ve aplanado sobre la superficie donde está pintado, con un punto rojo en el mapa del park. En el juego,
-          logueado acá, el borrador del modo graffiti borra el de cualquiera.
+          Lo más nuevo primero. Los trazos que una misma persona pintó juntos (en el mismo lugar, con pocos minutos de diferencia) forman una pieza; cada
+          una se ve aplanada sobre la superficie donde está, con un punto rojo en el mapa del park. En el juego, logueado acá, el borrador del modo
+          graffiti borra el de cualquiera.
         </p>
 
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border-[3px] border-ink bg-card p-2 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
           {author ? (
             <>
               <span className="text-base">
-                Autor <code>{author.slice(0, 8)}</code>: {byAuthor.get(author) ?? 0} graffitis
+                Autor <code>{author.slice(0, 8)}</code>: {list.length} {list.length === 1 ? "pieza" : "piezas"}, {byAuthor.get(author) ?? 0} trazos
               </span>
               <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={() => setAuthor(null)}>
                 Ver todos
               </PixelButton>
-              <Sure id="author" label="Borrar todos los de este autor" ids={list.map((k) => k.id)} />
+              <Sure id="author" label="Borrar todos los de este autor" ids={idsOf(list)} />
             </>
           ) : (
             <span className="text-base">Tocá “del autor” en un graffiti para ver todo lo que pintó esa persona.</span>
           )}
           <span className="flex-1" />
-          <span className="text-base tabular-nums">{selected.length} seleccionados</span>
-          {selected.length ? (
+          <span className="text-base tabular-nums">{picked.size} seleccionados</span>
+          {picked.size ? (
             <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={() => setPicked(new Set())}>
               Ninguno
             </PixelButton>
@@ -318,42 +374,48 @@ export function AdminApp() {
           <p className="text-base">No hay graffitis.</p>
         ) : (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3">
-            {list.slice(0, shown).map((k) => {
-              const on = picked.has(k.id);
+            {list.slice(0, shown).map((p) => {
+              const on = picked.has(p.id);
+              const colors = [...new Set(p.strokes.map((k) => k.color))].slice(0, 6);
               return (
-                <li key={k.id} className={cn("flex flex-col gap-2 rounded-lg border-[3px] border-ink bg-card p-2 text-card-foreground", on && "outline outline-4 outline-primary")}>
+                <li key={p.id} className={cn("flex flex-col gap-2 rounded-lg border-[3px] border-ink bg-card p-2 text-card-foreground", on && "outline outline-4 outline-primary")}>
                   <label className="cursor-pointer">
                     <input
                       type="checkbox"
                       className="sr-only"
                       checked={on}
                       onChange={() =>
-                        setPicked((p) => {
-                          const next = new Set(p);
-                          if (next.has(k.id)) next.delete(k.id);
-                          else next.add(k.id);
+                        setPicked((cur) => {
+                          const next = new Set(cur);
+                          if (next.has(p.id)) next.delete(p.id);
+                          else next.add(p.id);
                           return next;
                         })
                       }
                     />
                     <span className="sr-only">Seleccionar</span>
-                    <StrokePreview stroke={k} />
+                    <PiecePreview piece={p} />
                   </label>
                   <div className="flex items-center gap-2">
-                    <ParkDot stroke={k} />
+                    <ParkDot x={p.x} y={p.y} />
                     <div className="flex min-w-0 flex-col text-sm leading-tight">
-                      <span>{fmtDate(k.at)}</span>
+                      <span>{fmtDate(p.at)}</span>
                       <span className="flex items-center gap-1 text-muted-foreground">
-                        <span className="inline-block size-3 rounded-sm border border-ink" style={{ background: k.color }} aria-hidden="true" />
-                        <code>{k.author.slice(0, 8)}</code> · {byAuthor.get(k.author) ?? 0}
+                        {colors.map((c) => (
+                          <span key={c} className="inline-block size-3 rounded-sm border border-ink" style={{ background: c }} aria-hidden="true" />
+                        ))}
+                        {p.strokes.length} {p.strokes.length === 1 ? "trazo" : "trazos"}
+                      </span>
+                      <span className="text-muted-foreground">
+                        Autor <code>{p.author.slice(0, 8)}</code> · {byAuthor.get(p.author) ?? 0} trazos
                       </span>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <PixelButton tone="paper" className="px-2 py-1.5 text-[11px]" onClick={() => setAuthor(k.author)}>
+                    <PixelButton tone="paper" className="px-2 py-1.5 text-[11px]" onClick={() => setAuthor(p.author)}>
                       Del autor
                     </PixelButton>
-                    <Sure id={k.id} label="Borrar" ids={[k.id]} />
+                    <Sure id={p.id} label="Borrar" ids={p.strokes.map((k) => k.id)} />
                   </div>
                 </li>
               );
