@@ -46,6 +46,13 @@ check("the same rings, laps and starts as the live server", () => {
   assert.deepEqual(RACE_RINGS, live.RACE_RINGS);
   assert.equal(RACE_LAPS, live.RACE_LAPS);
 });
+check("racers start facing the first ring", () => {
+  for (const p of live.RACE_GRID) {
+    const ring = RACE_RINGS[1]!;
+    const toward = Math.atan2(ring.y - p.y, ring.x - p.x);
+    assert.ok(Math.abs(Math.atan2(Math.sin(p.heading - toward), Math.cos(p.heading - toward))) < 0.01);
+  }
+});
 check("every ring and every start stands on open floor", () => {
   for (const r of RACE_RINGS) assert.ok(open(r.x, r.y), `ring at ${r.x},${r.y}`);
   for (const p of [...live.RACE_GRID, live.ZOMBIE_START, ...live.HUMAN_STARTS]) assert.ok(open(p.x, p.y), `start at ${p.x},${p.y}`);
@@ -173,8 +180,12 @@ check("mancha zombi: everyone sees who the zombies are; saying no to an invitati
   assert.ok(!comp.busy && !comp.frozen);
   comp.receive({ op: "infected", id: "c2", who: "s3", by: "s1", zombies: ["s1", "s3"] });
   assert.deepEqual(comp.zombies, ["s1", "s3"]);
-  comp.receive({ op: "result", id: "c2", mode: "zombie", podium: [], winners: [{ id: "s1", name: "Ana" }], prestige: 10, players: ["s1", "s3"] });
+  comp.receive({ op: "result", id: "c2", mode: "zombie", podium: [], winners: [{ id: "s1", name: "Ana" }], prestige: 10, awards: { s1: 5 }, players: ["s1", "s3"] });
   assert.equal(comp.get().phase, "idle", "not in it: no result card");
+  // In it as a zombie that turned someone: its own share, though it didn't "win".
+  comp.receive({ op: "result", id: "c3", mode: "zombie", podium: [], winners: [{ id: "s1", name: "Ana" }], prestige: 10, awards: { s1: 10, s2: 5 }, players: ["s1", "s2"] });
+  const v = comp.get();
+  assert.ok(v.phase === "result" && !v.won && v.prestige === 5);
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");

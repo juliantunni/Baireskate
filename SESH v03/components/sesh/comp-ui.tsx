@@ -214,21 +214,36 @@ export function CompPanel() {
   }
 
   if (view.phase === "result") {
-    const title = view.won ? "¡Ganaste!" : view.winners.length ? `Ganó ${view.winners.map((w) => w.name).join(", ")}` : "Sin ganador";
+    const title = view.won ? "¡Ganaste!" : view.prestige > 0 ? "¡Sumaste prestigio!" : view.winners.length ? `Ganó ${view.winners.map((w) => w.name).join(", ")}` : "Sin ganador";
     const prestige = profile.prestige;
     return (
       <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col items-center gap-2 p-3 text-center" role="status">
         <p className="font-display text-sm uppercase leading-none text-muted-foreground">{modeName(view.mode)}</p>
         <p className="font-display text-lg uppercase leading-none">{title}</p>
         {view.mode === "zombie" ? (
-          <p className="text-base leading-snug">
-            {view.podium.filter((p) => !p.zombie).length
-              ? `Quedaron humanos: ${view.podium
-                  .filter((p) => !p.zombie)
-                  .map((p) => p.name)
-                  .join(", ")}.`
-              : "El zombi contagió a todos."}
-          </p>
+          <div className="flex w-full flex-col gap-1">
+            <p className="text-base leading-snug">
+              {view.podium.filter((p) => !p.zombie).length
+                ? `Quedaron humanos: ${view.podium
+                    .filter((p) => !p.zombie)
+                    .map((p) => p.name)
+                    .join(", ")}.`
+                : "No quedó ningún humano."}
+            </p>
+            <ul className="flex flex-col gap-0.5 text-left">
+              {view.podium
+                .filter((p) => p.zombie && (p.turned ?? 0) > 0)
+                .sort((a, b) => (b.turned ?? 0) - (a.turned ?? 0))
+                .map((p) => (
+                  <li key={p.id} className={cn("flex items-baseline gap-2 text-base leading-snug", p.id === net.id && "font-semibold")}>
+                    <span className="min-w-0 flex-1 truncate text-[#c22d2d]">{p.name}</span>
+                    <span className="font-display text-[13px] tabular-nums text-muted-foreground">
+                      {p.turned} {p.turned === 1 ? "contagio" : "contagios"}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </div>
         ) : (
           <ol className="flex w-full flex-col gap-0.5 text-left">
             {view.podium.slice(0, 3).map((p, i) => (
@@ -246,7 +261,7 @@ export function CompPanel() {
             ))}
           </ol>
         )}
-        {view.won && view.prestige > 0 ? (
+        {view.prestige > 0 ? (
           <p className="rounded-lg bg-accent px-2 py-1 font-display text-[13px] leading-tight text-accent-foreground">
             +{view.prestige} de prestigio · Nivel {levelOf(prestige)} ({levelProgress(prestige)}/{PRESTIGE_PER_LEVEL})
           </p>

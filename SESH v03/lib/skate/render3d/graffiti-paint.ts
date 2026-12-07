@@ -35,6 +35,20 @@ const ORBIT_MIN = 6;
 const ORBIT_MAX = 160;
 const PITCH_MIN = 0.04;
 const PITCH_MAX = 1.5;
+/** A moderator's camera (see `free`): it also looks up from below (the ceiling), and flies with WASD / Q E. */
+const FREE_PITCH_MIN = -1.45;
+const FREE_ORBIT_MIN = 2;
+const FREE_SPEED = 140;
+const FLY_KEYS: Record<string, [number, number, number]> = {
+  KeyW: [1, 0, 0],
+  KeyS: [-1, 0, 0],
+  KeyD: [0, 1, 0],
+  KeyA: [0, -1, 0],
+  KeyE: [0, 0, 1],
+  Space: [0, 0, 1],
+  KeyQ: [0, 0, -1],
+  KeyC: [0, 0, -1],
+};
 
 /** Across the line (u), the paint's coverage: hard-edged for a marker, soft and speckled for a spray can. */
 function alphaTexture(tool: GraffitiTool): THREE.CanvasTexture {
@@ -285,6 +299,17 @@ export class GraffitiPainter {
   /** This session's strokes, newest last (for undo). */
   private mine: string[] = [];
   private unsubscribe: (() => void)[] = [];
+  /** Fly keys held (moderators), and when the camera last moved. */
+  private flying = new Set<string>();
+  private lastFly = 0;
+
+  /**
+   * A logged-in moderator (at /admin) paints and erases anywhere: no box round the skater, and a free
+   * camera (any height, looking up too, flying with WASD and Q / E) to reach the whole park, ceiling included.
+   */
+  private get free(): boolean {
+    return legacy.get().admin;
+  }
 
   constructor(private readonly opts: GraffitiPainterOptions) {
     const box = new THREE.BoxGeometry(PAINT_HALF * 2, PAINT_UP + PAINT_BELOW, PAINT_HALF * 2);
@@ -312,7 +337,22 @@ export class GraffitiPainter {
     c.addEventListener("pointerup", this.onUp);
     c.addEventListener("pointercancel", this.onUp);
     c.addEventListener("wheel", this.onWheel, { passive: false });
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
   }
+
+  private onKeyDown = (event: KeyboardEvent) => {
+    if (!this.active || !this.free || !(event.code in FLY_KEYS)) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+    event.preventDefault();
+    this.flying.add(event.code);
+  };
+  private onKeyUp = (event: KeyboardEvent) => {
+    this.flying.delete(event.code);
+  };
+  private onBlur = () => this.flying.clear();
 
   private paintMesh(tool: GraffitiTool): THREE.Mesh {
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materials[tool]);
@@ -383,7 +423,8 @@ export class GraffitiPainter {
     this.pivot.copy(pivot);
     this.base.copy(feet);
     this.zone.position.copy(feet);
-    this.zone.visible = true;
+    this.zone.visible = !this.free;
+    this.lastFly = performance.now();
     const off = this.opts.camera.position.clone().sub(pivot);
     this.dist = Math.min(70, Math.max(ORBIT_MIN, off.length()));
     this.yaw = Math.atan2(off.z, off.x);
@@ -393,6 +434,7 @@ export class GraffitiPainter {
   exit(): void {
     this.active = false;
     this.zone.visible = false;
+    this.flying.clear();
     this.cancel();
     this.pointers.clear();
     this.pinch = null;
@@ -401,6 +443,30 @@ export class GraffitiPainter {
   /** Puts the camera on its orbit (call each frame while in graffiti mode). */
   updateCamera(): void {
     const cam = this.opts.camera;
+    // A moderator flies the camera's centre: W S along the view, A D across it, E / Space up, Q / C down.
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this.lastFly) / 1000);
+    this.lastFly = now;
+    this.zone.visible = this.active && !this.free;
+    if (this.free && this.flying.size) {
+      let ahead = 0;
+      let side = 0;
+      let up = 0;
+      for (const code of this.flying) {
+        const [a, b, c] = FLY_KEYS[code] ?? [0, 0, 0];
+        ahead += a;
+        side += b;
+        up += c;
+      }
+      const step = FREE_SPEED * dt * (this.dist > 60 ? this.dist / 60 : 1);
+      // (the camera sits at yaw round the centre, so ahead is the other way)
+      this.pivot.x += (-Math.cos(this.yaw) * ahead + Math.sin(this.yaw) * side) * step;
+      this.pivot.z += (-Math.sin(this.yaw) * ahead - Math.cos(this.yaw) * side) * step;
+      this.pivot.y += up * step;
+      this.pivot.x = Math.min(WORLD_W + 40, Math.max(-40, this.pivot.x));
+      this.pivot.z = Math.min(WORLD_H + 40, Math.max(-40, this.pivot.z));
+      this.pivot.y = Math.min(400, Math.max(-80, this.pivot.y));
+    }
     const cp = Math.cos(this.pitch);
     cam.position.set(this.pivot.x + Math.cos(this.yaw) * cp * this.dist, this.pivot.y + Math.sin(this.pitch) * this.dist, this.pivot.z + Math.sin(this.yaw) * cp * this.dist);
     cam.lookAt(this.pivot);
@@ -704,7 +770,7 @@ export class GraffitiPainter {
       at: Date.now(),
     };
     this.drawing = { stroke, lastX: event.clientX, lastY: event.clientY, last: null, hits: [], ink: 0, left };
-    if (hit && inPaintZone(hit.p, this.base)) {
+    if (hit && (this.free || inPaintZone(hit.p, this.base))) {
       this.push(stroke, hit, null, this.drawing.hits);
       this.drawing.last = hit;
     }
@@ -723,7 +789,7 @@ export class GraffitiPainter {
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
-      if (d > 0 && this.pinch.d > 0) this.dist = Math.min(ORBIT_MAX, Math.max(ORBIT_MIN, (this.dist * this.pinch.d) / d));
+      if (d > 0 && this.pinch.d > 0) this.dist = Math.min(ORBIT_MAX, Math.max(this.free ? FREE_ORBIT_MIN : ORBIT_MIN, (this.dist * this.pinch.d) / d));
       this.panBy(mx - this.pinch.mx, my - this.pinch.my);
       this.pinch = { d, mx, my };
       return;
@@ -736,7 +802,7 @@ export class GraffitiPainter {
       if (this.orbiting.pan) this.panBy(dx, dy);
       else {
         this.yaw += dx * 0.006;
-        this.pitch = Math.min(PITCH_MAX, Math.max(PITCH_MIN, this.pitch + dy * 0.005));
+        this.pitch = Math.min(PITCH_MAX, Math.max(this.free ? FREE_PITCH_MIN : PITCH_MIN, this.pitch + dy * 0.005));
       }
       return;
     }
@@ -747,7 +813,7 @@ export class GraffitiPainter {
         event.clientY,
         (hit) => {
           // Only round the skater: outside the box the line stops (and starts again when it's back in).
-          if (!inPaintZone(hit.p, this.base)) {
+          if (!this.free && !inPaintZone(hit.p, this.base)) {
             draw.last = null;
             return;
           }
@@ -793,7 +859,7 @@ export class GraffitiPainter {
   private onWheel = (event: WheelEvent) => {
     if (!this.active) return;
     event.preventDefault();
-    this.dist = Math.min(ORBIT_MAX, Math.max(ORBIT_MIN, this.dist * Math.exp(event.deltaY * 0.0012)));
+    this.dist = Math.min(ORBIT_MAX, Math.max(this.free ? FREE_ORBIT_MIN : ORBIT_MIN, this.dist * Math.exp(event.deltaY * 0.0012)));
   };
 
   /** Slides the orbit's centre across the screen (drag with two fingers, the right button or shift). */
@@ -809,6 +875,8 @@ export class GraffitiPainter {
     this.pivot.z += -dx * scale * rz + dy * k * fz;
     this.pivot.x = Math.min(WORLD_W + 40, Math.max(-40, this.pivot.x));
     this.pivot.z = Math.min(WORLD_H + 40, Math.max(-40, this.pivot.z));
+    // (a moderator's centre keeps its height: it can be up by the ceiling)
+    if (this.free) return;
     const x = Math.min(WORLD_W, Math.max(0, this.pivot.x));
     const z = Math.min(WORLD_H, Math.max(0, this.pivot.z));
     this.pivot.y += (terrainAt(x, z) + 4 - this.pivot.y) * 0.5;
@@ -821,6 +889,9 @@ export class GraffitiPainter {
     c.removeEventListener("pointerup", this.onUp);
     c.removeEventListener("pointercancel", this.onUp);
     c.removeEventListener("wheel", this.onWheel);
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onBlur);
     this.unsubscribe.forEach((u) => u());
     for (const m of Object.values(this.materials)) {
       m.alphaMap?.dispose();

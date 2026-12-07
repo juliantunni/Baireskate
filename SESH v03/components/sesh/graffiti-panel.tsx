@@ -86,10 +86,12 @@ export function GraffitiPanel() {
         <span className="font-display text-[11px] leading-tight text-muted-foreground">
           Los combos dan monedas: hasta {SESSION_COIN_CAP} por sesión ({formatPoints(view.sessionCoins)} ganadas).
         </span>
-        <span className="font-display text-[11px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>
+        {view.admin ? null : <span className="font-display text-[11px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>}
         {!view.online ? <span className="font-display text-[11px] leading-tight text-primary">Sin conexión: se guarda al volver</span> : null}
         {view.admin ? (
-          <span className="rounded-md bg-primary px-1.5 py-0.5 font-display text-[11px] leading-tight text-primary-foreground">Moderación: el borrador borra el graffiti de cualquiera</span>
+          <span className="rounded-md bg-primary px-1.5 py-0.5 font-display text-[11px] leading-tight text-primary-foreground">
+            Moderación: pintás y borrás en cualquier lado (también lo de otros). Cámara: WASD, E o Espacio sube, Q o C baja; arrastrá para mirar, también hacia arriba.
+          </span>
         ) : null}
       </div>
 

@@ -111,6 +111,9 @@ await check("the host starts it: racers get their place on the grid, others just
   const sc = await c3.next(comp("start"));
   assert.equal(sa.in, true);
   assert.deepEqual(sa.spot, RACE_GRID[0]);
+  // Facing the first ring.
+  const first = RACE_RINGS[1];
+  assert.ok(Math.abs(sa.spot.heading - Math.atan2(first.y - sa.spot.y, first.x - sa.spot.x)) < 1e-9);
   assert.deepEqual(sb.spot, RACE_GRID[1]);
   assert.equal(sc.in, false);
   assert.equal(sc.spot, undefined);
@@ -225,6 +228,12 @@ await check("the zombie gets someone within a metre; further off is safe", async
   const res = await h2.next(comp("result"), 3000);
   clearInterval(keep);
   assert.deepEqual(res.winners.map((w) => w.id), [h2.id]);
+  // The survivor: 5 for each of the 2 zombies left; the first zombie: 5 for the one it turned; the turned one: nothing.
+  assert.equal(res.awards[h2.id], 10);
+  assert.equal(res.awards[zombie.id], 5);
+  assert.equal(res.awards[h1.id], undefined);
+  const rec = await fetch(`http://127.0.0.1:${PORT}/comp/${zid}`).then((x) => x.json());
+  assert.deepEqual(Object.values(rec.awards).sort(), [10, 5].sort());
 });
 await check("if the zombies get everyone, the first zombie wins", async () => {
   await wait(5200);
@@ -242,6 +251,7 @@ await check("if the zombies get everyone, the first zombie wins", async () => {
   const res = await a.next(comp("result"), 3000);
   clearInterval(keep);
   assert.deepEqual(res.winners.map((w) => w.id), [z]);
+  assert.equal(res.awards[z], 5);
 });
 
 console.log("Batalla de combos");

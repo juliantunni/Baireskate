@@ -2,6 +2,7 @@ import { parkStore } from "@/lib/server/park-db";
 import { authorTag } from "@/lib/server/park-rules";
 import type { ParkOp } from "@/lib/legacy/types";
 import { verifyWin } from "@/lib/server/comp-verify";
+import { isAdmin } from "@/lib/server/admin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,6 +46,8 @@ export async function POST(request: Request): Promise<Response> {
       if (points === null) return Response.json({ error: "esa competencia no la ganaste" }, { status: 400 });
       return Response.json(await parkStore.apply({ op: "prestigeGrant", player: op.player, comp: op.comp, points }));
     }
+    // A stroke painted anywhere only for a logged-in moderator (the game never sets it).
+    if (op.op === "stroke") op.free = isAdmin(request);
     const result = await parkStore.apply(op);
     // Loading the profile also tells the game how others see it as an author.
     return Response.json(op.op === "profile" ? { ...result, tag: authorTag(op.player) } : result);

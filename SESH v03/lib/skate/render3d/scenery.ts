@@ -365,6 +365,11 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
     const offsets: number[] = [];
     const RINGS = 18;
     for (let k = 0; k <= RINGS; k++) offsets.push(Math.max(0.05, H * (k / RINGS) ** 1.7));
+    // And on out over flat floor a little further than a ground cell: the ground leaves out every cell that
+    // reaches into the transition (its straight triangles across the curve poked up through it in teeth),
+    // and this, a hair lower than the ground, fills that gap under it.
+    const FLAT_OUT = [H + GROUND_STEP * 0.75, H + GROUND_STEP * 1.6];
+    offsets.push(...FLAT_OUT);
     const SIDE = 10;
     const ARC = 8;
     // One ring: along each side then round the corner after it.
@@ -397,7 +402,7 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
     const start = base + out.positions.length / 3;
     for (const d of offsets) {
       for (const p of ring(d)) {
-        const h = terrainAt(p.x, p.y);
+        const h = terrainAt(p.x, p.y) - (d > H ? 0.06 : 0);
         out.positions.push(p.x, h, p.y);
         out.uvs.push(clamp(p.x / WORLD_W, 0, 1), clamp(p.y / WORLD_H, 0, 1));
         tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
@@ -495,9 +500,14 @@ export function buildGround(): THREE.Mesh {
         const d = Math.hypot(x - v.cx, y - v.cy);
         return d > v.inner && d < v.outer;
       }) ||
-      cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer) ||
-      fillets.some((o) => boxDistance(o, x, y) < (o.fillet ?? 0) - 0.5)
+      cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer)
     );
+  };
+  /** In a wallride column's transition: any cell with a corner there goes (its skirt covers it, and past it). */
+  const inFillet = (i: number) => {
+    const x = positions[i * 3] ?? 0;
+    const y = positions[i * 3 + 2] ?? 0;
+    return fillets.some((o) => boxDistance(o, x, y) < (o.fillet ?? 0) + 0.25);
   };
   const indices: number[] = [];
   for (let r = 0; r < rows; r++) {
@@ -506,7 +516,8 @@ export function buildGround(): THREE.Mesh {
       const b = a + 1;
       const d = a + cols + 1;
       const e = d + 1;
-      if ((verts.length || cradles.length || fillets.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
+      if ((verts.length || cradles.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
+      if (fillets.length && (inFillet(a) || inFillet(b) || inFillet(d) || inFillet(e))) continue;
       indices.push(a, d, b, b, d, e);
     }
   }
@@ -1352,6 +1363,39 @@ const RIDER_ACROSS = [-3.5, 0, 3.5];
 const FADE_HOLD_MS = 250;
 const fadedUntil = new Map<THREE.Mesh, number>();
 const across = new THREE.Vector3();
+/**
+ * Light stand-ins for heavy fadeable meshes (the cradle's hood is ~15,000 triangles a side): the
+ * see-through check casts 15 rays a frame, and against the real mesh that stalled the game every
+ * time you rode near it. The stand-in is the same surface on a coarse grid, hidden, riding along.
+ */
+const proxyOf = new Map<THREE.Mesh, THREE.Mesh>();
+const ownerOf = new Map<THREE.Object3D, THREE.Mesh>();
+let rayTargets: THREE.Object3D[] = [];
+let rayTargetsFor = -1;
+
+/** A hidden coarse copy of a grid mesh ((cols + 1) × (rows + 1) vertices, row-major per column) to raycast instead. */
+function coarseProxy(mesh: THREE.Mesh, cols: number, rows: number, keep: (i: number) => boolean, stepI: number, stepR: number): void {
+  const index: number[] = [];
+  for (let i = 0; i + stepI <= cols; i += stepI) {
+    if (!keep(i) || !keep(i + stepI)) continue;
+    for (let r = 0; r + stepR <= rows; r += stepR) {
+      const a = i * (rows + 1) + r;
+      const b = a + stepR;
+      const c = (i + stepI) * (rows + 1) + r;
+      const e = c + stepR;
+      index.push(a, b, c, b, e, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", mesh.geometry.getAttribute("position"));
+  geo.setIndex(index);
+  geo.computeBoundingSphere();
+  const proxy = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  proxy.visible = false;
+  mesh.add(proxy);
+  proxyOf.set(mesh, proxy);
+  ownerOf.set(proxy, mesh);
+}
 
 /** A column, a crail or a cradle piece: goes see-through while it stands between the camera and the rider. */
 function fadeable(mesh: THREE.Mesh, glass?: THREE.Material): THREE.Mesh {
@@ -1372,6 +1416,10 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
   across.set(rider.z - eye.z, 0, eye.x - rider.x);
   if (across.lengthSq() < 1e-6) across.set(1, 0, 0);
   across.normalize();
+  if (rayTargetsFor !== shellMeshes.length) {
+    rayTargets = shellMeshes.map((m) => proxyOf.get(m) ?? m);
+    rayTargetsFor = shellMeshes.length;
+  }
   for (const side of RIDER_ACROSS) {
     for (const up of RIDER_UP) {
       rayTo.set(rider.x + across.x * side, rider.y + up, rider.z + across.z * side);
@@ -1381,7 +1429,7 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
       rayDir.divideScalar(dist);
       occlusionRay.set(eye, rayDir);
       occlusionRay.far = Math.max(0, dist - 3);
-      for (const hit of occlusionRay.intersectObjects(shellMeshes, false)) fadedUntil.set(hit.object as THREE.Mesh, now + FADE_HOLD_MS);
+      for (const hit of occlusionRay.intersectObjects(rayTargets, false)) fadedUntil.set(ownerOf.get(hit.object) ?? (hit.object as THREE.Mesh), now + FADE_HOLD_MS);
     }
   }
   for (const mesh of shellMeshes) {
@@ -1578,6 +1626,8 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
     mesh.receiveShadow = true;
     g.add(mesh);
     shellMeshes.push(mesh);
+    // (raycast a 24 × 8 version of it instead: see proxyOf)
+    coarseProxy(mesh, PHI, ROWS, (i) => valid[i] ?? false, 8, 5);
   }
   // The lip: a flat ring in the mouth's plane between the shell's inside and outside, cut off at the deck.
   const n = new THREE.Vector3(pl.nx, pl.ny, pl.nz);

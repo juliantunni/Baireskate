@@ -49,6 +49,24 @@ export const RAILS: readonly Rail[] = ACTIVE_MAP.rails;
 /** Usual width of a concrete hubba (world units), when its rail doesn't say. */
 export const CONCRETE_HUBBA_W = 6;
 
+/** The concrete hubbas as blocks (see heightAt): each with its bounds, to skip it quickly. */
+const HUBBA_BLOCKS = RAILS.filter((r) => r.material === "concrete").map((rail) => {
+  const half = (rail.width ?? CONCRETE_HUBBA_W) / 2;
+  const dx = rail.bx - rail.ax;
+  const dy = rail.by - rail.ay;
+  return {
+    rail,
+    half,
+    dx,
+    dy,
+    len2: dx * dx + dy * dy || 1,
+    x0: Math.min(rail.ax, rail.bx) - half,
+    x1: Math.max(rail.ax, rail.bx) + half,
+    y0: Math.min(rail.ay, rail.by) - half,
+    y1: Math.max(rail.ay, rail.by) + half,
+  };
+});
+
 // --- Spatial grid ------------------------------------------------------------------
 // Every lookup below only needs the obstacles under one point; a map can have
 // hundreds (the Villa Luro fence alone is ~400 posts), so they're bucketed by area.
@@ -821,8 +839,12 @@ export function heightAt(x: number, y: number): number {
     if (o.kind === "bowl" && Math.hypot(x - o.cx, y - o.cy) >= o.outer) continue;
     h = Math.max(h, top);
   }
-  return h;
+  // Concrete hubbas are solid blocks: their top is floor you ride up onto (one that comes up out of the
+  // deck like a ramp included), not something you pass through.
+  return Math.max(h, hubbaTopAt(x, y));
 }
+
+
 
 /** Surface gradient (dh/dx, dh/dy) from central differences. */
 export function slopeAt(x: number, y: number): Vec2 {
@@ -882,14 +904,40 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
     if (z < surface - 3) return true;
   }
   for (const rail of RAILS) {
+    if (rail.material === "concrete") continue;
     if (z >= railHeightAt(rail, x, y) - 2) continue;
     const before = distanceToRail(rail, fx, fy);
     const after = distanceToRail(rail, x, y);
-    // A concrete hubba is as wide as it's drawn.
-    const reach = rail.material === "concrete" ? (rail.width ?? CONCRETE_HUBBA_W) / 2 + 0.5 : 3;
-    if (after < reach && after < before) return true;
+    if (after < 3 && after < before) return true;
+  }
+  // A concrete hubba is a block: a step up onto it you can roll (its low end, coming up out of the deck),
+  // a face you can't; riding along its top onto the next piece is fine.
+  for (const b of HUBBA_BLOCKS) {
+    const top = hubbaTop(b, x, y, 0.5);
+    if (top === null || z >= top - 3) continue;
+    if (hubbaTopAt(fx, fy) >= top - 3) continue;
+    return true;
   }
   return false;
+}
+
+/** The top of a hubba block at (x, y), or null outside it (`pad`: a little wider, for collisions). */
+function hubbaTop(b: (typeof HUBBA_BLOCKS)[number], x: number, y: number, pad = 0): number | null {
+  if (x < b.x0 - pad || x > b.x1 + pad || y < b.y0 - pad || y > b.y1 + pad) return null;
+  const t = ((x - b.rail.ax) * b.dx + (y - b.rail.ay) * b.dy) / b.len2;
+  if (t < 0 || t > 1) return null;
+  const side = Math.abs((x - b.rail.ax) * b.dy - (y - b.rail.ay) * b.dx) / Math.sqrt(b.len2);
+  return side <= b.half + pad ? railHeightAt(b.rail, x, y) : null;
+}
+
+/** The highest hubba top at (x, y) (-Infinity off every hubba). */
+function hubbaTopAt(x: number, y: number): number {
+  let h = -Infinity;
+  for (const b of HUBBA_BLOCKS) {
+    const top = hubbaTop(b, x, y);
+    if (top !== null) h = Math.max(h, top);
+  }
+  return h;
 }
 
 function distanceToRail(rail: Rail, x: number, y: number): number {

@@ -153,7 +153,8 @@ export interface PlayerProfile {
 
 /** Requests to the park server (POST /api/park). */
 export type ParkOp =
-  | { op: "stroke"; stroke: GraffitiStroke }
+  /** `free`: painted by a moderator, anywhere (set by the server after checking, never by the game). */
+  | { op: "stroke"; stroke: GraffitiStroke; free?: boolean }
   | { op: "erase"; player: string; ids: string[] }
   | { op: "clearGraffiti"; player: string }
   | { op: "marks"; marks: Omit<WearMark, "seq">[] }

@@ -20,14 +20,20 @@ function liveServer(): string | null {
   return process.env.NODE_ENV === "development" ? "http://127.0.0.1:2567" : null;
 }
 
-/** The prestige this player (by public tag) won in that competition, or null if they didn't win it. */
+/** The prestige this player (by public tag) earned in that competition, or null if none. */
 export async function verifyWin(comp: string, tag: string): Promise<number | null> {
   const base = liveServer();
   if (!base || !COMP_ID.test(comp)) return null;
   try {
     const res = await fetch(`${base}/comp/${comp}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
-    const result = (await res.json()) as { winners?: unknown; points?: unknown };
+    const result = (await res.json()) as { winners?: unknown; points?: unknown; awards?: unknown };
+    // Each player's own prestige (mancha zombi pays by zombies left and humans turned)…
+    if (result.awards && typeof result.awards === "object") {
+      const points = Number((result.awards as Record<string, unknown>)[tag]);
+      return Number.isFinite(points) && points > 0 ? points : null;
+    }
+    // …or (an older live server) the same for every winner.
     if (!Array.isArray(result.winners) || !result.winners.includes(tag)) return null;
     const points = Number(result.points);
     return Number.isFinite(points) && points > 0 ? points : null;

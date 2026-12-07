@@ -46,7 +46,7 @@ export function publicStroke(stroke: GraffitiStroke): GraffitiStroke {
 }
 
 /** A checked copy of a stroke (throws when it's not one). */
-export function cleanStroke(k: GraffitiStroke | undefined): GraffitiStroke {
+export function cleanStroke(k: GraffitiStroke | undefined, free = false): GraffitiStroke {
   const pts = finite(k?.pts, MAX_STROKE_POINTS * 6);
   const breaks = finite(k?.breaks ?? [], MAX_STROKE_POINTS);
   const reach = k?.reach === undefined ? undefined : finite(k.reach, MAX_STROKE_POINTS * 2);
@@ -65,7 +65,8 @@ export function cleanStroke(k: GraffitiStroke | undefined): GraffitiStroke {
     return hi - lo;
   };
   const margin = Number(k.width) || 1;
-  if (span(0) > PAINT_HALF * 2 + margin || span(2) > PAINT_HALF * 2 + margin || span(1) > PAINT_UP + PAINT_BELOW + margin) throw new Error("solo podés pintar cerca tuyo");
+  // (a moderator paints anywhere)
+  if (!free && (span(0) > PAINT_HALF * 2 + margin || span(2) > PAINT_HALF * 2 + margin || span(1) > PAINT_UP + PAINT_BELOW + margin)) throw new Error("solo podés pintar cerca tuyo");
   // Always thinned here too (whatever the client says), so every stored stroke is light.
   return simplifyStroke({
     id: k.id,

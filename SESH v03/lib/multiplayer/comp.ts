@@ -14,7 +14,7 @@ import { hud } from "../skate/hud-store";
 export type CompMode = "race" | "zombie" | "combo";
 export const COMP_MODES: readonly { id: CompMode; name: string; blurb: string }[] = [
   { id: "race", name: "Carrera", blurb: "Dos vueltas al park pasando por los aros. Los altos, con ollie." },
-  { id: "zombie", name: "Mancha zombi", blurb: "40 segundos. El zombi contagia pasando cerca. Ganan los que sigan humanos." },
+  { id: "zombie", name: "Mancha zombi", blurb: "40 segundos. El zombi contagia pasando cerca. Los que sigan humanos ganan 5 por zombi; cada zombi, 5 por humano que contagió." },
   { id: "combo", name: "Batalla de combos", blurb: "Como el duelo, entre todos: 30 segundos, gana el que más puntos hace." },
 ];
 export const modeName = (mode: CompMode): string => COMP_MODES.find((m) => m.id === mode)?.name ?? "Competencia";
@@ -34,6 +34,7 @@ export interface PodiumEntry {
   score?: number;
   zombie?: boolean;
   first?: boolean;
+  turned?: number;
 }
 
 export type CompView =
@@ -309,9 +310,11 @@ class Comp {
           return;
         }
         const won = winners.some((w) => w.id === me);
-        const prestige = Number(msg.prestige) || 0;
-        this.set({ phase: "result", id, mode, podium: (msg.podium as PodiumEntry[]) ?? [], winners, won, was, prestige: won ? prestige : 0, until: Date.now() + RESULT_MS });
-        if (won && prestige > 0) void legacy.claimPrestige(id);
+        // Your own prestige (mancha zombi pays survivors and zombies each their share; an older server, the winners).
+        const awards = (msg.awards ?? null) as Record<string, number> | null;
+        const prestige = awards ? Number(awards[me]) || 0 : won ? Number(msg.prestige) || 0 : 0;
+        this.set({ phase: "result", id, mode, podium: (msg.podium as PodiumEntry[]) ?? [], winners, won, was, prestige, until: Date.now() + RESULT_MS });
+        if (prestige > 0) void legacy.claimPrestige(id);
         this.later(RESULT_MS, () => {
           if (this.view.phase === "result" && this.view.id === id) this.set({ phase: "idle" });
         });

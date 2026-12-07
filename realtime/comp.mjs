@@ -7,7 +7,8 @@
  *           over the line wins; second and third are shown too.
  *   zombie  Mancha zombi: 40 seconds; one player at random is a zombie and
  *           turns whoever it gets within a metre of. Whoever is still human at
- *           the end wins (if nobody is, the first zombie does).
+ *           the end wins, with ZOMBIE_PTS of prestige for every zombie still
+ *           in it; every zombie gets ZOMBIE_PTS for each human it turned itself.
  *   combo   Batalla de combos: the duel, for everyone: 30 seconds, the most
  *           points wins.
  *
@@ -31,8 +32,10 @@ export const RACE_MAX_MS = 180_000;
 export const RACE_TAIL_MS = 25_000;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
-/** Prestige for each winner. */
+/** Prestige for each winner (race, combo battle). */
 export const PRESTIGE_WIN = 10;
+/** Mancha zombi: a survivor's prestige for each zombie left in the game, a zombie's for each human it turned. */
+export const ZOMBIE_PTS = 5;
 /** A zombie gets you within this distance (15 units = 1 m). */
 export const TAG_DIST = 15;
 /** A ring pass counts only if the player's last known position is this close to it. */
@@ -111,7 +114,7 @@ export function createComps(io, timing = {}) {
       });
     } else if (c.mode === "zombie") {
       const first = c.players[Math.floor(random() * c.players.length)];
-      c.zombie = { first, zombies: [first], order: [] };
+      c.zombie = { first, zombies: [first], order: [], turned: {} };
       const starts = [...HUMAN_STARTS].sort(() => random() - 0.5);
       let k = 0;
       for (const id of c.players) spots.set(id, id === first ? ZOMBIE_START : starts[k++ % starts.length]);
@@ -160,6 +163,7 @@ export function createComps(io, timing = {}) {
         if (d >= TAG_DIST) continue;
         c.zombie.zombies.push(hid);
         c.zombie.order.push(hid);
+        c.zombie.turned[zid] = (c.zombie.turned[zid] ?? 0) + 1;
         everyone({ op: "infected", id: c.id, who: hid, by: zid, zombies: c.zombie.zombies });
         chat(`🧟 ${nameOf(zid)} contagió a ${nameOf(hid)}.`);
       }
@@ -188,25 +192,40 @@ export function createComps(io, timing = {}) {
       if (top && (top.done || (c.race.progress[top.id] ?? 0) > 0)) winners = [top.id];
     } else if (c.mode === "zombie") {
       const alive = humans(c);
-      winners = alive.length > 0 ? alive : [c.zombie.first];
-      podium = c.players.map((id) => ({ id, name: nameOf(id), zombie: c.zombie.zombies.includes(id), first: id === c.zombie.first }));
+      // Nobody left human: the zombie (or zombies) who turned the most.
+      const most = Math.max(0, ...c.zombie.zombies.map((id) => c.zombie.turned[id] ?? 0));
+      winners = alive.length > 0 ? alive : c.zombie.zombies.filter((id) => most > 0 && (c.zombie.turned[id] ?? 0) === most);
+      podium = c.players.map((id) => ({ id, name: nameOf(id), zombie: c.zombie.zombies.includes(id), first: id === c.zombie.first, turned: c.zombie.turned[id] ?? 0 }));
     } else {
       const scores = c.combo.scores;
       podium = [...c.players].sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0)).map((id, i) => ({ id, name: nameOf(id), place: i + 1, score: scores[id] ?? 0 }));
       const best = podium[0]?.score ?? 0;
       if (best > 0) winners = podium.filter((p) => p.score === best).map((p) => p.id);
     }
+    // Prestige for each player: the winners' in a race or battle; in mancha zombi, the survivors' for each
+    // zombie left and each zombie's for each human it turned (each on their own, not as a team).
+    const awards = {};
+    if (c.mode === "zombie") {
+      const alive = humans(c);
+      for (const id of alive) awards[id] = ZOMBIE_PTS * c.zombie.zombies.length;
+      for (const id of c.zombie.zombies) if (c.zombie.turned[id]) awards[id] = ZOMBIE_PTS * c.zombie.turned[id];
+    } else for (const id of winners) awards[id] = PRESTIGE_WIN;
     const prestige = winners.length > 0 ? PRESTIGE_WIN : 0;
-    const record = { id: c.id, mode: c.mode, at: now(), points: prestige, winners: winners.map((id) => io.players.get(id)?.tag).filter(Boolean) };
+    const byTag = {};
+    for (const [id, points] of Object.entries(awards)) {
+      const tag = io.players.get(id)?.tag;
+      if (tag && points > 0) byTag[tag] = points;
+    }
+    const record = { id: c.id, mode: c.mode, at: now(), points: prestige, awards: byTag, winners: winners.map((id) => io.players.get(id)?.tag).filter(Boolean) };
     results.set(c.id, record);
     for (const [id, r] of results) if (now() - r.at > RESULT_KEEP_MS) results.delete(id);
-    everyone({ op: "result", id: c.id, mode: c.mode, podium: podium.slice(0, 8), winners: winners.map((id) => ({ id, name: nameOf(id) })), prestige, players: c.players });
+    everyone({ op: "result", id: c.id, mode: c.mode, podium: podium.slice(0, 8), winners: winners.map((id) => ({ id, name: nameOf(id) })), prestige, awards, players: c.players });
     const names = winners.map(nameOf);
     chat(
       names.length === 0
         ? `${MODES[c.mode]}: sin ganador.`
-        : c.mode === "zombie" && winners.length === 1 && winners[0] === c.zombie.first && humans(c).length === 0
-          ? `Mancha zombi: ${names[0]} contagió a todos y gana.`
+        : c.mode === "zombie" && humans(c).length === 0
+          ? `Mancha zombi: no quedó ningún humano. ${names.length === 1 ? `Ganó ${names[0]}, que contagió más` : `Ganaron ${names.join(", ")}, que contagiaron más`}.`
           : `${MODES[c.mode]}: ${names.length === 1 ? `ganó ${names[0]}` : `ganaron ${names.join(", ")}`}.`,
     );
   };

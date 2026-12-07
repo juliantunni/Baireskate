@@ -171,7 +171,7 @@ class FileParkStore implements ParkStore {
       }
       switch (op.op) {
         case "stroke": {
-          const k = cleanStroke(op.stroke);
+          const k = cleanStroke(op.stroke, op.free === true);
           if (s.strokes.some((o) => o.id === k.id)) return { rev: s.rev };
           // Its paint comes out of the painter's can.
           const spent = spendPaint(s.profiles[k.author], k);

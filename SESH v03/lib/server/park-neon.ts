@@ -228,7 +228,7 @@ export class NeonParkStore implements ParkStore {
     if (PROFILE_OPS.has(op.op)) return this.profile(op as ProfileOp);
     switch (op.op) {
       case "stroke": {
-        const stroke = cleanStroke(op.stroke);
+        const stroke = cleanStroke(op.stroke, op.free === true);
         return this.db.transaction(async (tx) => {
           const { rev } = await this.bump(tx);
           const inserted = await tx

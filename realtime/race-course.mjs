@@ -30,7 +30,7 @@ export const RACE_RINGS = [
 ];
 export const RACE_LAPS = 2;
 
-/** Where racers line up, behind the start line, facing into the park (heading in radians). */
+/** Where racers line up, behind the start line, each facing the first ring (heading in radians). */
 export const RACE_GRID = [
   { x: 1293, y: 200 },
   { x: 1293, y: 250 },
@@ -40,7 +40,7 @@ export const RACE_GRID = [
   { x: 1308, y: 190 },
   { x: 1308, y: 260 },
   { x: 1308, y: 225 },
-].map((p) => ({ ...p, heading: Math.PI }));
+].map((p) => ({ ...p, heading: Math.atan2(RACE_RINGS[1].y - p.y, RACE_RINGS[1].x - p.x) }));
 
 /** Mancha zombi: where the zombie starts (the entrance) and where everyone else does (open deck all round). */
 export const ZOMBIE_START = { x: 1262, y: 225, heading: Math.PI };

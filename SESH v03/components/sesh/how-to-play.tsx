@@ -176,9 +176,9 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
       <ul className="flex flex-col gap-3">
         <Row input="El trofeo">Junto a los jugadores online: elegís carrera, mancha zombi o batalla de combos y a todos les llega la invitación.</Row>
         <Row input="Carrera">Todos a la entrada, cuenta regresiva y dos vueltas al park pasando por los aros en orden. Los rojos están en el aire: pasalos con ollie.</Row>
-        <Row input="Mancha zombi">40 segundos. El zombi (nombre en rojo) contagia pasando a un metro. Ganan los que sigan humanos.</Row>
+        <Row input="Mancha zombi">40 segundos. El zombi (nombre en rojo) contagia pasando a un metro. Los que sigan humanos al final ganan 5 de prestigio por cada zombi en juego; cada zombi, 5 por cada humano que contagió él.</Row>
         <Row input="Batalla de combos">Como el duelo, entre todos: 30 segundos, gana el que más suma.</Row>
-        <Row input="Prestigio">Cada victoria suma 10. Cada 50 subís de nivel (se ve junto a tu nombre; solo para cancherear).</Row>
+        <Row input="Prestigio">Ganar una carrera o una batalla suma 10. Cada 50 subís de nivel (se ve junto a tu nombre; solo para cancherear).</Row>
       </ul>
     ),
   },
