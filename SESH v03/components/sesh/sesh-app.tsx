@@ -2,6 +2,7 @@
 
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
+import { CompPanel } from "./comp-ui";
 import { DuelPanel } from "./duel-ui";
 import { NpcDialog, QuestTracker } from "./quest-ui";
 import { FlickStick } from "./flick-stick";
@@ -47,6 +48,7 @@ export function SeshApp() {
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-center gap-3">
           <ComboDisplay />
           <DuelPanel />
+          <CompPanel />
           <NpcDialog />
           <ChatInput />
         </div>

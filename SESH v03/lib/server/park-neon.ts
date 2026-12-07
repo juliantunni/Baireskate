@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWeekly } from "@/lib/db/schema";
 import { CAN_INK } from "@/lib/legacy/paint";
+import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore } from "./park-db";
@@ -11,6 +12,8 @@ import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, spendPaint, authorTag, cle
 const ECONOMY_RESET = "v04-economy";
 /** Cans went from 408 to 816 (see resetOnce). */
 const CANS_X2 = "v04-cans-x2";
+/** The park grew a metre all round and everything in it moved PARK_SHIFT in (see resetOnce). */
+const PARK_GROW = "v04-park-grow";
 
 /** Strokes per answer at most, and roughly how many bytes of them (Vercel refuses answers over 4.5 MB). */
 const STROKE_PAGE = 2000;
@@ -70,6 +73,31 @@ export class NeonParkStore implements ParkStore {
             updated_at = now()
         where jsonb_typeof(data->'paint') = 'object'`);
       console.log(`[park] ${CANS_X2}: paint in every can doubled`);
+    });
+    // The park grew (a metre more between the obstacles and the fence) and the whole park moved PARK_SHIFT
+    // in from the map's corner: the graffiti and the floor marks move with it. Only production does this
+    // (previews share its database and still run against the old layout until they're merged).
+    if (!shiftsPark()) return;
+    await this.db.transaction(async (tx) => {
+      const claimed = await tx.execute(sql`insert into park_resets (id) values (${PARK_GROW}) on conflict do nothing returning id`);
+      if (claimed.rows.length === 0) return;
+      // A stroke's points are x, height, y, nx, nh, ny...: x and y move.
+      await tx.execute(sql`
+        update park_strokes
+        set data = jsonb_set(data, '{pts}', (
+          select coalesce(jsonb_agg(case when (i - 1) % 6 in (0, 2) then to_jsonb(round((v #>> '{}')::numeric + ${PARK_SHIFT}, 2)) else v end order by i), '[]'::jsonb)
+          from jsonb_array_elements(data->'pts') with ordinality as t(v, i)))
+        where jsonb_typeof(data->'pts') = 'array'`);
+      // A floor mark's points are x, y, x, y...
+      await tx.execute(sql`
+        update park_wear_marks
+        set data = jsonb_set(data, '{pts}', (
+          select coalesce(jsonb_agg(to_jsonb(round((v #>> '{}')::numeric + ${PARK_SHIFT}, 1)) order by i), '[]'::jsonb)
+          from jsonb_array_elements(data->'pts') with ordinality as t(v, i)))
+        where jsonb_typeof(data->'pts') = 'array'`);
+      // Everyone fetches everything again: the graffiti as after a clear, the floor as a new epoch.
+      await tx.execute(sql`update park_meta set rev = rev + 1, graffiti_cleared_rev = rev + 1, wear_epoch = wear_epoch + 1 where id = 1`);
+      console.log(`[park] ${PARK_GROW}: graffiti and floor marks moved ${PARK_SHIFT} in`);
     });
   }
 

@@ -2,12 +2,15 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, Crown, LoaderCircle, Mic, MicOff, Swords, Users, Volume2, VolumeX } from "lucide-react";
+import { levelOf } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
+import { comp } from "@/lib/multiplayer/comp";
 import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
 import { voice } from "@/lib/multiplayer/voice";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import { cn } from "@/lib/utils";
+import { CompButton } from "./comp-ui";
 import { formatPoints, useHud } from "./use-hud";
 
 interface Row {
@@ -17,6 +20,7 @@ interface Row {
   best: number;
   voice: boolean;
   self: boolean;
+  lvl: number;
 }
 
 const PILL = "rounded-lg border-2 border-ink bg-card/90 text-card-foreground";
@@ -55,6 +59,7 @@ export function OnlinePlayers() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
   const me = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const talk = useSyncExternalStore(voice.subscribe, voice.get, voice.get);
+  const profile = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   // (re-render when a duel starts or ends: the challenge buttons turn off while you're in one)
   useSyncExternalStore(duel.subscribe, duel.get, duel.get);
   const duelBusy = duel.busy;
@@ -94,7 +99,7 @@ export function OnlinePlayers() {
   }
 
   const rows: Row[] = [
-    { id: net.id || "self", tag: legacy.myTag, name: me.name.trim() || "Skater", best: bestLine, voice: talk.on, self: true },
+    { id: net.id || "self", tag: legacy.myTag, name: me.name.trim() || "Skater", best: bestLine, voice: talk.on, self: true, lvl: levelOf(profile.prestige) },
     ...view.roster.map((p) => ({ ...p, self: false })),
   ].sort((a, b) => b.best - a.best);
 
@@ -117,6 +122,7 @@ export function OnlinePlayers() {
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
         <VoiceToggle />
+        <CompButton />
       </div>
       {talk.error ? (
         <p role="alert" className="rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
@@ -149,6 +155,7 @@ export function OnlinePlayers() {
                   <span className="min-w-0 flex-1 truncate text-sm leading-relaxed">
                     {row.name}
                     {row.self ? <span className="text-muted-foreground"> (vos)</span> : null}
+                    {row.lvl > 1 ? <span className="font-display text-[10px] text-muted-foreground"> Nv {row.lvl}</span> : null}
                   </span>
                   {row.voice ? <Mic className="size-3 shrink-0 text-muted-foreground" aria-label="Con chat de voz" /> : null}
                   <span className="shrink-0 font-display text-[13px] leading-none tabular-nums">{formatPoints(row.best)}</span>
@@ -161,7 +168,7 @@ export function OnlinePlayers() {
                         duel.invite(row.id, row.name);
                         setOpen(false);
                       }}
-                      disabled={duelBusy}
+                      disabled={duelBusy || comp.busy}
                       aria-label={`Desafiar a ${row.name} a un duelo`}
                       title="Desafiar a duelo"
                       className="flex size-6 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card text-card-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40"

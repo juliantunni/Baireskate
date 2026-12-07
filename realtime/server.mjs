@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
+import { createComps } from "./comp.mjs";
 import { createDuels } from "./duel.mjs";
 
 const PORT = Number(process.env.PORT ?? 2567);
@@ -39,6 +40,8 @@ const cleanText = (value, max) =>
 
 const cleanLook = (msg) => ({
   name: cleanText(msg.name, 16) || "Skater",
+  // Level from prestige (only for show).
+  lvl: Math.min(999, Math.max(1, Math.floor(Number(msg.lvl) || 1))),
   char: CHARACTERS.has(msg.char) ? msg.char : "ardilla",
   board: {
     deck: HEX.test(msg.board?.deck) ? msg.board.deck : "#f0662a",
@@ -65,7 +68,7 @@ const broadcast = (msg, except) => {
   const data = JSON.stringify(msg);
   for (const p of players.values()) if (p.id !== except) send(p.ws, data);
 };
-const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, p: p.p, best: p.best, voice: p.voice });
+const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, lvl: p.lvl, p: p.p, best: p.best, voice: p.voice });
 
 /** The best skater online: biggest combo; on a tie, who got there first (joined earlier) keeps it. */
 const leader = () => {
@@ -76,14 +79,28 @@ const leader = () => {
 
 // (DUEL_MS / DUEL_COUNTDOWN_MS only shorten a duel for testing)
 const duels = createDuels(
-  { players, send, broadcast },
+  { players, send, broadcast, otherBusy: (id) => comps.isBusy(id) },
   { durationMs: Number(process.env.DUEL_MS) || undefined, countdownMs: Number(process.env.DUEL_COUNTDOWN_MS) || undefined },
+);
+// (COMP_* only shorten competitions for testing)
+const env = (name) => Number(process.env[name]) || undefined;
+const comps = createComps(
+  { players, send, broadcast, otherBusy: (id) => duels.isBusy(id) },
+  { lobbyMs: env("COMP_LOBBY_MS"), countdownMs: env("COMP_COUNTDOWN_MS"), raceMs: env("COMP_RACE_MS"), zombieMs: env("COMP_ZOMBIE_MS"), comboMs: env("COMP_COMBO_MS"), tailMs: env("COMP_TAIL_MS") },
 );
 
 const http = createServer((req, res) => {
   if (req.url === "/" || req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ ok: true, players: players.size }));
+    return;
+  }
+  // A finished competition's winners (public tags), for the game's server to check a prestige claim.
+  const comp = /^\/comp\/([\w-]{1,40})$/.exec(req.url ?? "");
+  if (comp && req.method === "GET") {
+    const result = comps.result(comp[1]);
+    res.writeHead(result ? 200 : 404, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(result ?? { error: "no existe" }));
     return;
   }
   res.writeHead(404);
@@ -138,6 +155,7 @@ wss.on("connection", (ws) => {
       send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer) });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
+      comps.hello(me);
       return;
     }
 
@@ -148,12 +166,13 @@ wss.on("connection", (ws) => {
         if (!msg.p.every((v) => typeof v === "number" && Number.isFinite(v))) return;
         me.budget -= 1;
         me.p = msg.p;
+        me.pAt = Date.now();
         broadcast({ t: "s", id: me.id, p: msg.p }, me.id);
         return;
       }
       case "look": {
         Object.assign(me, cleanLook(msg));
-        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board }, me.id);
+        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board, lvl: me.lvl }, me.id);
         return;
       }
       case "chat": {
@@ -203,6 +222,9 @@ wss.on("connection", (ws) => {
       case "duel":
         duels.message(me, msg);
         return;
+      case "comp":
+        comps.message(me, msg);
+        return;
       case "rtc": {
         // Voice is peer to peer; this only passes the handshake between two players who both have it on.
         const to = players.get(String(msg.to ?? ""));
@@ -221,6 +243,7 @@ wss.on("connection", (ws) => {
     if (!me) return;
     duels.leave(me);
     players.delete(me.id);
+    comps.leave(me);
     broadcast({ t: "leave", id: me.id });
   });
   ws.on("error", () => ws.terminate());

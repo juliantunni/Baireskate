@@ -1,5 +1,6 @@
 import { box, lobe, orientedBox, perimeter, polyLobe, pool, ramp, type BoxObstacle, type Lobe, type MapDef, type Obstacle, type Rail, type RampDir, type Shell } from "./types";
-import { ALTO_TRANSICION, INTERMEDIO_A, INTERMEDIO_B, PARK, PILETON_ALTO, PILETON_BAJO, PIRAMIDE, PRINCIPIANTE, PRO } from "./villa-luro-shapes";
+import * as PLAN from "./villa-luro-shapes";
+import type { Pt } from "./villa-luro-shapes";
 
 /**
  * Skatepark de Villa Luro, under the Perito Moreno highway at Av. Rivadavia
@@ -31,16 +32,69 @@ import { ALTO_TRANSICION, INTERMEDIO_A, INTERMEDIO_B, PARK, PILETON_ALTO, PILETO
  */
 
 const S = 0.66;
+/**
+ * The park grew a metre all round (v04: more room between the obstacles and
+ * the fence): its outline and the gradas moved GROW out, and so everything
+ * else sits ORIGIN further in from the map's corner than the plan says.
+ */
+export const ORIGIN = 15;
+const GROW = 15;
 /** Plan y (down the plan) to game x. */
-const gx = (py: number) => (py - 70) * S;
+const gx = (py: number) => (py - 70) * S + ORIGIN;
 /** Plan x (across the plan) to game y: the plan's right side is the game's top. */
-const gy = (px: number) => (1236 - px) * S;
+const gy = (px: number) => (1236 - px) * S + ORIGIN;
+/** The plan's outlines (already in game units) moved in by ORIGIN. */
+const shifted = (pts: readonly Pt[]): Pt[] => pts.map((p) => ({ x: p.x + ORIGIN, y: p.y + ORIGIN }));
+export const PRO = shifted(PLAN.PRO);
+export const INTERMEDIO_A = shifted(PLAN.INTERMEDIO_A);
+export const INTERMEDIO_B = shifted(PLAN.INTERMEDIO_B);
+export const PRINCIPIANTE = shifted(PLAN.PRINCIPIANTE);
+export const PILETON_ALTO = shifted(PLAN.PILETON_ALTO);
+export const PILETON_BAJO = shifted(PLAN.PILETON_BAJO);
+export const PIRAMIDE = shifted(PLAN.PIRAMIDE);
+export const ALTO_TRANSICION = shifted(PLAN.ALTO_TRANSICION);
+
+/** A polygon pushed out by `d` all round (each corner where its two moved sides meet, capped on sharp corners). */
+function grown(outline: readonly Pt[], d: number): Pt[] {
+  // (the plan repeats its first corner at the end)
+  const pts = outline.filter((p, i) => {
+    const q = outline[(i + 1) % outline.length]!;
+    return Math.hypot(q.x - p.x, q.y - p.y) > 0.5;
+  });
+  let area = 0;
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length]!;
+    area += a.x * b.y - b.x * a.y;
+  });
+  // Outward is to the left or the right of travel depending on which way round it's listed.
+  const turn = area > 0 ? 1 : -1;
+  const normal = (a: Pt, b: Pt) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (turn * (b.y - a.y)) / len, y: (-turn * (b.x - a.x)) / len };
+  };
+  return pts.map((p, i) => {
+    const prev = pts[(i - 1 + pts.length) % pts.length]!;
+    const next = pts[(i + 1) % pts.length]!;
+    const n0 = normal(prev, p);
+    const n1 = normal(p, next);
+    const bx = n0.x + n1.x;
+    const by = n0.y + n1.y;
+    const bl = Math.hypot(bx, by) || 1;
+    // Miter: d / cos(half the turn), at most twice d.
+    const cos = Math.max(0.5, (bx / bl) * n0.x + (by / bl) * n0.y);
+    return { x: p.x + (bx / bl) * (d / cos), y: p.y + (by / bl) * (d / cos) };
+  });
+}
+/** The park's fence line: the plan's outline, a metre further out. */
+export const PARK = grown(shifted(PLAN.PARK), GROW);
+/** The entrance side (the bottom of the plan), in plan y. */
+const ENTRANCE_PY = 1996 + GROW / S;
 const P = (px: number, py: number) => ({ x: gx(py), y: gy(px) });
 /** Metres to game units. */
 const m = (metres: number) => metres * 15;
 
-const WIDTH = 1300;
-const HEIGHT = 560;
+const WIDTH = 1300 + 2 * ORIGIN;
+const HEIGHT = 560 + 2 * ORIGIN;
 /** Highway deck height (the columns reach it). */
 const CEILING = 115;
 
@@ -113,7 +167,7 @@ function outlineFence(): BoxObstacle[] {
   PARK.forEach((a, i) => {
     const b = PARK[(i + 1) % PARK.length]!;
     // The entrance side: fenced only at its two ends.
-    if (Math.abs(a.x - gx(1996)) < 1 && Math.abs(b.x - gx(1996)) < 1) return;
+    if (Math.abs(a.x - gx(ENTRANCE_PY)) < 1 && Math.abs(b.x - gx(ENTRANCE_PY)) < 1) return;
     // Grown a little past both corners so neighbours overlap.
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const ux = (b.x - a.x) / len;
@@ -121,22 +175,26 @@ function outlineFence(): BoxObstacle[] {
     out.push(orientedBox(`outline-${i}`, a.x - ux * 2, a.y - uy * 2, b.x + ux * 2, b.y + uy * 2, 5, 36, "fence", "fence", false));
   });
   // Either side of the entrance (plan x 815 to 1004 is open).
-  out.push(wallBox("outline-entrance-w", [793, 1996], [815, 1996], 7.5, 36, { top: "fence", side: "fence" }));
-  out.push(wallBox("outline-entrance-e", [1004, 1996], [1026, 1996], 7.5, 36, { top: "fence", side: "fence" }));
+  out.push(wallBox("outline-entrance-w", [793 - GROW / S, ENTRANCE_PY], [815, ENTRANCE_PY], 7.5, 36, { top: "fence", side: "fence" }));
+  out.push(wallBox("outline-entrance-e", [1004, ENTRANCE_PY], [1026 + GROW / S, ENTRANCE_PY], 7.5, 36, { top: "fence", side: "fence" }));
   return out;
 }
 
 /** Gradas: two steps along a stretch of the park's wall (plan points a to b), on the side toward plan point `toward`. */
-function gradas(id: string, a: readonly [number, number], b: readonly [number, number], toward: readonly [number, number]): BoxObstacle[] {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
+function gradas(id: string, wallA: readonly [number, number], wallB: readonly [number, number], toward: readonly [number, number]): BoxObstacle[] {
+  const dx = wallB[0] - wallA[0];
+  const dy = wallB[1] - wallA[1];
   const len = Math.hypot(dx, dy);
   let nx = -dy / len;
   let ny = dx / len;
-  if ((toward[0] - a[0]) * nx + (toward[1] - a[1]) * ny < 0) {
+  if ((toward[0] - wallA[0]) * nx + (toward[1] - wallA[1]) * ny < 0) {
     nx = -nx;
     ny = -ny;
   }
+  // The wall moved out a metre with the fence, and the gradas with it (and a metre longer at each end, round the corners).
+  const out = GROW / S;
+  const a = [wallA[0] - nx * out - (dx / len) * out, wallA[1] - ny * out - (dy / len) * out] as const;
+  const b = [wallB[0] - nx * out + (dx / len) * out, wallB[1] - ny * out + (dy / len) * out] as const;
   const WIDE = 22;
   const step = (k: number, from: number, to: number, h: number): BoxObstacle => {
     const mid = (from + to) / 2;
@@ -534,9 +592,9 @@ export const VILLA_LURO: MapDef = {
   areas: [
     // Beginners start at the park's entrance.
     { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: Math.PI },
-    { id: "amateur", name: "Amateur", x: 794, y: 268, heading: 0.6 },
-    { id: "avanzado", name: "Avanzado", x: 653, y: 177, heading: Math.PI },
-    { id: "pro", name: "Profesional", x: 330, y: 265, heading: 1.1 },
+    { id: "amateur", name: "Amateur", x: 794 + ORIGIN, y: 268 + ORIGIN, heading: 0.6 },
+    { id: "avanzado", name: "Avanzado", x: 653 + ORIGIN, y: 177 + ORIGIN, heading: Math.PI },
+    { id: "pro", name: "Profesional", x: 330 + ORIGIN, y: 265 + ORIGIN, heading: 1.1 },
   ],
   shells: [TUBE, CRADLE, CRAIL],
   entrepisos: [{ ...ENTREPISO, stairs: ENTREPISO_STAIRS }],

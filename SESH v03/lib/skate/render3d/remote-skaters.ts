@@ -60,6 +60,8 @@ export interface RemoteTag {
   h: number;
   name: string;
   chat: string | null;
+  lvl: number;
+  color?: string;
 }
 
 const qa = new THREE.Quaternion();
@@ -168,6 +170,7 @@ export class RemoteSkaters {
         h: root.y + this.opts.headHeight,
         name: player.name || "Skater",
         chat: player.chat && player.chat.until > wall ? player.chat.text : null,
+        lvl: player.lvl,
       });
     }
     return tags;

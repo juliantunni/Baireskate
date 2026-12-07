@@ -45,6 +45,10 @@ export interface PlayerTag {
   h: number;
   name: string;
   chat: string | null;
+  /** Their level (shown after the name), when over 1. */
+  lvl?: number;
+  /** The name's colour (red for a zombie); paper otherwise. */
+  color?: string;
 }
 
 /** A chat line broken into at most a few short lines. */
@@ -188,12 +192,13 @@ export class Overlay2D {
       const y = Math.round(s.y - 6);
       // (an empty name shows no tag, just the bubble: Christian)
       if (p.name) {
+        const label = p.lvl && p.lvl > 1 ? `${p.name} · Nv ${p.lvl}` : p.name;
         ctx.font = `700 12px ${this.displayFamily}`;
         ctx.lineWidth = 4;
         ctx.strokeStyle = INK;
-        ctx.strokeText(p.name, Math.round(s.x), y);
-        ctx.fillStyle = PAPER;
-        ctx.fillText(p.name, Math.round(s.x), y);
+        ctx.strokeText(label, Math.round(s.x), y);
+        ctx.fillStyle = p.color ?? PAPER;
+        ctx.fillText(label, Math.round(s.x), y);
       }
       if (p.chat) this.bubble(ctx, s.x, p.name ? y - 14 : y, p.chat);
     }

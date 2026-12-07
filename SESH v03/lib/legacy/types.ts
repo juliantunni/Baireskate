@@ -146,6 +146,9 @@ export interface PlayerProfile {
   quests?: Record<string, number>;
   /** Coins earned this session (capped at SESSION_COIN_CAP), and when it started. */
   session?: { id: string; earned: number; since: number };
+  /** Prestige from competitions won (lib/comp/prestige.ts), and the last competitions it was paid for. */
+  prestige?: number;
+  prestigeComps?: string[];
 }
 
 /** Requests to the park server (POST /api/park). */
@@ -162,7 +165,10 @@ export type ParkOp =
   | { op: "boardBuy"; player: string }
   | { op: "buy"; player: string; item: string }
   | { op: "profile"; player: string }
-  | { op: "quest"; player: string; quest: string };
+  | { op: "quest"; player: string; quest: string }
+  /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
+  | { op: "prestige"; player: string; comp: string }
+  | { op: "prestigeGrant"; player: string; comp: string; points: number };
 
 /** One row of the weekly ranking (GET /api/park?top=1). `tag` is the player's public tag, never their id. */
 export interface WeeklyEntry {

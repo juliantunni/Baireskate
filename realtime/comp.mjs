@@ -1,0 +1,346 @@
+/**
+ * Group competitions: someone picks a mode, everyone else in the park gets an
+ * invitation to join, a countdown, then:
+ *
+ *   race    Carrera: everyone lines up at the entrance and races two laps of
+ *           rings round the park, in order (some up in the air: ollie). First
+ *           over the line wins; second and third are shown too.
+ *   zombie  Mancha zombi: 40 seconds; one player at random is a zombie and
+ *           turns whoever it gets within a metre of. Whoever is still human at
+ *           the end wins (if nobody is, the first zombie does).
+ *   combo   Batalla de combos: the duel, for everyone: 30 seconds, the most
+ *           points wins.
+ *
+ * Like duels, the server owns it all: who's in, the clock, every ring pass
+ * (checked against where the player really is), every tag (worked out here from
+ * the positions players send), every combo, and who won. Winners get prestige;
+ * the game's own server checks a claim against the result kept here
+ * (GET /comp/<id>) before paying it, once.
+ */
+import { checkCombo } from "./duel.mjs";
+import { HUMAN_STARTS, RACE_GRID, RACE_LAPS, RACE_RINGS, ZOMBIE_START } from "./race-course.mjs";
+
+export const MODES = { race: "Carrera", zombie: "Mancha zombi", combo: "Batalla de combos" };
+export const LOBBY_MS = 20_000;
+export const COUNTDOWN_MS = 4000;
+export const ZOMBIE_MS = 40_000;
+export const COMBO_MS = 30_000;
+/** A race ends this long after it starts at the latest… */
+export const RACE_MAX_MS = 180_000;
+/** …or this long after the winner crosses the line (time for second and third). */
+export const RACE_TAIL_MS = 25_000;
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 8;
+/** Prestige for each winner. */
+export const PRESTIGE_WIN = 10;
+/** A zombie gets you within this distance (15 units = 1 m). */
+export const TAG_DIST = 15;
+/** A ring pass counts only if the player's last known position is this close to it. */
+const RING_NEAR = 110;
+/** No one rides faster than this (units a second): passes closer together than that are made up. */
+const MAX_SPEED = 450;
+/** A position older than this doesn't count (for tags and passes). */
+const FRESH_MS = 1500;
+const LATE_MS = 2000;
+const MIN_COMBO_GAP_MS = 250;
+const TICK_MS = 100;
+/** Results are kept this long for prize claims. */
+const RESULT_KEEP_MS = 15 * 60_000;
+const OPEN_GAP_MS = 5000;
+
+const RACE_PASSES = RACE_RINGS.length * RACE_LAPS;
+/** The ring a pass number goes through: the first lap starts at ring 1 and every lap ends on the start line (ring 0). */
+export const ringOfPass = (n) => RACE_RINGS[(n + 1) % RACE_RINGS.length];
+
+/**
+ * @param {{ players: Map<string, any>, send: (ws: any, msg: object) => void, broadcast: (msg: object) => void, now?: () => number, random?: () => number, otherBusy?: (id: string) => boolean }} io
+ */
+export function createComps(io, timing = {}) {
+  const now = io.now ?? Date.now;
+  const random = io.random ?? Math.random;
+  const LOBBY = timing.lobbyMs ?? LOBBY_MS;
+  const COUNTDOWN = timing.countdownMs ?? COUNTDOWN_MS;
+  const LENGTH = { race: timing.raceMs ?? RACE_MAX_MS, zombie: timing.zombieMs ?? ZOMBIE_MS, combo: timing.comboMs ?? COMBO_MS };
+  const TAIL = timing.tailMs ?? RACE_TAIL_MS;
+
+  /** The one competition in the park (there's only ever one at a time). */
+  let comp = null;
+  const results = new Map();
+  let lastOpen = new Map();
+
+  const nameOf = (id) => io.players.get(id)?.name ?? "Skater";
+  const tell = (id, msg) => {
+    const p = io.players.get(id);
+    if (p) io.send(p.ws, { t: "comp", ...msg });
+  };
+  const everyone = (msg) => io.broadcast({ t: "comp", ...msg });
+  const chat = (text) => io.broadcast({ t: "chat", system: true, text });
+  const roster = (c) => c.players.map((id) => ({ id, name: nameOf(id) }));
+  const fresh = (p) => Array.isArray(p?.p) && now() - (p.pAt ?? 0) < FRESH_MS;
+
+  const lobbyMsg = (c) => ({ op: "lobby", id: c.id, mode: c.mode, host: { id: c.host, name: nameOf(c.host) }, players: roster(c), ms: Math.max(0, c.until - now()), min: MIN_PLAYERS, max: MAX_PLAYERS });
+
+  const stop = (c) => {
+    clearTimeout(c.timer);
+    clearTimeout(c.endTimer);
+    clearInterval(c.tick);
+    if (comp === c) comp = null;
+  };
+
+  const cancel = (c, text) => {
+    stop(c);
+    everyone({ op: "closed", id: c.id, text });
+  };
+
+  // --- Starting -----------------------------------------------------------------
+
+  const start = (c) => {
+    if (comp !== c || c.phase !== "lobby") return;
+    if (c.players.length < MIN_PLAYERS) return cancel(c, `No se sumó nadie a la ${MODES[c.mode].toLowerCase()}.`);
+    clearTimeout(c.timer);
+    c.phase = "countdown";
+    c.startAt = now() + COUNTDOWN;
+    c.endAt = c.startAt + LENGTH[c.mode];
+    const spots = new Map();
+    if (c.mode === "race") {
+      c.race = { progress: {}, lastPass: {}, finished: [] };
+      c.players.forEach((id, i) => {
+        c.race.progress[id] = 0;
+        c.race.lastPass[id] = c.startAt;
+        spots.set(id, RACE_GRID[i % RACE_GRID.length]);
+      });
+    } else if (c.mode === "zombie") {
+      const first = c.players[Math.floor(random() * c.players.length)];
+      c.zombie = { first, zombies: [first], order: [] };
+      const starts = [...HUMAN_STARTS].sort(() => random() - 0.5);
+      let k = 0;
+      for (const id of c.players) spots.set(id, id === first ? ZOMBIE_START : starts[k++ % starts.length]);
+    } else {
+      c.combo = { scores: Object.fromEntries(c.players.map((id) => [id, 0])), lastCombo: {} };
+      // Everyone goes to where whoever called it is.
+      const host = io.players.get(c.host);
+      const at = Array.isArray(host?.p) ? { x: host.p[0], y: host.p[2] } : null;
+      if (at) for (const id of c.players) if (id !== c.host) spots.set(id, { ...at, heading: null });
+    }
+    const base = {
+      op: "start",
+      id: c.id,
+      mode: c.mode,
+      players: roster(c),
+      countdownMs: COUNTDOWN,
+      durationMs: LENGTH[c.mode],
+      ...(c.zombie ? { zombies: c.zombie.zombies } : {}),
+    };
+    for (const p of io.players.values()) {
+      const mine = c.players.includes(p.id);
+      io.send(p.ws, { t: "comp", ...base, in: mine, ...(mine && spots.has(p.id) ? { spot: spots.get(p.id) } : {}) });
+    }
+    chat(`¡${MODES[c.mode]}! ${c.players.map(nameOf).join(", ")}.`);
+    c.timer = setTimeout(() => {
+      if (comp !== c) return;
+      c.phase = "live";
+      if (c.mode === "zombie") c.tick = setInterval(() => zombieTick(c), TICK_MS);
+    }, COUNTDOWN);
+    c.endTimer = setTimeout(() => finish(c), COUNTDOWN + LENGTH[c.mode] + (c.mode === "combo" ? LATE_MS : 0));
+  };
+
+  // --- Mancha zombi -------------------------------------------------------------
+
+  const humans = (c) => c.players.filter((id) => !c.zombie.zombies.includes(id));
+
+  const zombieTick = (c) => {
+    if (comp !== c || c.phase !== "live") return;
+    for (const zid of [...c.zombie.zombies]) {
+      const z = io.players.get(zid);
+      if (!fresh(z)) continue;
+      for (const hid of humans(c)) {
+        const h = io.players.get(hid);
+        if (!fresh(h)) continue;
+        const d = Math.hypot(z.p[0] - h.p[0], z.p[1] - h.p[1], z.p[2] - h.p[2]);
+        if (d >= TAG_DIST) continue;
+        c.zombie.zombies.push(hid);
+        c.zombie.order.push(hid);
+        everyone({ op: "infected", id: c.id, who: hid, by: zid, zombies: c.zombie.zombies });
+        chat(`🧟 ${nameOf(zid)} contagió a ${nameOf(hid)}.`);
+      }
+    }
+    if (humans(c).length === 0) finish(c);
+  };
+
+  // --- Results ------------------------------------------------------------------
+
+  const finish = (c) => {
+    if (comp !== c) return;
+    stop(c);
+    let podium = [];
+    let winners = [];
+    if (c.mode === "race") {
+      const done = c.race.finished.map((f) => f.id);
+      const rest = c.players
+        .filter((id) => !done.includes(id))
+        .sort((a, b) => (c.race.progress[b] ?? 0) - (c.race.progress[a] ?? 0) || (c.race.lastPass[a] ?? 0) - (c.race.lastPass[b] ?? 0));
+      podium = [
+        ...c.race.finished.map((f, i) => ({ id: f.id, name: nameOf(f.id), place: i + 1, ms: f.ms, done: true })),
+        ...rest.map((id, i) => ({ id, name: nameOf(id), place: done.length + i + 1, laps: Math.floor((c.race.progress[id] ?? 0) / RACE_RINGS.length), rings: c.race.progress[id] ?? 0, done: false })),
+      ];
+      // First over the line; if nobody finished, whoever got furthest.
+      const top = podium[0];
+      if (top && (top.done || (c.race.progress[top.id] ?? 0) > 0)) winners = [top.id];
+    } else if (c.mode === "zombie") {
+      const alive = humans(c);
+      winners = alive.length > 0 ? alive : [c.zombie.first];
+      podium = c.players.map((id) => ({ id, name: nameOf(id), zombie: c.zombie.zombies.includes(id), first: id === c.zombie.first }));
+    } else {
+      const scores = c.combo.scores;
+      podium = [...c.players].sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0)).map((id, i) => ({ id, name: nameOf(id), place: i + 1, score: scores[id] ?? 0 }));
+      const best = podium[0]?.score ?? 0;
+      if (best > 0) winners = podium.filter((p) => p.score === best).map((p) => p.id);
+    }
+    const prestige = winners.length > 0 ? PRESTIGE_WIN : 0;
+    const record = { id: c.id, mode: c.mode, at: now(), points: prestige, winners: winners.map((id) => io.players.get(id)?.tag).filter(Boolean) };
+    results.set(c.id, record);
+    for (const [id, r] of results) if (now() - r.at > RESULT_KEEP_MS) results.delete(id);
+    everyone({ op: "result", id: c.id, mode: c.mode, podium: podium.slice(0, 8), winners: winners.map((id) => ({ id, name: nameOf(id) })), prestige, players: c.players });
+    const names = winners.map(nameOf);
+    chat(
+      names.length === 0
+        ? `${MODES[c.mode]}: sin ganador.`
+        : c.mode === "zombie" && winners.length === 1 && winners[0] === c.zombie.first && humans(c).length === 0
+          ? `Mancha zombi: ${names[0]} contagió a todos y gana.`
+          : `${MODES[c.mode]}: ${names.length === 1 ? `ganó ${names[0]}` : `ganaron ${names.join(", ")}`}.`,
+    );
+  };
+
+  const drop = (c, id) => {
+    c.players = c.players.filter((p) => p !== id);
+    if (c.phase === "lobby") {
+      if (c.players.length === 0) return cancel(c, "Se canceló la competencia.");
+      if (c.host === id) c.host = c.players[0];
+      everyone(lobbyMsg(c));
+      return;
+    }
+    if (c.players.length === 0) return cancel(c, "Se terminó la competencia: se fueron todos.");
+    everyone({ op: "left", id: c.id, who: id, players: roster(c) });
+    if (c.mode === "zombie") {
+      c.zombie.zombies = c.zombie.zombies.filter((z) => z !== id);
+      // The zombies all left: another one at random.
+      if (c.zombie.zombies.length === 0) {
+        const next = c.players[Math.floor(random() * c.players.length)];
+        c.zombie.zombies.push(next);
+        everyone({ op: "infected", id: c.id, who: next, by: null, zombies: c.zombie.zombies });
+      }
+      if (humans(c).length === 0) finish(c);
+    }
+    if (c.mode === "race" && c.race.finished.length > 0 && c.players.every((p) => c.race.finished.some((f) => f.id === p))) finish(c);
+  };
+
+  // --- Messages -----------------------------------------------------------------
+
+  const handlers = {
+    open(me, msg) {
+      const mode = String(msg.mode ?? "");
+      if (!(mode in MODES)) return;
+      if (comp) return tell(me.id, { op: "error", text: comp.phase === "lobby" ? "Ya hay una competencia armándose: sumate." : "Ya hay una competencia en curso." });
+      if (io.otherBusy?.(me.id)) return tell(me.id, { op: "error", text: "Terminá el duelo primero." });
+      if (!Array.isArray(me.p)) return;
+      if (now() - (lastOpen.get(me.id) ?? 0) < OPEN_GAP_MS) return;
+      lastOpen.set(me.id, now());
+      comp = { id: `c${now().toString(36)}${Math.floor(random() * 1e6).toString(36)}`, mode, host: me.id, phase: "lobby", players: [me.id], until: now() + LOBBY, timer: null, endTimer: null, tick: null };
+      comp.timer = setTimeout(() => start(comp), LOBBY);
+      everyone(lobbyMsg(comp));
+    },
+
+    join(me, msg) {
+      const c = comp;
+      if (!c || c.id !== String(msg.id ?? "") || c.phase !== "lobby" || c.players.includes(me.id)) return;
+      if (c.players.length >= MAX_PLAYERS) return tell(me.id, { op: "error", text: "Ya está completa." });
+      if (io.otherBusy?.(me.id)) return tell(me.id, { op: "error", text: "Terminá el duelo primero." });
+      c.players.push(me.id);
+      everyone(lobbyMsg(c));
+    },
+
+    /** Whoever called it starts it before the lobby's time is up. */
+    go(me, msg) {
+      const c = comp;
+      if (!c || c.id !== String(msg.id ?? "") || c.phase !== "lobby" || c.host !== me.id) return;
+      if (c.players.length < MIN_PLAYERS) return tell(me.id, { op: "error", text: "Esperá que se sume alguien." });
+      start(c);
+    },
+
+    leave(me, msg) {
+      const c = comp;
+      if (!c || c.id !== String(msg.id ?? "") || !c.players.includes(me.id)) return;
+      drop(c, me.id);
+      tell(me.id, { op: "out", id: c.id });
+    },
+
+    /** Carrera: "I went through pass number k". */
+    ring(me, msg) {
+      const c = comp;
+      if (!c || c.mode !== "race" || c.phase !== "live" || c.id !== String(msg.id ?? "") || !c.players.includes(me.id)) return;
+      const n = c.race.progress[me.id] ?? 0;
+      if (n >= RACE_PASSES || Number(msg.k) !== n) return;
+      const ring = ringOfPass(n);
+      const reject = (text) => tell(me.id, { op: "rejected", id: c.id, k: n, text });
+      if (!fresh(me) || Math.hypot(me.p[0] - ring.x, me.p[2] - ring.y) > RING_NEAR) return reject("no pasaste por el aro");
+      const prev = n === 0 ? RACE_GRID[0] : ringOfPass(n - 1);
+      const t = now();
+      if (t - c.race.lastPass[me.id] < (Math.hypot(ring.x - prev.x, ring.y - prev.y) / MAX_SPEED) * 1000) return reject("demasiado rápido");
+      c.race.progress[me.id] = n + 1;
+      c.race.lastPass[me.id] = t;
+      if (n + 1 === RACE_PASSES) {
+        const place = c.race.finished.push({ id: me.id, ms: t - c.startAt });
+        const secs = (t - c.startAt) / 1000;
+        chat(`🏁 ${nameOf(me.id)} llegó ${place}º (${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}).`);
+        // The winner's in: a little more time for the rest, then it's over.
+        if (place === 1) {
+          clearTimeout(c.endTimer);
+          c.endTimer = setTimeout(() => finish(c), TAIL);
+        }
+      }
+      for (const id of c.players) tell(id, { op: "progress", id: c.id, progress: c.race.progress, finished: c.race.finished.map((f) => f.id) });
+      if (c.players.every((id) => c.race.finished.some((f) => f.id === id))) finish(c);
+    },
+
+    /** Batalla de combos: a combo banked. */
+    combo(me, msg) {
+      const c = comp;
+      if (!c || c.mode !== "combo" || c.phase === "lobby" || c.id !== String(msg.id ?? "") || !c.players.includes(me.id)) return;
+      const t = now();
+      if (t < c.startAt || t > c.endAt + LATE_MS) return tell(me.id, { op: "rejected", id: c.id, text: "fuera de tiempo" });
+      if (t - (c.combo.lastCombo[me.id] ?? 0) < MIN_COMBO_GAP_MS) return tell(me.id, { op: "rejected", id: c.id, text: "muy seguido" });
+      const checked = checkCombo(msg);
+      if ("error" in checked) return tell(me.id, { op: "rejected", id: c.id, text: checked.error });
+      c.combo.lastCombo[me.id] = t;
+      c.combo.scores[me.id] = (c.combo.scores[me.id] ?? 0) + checked.points;
+      for (const id of c.players) tell(id, { op: "scores", id: c.id, scores: c.combo.scores });
+    },
+  };
+
+  return {
+    message(me, msg) {
+      const handler = handlers[msg.op];
+      if (typeof handler === "function") handler(me, msg);
+    },
+    leave(me) {
+      lastOpen.delete(me.id);
+      if (comp?.players.includes(me.id)) drop(comp, me.id);
+    },
+    /** In a competition (or its lobby): no duels. */
+    isBusy(id) {
+      return !!comp && comp.players.includes(id);
+    },
+    /** What a player who just came in should know: a lobby to join, or who the zombies are. */
+    hello(me) {
+      const c = comp;
+      if (!c) return;
+      if (c.phase === "lobby") tell(me.id, lobbyMsg(c));
+      else tell(me.id, { op: "start", id: c.id, mode: c.mode, players: roster(c), countdownMs: Math.max(0, c.startAt - now()), durationMs: Math.max(0, c.endAt - Math.max(now(), c.startAt)), in: false, ...(c.zombie ? { zombies: c.zombie.zombies } : {}) });
+    },
+    /** A finished competition, for prize claims: its winners' public tags. */
+    result(id) {
+      const r = results.get(id);
+      return r && now() - r.at <= RESULT_KEEP_MS ? r : null;
+    },
+  };
+}

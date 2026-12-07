@@ -1,4 +1,5 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { PARK_SHIFT, shiftMark, shiftStroke } from "./park-shift";
 import path from "node:path";
 import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
@@ -12,7 +13,7 @@ import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, spendPaint, cleanId
  * player. Without one (playing on your own computer) it lives in files next to
  * the game (.data/park/). Both follow the same rules (park-rules.ts).
  */
-export type ApplyResult = { rev: number; profile?: PlayerProfile; seqs?: number[]; coins?: number; paint?: { color: string; left: number } };
+export type ApplyResult = { rev: number; profile?: PlayerProfile; seqs?: number[]; coins?: number; prestige?: number; paint?: { color: string; left: number } };
 
 export interface ParkStore {
   /** Shared online: players erase only their own graffiti, and nobody cleans the floor for everyone. */
@@ -31,9 +32,11 @@ interface Saved {
   wear: { upto: number; marks: WearMark[]; epoch: number; nextSeq: number };
   profiles: Record<string, PlayerProfile>;
   weekly: { week: string; entries: Record<string, { name: string; char: string; best: number; at: number }> };
+  /** How far the park's contents have been moved in (v04's bigger park: PARK_SHIFT). */
+  shifted?: number;
 }
 
-const EMPTY: Saved = { rev: 1, strokes: [], wear: { upto: 0, marks: [], epoch: 1, nextSeq: 1 }, profiles: {}, weekly: { week: "", entries: {} } };
+const EMPTY: Saved = { rev: 1, strokes: [], wear: { upto: 0, marks: [], epoch: 1, nextSeq: 1 }, profiles: {}, weekly: { week: "", entries: {} }, shifted: PARK_SHIFT };
 
 class FileParkStore implements ParkStore {
   readonly shared = false;
@@ -57,7 +60,18 @@ class FileParkStore implements ParkStore {
       this.base = null;
     }
     if (this.base === "") this.base = null;
-    return this.state;
+    // A park saved before v04's bigger park: its graffiti and floor marks move in with everything else (the floor picture is dropped).
+    const state = this.state;
+    if ((state.shifted ?? 0) < PARK_SHIFT) {
+      const d = PARK_SHIFT - (state.shifted ?? 0);
+      state.strokes = state.strokes.map((s) => shiftStroke(s, d));
+      state.wear = { ...state.wear, marks: state.wear.marks.map((m) => shiftMark(m, d)), epoch: state.wear.epoch + 1 };
+      state.rev += 1;
+      state.shifted = PARK_SHIFT;
+      this.base = null;
+      this.scheduleSave();
+    }
+    return state;
   }
 
   /** Writes a file whole or not at all (a temp file renamed over the old one). */

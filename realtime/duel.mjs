@@ -50,7 +50,7 @@ export function checkCombo(msg) {
 }
 
 /**
- * @param {{ players: Map<string, any>, send: (ws: any, msg: object) => void, broadcast: (msg: object) => void, now?: () => number }} io
+ * @param {{ players: Map<string, any>, send: (ws: any, msg: object) => void, broadcast: (msg: object) => void, now?: () => number, otherBusy?: (id: string) => boolean }} io
  */
 export function createDuels(io, timing = {}) {
   const now = io.now ?? Date.now;
@@ -117,6 +117,9 @@ export function createDuels(io, timing = {}) {
       if (!target || to === me.id) return tell(me.id, { op: "error", text: "Ese jugador ya no está." });
       if (busy.has(me.id)) return tell(me.id, { op: "error", text: "Ya estás en un duelo." });
       if (busy.has(to)) return tell(me.id, { op: "error", text: `${target.name} ya está en un duelo.` });
+      // (a group competition counts as busy too)
+      if (io.otherBusy?.(me.id)) return tell(me.id, { op: "error", text: "Estás en una competencia." });
+      if (io.otherBusy?.(to)) return tell(me.id, { op: "error", text: `${target.name} está en una competencia.` });
       if (now() - (lastInvite.get(me.id) ?? 0) < INVITE_GAP_MS) return;
       lastInvite.set(me.id, now());
       const duel = { id: `d${nextId++}`, a: me.id, b: to, state: "invite", at: now(), startAt: 0, endAt: 0, scores: {}, lastCombo: {}, timer: null };
@@ -136,6 +139,12 @@ export function createDuels(io, timing = {}) {
     accept(me, msg) {
       const duel = duels.get(String(msg.id ?? ""));
       if (!duel || duel.state !== "invite" || duel.b !== me.id) return;
+      if (io.otherBusy?.(duel.a) || io.otherBusy?.(duel.b)) {
+        close(duel);
+        tell(duel.a, { op: "cancelled", id: duel.id, name: nameOf(duel.b) });
+        tell(duel.b, { op: "closed", id: duel.id });
+        return;
+      }
       clearTimeout(duel.timer);
       duel.state = "live";
       duel.startAt = now() + COUNTDOWN;
@@ -184,6 +193,10 @@ export function createDuels(io, timing = {}) {
     message(me, msg) {
       const handler = handlers[msg.op];
       if (typeof handler === "function") handler(me, msg);
+    },
+    /** In a duel or an invite to one. */
+    isBusy(id) {
+      return busy.has(id);
     },
     /** A player left: their invite goes, and a duel they were in is lost. */
     leave(me) {

@@ -1,6 +1,8 @@
 import { legacy } from "../legacy/client";
 import type { GraffitiStroke } from "../legacy/types";
 import { hud } from "../skate/hud-store";
+import { levelOf } from "../comp/prestige";
+import { comp } from "./comp";
 import { duel } from "./duel";
 import { CHARACTERS, prefs, type CharacterId } from "../skate/prefs";
 
@@ -20,6 +22,8 @@ export interface RemoteLook {
   name: string;
   char: CharacterId;
   board: { deck: string; grip: string; wheels: string };
+  /** Level from prestige (for show). */
+  lvl: number;
 }
 
 export interface RemotePlayer extends RemoteLook {
@@ -55,6 +59,7 @@ export interface RosterEntry {
   name: string;
   best: number;
   voice: boolean;
+  lvl: number;
 }
 
 /** What voice chat needs to hear from the live connection (see voice.ts). */
@@ -140,6 +145,7 @@ class Net {
       best = now;
     });
     duel.attach((msg) => this.send(msg));
+    comp.attach((msg) => this.send(msg), () => this.selfId);
     prefs.subscribe(() => this.sendLook());
     legacy.subscribe(() => this.sendLook());
     this.connect();
@@ -147,7 +153,7 @@ class Net {
 
   private look(): RemoteLook {
     const board = legacy.activeBoard();
-    return { name: prefs.get().name, char: prefs.get().character, board: { deck: board.deck, grip: board.grip, wheels: board.wheels } };
+    return { name: prefs.get().name, char: prefs.get().character, board: { deck: board.deck, grip: board.grip, wheels: board.wheels }, lvl: levelOf(legacy.get().prestige) };
   }
 
   private connect(): void {
@@ -184,6 +190,7 @@ class Net {
       this.players.clear();
       this.voiceHooks?.drop();
       duel.reset();
+      comp.reset();
       if (this.view.status !== "full") this.set({ status: "connecting", count: 0, roster: [] });
       this.scheduleRetry();
     };
@@ -234,6 +241,7 @@ class Net {
       name: String(data.name ?? "Skater").slice(0, 16),
       char: isCharacter(data.char) ? data.char : "ardilla",
       board: { deck: board.deck ?? "#f0662a", grip: board.grip ?? "#34303e", wheels: board.wheels ?? "#f8f0d0" },
+      lvl: Math.max(1, Math.floor(Number(data.lvl) || 1)),
     };
   }
 
@@ -244,7 +252,7 @@ class Net {
 
   /** Who's online, for the list (and the count). */
   private refreshRoster(): void {
-    const roster = [...this.players.values()].map(({ id, tag, name, best, voice }) => ({ id, tag, name, best, voice }));
+    const roster = [...this.players.values()].map(({ id, tag, name, best, voice, lvl }) => ({ id, tag, name, best, voice, lvl }));
     this.set({ roster, count: this.players.size + 1 });
   }
 
@@ -321,6 +329,9 @@ class Net {
       }
       case "duel":
         duel.receive(msg);
+        return;
+      case "comp":
+        comp.receive(msg);
         return;
       case "stroke":
         if (msg.stroke && typeof msg.stroke === "object") legacy.receiveStroke(msg.stroke as GraffitiStroke);

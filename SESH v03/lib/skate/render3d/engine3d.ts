@@ -20,7 +20,10 @@ import { WearLayer } from "./wear";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { GraffitiPainter } from "./graffiti-paint";
 import { legacy } from "../../legacy/client";
+import { comp } from "../../multiplayer/comp";
 import { duel } from "../../multiplayer/duel";
+import { RACE_RINGS, ringOfPass, throughRing } from "../../comp/course";
+import { buildRace } from "./race3d";
 import { net } from "../../multiplayer/net";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { NPC_SPOT, npc } from "../../quests/npc";
@@ -31,6 +34,8 @@ import { animateProfe, buildProfe } from "./npc3d";
 const STEP = 1 / 120;
 /** How close (px) to another player a tap must land to pick them. */
 const PICK_PX = 36;
+/** A zombie's name over its head (Mancha zombi). */
+const ZOMBIE_RED = "#ff4b4b";
 const MAX_STEPS = 8;
 const LOOK_AHEAD_S = 0.22;
 /** The feet stand this far above the floor (board + wheels). */
@@ -140,6 +145,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let profeFacing = NPC_SPOT.heading;
   profe.root.rotation.y = -profeFacing;
   scene.add(profe.root);
+  // The race course (shown while you race).
+  const race = buildRace(scene);
+  let racePrev = { x: 0, y: 0 };
   const markerMaterial = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
   const markerMeshes: THREE.Mesh[] = [];
   const showMarkers = (time: number) => {
@@ -330,7 +338,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     unlock: () => sfx.unlock(),
     // Tapping another player challenges them to a duel (after asking).
     pick: (at) => {
-      if (duel.busy) return false;
+      if (duel.busy || comp.busy) return false;
       let best: { id: string; name: string; d: number } | null = null;
       for (const tag of lastTags) {
         // Anywhere from their feet to their head.
@@ -349,9 +357,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const trail = playfield.trail;
   let lastTags: RemoteTag[] = [];
 
-  /** Duel commands: go to the challenger, drop the line at the bell, bank it at the end. */
+  /** Duel and competition commands: go to the start (or the challenger), drop the line at the bell, bank it at the end. */
   const duelCommands = () => {
-    const c = duel.commands;
+    for (const c of [duel.commands, comp.commands] as { teleport: { x: number; y: number; heading?: number | null } | null; discard: boolean; finish: boolean }[]) runCommands(c);
+  };
+  const runCommands = (c: { teleport: { x: number; y: number; heading?: number | null } | null; discard: boolean; finish: boolean }) => {
     if (c.teleport || c.discard) {
       // A duel starting pulls you out of graffiti mode or the pause menu.
       const phase = hud.getSnapshot().phase;
@@ -360,13 +370,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (c.teleport) {
       const { x, y } = c.teleport;
+      const facing = c.teleport.heading;
       c.teleport = null;
-      // Next to them, on the same surface they're on (not up on a ledge or down a bowl).
+      // A place on the start (with its heading) exactly; otherwise next to them, on the same surface
+      // they're on (not up on a ledge or down a bowl).
       const ground = heightAt(x, y);
-      const spot = [[10, 0], [-10, 0], [0, 10], [0, -10], [0, 0]].map(([dx, dy]) => ({ x: x + dx!, y: y + dy! })).find((p) => Math.abs(heightAt(p.x, p.y) - ground) < 1) ?? { x, y };
-      const { stance, switchStance, heading } = sim.s;
+      const spot =
+        typeof facing === "number" ? { x, y } : ([[10, 0], [-10, 0], [0, 10], [0, -10], [0, 0]].map(([dx, dy]) => ({ x: x + dx!, y: y + dy! })).find((p) => Math.abs(heightAt(p.x, p.y) - ground) < 1) ?? { x, y });
+      const { stance, switchStance } = sim.s;
+      const heading = typeof facing === "number" ? facing : sim.s.heading;
       sim.reset();
       Object.assign(sim.s, { x: spot.x, y: spot.y, stance, switchStance, heading });
+      racePrev = { x: spot.x, y: spot.y };
       sim.s.z = heightAt(spot.x, spot.y);
       combo.discard();
       camera.snapYaw(sim.s.heading);
@@ -636,7 +651,20 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (phase !== "paused" && phase !== "graffiti") {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
-        sim.step(STEP, playing && !npc.talking);
+        sim.step(STEP, playing && !npc.talking && !comp.frozen);
+        // On the start line for the countdown: nobody moves.
+        if (comp.frozen) Object.assign(sim.s, { vx: 0, vy: 0 });
+        // Carrera: through the next ring?
+        const pass = comp.racePass;
+        if (pass !== null) {
+          const ring = ringOfPass(pass);
+          const i = RACE_RINGS.indexOf(ring);
+          if (throughRing(i, racePrev, sim.s, sim.s.z - heightAt(sim.s.x, sim.s.y))) {
+            comp.passed(pass);
+            sfx.play("pickup");
+          }
+        }
+        racePrev = { x: sim.s.x, y: sim.s.y };
         if (debugTrace) {
           const t = sim.s;
           debugTrace.push(`${(now / 1000).toFixed(2)} ${t.mode} ${t.x.toFixed(1)},${t.y.toFixed(1)},${t.z.toFixed(1)} v${t.vx.toFixed(0)},${t.vy.toFixed(0)},${(t.vz ?? 0).toFixed(0)} g${heightAt(t.x, t.y).toFixed(1)}`);
@@ -702,8 +730,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const shown = phase !== "intro";
     if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown), shown !== wasShown);
     wasShown = shown;
-    const tags = remotes.update(net.players, now, elapsed);
+    const zombies = comp.zombies;
+    const tags = remotes.update(net.players, now, elapsed).map((t) => (zombies.includes(t.id) ? { ...t, color: ZOMBIE_RED } : t));
     lastTags = tags;
+    {
+      const v = comp.get();
+      race.update({ on: (v.phase === "countdown" || v.phase === "live") && v.mode === "race" && v.in, pass: v.phase === "countdown" ? 0 : comp.racePass }, elapsed);
+    }
 
     // Christian: near enough to talk? He turns to face you when you come over.
     if (playing) npc.update(s.x, s.y);

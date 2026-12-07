@@ -1954,7 +1954,7 @@ export const ATMOSPHERE =
 export function buildParkLamps(): THREE.Group {
   const g = new THREE.Group();
   if (THEME !== "underpass") return g;
-  const spots: [number, number][] = [
+  const spots = ([
     [150, 170],
     [330, 390],
     [520, 180],
@@ -1962,7 +1962,7 @@ export function buildParkLamps(): THREE.Group {
     [880, 190],
     [1060, 390],
     [1220, 230],
-  ];
+  ] as [number, number][]).map(([x, y]): [number, number] => [x + 15, y + 15]); // (the park moved 15 in when it grew a metre)
   const fixture = new THREE.MeshBasicMaterial({ color: 0xfff1c8 });
   const housing = toonMaterial(0x5a5e66);
   for (const [x, y] of spots) {

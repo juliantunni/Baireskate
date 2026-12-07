@@ -1,0 +1,265 @@
+"use client";
+
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { Trophy } from "lucide-react";
+import { RACE_LAPS, RACE_PASSES, RACE_RINGS, lapOfPass } from "@/lib/comp/course";
+import { PRESTIGE_PER_LEVEL, levelOf, levelProgress } from "@/lib/comp/prestige";
+import { legacy } from "@/lib/legacy/client";
+import { COMP_MODES, comp, modeName, type CompView } from "@/lib/multiplayer/comp";
+import { duel } from "@/lib/multiplayer/duel";
+import { net } from "@/lib/multiplayer/net";
+import { cn } from "@/lib/utils";
+import { GbcPanel, PixelButton } from "./ui/pixel";
+import { formatPoints, useHud } from "./use-hud";
+
+const IDLE: CompView = { phase: "idle" };
+
+/** Re-renders a few times a second while something on screen counts down. */
+function useTicker(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const timer = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
+}
+
+const seconds = (ms: number) => Math.max(0, Math.ceil(ms / 1000));
+const clock = (ms: number) => {
+  const s = seconds(ms);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** The trophy next to who's online: start a group competition. */
+export function CompButton() {
+  const view = useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
+  const busy = view.phase === "lobby" || view.phase === "countdown" || view.phase === "live" || duel.busy;
+  return (
+    <button
+      type="button"
+      onClick={() => comp.pick()}
+      disabled={busy}
+      aria-label="Armar una competencia"
+      title="Competencias: carrera, mancha zombi, batalla de combos"
+      className="pointer-events-auto flex size-6 items-center justify-center rounded-lg border-2 border-ink bg-card/90 text-card-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim disabled:opacity-40"
+    >
+      <Trophy className="size-3.5" aria-hidden="true" />
+    </button>
+  );
+}
+
+const BIG = "combo-pop font-display text-4xl leading-none text-accent hud-ink";
+
+/**
+ * Competitions on screen, under the combo line: picking a mode, the invitation
+ * (or your lobby), the countdown, what's going on while it runs, and the
+ * result.
+ */
+export function CompPanel() {
+  const view = useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
+  const profile = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const { phase } = useHud();
+  const counting = view.phase === "lobby" || view.phase === "countdown" || view.phase === "live" || view.phase === "result";
+  const now = useTicker(counting || comp.note !== null);
+  if (phase === "intro") return null;
+  const note = comp.note && comp.note.until > now ? comp.note.text : null;
+  const me = net.id;
+
+  if (view.phase === "pick") {
+    return (
+      <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col gap-2 p-3" role="dialog" aria-label="Armar una competencia">
+        <p className="font-display text-sm uppercase leading-none">Competencia</p>
+        <p className="text-sm leading-snug text-muted-foreground">Elegí la modalidad: a los demás les llega la invitación.</p>
+        <div className="flex flex-col gap-1.5">
+          {COMP_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => comp.open(m.id)}
+              className="flex flex-col items-start gap-0.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 text-left shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+            >
+              <span className="font-display text-[14px] uppercase leading-none">{m.name}</span>
+              <span className="text-sm leading-snug text-muted-foreground">{m.blurb}</span>
+            </button>
+          ))}
+        </div>
+        <PixelButton tone="paper" className="self-end px-3 py-2" onClick={() => comp.leave()}>
+          Cancelar
+        </PixelButton>
+      </GbcPanel>
+    );
+  }
+
+  if (view.phase === "lobby") {
+    const left = seconds(view.until - now);
+    if (!view.joined) {
+      return (
+        <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col items-center gap-2 p-3 text-center" role="alertdialog" aria-label="Invitación a una competencia">
+          <p className="text-base leading-snug">
+            <strong>{view.host.name}</strong> arma una <strong>{modeName(view.mode).toLowerCase()}</strong>.{" "}
+            <span className="text-muted-foreground">
+              {view.players.length} {view.players.length === 1 ? "anotado" : "anotados"}
+            </span>
+          </p>
+          <div className="flex gap-2">
+            <PixelButton onClick={() => comp.join()} disabled={duel.busy}>
+              Unirme ({left})
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => comp.leave()}>
+              No
+            </PixelButton>
+          </div>
+        </GbcPanel>
+      );
+    }
+    const enough = view.players.length >= view.min;
+    return (
+      <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col gap-2 p-3" role="status">
+        <p className="font-display text-sm uppercase leading-none">
+          {modeName(view.mode)} <span className="tabular-nums text-muted-foreground">· {left} s</span>
+        </p>
+        <p className="text-base leading-snug">
+          {view.players.map((p) => p.name).join(", ")}
+          {enough ? null : <span className="text-muted-foreground"> · esperando que se sume alguien…</span>}
+        </p>
+        <div className="flex justify-end gap-2">
+          {view.mine ? (
+            <PixelButton className="px-3 py-2" onClick={() => comp.go()} disabled={!enough}>
+              ¡Arrancar!
+            </PixelButton>
+          ) : null}
+          <PixelButton tone="paper" className="px-3 py-2" onClick={() => comp.leave()}>
+            Salir
+          </PixelButton>
+        </div>
+      </GbcPanel>
+    );
+  }
+
+  if ((view.phase === "countdown" || view.phase === "live") && view.in) {
+    const toStart = view.startsAt - now;
+    const amZombie = view.zombies.includes(me);
+    let line: ReactNode = null;
+    if (view.mode === "race") {
+      const mine = Math.max(comp.passes, view.progress[me] ?? 0);
+      const done = view.finished.includes(me);
+      // Place: who has more passes (the ones already over the line first, in order).
+      const order = [...view.players].sort((a, b) => {
+        const fa = view.finished.indexOf(a.id);
+        const fb = view.finished.indexOf(b.id);
+        if (fa >= 0 || fb >= 0) return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
+        return (b.id === me ? mine : (view.progress[b.id] ?? 0)) - (a.id === me ? mine : (view.progress[a.id] ?? 0));
+      });
+      const place = order.findIndex((p) => p.id === me) + 1;
+      line = done ? (
+        <span>¡Llegaste {view.finished.indexOf(me) + 1}º!</span>
+      ) : (
+        <>
+          <span>
+            Vuelta {lapOfPass(mine)}/{RACE_LAPS}
+          </span>
+          <span className="text-muted-foreground">·</span>
+          <span>
+            Aro {(mine % RACE_RINGS.length) + 1}/{RACE_RINGS.length}
+          </span>
+          <span className="text-muted-foreground">·</span>
+          <span className="text-accent">{place}º</span>
+        </>
+      );
+      if (mine >= RACE_PASSES && !done) line = <span>¡Llegaste!</span>;
+    } else if (view.mode === "zombie") {
+      const humans = view.players.filter((p) => !view.zombies.includes(p.id)).length;
+      line = (
+        <>
+          <span className="text-accent">{clock(view.endsAt - Math.max(now, view.startsAt))}</span>
+          <span className={amZombie ? "text-[#ff4b4b]" : undefined}>{amZombie ? "Sos zombi: atrapalos" : "¡Escapá del zombi!"}</span>
+          <span className="text-muted-foreground">·</span>
+          <span>
+            {humans} {humans === 1 ? "humano" : "humanos"}
+          </span>
+        </>
+      );
+    } else {
+      const top = [...view.players].sort((a, b) => (view.scores[b.id] ?? 0) - (view.scores[a.id] ?? 0)).slice(0, 3);
+      line = (
+        <>
+          <span className="text-accent">{clock(view.endsAt - Math.max(now, view.startsAt))}</span>
+          {top.map((p) => (
+            <span key={p.id} className={p.id === me ? "text-accent" : undefined}>
+              {p.id === me ? "VOS" : p.name.toUpperCase()} {formatPoints(view.scores[p.id] ?? 0)}
+            </span>
+          ))}
+        </>
+      );
+    }
+    return (
+      <div className="flex flex-col items-center gap-2" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg border-[3px] border-ink bg-ink/85 px-3 py-1.5 font-display text-[13px] leading-none text-foreground tabular-nums">
+          <span className="uppercase">{modeName(view.mode)}</span>
+          <span className="text-muted-foreground">·</span>
+          {line}
+        </div>
+        {view.phase === "countdown" ? (
+          <p key={seconds(toStart)} className={BIG}>
+            {toStart > 0 ? seconds(toStart) : "¡YA!"}
+          </p>
+        ) : now - view.startsAt < 900 ? (
+          <p className={BIG}>¡YA!</p>
+        ) : null}
+        {note ? <p className="rounded-lg bg-ink/75 px-2 py-1 text-sm leading-snug text-card">{note}</p> : null}
+      </div>
+    );
+  }
+
+  if (view.phase === "result") {
+    const title = view.won ? "¡Ganaste!" : view.winners.length ? `Ganó ${view.winners.map((w) => w.name).join(", ")}` : "Sin ganador";
+    const prestige = profile.prestige;
+    return (
+      <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col items-center gap-2 p-3 text-center" role="status">
+        <p className="font-display text-sm uppercase leading-none text-muted-foreground">{modeName(view.mode)}</p>
+        <p className="font-display text-lg uppercase leading-none">{title}</p>
+        {view.mode === "zombie" ? (
+          <p className="text-base leading-snug">
+            {view.podium.filter((p) => !p.zombie).length
+              ? `Quedaron humanos: ${view.podium
+                  .filter((p) => !p.zombie)
+                  .map((p) => p.name)
+                  .join(", ")}.`
+              : "El zombi contagió a todos."}
+          </p>
+        ) : (
+          <ol className="flex w-full flex-col gap-0.5 text-left">
+            {view.podium.slice(0, 3).map((p, i) => (
+              <li key={p.id} className={cn("flex items-baseline gap-2 text-base leading-snug", p.id === net.id && "font-semibold")}>
+                <span className="w-7 font-display text-[14px] tabular-nums">{i + 1}º</span>
+                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <span className="font-display text-[13px] tabular-nums text-muted-foreground">
+                  {view.mode === "combo"
+                    ? formatPoints(p.score ?? 0)
+                    : p.done
+                      ? clock(p.ms ?? 0)
+                      : `${p.rings ?? 0}/${RACE_PASSES} aros`}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+        {view.won && view.prestige > 0 ? (
+          <p className="rounded-lg bg-accent px-2 py-1 font-display text-[13px] leading-tight text-accent-foreground">
+            +{view.prestige} de prestigio · Nivel {levelOf(prestige)} ({levelProgress(prestige)}/{PRESTIGE_PER_LEVEL})
+          </p>
+        ) : null}
+        <PixelButton tone="paper" className="px-3 py-2" onClick={() => comp.leave()}>
+          OK
+        </PixelButton>
+      </GbcPanel>
+    );
+  }
+
+  return note ? (
+    <p className="rounded-lg bg-ink/75 px-2 py-1 text-sm leading-snug text-card" role="status">
+      {note}
+    </p>
+  ) : null;
+}

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { QUEST_REWARDS } from "@/lib/quests/rewards";
@@ -127,13 +128,13 @@ export function rankedAs(op: { name?: unknown; char?: unknown }): { name: string
 /** A combo's points as the server counts them (a combo can't be worth more than this, to keep typos out). */
 export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math.max(0, Math.round(Number(points) || 0)));
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" | "quest" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile", "quest"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" | "quest" | "prestigeGrant" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile", "quest", "prestigeGrant"]);
 
 export interface ProfileResult {
   profile: PlayerProfile;
   /** What goes back to the game. */
-  reply: { profile: PlayerProfile; coins?: number };
+  reply: { profile: PlayerProfile; coins?: number; prestige?: number };
   /** The profile changed and must be saved. */
   dirty: boolean;
 }
@@ -152,6 +153,8 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     paint: paintOf({ owned: saved?.owned ?? [], paint: saved?.paint }),
     ...(saved?.session ? { session: saved.session } : {}),
     ...(saved?.quests ? { quests: saved.quests } : {}),
+    ...(saved?.prestige ? { prestige: saved.prestige } : {}),
+    ...(saved?.prestigeComps ? { prestigeComps: saved.prestigeComps } : {}),
   };
   let dirty = !saved || !saved.paint;
   // Items taken out of the shop are refunded.
@@ -190,6 +193,16 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       if (reward.coins) profile.coins += reward.coins;
       if (reward.board && !profile.boards.some((b) => b.id === reward.board!.id)) profile.boards = [...profile.boards, { ...reward.board }];
       return { profile, reply: { profile, coins: reward.coins ?? 0 }, dirty: true };
+    }
+    case "prestigeGrant": {
+      // (checked against the live server's result by the route; paid once per competition)
+      const comp = String(op.comp).slice(0, 40);
+      const paid = profile.prestigeComps ?? [];
+      if (paid.includes(comp)) return { profile, reply: { profile, prestige: 0 }, dirty };
+      const points = Math.max(0, Math.min(PRESTIGE_MAX_WIN, Math.round(Number(op.points) || 0)));
+      profile.prestige = (profile.prestige ?? 0) + points;
+      profile.prestigeComps = [...paid, comp].slice(-30);
+      return { profile, reply: { profile, prestige: points }, dirty: true };
     }
     case "boardBuy": {
       if (profile.boards.length >= MAX_BOARDS) throw new Error("la colección está llena");

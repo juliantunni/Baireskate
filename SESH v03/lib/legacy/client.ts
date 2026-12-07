@@ -48,6 +48,8 @@ export interface LegacyView {
   quests: Readonly<Record<string, number>>;
   /** The last stroke was refused (an empty can, painted too far away…), and why. */
   outOfPaint: { id: number; text: string } | null;
+  /** Prestige from competitions won (lib/comp/prestige.ts). */
+  prestige: number;
 }
 
 function playerId(): string {
@@ -77,7 +79,7 @@ async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {} };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0 };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -434,6 +436,7 @@ class LegacyClient {
       ...(session && session.id === this.session ? { sessionCoins: session.earned } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
       ...(profile.quests ? { quests: profile.quests } : {}),
+      ...(Number.isFinite(profile.prestige) ? { prestige: Math.max(this.view.prestige, Number(profile.prestige)) } : {}),
       // (answers to combos leave the boards out)
       ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard } : {}),
     });
@@ -549,6 +552,21 @@ class LegacyClient {
       if (error instanceof Refused) return error.message;
       this.set({ online: false });
       return "Sin conexión con el parque";
+    }
+  }
+
+  /** A competition won: the server checks with the live server, then pays its prestige (once). */
+  async claimPrestige(comp: string): Promise<void> {
+    // (the live server may need a moment to file the result)
+    for (const wait of [300, 1500, 4000]) {
+      await new Promise((r) => setTimeout(r, wait));
+      try {
+        const { profile } = await post<{ profile?: PlayerProfile; prestige?: number }>({ op: "prestige", player: this.player, comp });
+        this.takeProfile(profile);
+        return;
+      } catch (error) {
+        if (!(error instanceof Refused)) return;
+      }
     }
   }
 

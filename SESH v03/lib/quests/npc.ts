@@ -1,4 +1,5 @@
 import { QUESTS, QUEST_BY_ID } from "./quests";
+import { ORIGIN } from "../skate/maps/villa-luro";
 import { quests } from "./tracker";
 import type { QuestDef, Tip } from "./types";
 
@@ -11,7 +12,7 @@ import type { QuestDef, Tip } from "./types";
  */
 
 /** Where he stands (park x, y) and which way he faces at rest. */
-export const NPC_SPOT = { x: 1200, y: 252, heading: 0.35 };
+export const NPC_SPOT = { x: 1200 + ORIGIN, y: 252 + ORIGIN, heading: 0.35 };
 export const NPC_NAME = "Christian";
 /** Close enough to talk. */
 const TALK_RANGE = 26;

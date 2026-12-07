@@ -1,5 +1,5 @@
 import { trickFamily } from "../skate/score";
-import { PILETON_BAJO, PIRAMIDE } from "../skate/maps/villa-luro-shapes";
+import { ORIGIN as O, PILETON_BAJO, PIRAMIDE } from "../skate/maps/villa-luro";
 import { slopeAt, terrainAt } from "../skate/world";
 import type { BankedCombo, ObjectiveDef, QuestDef, QuestInput, QuestMarker, StickMove, Tip } from "./types";
 
@@ -68,16 +68,16 @@ const BALANCE: StickMove = { stick: "izq", path: [[-0.6, 0], [0.6, 0]], label: "
 
 /** Round the principiante bank (the inclined plane by the entrance): its four sides. */
 const LAP: readonly QuestMarker[] = [
-  { x: 1068, y: 32, r: 20 },
-  { x: 1140, y: 280, r: 20 },
-  { x: 1068, y: 432, r: 20 },
-  { x: 982, y: 232, r: 20 },
+  { x: 1068 + O, y: 32 + O, r: 20 },
+  { x: 1140 + O, y: 280 + O, r: 20 },
+  { x: 1068 + O, y: 432 + O, r: 20 },
+  { x: 982 + O, y: 232 + O, r: 20 },
 ];
 const LAP_SECONDS = 40;
 /** The stairs down into the piletón alto: popping from the deck at their top, landing at their foot. */
-const STAIR_TOP = { x0: 975, x1: 1008, y0: 42, y1: 102 };
+const STAIR_TOP = { x0: 975 + O, x1: 1008 + O, y0: 42 + O, y1: 102 + O };
 /** Where to land: the floor at the foot of the stairs, wide enough for a normal ollie at any speed. */
-const STAIR_LANDING: QuestMarker = { x: 876, y: 72, r: 45 };
+const STAIR_LANDING: QuestMarker = { x: 876 + O, y: 72 + O, r: 45 };
 
 const popAtStairs = (input: QuestInput, mem: Record<string, unknown>) => {
   if (input.kind !== "event") return;

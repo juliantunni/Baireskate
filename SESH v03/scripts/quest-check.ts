@@ -12,7 +12,7 @@ import type { QuestSample } from "../lib/quests/types";
 import { hud } from "../lib/skate/hud-store";
 import { controls } from "../lib/skate/input";
 import { SkaterSim, horizontalSpeed, type SkateEvent } from "../lib/skate/physics";
-import { PILETON_BAJO } from "../lib/skate/maps/villa-luro-shapes";
+import { ORIGIN as O, PILETON_BAJO } from "../lib/skate/maps/villa-luro";
 import { heightAt, slopeAt, terrainAt } from "../lib/skate/world";
 
 let failures = 0;
@@ -63,7 +63,7 @@ console.log("Quest 1: primeros pasos");
 check("it's the first one offered", () => assert.equal(quests.next()?.id, "q1-primeros-pasos"));
 quests.accept("q1-primeros-pasos");
 check("pushing, turning both ways and braking (real physics)", () => {
-  place(1200, 330, Math.PI / 2, 0);
+  place(1200 + O, 330 + O, Math.PI / 2, 0);
   for (let k = 0; k < 5; k++) {
     controls.kick();
     run(0.3);
@@ -100,7 +100,7 @@ check("the lap: all four sides within 40 s (not 60)", () => {
 check("carving the bank (3 s on its walls, at speed)", () => {
   // A point on the bank's wall.
   let spot: { x: number; y: number } | null = null;
-  for (let x = 1010; x < 1130 && !spot; x += 2) for (let y = 60; y < 410 && !spot; y += 2) {
+  for (let x = 1010 + O; x < 1130 + O && !spot; x += 2) for (let y = 60 + O; y < 410 + O && !spot; y += 2) {
     const inside = (() => { let c = false; for (let i = 0, j = PILETON_BAJO.length - 1; i < PILETON_BAJO.length; j = i++) { const a = PILETON_BAJO[i]!, b = PILETON_BAJO[j]!; if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; })();
     if (inside && terrainAt(x, y) < -4 && Math.hypot(slopeAt(x, y).x, slopeAt(x, y).y) > 0.12) spot = { x, y };
   }
@@ -119,7 +119,7 @@ quests.accept("q2-ollie-manuals");
 check("an ollie off the deck down the stairs (real physics)", () => {
   let landedAt: { x: number; y: number; z: number } | null = null;
   for (const speed of [70, 85, 100, 120]) {
-    place(1003, 72, Math.PI, speed);
+    place(1003 + O, 72 + O, Math.PI, speed);
     run(0.12);
     controls.keyDown("Space");
     controls.keyUp("Space");
@@ -138,12 +138,12 @@ check("rolling down without popping doesn't count as an ollie", () => {
   const stairs = QUEST_BY_ID.get("q2-ollie-manuals")!.objectives.find((o) => o.id === "stairs")!;
   const mem = {};
   const land: SkateEvent = { type: "land", hard: false, spin: null };
-  assert.equal(stairs.update({ kind: "event", e: land, s: { ...sample(), x: 900, y: 72, z: -23 } }, 0, mem), 0);
+  assert.equal(stairs.update({ kind: "event", e: land, s: { ...sample(), x: 900 + O, y: 72 + O, z: -23 } }, 0, mem), 0);
 });
 check("manual and nose manual on the pyramid (real physics, stick all the way)", () => {
   for (const [y, label] of [[1, "manual"], [-1, "nose"]] as const) {
-    place(830, 190, 0.3, 60);
-    sim.s.z = heightAt(830, 190);
+    place(830 + O, 190 + O, 0.3, 60);
+    sim.s.z = heightAt(830 + O, 190 + O);
     controls.flickBegin();
     controls.flickMove(0, y);
     run(1.4);
