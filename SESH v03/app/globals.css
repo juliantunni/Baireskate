@@ -97,6 +97,10 @@
     -webkit-mask-image: radial-gradient(ellipse at center, transparent 62%, black 100%);
     mask-image: radial-gradient(ellipse at center, transparent 62%, black 100%);
   }
+  /* The start screen's paper: a faint dot screen. */
+  .menu-halftone {
+    background: radial-gradient(circle, color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1.5px) 0 0 / 6px 6px;
+  }
   .combo-pop {
     animation: combo-pop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
   }

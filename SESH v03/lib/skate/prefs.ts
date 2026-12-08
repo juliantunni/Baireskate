@@ -22,11 +22,12 @@ export interface Prefs {
 export const NAME_MAX = 16;
 const cleanName = (value: unknown): string => (typeof value === "string" ? value.replace(/\s+/g, " ").trimStart().slice(0, NAME_MAX) : "");
 
+/** In the order the start screen shows them: the cockroach (everyone's) first, then by price. */
 export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
-  { id: "ardilla", name: "Ardilla" },
+  { id: "cucaracha", name: "Cucaracha" },
   { id: "rata", name: "Rata" },
   { id: "gato", name: "Gato" },
-  { id: "cucaracha", name: "Cucaracha" },
+  { id: "ardilla", name: "Ardilla" },
 ];
 export const STANCES: readonly { id: NaturalStance; name: string }[] = [
   { id: "regular", name: "Regular" },
@@ -41,7 +42,7 @@ export const TIMES: readonly { id: TimeOfDay; name: string }[] = [
 const KEY = "sesh-prefs";
 export const START_AREAS: readonly { id: string; name: string }[] = AREAS.map((a) => ({ id: a.id, name: a.name }));
 
-const DEFAULTS: Prefs = { character: "ardilla", stance: "regular", time: "manana", area: AREAS[0]?.id ?? "spawn", name: "" };
+const DEFAULTS: Prefs = { character: "cucaracha", stance: "regular", time: "manana", area: AREAS[0]?.id ?? "spawn", name: "" };
 let current: Prefs = DEFAULTS;
 const listeners = new Set<() => void>();
 

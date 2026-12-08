@@ -28,14 +28,17 @@ function resetsIn(endsAt: number, now: number): string {
 const characterName = (id: string) => CHARACTERS.find((c) => c.id === id)?.name ?? "";
 
 /** The week's five best skaters (biggest combo); it starts over every Monday. */
-export function WeeklyTop({ className }: { className?: string }) {
+/** `menu`: bare on the start screen's paper (no panel), each row its own card. */
+export function WeeklyTop({ className, variant = "panel" }: { className?: string; variant?: "panel" | "menu" }) {
+  const menu = variant === "menu";
+  const Frame = menu ? "section" : GbcPanel;
   const { data, error, isLoading } = useSWR("/api/park?top=1", fetchTop, { refreshInterval: 30_000, revalidateOnFocus: true });
   // (re-read when the profile answers, so your own row lights up)
   useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const mine = legacy.myTag;
 
   return (
-    <GbcPanel className={cn("flex flex-col gap-3 p-4", className)}>
+    <Frame className={cn("flex flex-col gap-3", !menu && "p-4", className)}>
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-xs uppercase leading-relaxed tracking-wide">Top 5 de la semana</h2>
         <p className="text-xs leading-snug text-muted-foreground">
@@ -50,14 +53,15 @@ export function WeeklyTop({ className }: { className?: string }) {
       ) : !data || data.top.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted-foreground">Nadie patinó esta semana todavía. El primer combo se lleva la corona.</p>
       ) : (
-        <ol className="flex flex-col gap-1.5" aria-label="Mejores skaters de la semana">
+        <ol className={cn("flex flex-col", menu ? "gap-2.5" : "gap-1.5")} aria-label="Mejores skaters de la semana">
           {data.top.map((entry, i) => {
             const self = mine !== "" && entry.tag === mine;
             return (
               <li
                 key={entry.tag}
                 className={cn(
-                  "flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5",
+                  "flex items-center gap-2 border-ink",
+                  menu ? "rounded-lg border-[3px] px-3 py-2.5 shadow-[3px_3px_0_0_var(--ink)]" : "rounded-lg border-2 px-2 py-1.5",
                   self ? "bg-secondary text-secondary-foreground" : "bg-card text-card-foreground",
                 )}
               >
@@ -84,6 +88,6 @@ export function WeeklyTop({ className }: { className?: string }) {
           })}
         </ol>
       )}
-    </GbcPanel>
+    </Frame>
   );
 }

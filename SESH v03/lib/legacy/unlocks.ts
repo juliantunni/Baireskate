@@ -60,8 +60,27 @@ export const BRUSHES: readonly { id: string; tool: GraffitiTool; width: number; 
   { id: "brush:spray-fat", tool: "spray", width: 7, name: "Aerosol fat cap", price: 150 },
 ];
 
+/**
+ * Skins: everyone starts as the cockroach; the others are bought with coins
+ * (once, for good). Ids are "skin:" + the character's id (prefs.CharacterId).
+ */
+export const SKINS: readonly { id: string; character: string; price: number }[] = [
+  { id: "skin:cucaracha", character: "cucaracha", price: 0 },
+  { id: "skin:rata", character: "rata", price: 60 },
+  { id: "skin:gato", character: "gato", price: 120 },
+  { id: "skin:ardilla", character: "ardilla", price: 200 },
+];
+
+export const skinOf = (character: string) => SKINS.find((s) => s.character === character);
+
+/** Whether this character is yours (the cockroach always is). */
+export function ownsSkin(owned: readonly string[], character: string): boolean {
+  const skin = skinOf(character);
+  return !!skin && owns(owned, skin);
+}
+
 export function priceOf(item: string): number | null {
-  return COLORS.find((c) => c.id === item)?.price ?? BRUSHES.find((b) => b.id === item)?.price ?? null;
+  return COLORS.find((c) => c.id === item)?.price ?? BRUSHES.find((b) => b.id === item)?.price ?? SKINS.find((s) => s.id === item)?.price ?? null;
 }
 
 export function owns(owned: readonly string[], item: { id: string; price: number }): boolean {

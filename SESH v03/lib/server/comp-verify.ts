@@ -6,7 +6,7 @@
  */
 const COMP_ID = /^[\w-]{1,40}$/;
 
-function liveServer(): string | null {
+export function liveServer(): string | null {
   const configured = process.env.NEXT_PUBLIC_SESH_SERVER_URL;
   if (configured) {
     try {
