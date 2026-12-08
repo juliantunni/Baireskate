@@ -23,6 +23,8 @@ const GROUND_POOL = new THREE.Color(0xc4c3c2);
 const GROUND_OUT = new THREE.Color(0x7c7b7e);
 /** Ground grid spacing inside the park (world units; 3 is 20 cm). */
 const GROUND_STEP = 3;
+/** A ground cell (or skirt quad) whose corners differ more than this in height runs over a pool's edge. */
+const CLIFF = 4;
 const isConcreteMap = THEME === "underpass";
 /** Graffiti on walls, bowls and shells (off: plain concrete reads better). */
 const GRAFFITI = false;
@@ -411,12 +413,19 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
       }
     }
     const tris: number[] = [];
+    const heightOf = (i: number) => out.positions[(i - base) * 3 + 1] ?? 0;
     for (let r = 0; r < offsets.length - 1; r++) {
       for (let j = 0; j < per; j++) {
         const a = start + r * per + j;
         const b = start + r * per + ((j + 1) % per);
         const c = a + per;
         const e = b + per;
+        // The bands past the transition stop at a pool's edge: a quad across the coping would stand up
+        // in jagged sheets (the pool's own floor is drawn there; see the ground's `inFillet`).
+        if (offsets[r + 1]! > H) {
+          const hs = [heightOf(a), heightOf(b), heightOf(c), heightOf(e)];
+          if (Math.max(...hs) - Math.min(...hs) > CLIFF) continue;
+        }
         tris.push(a, c, b, b, c, e);
       }
     }
@@ -503,11 +512,18 @@ export function buildGround(): THREE.Mesh {
       cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer)
     );
   };
-  /** In a wallride column's transition: any cell with a corner there goes (its skirt covers it, and past it). */
+  /**
+   * In a wallride column's transition: a cell with a corner there goes (its skirt covers it, and past it),
+   * unless the cell runs over a pool's edge, where the skirt stops: those stay, unless wholly inside.
+   */
   const inFillet = (i: number) => {
     const x = positions[i * 3] ?? 0;
     const y = positions[i * 3 + 2] ?? 0;
     return fillets.some((o) => boxDistance(o, x, y) < (o.fillet ?? 0) + 0.25);
+  };
+  const cliffCell = (...corners: number[]) => {
+    const hs = corners.map((i) => positions[i * 3 + 1] ?? 0);
+    return Math.max(...hs) - Math.min(...hs) > CLIFF;
   };
   const indices: number[] = [];
   for (let r = 0; r < rows; r++) {
@@ -517,7 +533,10 @@ export function buildGround(): THREE.Mesh {
       const d = a + cols + 1;
       const e = d + 1;
       if ((verts.length || cradles.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
-      if (fillets.length && (inFillet(a) || inFillet(b) || inFillet(d) || inFillet(e))) continue;
+      if (fillets.length && (inFillet(a) || inFillet(b) || inFillet(d) || inFillet(e))) {
+        const whole = inFillet(a) && inFillet(b) && inFillet(d) && inFillet(e);
+        if (whole || !cliffCell(a, b, d, e)) continue;
+      }
       indices.push(a, d, b, b, d, e);
     }
   }
