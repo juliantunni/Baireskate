@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { clamp, mulberry32 } from "../math";
-import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, hoodPlane, lobeDistance, moundExtent, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
+import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
@@ -20,6 +20,10 @@ import { noInk, toonMaterial } from "./toon";
 /** Floor colours (multiplied with the concrete texture): the deck, a shade darker down in the bowls, asphalt outside. */
 const GROUND_DECK = new THREE.Color(0xdcdbd8);
 const GROUND_POOL = new THREE.Color(0xc4c3c2);
+/** Obstacles drawn in the bowls' grey (tone "bowl": the cajón and its quarter, the gradas) and the hubbas. */
+const BOWL_TONE = 0xb6b4b0;
+/** The hubbas' flat colour (untextured), toned to read as the bowls' grey. */
+const HUBBA_TONE = 0x8e8c88;
 const GROUND_OUT = new THREE.Color(0x7c7b7e);
 /** Ground grid spacing inside the park (world units; 3 is 20 cm). */
 const GROUND_STEP = 3;
@@ -333,6 +337,9 @@ function boxDistance(o: Extract<Obstacle, { kind: "box" }>, x: number, y: number
  * its corners), close together near the column where it curls up straight, so it runs smoothly up
  * into the column with no step or ledge.
  */
+/** How far a flat quad's middle may sit off the real ground before it counts as spanning a drop. */
+const CLIFF_GAP = 1.5;
+
 function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): MeshData {
   const out: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
   const tint = new THREE.Color();
@@ -405,6 +412,19 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
         out.colors.push(tint.r, tint.g, tint.b);
       }
     }
+    const at = (i: number) => {
+      const k = (i - base) * 3;
+      return { x: out.positions[k] ?? 0, h: out.positions[k + 1] ?? 0, y: out.positions[k + 2] ?? 0 };
+    };
+    const skirtCliff = (...ids: number[]) => {
+      const ps = ids.map(at);
+      const cx = ps.reduce((a, p) => a + p.x, 0) / ps.length;
+      const cy = ps.reduce((a, p) => a + p.y, 0) / ps.length;
+      const ch = ps.reduce((a, p) => a + p.h, 0) / ps.length;
+      // Only over a pool (the transition's own curve up the column is fine).
+      if (Math.min(...ps.map((p) => p.h)) > -1) return false;
+      return Math.abs(terrainAt(cx, cy) - ch) > CLIFF_GAP;
+    };
     const tris: number[] = [];
     for (let r = 0; r < offsets.length - 1; r++) {
       for (let j = 0; j < per; j++) {
@@ -412,6 +432,9 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
         const b = start + r * per + ((j + 1) % per);
         const c = a + per;
         const e = b + per;
+        // Where a ring crosses a pool's edge (a column by a bowl's rim), a flat quad would hang over the drop:
+        // leave it to the ground (which keeps its cell there, see cliffCell).
+        if (skirtCliff(a, b, c, e)) continue;
         tris.push(a, c, b, b, c, e);
       }
     }
@@ -487,6 +510,17 @@ export function buildGround(): THREE.Mesh {
   const cradles = cradleZones();
   // Wallride columns' transitions too.
   const fillets = OBSTACLES.filter((o): o is Extract<Obstacle, { kind: "box" }> => o.kind === "box" && (o.fillet ?? 0) > 0);
+  /** Covered by a vert wall's ring or a cradle's patch (which draw their own rims). */
+  const byOther = (i: number) => {
+    const x = positions[i * 3] ?? 0;
+    const y = positions[i * 3 + 2] ?? 0;
+    return (
+      verts.some((v) => {
+        const d = Math.hypot(x - v.cx, y - v.cy);
+        return d > v.inner && d < v.outer;
+      }) || cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer)
+    );
+  };
   const covered = (i: number) => {
     const x = positions[i * 3] ?? 0;
     const y = positions[i * 3 + 2] ?? 0;
@@ -499,6 +533,17 @@ export function buildGround(): THREE.Mesh {
       fillets.some((o) => boxDistance(o, x, y) < (o.fillet ?? 0) - 0.5)
     );
   };
+  // A cell across a pool's edge: the column skirt leaves those out, so the ground keeps them.
+  const cliffCell = (...ids: number[]) => {
+    if (!fillets.length || ids.some(byOther)) return false;
+    const cx = ids.reduce((a, i) => a + (positions[i * 3] ?? 0), 0) / ids.length;
+    const cy = ids.reduce((a, i) => a + (positions[i * 3 + 2] ?? 0), 0) / ids.length;
+    if (!fillets.some((o) => boxDistance(o, cx, cy) < (o.fillet ?? 0) + 2)) return false;
+    const hs = ids.map((i) => positions[i * 3 + 1] ?? 0);
+    if (Math.min(...hs) > -1) return false;
+    const ch = hs.reduce((a, h) => a + h, 0) / hs.length;
+    return Math.abs(terrainAt(cx, cy) - ch) > CLIFF_GAP;
+  };
   const indices: number[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -506,7 +551,7 @@ export function buildGround(): THREE.Mesh {
       const b = a + 1;
       const d = a + cols + 1;
       const e = d + 1;
-      if ((verts.length || cradles.length || fillets.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
+      if ((verts.length || cradles.length || fillets.length) && covered(a) && covered(b) && covered(d) && covered(e) && !cliffCell(a, b, d, e)) continue;
       indices.push(a, d, b, b, d, e);
     }
   }
@@ -599,7 +644,7 @@ const rand = mulberry32(0x7a65);
  * square, each bare concrete or (when tagged) a graffiti cell, painted from the
  * floor in front of it up to about 3 m.
  */
-function wallFace(into: MeshData, ax: number, ay: number, bx: number, by: number, z0: number, z1: number, tagged: boolean, material: SurfaceMaterial, outX: number, outY: number): void {
+function wallFace(into: MeshData, ax: number, ay: number, bx: number, by: number, z0: number, z1: number, tagged: boolean, material: SurfaceMaterial, outX: number, outY: number, tone?: number): void {
   const len = Math.hypot(bx - ax, by - ay);
   if (len < 0.01 || z1 - z0 < 0.01) return;
   tagged = tagged && GRAFFITI;
@@ -608,7 +653,7 @@ function wallFace(into: MeshData, ax: number, ay: number, bx: number, by: number
     [ax, ay, bx, by] = [bx, by, ax, ay];
   }
   const concrete = CONCRETE.has(material);
-  const tint = new THREE.Color(concrete ? 0xffffff : (SURFACE[material]?.[1] ?? 0xcccccc));
+  const tint = new THREE.Color(tone ?? (concrete ? 0xffffff : (SURFACE[material]?.[1] ?? 0xcccccc)));
   const plain = cellUV(concrete ? PLAIN_CELL : WHITE_CELL);
   const ground = terrainAt(clamp((ax + bx) / 2 + outX * 2, 0, WORLD_W - 1), clamp((ay + by) / 2 + outY * 2, 0, WORLD_H - 1));
   const band0 = Math.max(z0, ground);
@@ -646,7 +691,8 @@ function boxMesh(into: MeshData, o: Extract<Obstacle, { kind: "box" }>): void {
   ];
   const floor = obstacleFloor(o);
   const concrete = CONCRETE.has(o.top);
-  const topTint = new THREE.Color(concrete ? 0xf4f4f2 : (SURFACE[o.top]?.[0] ?? 0xdddddd));
+  const tone = o.tone === "bowl" && isConcreteMap ? BOWL_TONE : undefined;
+  const topTint = new THREE.Color(tone ?? (concrete ? 0xf4f4f2 : (SURFACE[o.top]?.[0] ?? 0xdddddd)));
   const plain = cellUV(concrete ? PLAIN_CELL : WHITE_CELL);
   const c = corners;
   pushQuad(into, [[c[0]!.x, c[0]!.y, o.h], [c[1]!.x, c[1]!.y, o.h], [c[2]!.x, c[2]!.y, o.h], [c[3]!.x, c[3]!.y, o.h]], topTint, [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]]);
@@ -657,7 +703,7 @@ function boxMesh(into: MeshData, o: Extract<Obstacle, { kind: "box" }>): void {
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
     const ol = Math.hypot(mx - cx, my - cy) || 1;
-    wallFace(into, a.x, a.y, b.x, b.y, floor, o.h, o.tags ?? false, o.side, (mx - cx) / ol, (my - cy) / ol);
+    wallFace(into, a.x, a.y, b.x, b.y, floor, o.h, o.tags ?? false, o.side, (mx - cx) / ol, (my - cy) / ol, tone);
   });
 }
 
@@ -666,7 +712,8 @@ function rampMesh(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>): void 
   const STEPS = 14;
   const floor = obstacleFloor(o);
   const concrete = CONCRETE.has(o.top);
-  const tint = new THREE.Color(concrete ? 0xf0efec : (SURFACE[o.top]?.[0] ?? 0xdddddd));
+  const tone = o.tone === "bowl" && isConcreteMap ? BOWL_TONE : undefined;
+  const tint = new THREE.Color(tone ?? (concrete ? 0xf0efec : (SURFACE[o.top]?.[0] ?? 0xdddddd)));
   const plain = cellUV(concrete ? PLAIN_CELL : WHITE_CELL);
   const alongX = o.dir === "e" || o.dir === "w";
   const [s0, s1] = alongX ? [o.x0, o.x1] : [o.y0, o.y1];
@@ -692,7 +739,7 @@ function rampMesh(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>): void 
   const high = o.dir === "e" || o.dir === "s" ? s1 : s0;
   const [ax, ay] = at(high, w0);
   const [bx, by] = at(high, w1);
-  wallFace(into, ax, ay, bx, by, floor, o.h, false, o.side, 0, 0);
+  wallFace(into, ax, ay, bx, by, floor, o.h, false, o.side, 0, 0, tone);
 }
 
 type FenceRuns = { mesh: { positions: number[]; uvs: number[]; indices: number[] }; posts: Piece[] };
@@ -912,13 +959,36 @@ export function buildBars(): THREE.Group {
   const coping: Seg[] = [];
   for (const line of GRIND_LINES) if (line.kind === "coping" && line.bar) coping.push({ ax: line.ax, ay: line.ay, az: line.h, bx: line.bx, by: line.by, bz: line.hb });
 
+  // Steel angle along the grind edges of the hubbas and of boxes that have it (the cajón): a strip just
+  // proud of the top, half over the edge.
+  const edges: Seg[] = [];
+  const hubbaEdge = new Set(RAILS.filter((r) => r.material === "concrete").flatMap((r) => [`${r.id}-l`, `${r.id}-r`]));
+  for (const line of GRIND_LINES) {
+    if (line.kind === "ledge" && hubbaEdge.has(line.id)) edges.push({ ax: line.ax, ay: line.ay, az: line.h + 0.1, bx: line.bx, by: line.by, bz: line.hb + 0.1 });
+  }
+  for (const o of OBSTACLES) {
+    if (o.kind !== "box" || !o.metalEdges) continue;
+    const cx = (o.x0 + o.x1) / 2;
+    const cy = (o.y0 + o.y1) / 2;
+    for (const line of GRIND_LINES) {
+      if (line.kind !== "ledge" || !line.id.startsWith(`${o.id}-`)) continue;
+      // Only free edges: not where it meets something as high (the higher step, its quarter).
+      const mx = (line.ax + line.bx) / 2;
+      const my = (line.ay + line.by) / 2;
+      const ol = Math.hypot(mx - cx, my - cy) || 1;
+      if (heightAt(mx + ((mx - cx) / ol) * 2, my + ((my - cy) / ol) * 2) >= o.h - 1) continue;
+      edges.push({ ax: line.ax, ay: line.ay, az: o.h - 0.8, bx: line.bx, by: line.by, bz: o.h - 0.8 });
+    }
+  }
+
   const group = new THREE.Group();
   // Bars: the top 0.9 above the line (as the boxes were), `thick` deep, `w` wide.
   // Concrete hubbas stand on the floor (a block down to it); steel and wood bars are held up by posts.
   for (const [segs, color, w, thick, ground] of [
     [steel, 0xb8c0d0, 1.8, 1.8, false],
     [wood, 0xc89050, 1.8, 1.8, false],
-    ...[...concrete].map(([width, list]) => [list, 0xa09c96, width, 7, true] as const),
+    [edges, 0xb8c0d0, 1.3, 1.1, false],
+    ...[...concrete].map(([width, list]) => [list, HUBBA_TONE, width, 7, true] as const),
   ] as const) {
     if (segs.length === 0) continue;
     const mesh = new THREE.Mesh(sweepBars(chainSegments(segs), w, thick, ground), toonMaterial(color));

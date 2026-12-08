@@ -198,7 +198,7 @@ function gradas(id: string, wallA: readonly [number, number], wallB: readonly [n
   const WIDE = 22;
   const step = (k: number, from: number, to: number, h: number): BoxObstacle => {
     const mid = (from + to) / 2;
-    return wallBox(`${id}-${k}`, [a[0] + nx * mid, a[1] + ny * mid], [b[0] + nx * mid, b[1] + ny * mid], to - from, h, { tags: true, grindable: true });
+    return wallBox(`${id}-${k}`, [a[0] + nx * mid, a[1] + ny * mid], [b[0] + nx * mid, b[1] + ny * mid], to - from, h, { tags: true, grindable: true, tone: "bowl" });
   };
   return [step(0, 0, WIDE / 2, m(0.9)), step(1, WIDE / 2, WIDE, m(0.45))];
 }
@@ -497,9 +497,9 @@ const obstacles: readonly Obstacle[] = [
   pool("volcano", "bank", [volcano()], false, "concrete"),
 
   // Two steps with a transition down from the higher one.
-  { ...B("step-low", 673.4, 960.8, 700.4, 1101.8, m(0.3), "concrete", "graffiti", true), tags: true },
-  { ...B("step-high", 700.4, 948.8, 718.6, 1113.8, m(0.6), "concrete", "graffiti", true), tags: true },
-  R("step-transition", 718.6, 948.8, 736.5, 1113.8, m(0.6), "left", "quarter", "concrete"),
+  { ...B("step-low", 673.4, 960.8, 700.4, 1101.8, m(0.3), "concrete", "graffiti", true), tags: true, tone: "bowl", metalEdges: true },
+  { ...B("step-high", 700.4, 948.8, 718.6, 1113.8, m(0.6), "concrete", "graffiti", true), tags: true, tone: "bowl", metalEdges: true },
+  { ...R("step-transition", 718.6, 948.8, 736.5, 1113.8, m(0.6), "left", "quarter", "concrete"), tone: "bowl" },
 
   // Piletón alto: bank all round, its right wall a curved transition.
   pool(

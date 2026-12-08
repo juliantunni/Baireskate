@@ -809,6 +809,30 @@ export function wallSlide(x: number, y: number, z: number, reach: number): { nx:
     if (l < 1e-6) continue;
     best = { nx: nx / l, ny: ny / l, d };
   }
+  // A concrete hubba's sides (they run every which way: an axis-by-axis slide stops you dead against one).
+  for (const b of HUBBA_BLOCKS) {
+    if (x < b.x0 - reach || x > b.x1 + reach || y < b.y0 - reach || y > b.y1 + reach) continue;
+    const t = clamp(((x - b.rail.ax) * b.dx + (y - b.rail.ay) * b.dy) / b.len2, 0, 1);
+    const top = railHeightAt(b.rail, b.rail.ax + b.dx * t, b.rail.ay + b.dy * t);
+    if (z >= top - 3) continue;
+    const len = Math.sqrt(b.len2);
+    const along = ((x - b.rail.ax) * b.dx + (y - b.rail.ay) * b.dy) / len;
+    const cross = ((x - b.rail.ax) * b.dy - (y - b.rail.ay) * b.dx) / len;
+    // Distance out of the block (its sides, or its square ends) and the outward normal there.
+    const ux = b.dx / len, uy = b.dy / len;
+    const outSide = Math.abs(cross) - b.half;
+    const outEnd = Math.max(-along, along - len);
+    let nx: number, ny: number, d: number;
+    if (outSide >= outEnd) {
+      const sg = cross >= 0 ? 1 : -1;
+      nx = uy * sg; ny = -ux * sg; d = outSide;
+    } else {
+      const sg = along > len / 2 ? 1 : -1;
+      nx = ux * sg; ny = uy * sg; d = outEnd;
+    }
+    if (d < -1 || d > reach || (best && d >= best.d)) continue;
+    best = { nx, ny, d };
+  }
   return best;
 }
 
@@ -936,6 +960,8 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
     const top = hubbaTop(b, x, y, 0.5);
     if (top === null || z >= top - 3) continue;
     if (hubbaTopAt(fx, fy) >= top - 3) continue;
+    // Already inside this block (shouldn't happen, but never leave you trapped in one): let you out.
+    if (hubbaTop(b, fx, fy, -1) !== null) continue;
     return true;
   }
   return false;

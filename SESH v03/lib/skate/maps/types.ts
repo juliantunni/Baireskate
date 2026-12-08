@@ -44,10 +44,16 @@ export interface BoxObstacle extends Rect {
    * curving up to meet its sides straight up, corners rounded. Ride up it and on up the wall.
    */
   fillet?: number;
+  /** Drawn the bowls' darker grey instead of the light deck concrete. */
+  tone?: "bowl";
+  /** Steel angle along its free top edges (a ledge's grind edge). Drawn only. */
+  metalEdges?: boolean;
 }
 
 export interface RampObstacle extends Rect {
   kind: "ramp";
+  /** Drawn the bowls' darker grey instead of the light deck concrete. */
+  tone?: "bowl";
   id: string;
   h: number;
   /** Height of the low edge: a ramp can sit on top of something (0 = the floor). */
