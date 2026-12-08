@@ -104,7 +104,7 @@ export function StartScreen() {
 
         <div className="grid grid-cols-[1fr_auto] gap-3">
           <div className="relative overflow-hidden rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]">
-            <RiderPreview character={shown.id} board={board} className={cn("h-40", !unlocked && "brightness-[0.35] grayscale")} />
+            <RiderPreview character={shown.id} board={board} riderOnly className={cn("h-40", !unlocked && "brightness-[0.35] grayscale")} />
             <span className="sr-only" aria-live="polite">
               {shown.name}
               {unlocked ? "" : " (bloqueado)"}

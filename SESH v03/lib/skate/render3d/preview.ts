@@ -16,7 +16,7 @@ export interface Preview {
   dispose(): void;
 }
 
-export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign }): Preview {
+export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean }): Preview {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setClearColor(0x000000, 0);
@@ -39,6 +39,15 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
 
   const layout = () => {
     const withRider = rig !== null;
+    // Just the rider, in the middle (the start screen's character picker).
+    if (options.riderOnly && rig) {
+      turntable.visible = false;
+      rig.root.position.x = 0;
+      camera.position.set(0, 7.5, 30);
+      camera.lookAt(0, 7, 0);
+      return;
+    }
+    turntable.visible = true;
     // Rider on the left, board on the right; alone, the board in the middle.
     turntable.position.set(withRider ? 5 : 0, 6.6, 0);
     if (rig) rig.root.position.x = -4;
