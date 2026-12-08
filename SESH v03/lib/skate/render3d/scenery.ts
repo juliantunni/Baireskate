@@ -23,8 +23,6 @@ const GROUND_POOL = new THREE.Color(0xc4c3c2);
 const GROUND_OUT = new THREE.Color(0x7c7b7e);
 /** Ground grid spacing inside the park (world units; 3 is 20 cm). */
 const GROUND_STEP = 3;
-/** A ground cell (or skirt quad) whose corners differ more than this in height runs over a pool's edge. */
-const CLIFF = 4;
 const isConcreteMap = THEME === "underpass";
 /** Graffiti on walls, bowls and shells (off: plain concrete reads better). */
 const GRAFFITI = false;
@@ -367,11 +365,6 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
     const offsets: number[] = [];
     const RINGS = 18;
     for (let k = 0; k <= RINGS; k++) offsets.push(Math.max(0.05, H * (k / RINGS) ** 1.7));
-    // And on out over flat floor a little further than a ground cell: the ground leaves out every cell that
-    // reaches into the transition (its straight triangles across the curve poked up through it in teeth),
-    // and this, a hair lower than the ground, fills that gap under it.
-    const FLAT_OUT = [H + GROUND_STEP * 0.75, H + GROUND_STEP * 1.6];
-    offsets.push(...FLAT_OUT);
     const SIDE = 10;
     const ARC = 8;
     // One ring: along each side then round the corner after it.
@@ -404,7 +397,7 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
     const start = base + out.positions.length / 3;
     for (const d of offsets) {
       for (const p of ring(d)) {
-        const h = terrainAt(p.x, p.y) - (d > H ? 0.06 : 0);
+        const h = terrainAt(p.x, p.y);
         out.positions.push(p.x, h, p.y);
         out.uvs.push(clamp(p.x / WORLD_W, 0, 1), clamp(p.y / WORLD_H, 0, 1));
         tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
@@ -413,19 +406,12 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
       }
     }
     const tris: number[] = [];
-    const heightOf = (i: number) => out.positions[(i - base) * 3 + 1] ?? 0;
     for (let r = 0; r < offsets.length - 1; r++) {
       for (let j = 0; j < per; j++) {
         const a = start + r * per + j;
         const b = start + r * per + ((j + 1) % per);
         const c = a + per;
         const e = b + per;
-        // The bands past the transition stop at a pool's edge: a quad across the coping would stand up
-        // in jagged sheets (the pool's own floor is drawn there; see the ground's `inFillet`).
-        if (offsets[r + 1]! > H) {
-          const hs = [heightOf(a), heightOf(b), heightOf(c), heightOf(e)];
-          if (Math.max(...hs) - Math.min(...hs) > CLIFF) continue;
-        }
         tris.push(a, c, b, b, c, e);
       }
     }
@@ -509,21 +495,9 @@ export function buildGround(): THREE.Mesh {
         const d = Math.hypot(x - v.cx, y - v.cy);
         return d > v.inner && d < v.outer;
       }) ||
-      cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer)
+      cradles.some((z) => Math.hypot(x - z.cx, y - z.cy) < z.outer) ||
+      fillets.some((o) => boxDistance(o, x, y) < (o.fillet ?? 0) - 0.5)
     );
-  };
-  /**
-   * In a wallride column's transition: a cell with a corner there goes (its skirt covers it, and past it),
-   * unless the cell runs over a pool's edge, where the skirt stops: those stay, unless wholly inside.
-   */
-  const inFillet = (i: number) => {
-    const x = positions[i * 3] ?? 0;
-    const y = positions[i * 3 + 2] ?? 0;
-    return fillets.some((o) => boxDistance(o, x, y) < (o.fillet ?? 0) + 0.25);
-  };
-  const cliffCell = (...corners: number[]) => {
-    const hs = corners.map((i) => positions[i * 3 + 1] ?? 0);
-    return Math.max(...hs) - Math.min(...hs) > CLIFF;
   };
   const indices: number[] = [];
   for (let r = 0; r < rows; r++) {
@@ -532,23 +506,18 @@ export function buildGround(): THREE.Mesh {
       const b = a + 1;
       const d = a + cols + 1;
       const e = d + 1;
-      if ((verts.length || cradles.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
-      if (fillets.length && (inFillet(a) || inFillet(b) || inFillet(d) || inFillet(e))) {
-        const whole = inFillet(a) && inFillet(b) && inFillet(d) && inFillet(e);
-        if (whole || !cliffCell(a, b, d, e)) continue;
-      }
+      if ((verts.length || cradles.length || fillets.length) && covered(a) && covered(b) && covered(d) && covered(e)) continue;
       indices.push(a, d, b, b, d, e);
     }
   }
   const vring = vertRingMesh(verts, (cols + 1) * (rows + 1));
   const patch = cradlePatchMesh(cradles, (cols + 1) * (rows + 1) + vring.positions.length / 3);
-  const skirt = filletMesh(fillets, (cols + 1) * (rows + 1) + (vring.positions.length + patch.positions.length) / 3);
   // (concat, not spread: these run to hundreds of thousands of numbers)
   const ring: MeshData = {
-    positions: vring.positions.concat(patch.positions, skirt.positions),
-    colors: vring.colors.concat(patch.colors, skirt.colors),
-    uvs: vring.uvs.concat(patch.uvs, skirt.uvs),
-    indices: vring.indices.concat(patch.indices, skirt.indices),
+    positions: vring.positions.concat(patch.positions),
+    colors: vring.colors.concat(patch.colors),
+    uvs: vring.uvs.concat(patch.uvs),
+    indices: vring.indices.concat(patch.indices),
   };
   const geometry = new THREE.BufferGeometry();
   const join = (a: Float32Array, b: number[]) => {
@@ -563,8 +532,27 @@ export function buildGround(): THREE.Mesh {
   for (const i of ring.indices) indices.push(i);
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: isConcreteMap ? groundTexture() : undefined }));
+  const material = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: isConcreteMap ? groundTexture() : undefined });
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
+  // The wallride columns' transitions: a mesh of their own, drawn a touch in front of the ground where
+  // the two overlap (the ground cells half in a transition flickered through it in jagged teeth).
+  if (fillets.length) {
+    const skirt = filletMesh(fillets, 0);
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute("position", new THREE.Float32BufferAttribute(skirt.positions, 3));
+    sg.setAttribute("color", new THREE.Float32BufferAttribute(skirt.colors, 3));
+    sg.setAttribute("uv", new THREE.Float32BufferAttribute(skirt.uvs, 2));
+    sg.setIndex(skirt.indices);
+    sg.computeVertexNormals();
+    const sm = material.clone();
+    sm.polygonOffset = true;
+    sm.polygonOffsetFactor = -2;
+    sm.polygonOffsetUnits = -4;
+    const skirtMesh = new THREE.Mesh(sg, sm);
+    skirtMesh.receiveShadow = true;
+    mesh.add(skirtMesh);
+  }
   return mesh;
 }
 

@@ -18,6 +18,7 @@ import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
 import { useHud } from "./use-hud";
 import { WatchPanel } from "./watch-ui";
+import { WhereReadout } from "./where-readout";
 
 /**
  * Full-screen game: the 3D park underneath, the HUD on top. Clock and score
@@ -41,6 +42,7 @@ export function SeshApp() {
       <div className={painting ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
+          <WhereReadout />
           <OnlineBar />
           <QuestTracker />
           <ChatLog />

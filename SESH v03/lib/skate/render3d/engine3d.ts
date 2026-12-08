@@ -11,6 +11,7 @@ import { SkaterSim, boardPose, horizontalSpeed, stallKind, type SkateEvent } fro
 import { ComboTracker } from "../score";
 import { session } from "../session";
 import { spectate } from "../spectate";
+import { whereStore } from "../where";
 import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -656,6 +657,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   /** Graffiti camera: below this height the highway's underside stays in view. */
   const CEILING_VIEW = 100;
   let wasShown = false;
+  let lastWhere = 0;
   /** Watching: where the camera's point is (the free camera flies it; following, it's the player's). */
   const watchPoint = { x: AREAS[0]!.x, y: AREAS[0]!.y, z: 0, vx: 0, vy: 0, air: false, steer: false };
   let watchPrev: { id: string; x: number; y: number } | null = null;
@@ -834,6 +836,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
 
     updateSkater();
+    // The coordinates readout: you, or the spectator camera's point (a few times a second).
+    if (now - lastWhere > 200) {
+      lastWhere = now;
+      if (watching) whereStore.set(watchPoint.x, watchPoint.y, watchPoint.z);
+      else whereStore.set(sim.s.x, sim.s.y, sim.s.z);
+    }
     // Watching: no skater of your own.
     rig.root.visible = !watching;
     board.visible = !watching;
