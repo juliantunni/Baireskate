@@ -32,7 +32,7 @@ const clock = (ms: number) => {
 };
 
 /** The trophy next to who's online: start a group competition. */
-export function CompButton() {
+export function CompButton({ className }: { className: string }) {
   const view = useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
   const { phase } = useHud();
   const busy = view.phase === "lobby" || view.phase === "countdown" || view.phase === "live" || duel.busy || phase !== "playing";
@@ -43,9 +43,9 @@ export function CompButton() {
       disabled={busy}
       aria-label="Armar una competencia"
       title="Competencias: carrera, mancha zombi, batalla de combos"
-      className="pointer-events-auto flex size-6 items-center justify-center rounded-lg border-2 border-ink bg-card/90 text-card-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim disabled:opacity-40"
+      className={cn(className, "disabled:opacity-40")}
     >
-      <Trophy className="size-3.5" aria-hidden="true" />
+      <Trophy className="size-5" aria-hidden="true" />
     </button>
   );
 }

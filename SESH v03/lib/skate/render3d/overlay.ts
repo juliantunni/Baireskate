@@ -27,7 +27,7 @@ interface Floater {
 }
 
 const INK = "#181820";
-const PAPER = "#f8f8f0";
+export const PAPER = "#f8f8f0";
 export const WARN = "#f8b800";
 const GREEN = "#30b830";
 const RED = "#e83018";
@@ -104,8 +104,9 @@ export class Overlay2D {
     this.canvas.height = Math.round(height * this.dpr);
   }
 
-  label(text: string, x: number, y: number, z: number, color = PAPER): void {
-    this.floaters.push({ text, color, x, y, z, age: 0 });
+  /** A trick name rising over the skater (`lift`: start this much higher, to stack a few). */
+  label(text: string, x: number, y: number, z: number, color = PAPER, lift = 0): void {
+    this.floaters.push({ text, color, x, y, z: z + lift, age: 0 });
     if (this.floaters.length > 6) this.floaters.shift();
   }
 
@@ -210,7 +211,8 @@ export class Overlay2D {
     ctx.textAlign = "start";
 
     // Floating trick names rise and fade.
-    ctx.font = `italic 900 19px ${this.displayFamily}`;
+    // (half the size they were)
+    ctx.font = `italic 900 10px ${this.displayFamily}`;
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       if (!f) continue;
@@ -222,10 +224,10 @@ export class Overlay2D {
       const s = project(f.x, f.y, f.z + skater.headHeight + 8 + f.age * 22);
       if (!s) continue;
       ctx.globalAlpha = f.age > LABEL_LIFE * 0.7 ? 1 - (f.age - LABEL_LIFE * 0.7) / (LABEL_LIFE * 0.3) : 1;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 3;
       ctx.lineJoin = "round";
       ctx.strokeStyle = INK;
-      ctx.strokeText(f.text, Math.round(s.x) + 3, Math.round(s.y) + 3);
+      ctx.strokeText(f.text, Math.round(s.x) + 1.5, Math.round(s.y) + 1.5);
       ctx.strokeText(f.text, Math.round(s.x), Math.round(s.y));
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, Math.round(s.x), Math.round(s.y));

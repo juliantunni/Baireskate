@@ -771,13 +771,13 @@ export function filletHeight(x: number, y: number): number {
 
 /**
  * The wall you're against, if any: the side of a box that stands taller than you (a column, a
- * wall; not a fence or its posts), within `reach`. `nx, ny` points out of it, `d` is how far you are from it.
+ * wall, a fence), within `reach`. `nx, ny` points out of it, `d` is how far you are from it.
  */
 export function wallAt(x: number, y: number, z: number, reach: number): { id: string; nx: number; ny: number; d: number; top: number } | null {
   let best: { id: string; nx: number; ny: number; d: number; top: number } | null = null;
   for (const o of obstaclesNear(x, y)) {
-    // Fences (chain link) and the steel posts they hang from aren't ridden: you bounce off them.
-    if (o.kind !== "box" || o.hidden || o.h < WALL_RIDE_MIN_H || o.side === "fence" || o.side === "steel") continue;
+    // Fences and their posts are ridden too (wallride along them instead of crashing into them and stopping).
+    if (o.kind !== "box" || o.hidden || o.h < WALL_RIDE_MIN_H) continue;
     if (z > o.h - WALL_RIDE_TOP || z < (o.floor ?? 0) - 2) continue;
     const d = rectDistance(o, x, y);
     if (d < -0.5 || d > reach || (best && d >= best.d)) continue;

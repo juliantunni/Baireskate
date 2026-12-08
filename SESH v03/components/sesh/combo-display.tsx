@@ -44,9 +44,15 @@ export function ComboDisplay() {
           +{formatPoints(bankedFlash.points)}
         </p>
       ) : bailFlash ? (
-        <p key={bailFlash.id} className="bail-shake font-display text-[14px] leading-relaxed text-destructive [text-shadow:2px_2px_0_var(--ink)]">
-          {bailFlash.text}
-        </p>
+        <div key={bailFlash.id} className="bail-shake flex flex-col items-center gap-0.5">
+          {/* The combo the fall cost, in red. */}
+          {bailFlash.lost ? (
+            <p className="font-display text-sm leading-none text-destructive [text-shadow:2px_2px_0_var(--ink)] tabular-nums">
+              -{formatPoints(bailFlash.lost)}
+            </p>
+          ) : null}
+          <p className="font-display text-[14px] leading-relaxed text-destructive [text-shadow:2px_2px_0_var(--ink)]">{bailFlash.text}</p>
+        </div>
       ) : null}
 
     </div>

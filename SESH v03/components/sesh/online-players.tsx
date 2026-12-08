@@ -10,7 +10,6 @@ import { net } from "@/lib/multiplayer/net";
 import { voice } from "@/lib/multiplayer/voice";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import { cn } from "@/lib/utils";
-import { CompButton } from "./comp-ui";
 import { formatPoints, useHud } from "./use-hud";
 
 interface Row {
@@ -25,10 +24,10 @@ interface Row {
 
 const PILL = "rounded-lg border-2 border-ink bg-card/90 text-card-foreground";
 
-/** Turns your voice chat (microphone and hearing the others) on or off. */
-function VoiceToggle() {
+/** Turns your voice chat (microphone and hearing the others) on or off. A square button in the HUD's right column. */
+export function VoiceToggle({ className }: { className: string }) {
   const state = useSyncExternalStore(voice.subscribe, voice.get, voice.get);
-  const label = state.on ? "Apagar chat de voz" : "Activar chat de voz por proximidad";
+  const label = state.on ? "Apagar chat de voz" : "Activar chat de voz (te escuchan todos en el park)";
   return (
     <button
       type="button"
@@ -37,18 +36,14 @@ function VoiceToggle() {
       title={state.on ? "Chat de voz: activado" : "Chat de voz: apagado"}
       aria-pressed={state.on}
       disabled={state.starting}
-      className={cn(
-        PILL,
-        "pointer-events-auto flex size-6 items-center justify-center focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
-        state.on && "bg-accent text-accent-foreground",
-      )}
+      className={cn(className, state.on && "bg-accent text-accent-foreground")}
     >
       {state.starting ? (
-        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+        <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
       ) : state.on ? (
-        <Mic className="size-3.5" aria-hidden="true" />
+        <Mic className="size-5" aria-hidden="true" />
       ) : (
-        <MicOff className="size-3.5" aria-hidden="true" />
+        <MicOff className="size-5" aria-hidden="true" />
       )}
     </button>
   );
@@ -121,8 +116,6 @@ export function OnlinePlayers() {
           <span className="font-display text-[11px] uppercase leading-none tabular-nums">{view.count}</span>
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
-        <VoiceToggle />
-        <CompButton />
       </div>
       {talk.error ? (
         <p role="alert" className="rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">

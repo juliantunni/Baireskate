@@ -1,9 +1,9 @@
 import { net, type VoiceHooks } from "./net";
 
 /**
- * Proximity voice chat: each pair of players with voice on talks directly
- * (WebRTC, peer to peer; the live server only passes the handshake along), and
- * how loud you hear someone depends on how far apart you ride in the park.
+ * Voice chat: each pair of players with voice on talks directly (WebRTC, peer
+ * to peer; the live server only passes the handshake along). Everyone hears
+ * everyone, wherever they are in the park (watching included).
  *
  * Muting someone is only for you (by their public tag, so it holds the next
  * time they come); everyone else still hears them.
@@ -14,9 +14,6 @@ import { net, type VoiceHooks } from "./net";
  */
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-/** World units (15 = 1 m): full volume this close, silent this far. */
-const NEAR = 45;
-const FAR = 330;
 const VOLUME_MS = 150;
 const MUTED_KEY = "sesh-muted-voices";
 
@@ -253,22 +250,15 @@ class Voice implements VoiceHooks {
     peer.pc.close();
   }
 
-  /** Louder the closer they ride; silent when far, muted, or not in the park (on the start screen). */
+  /** Everyone at full volume, wherever they are; silent only if you muted them. */
   private updateVolumes(): void {
     const ctx = this.ctx;
     if (!ctx) return;
     if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
-    const me = net.selfPos;
     for (const [id, peer] of this.peers) {
       if (!peer.gain) continue;
       const player = net.players.get(id);
-      const p = player?.samples.at(-1)?.p;
-      let volume = 0;
-      if (player && p && me?.shown && ((p[17] ?? 0) & 32) !== 0 && !this.isMuted(player.tag)) {
-        const distance = Math.hypot((p[0] ?? 0) - me.x, (p[2] ?? 0) - me.z);
-        const t = Math.min(1, Math.max(0, (distance - NEAR) / (FAR - NEAR)));
-        volume = (1 - t) * (1 - t);
-      }
+      const volume = player && !this.isMuted(player.tag) ? 1 : 0;
       peer.gain.gain.setTargetAtTime(volume, ctx.currentTime, 0.08);
     }
   }

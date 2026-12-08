@@ -12,8 +12,8 @@ import { ComboTracker } from "../score";
 import { session } from "../session";
 import { spectate } from "../spectate";
 import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
-import { Camera } from "../render/camera";
-import { Overlay2D, WARN, type Projector } from "./overlay";
+import { Camera, FISHEYE } from "../render/camera";
+import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { buildSkater, poseSkater } from "./skater3d";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
@@ -434,6 +434,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
 
   // --- Events -> audio, effects, score -----------------------------------------
+  /**
+   * Trick names over the skater show once the trick is done: landed and rolling away, or chained into the
+   * next (a grind, a manual, a pop off it). Until then they wait here; a bail drops them.
+   */
+  let pendingNames: { text: string; color: string }[] = [];
+  let rollingFor = 0;
+  const showNames = () => {
+    const s = sim.s;
+    pendingNames.forEach((n, i) => overlay.label(n.text, s.x, s.y, s.z, n.color, i * 7));
+    pendingNames = [];
+  };
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
@@ -442,15 +453,19 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       case "pop":
         sfx.play("pop");
         overlay.dust(s.x, s.y, s.z, 5, 0.7);
+        // Popping out of a manual or off a grind: that one's done.
+        showNames();
         break;
       case "trick":
         if (event.trick.roll !== 0 || event.trick.yaw !== 0) sfx.play("flip");
-        overlay.label(event.trick.name, s.x, s.y, s.z);
+        pendingNames.push({ text: event.trick.name, color: PAPER });
         break;
       case "land":
         sfx.play("land");
         overlay.dust(s.x, s.y, s.z, event.hard ? 12 : 7, event.hard ? 1.4 : 1);
-        if (event.spin) overlay.label(event.spin.name, s.x, s.y, s.z, WARN);
+        if (event.spin) pendingNames.push({ text: event.spin.name, color: WARN });
+        // Landed: the tricks of that jump are done.
+        showNames();
         if (event.hard) {
           camera.shake();
           wear.scrape(s.x, s.y, s.vx, s.vy, 0.6);
@@ -461,15 +476,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         overlay.label(`${event.switchStance ? "Switch" : "Regular"} · ${event.stance === "nollie" ? "Nollie" : "Ollie"}`, s.x, s.y, s.z);
         break;
       case "manualStart":
+        // Into a manual: what came before is done (chained); the manual shows when it is.
+        showNames();
+        pendingNames.push({ text: event.name, color: WARN });
+        break;
       case "grabStart":
-        overlay.label(event.name, s.x, s.y, s.z, WARN);
+        pendingNames.push({ text: event.name, color: WARN });
         break;
       case "grindStart":
         sfx.play("grindIn");
-        overlay.label(event.name, s.x, s.y, s.z, WARN);
+        showNames();
+        pendingNames.push({ text: event.name, color: WARN });
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
         break;
       case "bail":
+        // Not done: nothing to show.
+        pendingNames = [];
         wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         sfx.play("bail");
         post.hit(elapsed);
@@ -680,8 +702,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // chase cam would be inside its walls, so there it eases up to the high view (keeping the fisheye lens)
     // and back down once you're out of it, flying out or rolling back into the next bowl.
     const view = cameraMode.get();
+    const chase = view === "cerca" ? "cerca" : "seguir";
     const ds = sim.s;
-    if (view === "seguir") {
+    if (view !== "alta") {
       if (!inDeep && inVertBowl(ds.x, ds.y, DEEP_ENTER_IN) && ds.z < -DEEP_ENTER_DROP) inDeep = true;
       else if (inDeep && !inVertBowl(ds.x, ds.y, -DEEP_EXIT_OUT)) inDeep = false;
     } else {
@@ -690,7 +713,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const target = view === "alta" || inDeep ? 1 : 0;
     if (view !== currentView) {
       currentView = view;
-      post.setFisheye(view === "seguir");
+      post.setFisheye(FISHEYE[view]);
+      // (a new chase view to ease from)
+      appliedBlend = -1;
       // Switching by hand is instant; only the deep end eases.
       if (!inDeep) camBlend = target;
     }
@@ -698,9 +723,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     camBlend = target > camBlend ? Math.min(target, camBlend + step) : Math.max(target, camBlend - step);
     if (camBlend !== appliedBlend) {
       appliedBlend = camBlend;
-      camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend));
+      camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend), chase);
       // The ceiling goes as soon as the camera starts to rise (it climbs through it).
-      setCeilingVisible(view === "seguir" && camBlend < 0.02);
+      setCeilingVisible(view !== "alta" && camBlend < 0.02);
       resize();
     }
 
@@ -711,7 +736,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       painting = phase === "graffiti";
       if (painting) {
         wear.settle();
-        post.setFisheye(false);
+        post.setFisheye(0);
         painter.enter(new THREE.Vector3(sim.s.x, sim.s.z + 5, sim.s.y), new THREE.Vector3(sim.s.x, sim.s.z, sim.s.y));
       } else {
         painter.exit();
@@ -739,6 +764,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
           }
         }
         racePrev = { x: sim.s.x, y: sim.s.y };
+        // Rolling away clean (off a grind or out of a manual with no pop): it's done.
+        rollingFor = sim.s.mode === "ride" && !sim.s.manual ? rollingFor + STEP : 0;
+        if (pendingNames.length && rollingFor >= 0.2) showNames();
         if (debugTrace) {
           const t = sim.s;
           debugTrace.push(`${(now / 1000).toFixed(2)} ${t.mode} ${t.x.toFixed(1)},${t.y.toFixed(1)},${t.z.toFixed(1)} v${t.vx.toFixed(0)},${t.vy.toFixed(0)},${(t.vz ?? 0).toFixed(0)} g${heightAt(t.x, t.y).toFixed(1)}`);

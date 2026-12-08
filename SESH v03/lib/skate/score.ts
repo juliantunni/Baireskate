@@ -123,14 +123,18 @@ export class ComboTracker {
         this.landed += this.entries.length > 0 ? 1 : 0;
         this.graceLeft = LINE_GRACE_S;
         break;
-      case "bail":
+      case "bail": {
+        // What the fall cost (shown in red).
+        const { base, multiplier } = this.totals();
+        const lost = this.entries.length ? Math.round(base * multiplier) : 0;
         this.entries = [];
         this.holding = null;
         this.grab = null;
         this.graceLeft = 0;
         this.bailId += 1;
-        hud.update({ combo: null, bail: { text: event.reason, id: this.bailId } });
+        hud.update({ combo: null, bail: { text: event.reason, id: this.bailId, lost } });
         break;
+      }
       default:
         break;
     }

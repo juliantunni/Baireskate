@@ -17,7 +17,8 @@ export interface HudSnapshot {
   combo: ComboView | null;
   /** Last banked line; `id` changes so the UI can replay its pop-in. */
   banked: { points: number; id: number; names: readonly string[]; base: number; multiplier: number } | null;
-  bail: { text: string; id: number } | null;
+  /** The last fall: why, and the points of the combo it lost (0 if there was none). */
+  bail: { text: string; id: number; lost?: number } | null;
   bestLine: number;
   /** The best combo of the session in detail: its tricks, base points, multiplier and total. */
   bestCombo: { names: readonly string[]; base: number; multiplier: number; points: number } | null;

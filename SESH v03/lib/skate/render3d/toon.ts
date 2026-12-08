@@ -149,13 +149,13 @@ void main() {
   vec2 suv = vUv;
   float lens = 1.0;
   float shade = 1.0;
-  if (uFisheye > 0.5) {
+  if (uFisheye > 0.0) {
     vec2 aspect = vec2(uAspect, 1.0);
     float diag = length(aspect);
     vec2 q = (vUv - 0.5) * 2.0;
     float r2 = dot(q * aspect, q * aspect) / (diag * diag);
     float edge = max(aspect.x, aspect.y) / diag;
-    const float strength = 0.22;
+    float strength = uFisheye;
     vec2 src = q * (1.0 + strength * r2) / (1.0 + strength * edge * edge);
     suv = src * 0.5 + 0.5;
     float r = sqrt(r2);
@@ -239,9 +239,9 @@ export class ToonPost {
     if (this.material.uniforms.uAspect) this.material.uniforms.uAspect.value = w / h;
   }
 
-  /** Lens on or off (the chase cam looks through a fisheye). */
-  setFisheye(on: boolean): void {
-    if (this.material.uniforms.uFisheye) this.material.uniforms.uFisheye.value = on ? 1 : 0;
+  /** The lens: off (0), or how strong its barrel is (the chase cams look through a fisheye; the close one more). */
+  setFisheye(strength: number): void {
+    if (this.material.uniforms.uFisheye) this.material.uniforms.uFisheye.value = Math.max(0, strength);
   }
 
   hit(now: number): void {

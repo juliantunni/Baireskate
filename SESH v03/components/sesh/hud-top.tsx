@@ -2,7 +2,12 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
-import { cameraMode } from "@/lib/skate/camera-mode";
+import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
+import { CompButton } from "./comp-ui";
+import { VoiceToggle } from "./online-players";
+
+/** The three cameras, as the button names them. */
+const CAMERA_NAMES: Record<CameraMode, string> = { seguir: "fisheye", cerca: "cercana (fisheye fuerte)", alta: "alta" };
 import { legacy } from "@/lib/legacy/client";
 import { net } from "@/lib/multiplayer/net";
 import { chatPanel } from "./chat-box";
@@ -103,6 +108,9 @@ export function HudButtons() {
           <MessageCircle className="size-5" aria-hidden="true" />
         </button>
       ) : null}
+      {/* Voice chat and group competitions (online only). */}
+      {live.status !== "off" ? <VoiceToggle className={SQUARE_BUTTON} /> : null}
+      {live.status !== "off" ? <CompButton className={SQUARE_BUTTON} /> : null}
       <button
         type="button"
         className={SQUARE_BUTTON}
@@ -119,8 +127,8 @@ export function HudButtons() {
         type="button"
         className={SQUARE_BUTTON}
         onClick={() => cameraMode.toggle()}
-        aria-label={view === "alta" ? "Cámara: alta. Cambiar a cámara que te sigue (fisheye)" : "Cámara: te sigue (fisheye). Cambiar a cámara alta"}
-        title={view === "alta" ? "Cámara alta" : "Cámara fisheye"}
+        aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "cerca" : view === "cerca" ? "alta" : "seguir"]}`}
+        title={`Cámara ${CAMERA_NAMES[view]}`}
       >
         <SwitchCamera className="size-5" aria-hidden="true" />
       </button>
