@@ -76,6 +76,19 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     ),
   },
   {
+    title: "Con joystick",
+    desktopOnly: true,
+    body: (
+      <ul className="flex flex-col gap-3">
+        <Row input="Sticks">Los mismos gestos que en el celu: el izquierdo gira, frena, sale por el borde y en círculo cambia a switch; el derecho hace trucos, manuals, grabs y grinds.</Row>
+        <Row input="A · X · B · Y">Ollie · empujar · hablar · ollie/nollie.</Row>
+        <Row input="LB · RB · LT · RT">Grab · grind · manual · nose manual.</Row>
+        <Row input="Back · Start · R3 · ↓">Cámara · pausa · centrar cámara · switch.</Row>
+        <Row input="Ajustes">Tocá el cartel Joystick (abajo) o Pausa → Joystick para cambiar botones, ejes y la zona muerta.</Row>
+      </ul>
+    ),
+  },
+  {
     title: "Trucos",
     body: (
       <div className="flex flex-col gap-3">
@@ -154,7 +167,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
       <ul className="flex flex-col gap-3">
         <Row input="En la entrada">Christian te da misiones para aprender: arrancar, ollies, flips, grinds y combos, y te explica cómo se hace cada cosa.</Row>
         <Row input="Acercate" keys="E">
-          Hablale con E, el botón A del joystick o el botón Hablar. Cada misión da un premio, una sola vez.
+          Hablale con E, el botón B del joystick o el botón Hablar. Cada misión da un premio, una sola vez.
         </Row>
         <Row input="La misión">Arriba a la izquierda ves lo que te falta y el dibujo de cómo mover los sticks. Los aros amarillos en el piso marcan dónde ir.</Row>
       </ul>
@@ -228,7 +241,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
   if (!slide) return null;
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-4">
+    <div data-pad-menu className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-4">
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="howto-title" className="flex w-full max-w-sm flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-1">

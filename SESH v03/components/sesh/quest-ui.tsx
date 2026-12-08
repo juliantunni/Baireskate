@@ -19,7 +19,7 @@ export function NpcDialog() {
   if (phase !== "playing") return null;
   const d = view.dialog;
   if (!d) {
-    // Next to him on a phone: a button to talk (on a computer, E or a gamepad's A).
+    // Next to him on a phone: a button to talk (on a computer, E or a gamepad's B).
     return view.near ? (
       <PixelButton tone="accent" className="pointer-events-auto px-3 py-2" onClick={() => npc.interact()} aria-label={`Hablar con ${NPC_NAME}`}>
         <MessageCircle className="size-4" aria-hidden="true" />

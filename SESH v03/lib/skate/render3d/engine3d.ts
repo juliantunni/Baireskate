@@ -12,6 +12,7 @@ import { ComboTracker } from "../score";
 import { session } from "../session";
 import { spectate } from "../spectate";
 import { whereStore } from "../where";
+import { gamepad } from "../gamepad";
 import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -190,7 +191,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       time: elapsed,
     };
   };
-  let padWasDown = false;
+  // Gamepads (they send key events and drive the sticks; see gamepad.ts).
+  gamepad.start();
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   let riderKind = prefs.get().character;
   applyTime(prefs.get().time);
@@ -680,7 +682,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     watchPrev = null;
     // Free: the stick (or WASD) moves the point along the floor, relative to where the camera looks.
     const move = controls.moveVector();
-    if (watchTurn) camera.snapYaw(camera.yaw + watchTurn * dt * 1.8);
+    const turn = clamp(watchTurn + gamepad.look(), -1, 1);
+    if (turn) camera.snapYaw(camera.yaw + turn * dt * 1.8);
     const fx = Math.cos(camera.yaw);
     const fy = Math.sin(camera.yaw);
     const ahead = -move.y * WATCH_SPEED;
@@ -869,11 +872,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     profe.root.position.y = heightAt(NPC_SPOT.x, NPC_SPOT.y);
     animateProfe(profe, elapsed, 0, 0);
     showMarkers(elapsed);
-    // A gamepad's A button talks too.
-    const pad = typeof navigator !== "undefined" && navigator.getGamepads ? [...navigator.getGamepads()].find((g) => g?.connected) : undefined;
-    const padDown = !!pad?.buttons[0]?.pressed;
-    if (padDown && !padWasDown && playing && (npcView.near || npc.talking)) npc.interact();
-    padWasDown = padDown;
     const npcTag = {
       id: "npc",
       x: NPC_SPOT.x,

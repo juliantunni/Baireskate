@@ -97,6 +97,11 @@
     -webkit-mask-image: radial-gradient(ellipse at center, transparent 62%, black 100%);
     mask-image: radial-gradient(ellipse at center, transparent 62%, black 100%);
   }
+  /* Moving through menus with a joystick: show where you are. */
+  .pad-nav :focus {
+    outline: 4px solid var(--accent);
+    outline-offset: 3px;
+  }
   /* The start screen's paper: a faint dot screen. */
   .menu-halftone {
     background: radial-gradient(circle, color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1.5px) 0 0 / 6px 6px;

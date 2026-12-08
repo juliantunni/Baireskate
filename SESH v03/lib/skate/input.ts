@@ -27,11 +27,14 @@ const MOVE_KEYS: Readonly<Record<string, Vec2>> = {
 const UP_KEYS = new Set(["KeyW", "ArrowUp"]);
 const DOWN_KEYS = new Set(["KeyS", "ArrowDown"]);
 /** Held: lock into a grind/slide (the keyboard's "press the right stick"). */
-const GRIND_KEYS = new Set(["ShiftLeft", "ShiftRight"]);
+const GRIND_KEYS = new Set(["ShiftLeft", "ShiftRight", "PadGrind"]);
 /** Held in the air: grab (Indy). */
-const GRAB_KEYS = new Set(["KeyF"]);
-const MANUAL_KEY = "KeyZ";
-const NOSE_MANUAL_KEY = "KeyX";
+const GRAB_KEYS = new Set(["KeyF", "PadGrab"]);
+/** Manual / nose manual held: Z / X, or a gamepad's buttons (lib/skate/gamepad.ts sends these codes). */
+const MANUAL_KEYS = new Set(["KeyZ", "PadManual"]);
+const NOSE_MANUAL_KEYS = new Set(["KeyX", "PadNoseManual"]);
+/** A gamepad's push button: one kick per press. */
+const PAD_KICK = "PadKick";
 const STANCE_KEY = "KeyQ";
 const SWITCH_KEY = "KeyC";
 
@@ -228,12 +231,7 @@ class Controls {
 
   manual(): ManualIntent | null {
     const key = this.keyManual();
-    if (key) {
-      let lean = 0;
-      if ([...UP_KEYS].some((k) => this.keys.has(k))) lean += 1;
-      if ([...DOWN_KEYS].some((k) => this.keys.has(k))) lean -= 1;
-      return { nose: key === "nose", lean };
-    }
+    if (key) return { nose: key === "nose", lean: this.keyLean() };
     if (this.manualZoneSince === null || this.clock - this.manualZoneSince < MANUAL_DELAY_S) return null;
     // Still pushed all the way: neutral. Ease the stick back from the edge to balance (see manualHold).
     const down = this.rightPos.y > 0;
@@ -256,12 +254,7 @@ class Controls {
    */
   manualHold(): { held: boolean; lean: number; nose: boolean } {
     const key = this.keyManual();
-    if (key) {
-      let lean = 0;
-      if ([...UP_KEYS].some((k) => this.keys.has(k))) lean += 1;
-      if ([...DOWN_KEYS].some((k) => this.keys.has(k))) lean -= 1;
-      return { held: true, lean, nose: key === "nose" };
-    }
+    if (key) return { held: true, lean: this.keyLean(), nose: key === "nose" };
     const held = this.grindHeld();
     if (held && this.rightDown) this.manualThisPress = true;
     const lean = held ? clamp(-this.rightPos.y * 1.6, -1, 1) : 0;
@@ -278,9 +271,17 @@ class Controls {
   }
 
   private keyManual(): "tail" | "nose" | null {
-    if (this.keys.has(MANUAL_KEY)) return "tail";
-    if (this.keys.has(NOSE_MANUAL_KEY)) return "nose";
+    if ([...MANUAL_KEYS].some((k) => this.keys.has(k))) return "tail";
+    if ([...NOSE_MANUAL_KEYS].some((k) => this.keys.has(k))) return "nose";
     return null;
+  }
+
+  /** Leaning in a manual held by a key: up / down keys, or the left stick's up / down (a gamepad). */
+  private keyLean(): number {
+    let lean = -this.stick.y;
+    if ([...UP_KEYS].some((k) => this.keys.has(k))) lean += 1;
+    if ([...DOWN_KEYS].some((k) => this.keys.has(k))) lean -= 1;
+    return clamp(lean, -1, 1);
   }
 
   /** Stall picked by the right stick as you lock onto the coping. */
@@ -376,7 +377,12 @@ class Controls {
 
   keyDown(code: string): boolean {
     const isNew = !this.keys.has(code);
-    if (MOVE_KEYS[code] || GRAB_KEYS.has(code) || code === MANUAL_KEY || code === NOSE_MANUAL_KEY) {
+    if (code === PAD_KICK) {
+      if (isNew) this.kick();
+      this.keys.add(code);
+      return true;
+    }
+    if (MOVE_KEYS[code] || GRAB_KEYS.has(code) || MANUAL_KEYS.has(code) || NOSE_MANUAL_KEYS.has(code)) {
       // W / up arrow: a kick per press (holding it also means "ride out" at a lip).
       if (isNew && UP_KEYS.has(code) && !this.keyManual()) this.kick();
       this.keys.add(code);

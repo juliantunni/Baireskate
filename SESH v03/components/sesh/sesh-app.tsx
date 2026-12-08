@@ -7,6 +7,7 @@ import { DuelPanel } from "./duel-ui";
 import { NpcDialog, QuestTracker } from "./quest-ui";
 import { FlickStick } from "./flick-stick";
 import { GameCanvas } from "./game-canvas";
+import { GamepadBadge, usePadActive } from "./gamepad-ui";
 import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock } from "./hud-top";
 import { KickButton } from "./kick-button";
@@ -34,6 +35,8 @@ export function SeshApp() {
   const painting = phase === "graffiti";
   // Watching: no skater of your own, so no kick or trick stick (the left stick flies the free camera).
   const watching = phase === "watching";
+  // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
+  const pad = usePadActive();
 
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink">
@@ -59,7 +62,7 @@ export function SeshApp() {
           <ChatInput />
         </div>
 
-        <div className="absolute inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] flex items-end justify-between px-[max(1rem,7vw)]">
+        <div className={pad ? "hidden" : "absolute inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] flex items-end justify-between px-[max(1rem,7vw)]"}>
           <MoveStick active={playing || watching} />
           <div className={watching ? "invisible" : "relative"}>
             <div className="absolute bottom-full right-[4.25rem] mb-3 flex items-end gap-3">
@@ -75,6 +78,7 @@ export function SeshApp() {
       {phase === "paused" ? <PauseMenu /> : null}
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
+      <GamepadBadge />
       <CrtOverlay />
     </main>
   );
