@@ -8,18 +8,16 @@ import { clamp, wrapAngle } from "../math";
  * follow where you ride, but slowly, so the view stays calm.
  */
 /**
- * The three views: high (Ragnarena: up above and behind at about 45 degrees,
- * turning slowly), the low chase cam (THPS / Skate: just above head height,
- * swinging round quickly behind you, seen through a fisheye) and the close
- * one (Skate 3: right behind you, low, wide, through a stronger fisheye).
+ * The two views: high (Ragnarena: up above and behind at about 45 degrees,
+ * turning slowly) and the low chase cam (THPS / Skate: just above head height,
+ * swinging round quickly behind you, seen through a fisheye).
  */
 export const CAMERA_VIEWS = {
   alta: { pitch: (46 * Math.PI) / 180, fov: (42 * Math.PI) / 180, distance: 250, lead: 26, yawGround: 1.1, yawAir: 0.35 },
   seguir: { pitch: (16 * Math.PI) / 180, fov: (62 * Math.PI) / 180, distance: 112, lead: 30, yawGround: 2.6, yawAir: 0.9 },
-  cerca: { pitch: (9 * Math.PI) / 180, fov: (74 * Math.PI) / 180, distance: 58, lead: 16, yawGround: 3.4, yawAir: 1.1 },
 } as const;
 /** How strong each chase view's fisheye is (the high view has none). */
-export const FISHEYE = { alta: 0, seguir: 0.22, cerca: 0.42 } as const;
+export const FISHEYE = { alta: 0, seguir: 0.22 } as const;
 export type CameraView = keyof typeof CAMERA_VIEWS;
 const FOLLOW_EASE_MS = 140;
 const SNAP_DISTANCE = TILE * 14;
@@ -93,8 +91,8 @@ export class Camera {
   }
 
   /** Part way between a chase cam (0) and the high view (1), for easing from one to the other. */
-  setBlend(t: number, chase: "seguir" | "cerca" = "seguir"): void {
-    const a = CAMERA_VIEWS[chase];
+  setBlend(t: number): void {
+    const a = CAMERA_VIEWS.seguir;
     const b = CAMERA_VIEWS.alta;
     const mix = (x: number, y: number) => x + (y - x) * t;
     this.view = {

@@ -771,13 +771,13 @@ export function filletHeight(x: number, y: number): number {
 
 /**
  * The wall you're against, if any: the side of a box that stands taller than you (a column, a
- * wall, a fence), within `reach`. `nx, ny` points out of it, `d` is how far you are from it.
+ * wall; not a fence or its posts), within `reach`. `nx, ny` points out of it, `d` is how far you are from it.
  */
 export function wallAt(x: number, y: number, z: number, reach: number): { id: string; nx: number; ny: number; d: number; top: number } | null {
   let best: { id: string; nx: number; ny: number; d: number; top: number } | null = null;
   for (const o of obstaclesNear(x, y)) {
-    // Fences and their posts are ridden too (wallride along them instead of crashing into them and stopping).
-    if (o.kind !== "box" || o.hidden || o.h < WALL_RIDE_MIN_H) continue;
+    // Fences (chain link) and the steel posts they hang from aren't ridden (you slide along them: see wallSlide).
+    if (o.kind !== "box" || o.hidden || o.h < WALL_RIDE_MIN_H || o.side === "fence" || o.side === "steel") continue;
     if (z > o.h - WALL_RIDE_TOP || z < (o.floor ?? 0) - 2) continue;
     const d = rectDistance(o, x, y);
     if (d < -0.5 || d > reach || (best && d >= best.d)) continue;
@@ -792,6 +792,26 @@ export function wallAt(x: number, y: number, z: number, reach: number): { id: st
   }
   return best;
 }
+/**
+ * Which way the side of whatever box you're up against faces (a fence, a wall, a column), if one is
+ * within `reach` and stands above you: so a glancing hit slides you along it instead of stopping you.
+ */
+export function wallSlide(x: number, y: number, z: number, reach: number): { nx: number; ny: number } | null {
+  let best: { nx: number; ny: number; d: number } | null = null;
+  for (const o of obstaclesNear(x, y)) {
+    if (o.kind !== "box" || o.hidden || z >= o.h - 3 || z < (o.floor ?? 0) - 2) continue;
+    const d = rectDistance(o, x, y);
+    if (d < -1 || d > reach || (best && d >= best.d)) continue;
+    const e = 0.2;
+    const nx = rectDistance(o, x + e, y) - rectDistance(o, x - e, y);
+    const ny = rectDistance(o, x, y + e) - rectDistance(o, x, y - e);
+    const l = Math.hypot(nx, ny);
+    if (l < 1e-6) continue;
+    best = { nx: nx / l, ny: ny / l, d };
+  }
+  return best;
+}
+
 /** Walls lower than this (a ledge, a step) aren't wallrides: you ollie onto them. */
 const WALL_RIDE_MIN_H = 24;
 /** You can ride a wall up to this far below its top. */

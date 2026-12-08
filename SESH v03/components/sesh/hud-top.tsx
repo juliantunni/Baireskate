@@ -6,8 +6,6 @@ import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
 import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 
-/** The three cameras, as the button names them. */
-const CAMERA_NAMES: Record<CameraMode, string> = { seguir: "fisheye", cerca: "cercana (fisheye fuerte)", alta: "alta" };
 import { legacy } from "@/lib/legacy/client";
 import { net } from "@/lib/multiplayer/net";
 import { chatPanel } from "./chat-box";
@@ -15,6 +13,9 @@ import { sfx } from "@/lib/skate/audio/sfx";
 import { SESSION_COIN_CAP } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
 import { formatPoints, useHud, useMuted } from "./use-hud";
+
+/** The cameras, as the button names them. */
+const CAMERA_NAMES: Record<CameraMode, string> = { seguir: "fisheye", alta: "alta" };
 
 const SQUARE_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
@@ -127,7 +128,7 @@ export function HudButtons() {
         type="button"
         className={SQUARE_BUTTON}
         onClick={() => cameraMode.toggle()}
-        aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "cerca" : view === "cerca" ? "alta" : "seguir"]}`}
+        aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
         title={`Cámara ${CAMERA_NAMES[view]}`}
       >
         <SwitchCamera className="size-5" aria-hidden="true" />

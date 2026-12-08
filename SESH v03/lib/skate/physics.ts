@@ -18,7 +18,7 @@ import {
   lobeDistance,
   poolAt,
   isBlocked,
-  wallAt,
+  wallAt, wallSlide,
   isSlow,
   onTransition,
   onBank,
@@ -1842,6 +1842,22 @@ export class SkaterSim {
     }
   }
 
+  /**
+   * Rubbing along a fence or a wall on the ground: the board turns to run along it, the way you're
+   * going (forwards or fakie, whichever it's nearer), so the wheels' grip doesn't steer you back into
+   * it and stop you dead. A head-on hit (hardly any speed along it) is left alone.
+   */
+  private alongWall(): void {
+    const s = this.s;
+    if (s.mode !== "ride") return;
+    const speed = Math.hypot(s.vx, s.vy);
+    if (speed < 12) return;
+    let target = Math.atan2(s.vy, s.vx);
+    const diff = Math.atan2(Math.sin(target - s.heading), Math.cos(target - s.heading));
+    if (Math.abs(diff) > Math.PI / 2) target += Math.PI;
+    s.heading = Math.atan2(Math.sin(target), Math.cos(target));
+  }
+
   // --- Collision ------------------------------------------------------------
 
   /** Moves on the floor plane; blocked axes bounce softly. Returns the impact speed. */
@@ -1854,16 +1870,37 @@ export class SkaterSim {
       s.y = ny;
       return 0;
     }
+    // Against a wall or a fence (whatever way it runs): slide along it, losing only the speed into it.
+    const w = wallSlide(s.x, s.y, s.z, 4);
+    if (w) {
+      const into = s.vx * w.nx + s.vy * w.ny;
+      if (into < 0) {
+        const tx = s.vx - w.nx * into;
+        const ty = s.vy - w.ny * into;
+        const sx = s.x + tx * dt + w.nx * 0.05;
+        const sy = s.y + ty * dt + w.ny * 0.05;
+        if (!isBlocked(s.x, s.y, sx, sy, s.z)) {
+          s.x = sx;
+          s.y = sy;
+          s.vx = tx - w.nx * into * 0.25;
+          s.vy = ty - w.ny * into * 0.25;
+          this.alongWall();
+          return -into;
+        }
+      }
+    }
     if (!isBlocked(s.x, s.y, nx, s.y, s.z)) {
       s.x = nx;
       const impact = Math.abs(s.vy);
       s.vy *= -0.25;
+      this.alongWall();
       return impact;
     }
     if (!isBlocked(s.x, s.y, s.x, ny, s.z)) {
       s.y = ny;
       const impact = Math.abs(s.vx);
       s.vx *= -0.25;
+      this.alongWall();
       return impact;
     }
     const impact = Math.hypot(s.vx, s.vy);

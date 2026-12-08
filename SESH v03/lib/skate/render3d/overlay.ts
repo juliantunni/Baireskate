@@ -211,8 +211,7 @@ export class Overlay2D {
     ctx.textAlign = "start";
 
     // Floating trick names rise and fade.
-    // (half the size they were)
-    ctx.font = `italic 900 10px ${this.displayFamily}`;
+    ctx.font = `italic 900 12.5px ${this.displayFamily}`;
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       if (!f) continue;
@@ -224,7 +223,7 @@ export class Overlay2D {
       const s = project(f.x, f.y, f.z + skater.headHeight + 8 + f.age * 22);
       if (!s) continue;
       ctx.globalAlpha = f.age > LABEL_LIFE * 0.7 ? 1 - (f.age - LABEL_LIFE * 0.7) / (LABEL_LIFE * 0.3) : 1;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
       ctx.lineJoin = "round";
       ctx.strokeStyle = INK;
       ctx.strokeText(f.text, Math.round(s.x) + 1.5, Math.round(s.y) + 1.5);

@@ -702,7 +702,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // chase cam would be inside its walls, so there it eases up to the high view (keeping the fisheye lens)
     // and back down once you're out of it, flying out or rolling back into the next bowl.
     const view = cameraMode.get();
-    const chase = view === "cerca" ? "cerca" : "seguir";
     const ds = sim.s;
     if (view !== "alta") {
       if (!inDeep && inVertBowl(ds.x, ds.y, DEEP_ENTER_IN) && ds.z < -DEEP_ENTER_DROP) inDeep = true;
@@ -723,7 +722,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     camBlend = target > camBlend ? Math.min(target, camBlend + step) : Math.max(target, camBlend - step);
     if (camBlend !== appliedBlend) {
       appliedBlend = camBlend;
-      camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend), chase);
+      camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend));
       // The ceiling goes as soon as the camera starts to rise (it climbs through it).
       setCeilingVisible(view !== "alta" && camBlend < 0.02);
       resize();
