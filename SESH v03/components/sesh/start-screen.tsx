@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
-import { ChevronLeft, ChevronRight, Lock, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, LockOpen, Users } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
 import { ownsSkin, skinOf } from "@/lib/legacy/unlocks";
@@ -128,7 +128,14 @@ export function StartScreen() {
                   onClick={() => void buy()}
                   className="w-full rounded-md border-[3px] border-ink bg-accent px-2 py-1 font-display text-[11px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)] disabled:opacity-70"
                 >
-                  {buying ? "…" : `Desbloquear $${formatPoints(skin.price)}`}
+                  {buying ? (
+                    "…"
+                  ) : (
+                    <span className="flex items-center justify-center gap-1.5">
+                      <LockOpen className="size-3.5" aria-hidden="true" />
+                      <span className="sr-only">Desbloquear por</span>${formatPoints(skin.price)}
+                    </span>
+                  )}
                 </button>
               </div>
             ) : null}
