@@ -8,6 +8,7 @@ import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { usePendingHighlights } from "./quest-ui";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
+import { ClipButton } from "./clip-ui";
 import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 
@@ -226,6 +227,8 @@ export function RadialMenu() {
         </button>
       ),
     },
+    // Record a clip (it's yours: nothing is uploaded).
+    { key: "clip", node: <ClipButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
     ...(online ? [{ key: "comp", node: <CompButton className={ROUND_BUTTON} /> }] : []),
     ...(online ? [{ key: "voice", node: <VoiceToggle className={ROUND_BUTTON} /> }] : []),
     ...(online

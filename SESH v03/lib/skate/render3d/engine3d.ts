@@ -13,6 +13,7 @@ import { session } from "../session";
 import { spectate } from "../spectate";
 import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
+import { clips } from "../clip";
 import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -927,6 +928,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
       [...tags, ...npcTags],
     );
+    // Recording a clip: this frame, while the WebGL picture is still there to copy.
+    if (clips.recording) clips.frame(canvas, overlay.canvas);
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {
       anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55) : null);

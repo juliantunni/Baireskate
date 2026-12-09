@@ -5,6 +5,7 @@ import { ComboDisplay } from "./combo-display";
 import { CompPanel } from "./comp-ui";
 import { DuelPanel } from "./duel-ui";
 import { NpcDialog, NpcShop, QuestTracker, SkaterHint } from "./quest-ui";
+import { ClipEditor, ClipRecording } from "./clip-ui";
 import { GameCanvas } from "./game-canvas";
 import { GestureZone } from "./gesture-zone";
 import { GamepadBadge, usePadActive } from "./gamepad-ui";
@@ -69,6 +70,8 @@ export function SeshApp() {
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
       <RadialMenu />
+      <ClipRecording />
+      <ClipEditor />
       <SkaterHint />
       <NpcShop />
       <GamepadBadge />

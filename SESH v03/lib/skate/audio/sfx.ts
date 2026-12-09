@@ -198,6 +198,31 @@ class SfxEngine {
     return () => this.listeners.delete(listener);
   };
 
+  /** The game's sound as a stream (effects and ambience), for recording a clip; null without audio. */
+  private tap: MediaStreamAudioDestinationNode | null = null;
+  recordingStream(): MediaStream | null {
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx || !this.master || typeof ctx.createMediaStreamDestination !== "function") return null;
+    if (!this.tap) {
+      this.tap = ctx.createMediaStreamDestination();
+      this.master.connect(this.tap);
+      this.ambientGain?.connect(this.tap);
+    }
+    return this.tap.stream;
+  }
+
+  stopRecordingStream(): void {
+    if (!this.tap) return;
+    try {
+      this.master?.disconnect(this.tap);
+      this.ambientGain?.disconnect(this.tap);
+    } catch {
+      // Already apart.
+    }
+    this.tap = null;
+  }
+
   isMuted = (): boolean => this.muted;
 
   play(name: SfxName, delayMs = 0): void {
