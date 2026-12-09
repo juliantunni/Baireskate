@@ -1,36 +1,36 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { MessageCircle, X } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { NPC_NAME, npc, type NpcView } from "@/lib/quests/npc";
+import { npc, npcName, type NpcView } from "@/lib/quests/npc";
 import { quests, type QuestView } from "@/lib/quests/tracker";
+import type { QuestHighlight } from "@/lib/quests/types";
+import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
+import { BoardTuner } from "./board-tuner";
 import { StickTip } from "./stick-tip";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
-const NPC_IDLE: NpcView = { near: false, dialog: null, hasQuest: false };
+const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], shop: false };
 const QUEST_IDLE: QuestView = { active: null, done: [], finished: null };
 
-/** What Christian says: one line at a time (with the stick moves drawn when he explains one); on the last, the choices. */
+/**
+ * What a regular says: one line at a time (with the moves drawn when they explain
+ * one); on the last, the choices. (To start talking: tap the bubble over their
+ * head, E, or a gamepad's B.) Christian's boards open from here too.
+ */
 export function NpcDialog() {
   const view = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
   const { phase } = useHud();
   if (phase !== "playing") return null;
   const d = view.dialog;
-  if (!d) {
-    // Next to him on a phone: a button to talk (on a computer, E or a gamepad's B).
-    return view.near ? (
-      <PixelButton tone="accent" className="pointer-events-auto px-3 py-2" onClick={() => npc.interact()} aria-label={`Hablar con ${NPC_NAME}`}>
-        <MessageCircle className="size-4" aria-hidden="true" />
-        Hablar
-      </PixelButton>
-    ) : null;
-  }
+  if (!d) return null;
   const last = d.index >= d.lines.length - 1;
+  const name = npcName(d.npc);
   return (
-    <GbcPanel className="pointer-events-auto flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${NPC_NAME} te habla`}>
-      <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{NPC_NAME}</p>
+    <GbcPanel className="pointer-events-auto flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${name} te habla`}>
+      <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{name}</p>
       <p className="text-pretty text-base font-medium leading-snug" aria-live="polite">
         {d.lines[d.index]?.text}
       </p>
@@ -121,9 +121,58 @@ export function QuestTracker() {
       {notice ? (
         <div key={notice.id} className="combo-pop rounded-lg border-2 border-ink bg-accent px-2 py-1.5 text-accent-foreground" role="status">
           <p className="font-display text-[12px] uppercase leading-tight">¡Misión cumplida! {notice.quest}</p>
-          <p className="text-sm font-semibold leading-tight">Ganaste {notice.reward}. Pasá a ver a {NPC_NAME}.</p>
+          <p className="text-sm font-semibold leading-tight">
+            Ganaste {notice.reward}. Pasá a ver a {npcName(notice.giver)}.
+          </p>
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Christian's boards (the shop and the editor), opened from his talk. */
+export function NpcShop() {
+  const view = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
+  const { phase } = useHud();
+  return view.shop && phase === "playing" ? <BoardTuner onClose={() => npc.closeShop()} /> : null;
+}
+
+/** What to make pulse on the HUD right now (the step to do of the quest you're on). */
+export function usePendingHighlights(): ReadonlySet<QuestHighlight> {
+  const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
+  void view;
+  const h = quests.highlight();
+  return new Set(h ? [h] : []);
+}
+
+/**
+ * A quest step that's "tap your skater": a ring pulsing round them (until the
+ * menu opens).
+ */
+export function SkaterHint() {
+  const pending = usePendingHighlights();
+  const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
+  const { phase } = useHud();
+  const ref = useRef<HTMLDivElement>(null);
+  const on = (pending.has("skater") || pending.has("graffiti")) && !open && phase === "playing";
+  useEffect(() => {
+    if (!on) return;
+    const place = () => {
+      const p = anchors.get("skater");
+      const el = ref.current;
+      if (!el) return;
+      el.style.visibility = p ? "visible" : "hidden";
+      if (p) el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    };
+    place();
+    return anchors.subscribe(place);
+  }, [on]);
+  if (!on) return null;
+  return (
+    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }}>
+      <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent" />
+      <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent [animation-delay:0.6s]" />
+      <span className="hud-ink absolute left-1/2 top-12 -translate-x-1/2 whitespace-nowrap font-display text-xs uppercase text-accent">Tocate</span>
+    </div>
   );
 }

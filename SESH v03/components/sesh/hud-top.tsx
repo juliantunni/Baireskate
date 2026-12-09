@@ -1,7 +1,12 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Maximize, Menu, MessageCircle, Minimize, Settings, SprayCan, SwitchCamera, Volume2, VolumeX, X } from "lucide-react";
+import { quests } from "@/lib/quests/tracker";
+import type { QuestHighlight } from "@/lib/quests/types";
+import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
+import { cn } from "@/lib/utils";
+import { usePendingHighlights } from "./quest-ui";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
 import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
@@ -19,6 +24,10 @@ const CAMERA_NAMES: Record<CameraMode, string> = { seguir: "fisheye", alta: "alt
 
 const SQUARE_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
+
+/** The menu round the skater: round buttons. */
+const ROUND_BUTTON =
+  "pointer-events-auto flex size-11 items-center justify-center rounded-full border-[3px] border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-40";
 
 /** Top left: your coins (spent on graffiti), and below them this session's best combo. Bare text over the game, no boxes. */
 export function HudClock() {
@@ -75,75 +84,189 @@ function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void 
   return { supported, on, toggle };
 }
 
-/** Top right: menu, sound, camera, full screen and the physics test sliders. */
+/**
+ * Top right: the gear (pause and the menu) and, under it, the burger that opens
+ * the in-game settings downwards: sound, camera, full screen. The rest (graffiti,
+ * chat, voice, competitions) is in the menu round your skater (tap them).
+ */
 export function HudButtons() {
   const { phase } = useHud();
   const muted = useMuted();
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
   const fullscreen = useFullscreen();
-  const live = useSyncExternalStore(net.subscribe, net.get, net.get);
+  const [open, setOpen] = useState(false);
+  const pending = usePendingHighlights();
+  const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   return (
     <div className="flex flex-col items-end gap-2">
-      <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" disabled={phase !== "playing"}>
-        <Menu className="size-5" aria-hidden="true" />
+      <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
+        <Settings className="size-5" aria-hidden="true" />
       </button>
       <button
         type="button"
-        className={SQUARE_BUTTON}
-        onClick={() => session.graffiti()}
-        aria-label="Modo graffiti: pintar el parque"
-        title="Graffiti (G)"
-        disabled={phase !== "playing"}
-      >
-        <SprayCan className="size-5" aria-hidden="true" />
-      </button>
-      {live.status !== "off" ? (
-        <button
-          type="button"
-          className={SQUARE_BUTTON}
-          onClick={() => chatPanel.set(true)}
-          aria-label="Chat: hablarle al parque"
-          title="Chat (T)"
-          disabled={(phase !== "playing" && phase !== "watching") || live.status !== "online"}
-        >
-          <MessageCircle className="size-5" aria-hidden="true" />
-        </button>
-      ) : null}
-      {/* Voice chat and group competitions (online only). */}
-      {live.status !== "off" ? <VoiceToggle className={SQUARE_BUTTON} /> : null}
-      {live.status !== "off" ? <CompButton className={SQUARE_BUTTON} /> : null}
-      <button
-        type="button"
-        className={SQUARE_BUTTON}
+        className={cn(SQUARE_BUTTON, open && "bg-secondary", !open && (pending.has("burger") || pending.has("camera")) && "quest-pulse")}
         onClick={() => {
-          sfx.unlock();
-          sfx.setMuted(!muted);
+          if (!open) quests.action("settings");
+          setOpen(!open);
         }}
-        aria-label={muted ? "Activar sonido" : "Silenciar"}
-        aria-pressed={muted}
+        aria-label={open ? "Cerrar ajustes" : "Ajustes: sonido, cámara, pantalla completa"}
+        aria-expanded={open}
       >
-        {muted ? <VolumeX className="size-5" aria-hidden="true" /> : <Volume2 className="size-5" aria-hidden="true" />}
+        {open ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-5" aria-hidden="true" />}
       </button>
-      <button
-        type="button"
-        className={SQUARE_BUTTON}
-        onClick={() => cameraMode.toggle()}
-        aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
-        title={`Cámara ${CAMERA_NAMES[view]}`}
-      >
-        <SwitchCamera className="size-5" aria-hidden="true" />
-      </button>
-      {fullscreen.supported ? (
+      {open ? (
+        <div className="flex flex-col items-end gap-2">
+          <button
+            type="button"
+            className={SQUARE_BUTTON}
+            onClick={() => {
+              sfx.unlock();
+              sfx.setMuted(!muted);
+            }}
+            aria-label={muted ? "Activar sonido" : "Silenciar"}
+            aria-pressed={muted}
+          >
+            {muted ? <VolumeX className="size-5" aria-hidden="true" /> : <Volume2 className="size-5" aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className={cn(SQUARE_BUTTON, flag("camera"))}
+            onClick={() => cameraMode.toggle()}
+            aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
+            title={`Cámara ${CAMERA_NAMES[view]}`}
+          >
+            <SwitchCamera className="size-5" aria-hidden="true" />
+          </button>
+          {fullscreen.supported ? (
+            <button
+              type="button"
+              className={SQUARE_BUTTON}
+              onClick={fullscreen.toggle}
+              aria-label={fullscreen.on ? "Salir de pantalla completa" : "Pantalla completa"}
+              aria-pressed={fullscreen.on}
+            >
+              {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Radius of the arc round the skater, px. */
+const ARC_R = 78;
+
+/**
+ * The menu round your skater (tap them to open it, again or anywhere else to
+ * close): graffiti, competitions, voice and chat, on an arc over their head.
+ * It follows them on screen.
+ */
+export function RadialMenu() {
+  const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
+  const { phase } = useHud();
+  const live = useSyncExternalStore(net.subscribe, net.get, net.get);
+  const ref = useRef<HTMLDivElement>(null);
+  const pending = usePendingHighlights();
+
+  // Follow the skater (their middle) every frame while open.
+  useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const p = anchors.get("skater");
+      const el = ref.current;
+      if (!el) return;
+      if (!p) {
+        el.style.visibility = "hidden";
+        return;
+      }
+      el.style.visibility = "visible";
+      el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    };
+    place();
+    return anchors.subscribe(place);
+  }, [open]);
+
+  // Close on a tap anywhere else, or when you're not riding any more.
+  useEffect(() => {
+    if (!open) return;
+    if (phase !== "playing") {
+      radialMenu.set(false);
+      return;
+    }
+    const away = (event: PointerEvent) => {
+      if (ref.current && event.target instanceof Node && ref.current.contains(event.target)) return;
+      // (a tap on the skater toggles it from the game itself)
+      if (event.target instanceof HTMLCanvasElement) return;
+      radialMenu.set(false);
+    };
+    window.addEventListener("pointerdown", away, true);
+    return () => window.removeEventListener("pointerdown", away, true);
+  }, [open, phase]);
+
+  if (!open) return null;
+  const online = live.status !== "off";
+  const items: { key: string; node: ReactNode }[] = [
+    {
+      key: "graffiti",
+      node: (
         <button
           type="button"
-          className={SQUARE_BUTTON}
-          onClick={fullscreen.toggle}
-          aria-label={fullscreen.on ? "Salir de pantalla completa" : "Pantalla completa"}
-          aria-pressed={fullscreen.on}
+          className={cn(ROUND_BUTTON, pending.has("graffiti") && "quest-pulse")}
+          onClick={() => {
+            radialMenu.set(false);
+            session.graffiti();
+          }}
+          aria-label="Modo graffiti: pintar el parque"
+          title="Graffiti (G)"
         >
-          {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
+          <SprayCan className="size-5" aria-hidden="true" />
         </button>
-      ) : null}
+      ),
+    },
+    ...(online ? [{ key: "comp", node: <CompButton className={ROUND_BUTTON} /> }] : []),
+    ...(online ? [{ key: "voice", node: <VoiceToggle className={ROUND_BUTTON} /> }] : []),
+    ...(online
+      ? [
+          {
+            key: "chat",
+            node: (
+              <button
+                type="button"
+                className={ROUND_BUTTON}
+                onClick={() => {
+                  radialMenu.set(false);
+                  chatPanel.set(true);
+                }}
+                aria-label="Chat: hablarle al parque"
+                title="Chat (T)"
+                disabled={live.status !== "online"}
+              >
+                <MessageCircle className="size-5" aria-hidden="true" />
+              </button>
+            ),
+          },
+        ]
+      : []),
+  ];
+  // From up-left, over the head, round to the right.
+  const from = -150;
+  const to = items.length > 2 ? 20 : -30;
+  return (
+    <div ref={ref} className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
+      {items.map((item, i) => {
+        const a = ((from + ((to - from) * i) / Math.max(1, items.length - 1)) * Math.PI) / 180;
+        return (
+          <div
+            key={item.key}
+            role="menuitem"
+            className="radial-pop pointer-events-auto absolute -ml-[22px] -mt-[22px]"
+            style={{ left: Math.cos(a) * ARC_R, top: Math.sin(a) * ARC_R - 30, animationDelay: `${i * 40}ms` }}
+          >
+            {item.node}
+          </div>
+        );
+      })}
     </div>
   );
 }

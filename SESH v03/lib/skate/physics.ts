@@ -380,6 +380,8 @@ export class SkaterSim {
         break;
     }
     if (s.trick) s.trick.t += dt;
+    // (a tap's grind catch follows what you're doing: see controls.tap)
+    controls.setMode(s.mode);
     const crouchTarget =
       s.mode === "air" ? (s.grab ? 0.95 : 0.6) : s.mode === "grind" ? 0.35 : s.manual ? 0.15 : 0;
     s.crouch = lerp(s.crouch, crouchTarget, 1 - Math.exp(-dt * 14));

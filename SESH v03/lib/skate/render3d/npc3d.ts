@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildSkater, poseSkater } from "./skater3d";
 import { toonMaterial } from "./toon";
 
 /**
@@ -35,6 +36,8 @@ export interface NpcRig {
   root: THREE.Group;
   body: THREE.Group;
   head: THREE.Group;
+  /** Their own idle motion (smoke, a bobbing head…), every frame. */
+  tick?: (time: number) => void;
 }
 
 export function buildProfe(): NpcRig {
@@ -149,4 +152,236 @@ export function animateProfe(rig: NpcRig, time: number, look: number, lookAmount
   rig.body.scale.y = 1 + Math.sin(time * 1.6) * 0.012;
   rig.head.rotation.y = look * lookAmount;
   rig.head.rotation.z = Math.sin(time * 0.7) * 0.04;
+}
+
+const INK = 0x1c1a22;
+
+function finishNpc(root: THREE.Group): void {
+  root.traverse((child: THREE.Object3D) => {
+    child.castShadow = true;
+    child.receiveShadow = true;
+  });
+}
+
+/**
+ * The rat at the back: the riders' rat, standing, in a purple beanie and baggy
+ * black pants. Faces +x.
+ */
+export function buildRataNpc(): NpcRig {
+  const PURPLE = 0x6b3fa0;
+  const PURPLE_DARK = 0x4e2c78;
+  const PANTS = 0x1b1b21;
+  const rig = buildSkater("rata");
+  // Standing, nothing under the feet, legs side by side.
+  poseSkater(rig, { x: 0, y: 0, z: 0, heading: 0, switchStance: false, crouch: 0, pushing: false, pushClock: 0, lean: 0, grabbing: false, airborne: false, bail: null, lift: 0, speed: 0, ticTac: false, stall: null, time: 0 }, 0, 1);
+  rig.frontLeg.position.set(1.05, 2.9, 0.2);
+  rig.backLeg.position.set(-1.05, 2.9, 0.2);
+  rig.frontArm.rotation.z = 0.35;
+  rig.backArm.rotation.z = -0.35;
+  // Looking where the chest faces.
+  rig.head.rotation.y = -Math.PI / 2 + 0.25;
+  // Baggy pants: wide legs hanging over the feet, and the seat.
+  for (const leg of [rig.frontLeg, rig.backLeg]) {
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 2.5, 12), mat(PANTS));
+    cuff.position.y = -1.15;
+    leg.add(cuff);
+  }
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.25, 1.7, 16), mat(PANTS));
+  seat.position.set(0, 2.85, 0.1);
+  seat.scale.z = 0.9;
+  rig.body.add(seat);
+  // The beanie: a dome over the top of the head, a rolled band and a pompom.
+  const beanie = new THREE.Group();
+  beanie.position.set(-0.2, 0.75, 0);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(PURPLE));
+  dome.scale.y = 1.15;
+  beanie.add(dome);
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.42, 8, 24), mat(PURPLE_DARK));
+  roll.rotation.x = Math.PI / 2;
+  beanie.add(roll);
+  beanie.add(ball(0.6, PURPLE_DARK, 0, 3.05, 0));
+  rig.head.add(beanie);
+  // The whole rat turned to look along +x (the rig's chest faces +z).
+  const root = new THREE.Group();
+  const turn = new THREE.Group();
+  turn.rotation.y = Math.PI / 2;
+  turn.add(rig.root);
+  root.add(turn);
+  finishNpc(root);
+  return {
+    root,
+    body: rig.body,
+    head: rig.head,
+    tick: (t) => {
+      rig.tail.rotation.x = 0.15 + Math.sin(t * 2.4) * 0.12;
+    },
+  };
+}
+
+/**
+ * The fly: standing up like a person, big red eyes, see-through wings, and a
+ * cigarette in one hand, smoking. Faces +x.
+ */
+export function buildMoscaNpc(): NpcRig {
+  const SHELL = 0x2c3442;
+  const SHELL_LIGHT = 0x46536a;
+  const EYE = 0xc8262e;
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  // Two thin legs, and little feet.
+  for (const side of [-1, 1]) {
+    body.add(capsule(0.28, 2.4, INK, 0, 1.6, side * 0.75));
+    body.add(ball(0.42, INK, 0.25, 0.25, side * 0.75, 1.5, 0.5, 1));
+  }
+  // Abdomen (striped) and thorax.
+  body.add(ball(1.9, SHELL, -0.2, 4.4, 0, 0.95, 1.15, 0.95));
+  for (const y of [3.7, 4.5, 5.2]) {
+    const stripe = new THREE.Mesh(new THREE.TorusGeometry(1.72 - Math.abs(y - 4.4) * 0.5, 0.16, 6, 20), mat(SHELL_LIGHT));
+    stripe.rotation.x = Math.PI / 2;
+    stripe.position.set(-0.2, y, 0);
+    body.add(stripe);
+  }
+  body.add(ball(1.55, SHELL_LIGHT, 0, 6.6, 0, 1, 0.95, 1));
+  // Arms: one down, one up at the mouth with the cigarette.
+  const down = new THREE.Group();
+  down.position.set(0.2, 6.9, -1.35);
+  down.add(capsule(0.22, 2.2, INK, 0, -1.3, 0));
+  down.rotation.x = 0.25;
+  body.add(down);
+  const smoker = new THREE.Group();
+  smoker.position.set(0.3, 6.9, 1.35);
+  smoker.rotation.set(-0.35, 0, 1.75);
+  smoker.add(capsule(0.22, 2.1, INK, 0, -1.25, 0));
+  body.add(smoker);
+  // The head: round, two huge red eyes, a short trunk.
+  const head = new THREE.Group();
+  head.position.set(0.2, 8.6, 0);
+  head.add(ball(1.45, SHELL, 0, 0, 0));
+  for (const side of [-1, 1]) {
+    head.add(ball(1.05, EYE, 0.75, 0.35, side * 0.95, 0.9, 1.05, 0.9));
+    head.add(ball(0.28, 0xffffff, 1.5, 0.75, side * 0.85));
+  }
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 0.9, 8), mat(INK));
+  trunk.rotation.z = Math.PI / 2 - 0.4;
+  trunk.position.set(1.35, -0.75, 0);
+  head.add(trunk);
+  // The cigarette, in the corner of the mouth: white, a filter, a glowing tip.
+  const cig = new THREE.Group();
+  cig.position.set(1.5, -0.55, 0.45);
+  cig.rotation.set(0.5, 0, -0.2);
+  const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.3, 8), mat(0xf4f2ec));
+  paper.rotation.z = Math.PI / 2;
+  paper.position.x = 0.65;
+  cig.add(paper);
+  const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.35, 8), mat(0xd99a4a));
+  filter.rotation.z = Math.PI / 2;
+  filter.position.x = 0.1;
+  cig.add(filter);
+  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff6a1f }));
+  ember.position.x = 1.33;
+  cig.add(ember);
+  head.add(cig);
+  body.add(head);
+  // Wings: two thin see-through leaves on the back.
+  const wingMat = new THREE.MeshBasicMaterial({ color: 0xdfe9ff, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+  const wings: THREE.Mesh[] = [];
+  for (const side of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), wingMat);
+    w.scale.set(2.4, 0.12, 1.1);
+    w.position.set(-1.9, 6.8, side * 1.1);
+    w.rotation.set(side * 0.5, 0, -0.9);
+    body.add(w);
+    wings.push(w);
+  }
+  // Smoke: little grey puffs rising from the tip, over and over.
+  const puffMat = new THREE.MeshBasicMaterial({ color: 0xd8d8de, transparent: true, opacity: 0.5, depthWrite: false });
+  const puffs = [0, 1, 2].map(() => {
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), puffMat.clone());
+    root.add(p);
+    return p;
+  });
+  const tipAt = new THREE.Vector3();
+  finishNpc(root);
+  for (const p of puffs) p.castShadow = false;
+  return {
+    root,
+    body,
+    head,
+    tick: (t) => {
+      for (const w of wings) w.rotation.y = Math.sin(t * 40) * 0.05;
+      ember.scale.setScalar(1 + Math.sin(t * 3) * 0.25);
+      root.updateMatrixWorld();
+      ember.getWorldPosition(tipAt);
+      root.worldToLocal(tipAt);
+      puffs.forEach((p, i) => {
+        const k = (t * 0.45 + i / puffs.length) % 1;
+        p.position.set(tipAt.x + k * 0.8, tipAt.y + k * 3.2, tipAt.z + Math.sin(k * 6 + i) * 0.4);
+        p.scale.setScalar(0.6 + k * 1.6);
+        (p.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - k);
+      });
+    },
+  };
+}
+
+/** The pigeon: grey, a shiny green and purple neck, orange eyes and feet; it bobs its head. Faces +x. */
+export function buildPalomaNpc(): NpcRig {
+  const GREY = 0x8d939e;
+  const GREY_DARK = 0x5f6570;
+  const NECK_GREEN = 0x3f8f6a;
+  const NECK_PURPLE = 0x7a4f9a;
+  const FEET = 0xe0705a;
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  for (const side of [-1, 1]) {
+    body.add(capsule(0.16, 1.1, FEET, 0, 0.75, side * 0.6));
+    body.add(ball(0.35, FEET, 0.3, 0.12, side * 0.6, 1.6, 0.35, 1.1));
+  }
+  // A plump body, tipped a little nose-up, and the tail behind.
+  body.add(ball(2.2, GREY, 0, 3.1, 0, 1.25, 0.95, 0.9));
+  body.add(ball(1.5, GREY_DARK, -0.6, 3.6, 0, 1.1, 0.55, 1.05));
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.25, 1.6), mat(GREY_DARK));
+  tail.position.set(-3, 2.7, 0);
+  tail.rotation.z = 0.25;
+  body.add(tail);
+  // Wings folded on the sides, with dark bars.
+  for (const side of [-1, 1]) {
+    body.add(ball(1.4, GREY, -0.4, 3.3, side * 1.45, 1.5, 0.7, 0.3));
+    for (const k of [0, 1]) body.add(ball(0.5, GREY_DARK, -0.6 - k * 0.9, 3.1, side * 1.7, 1.4, 0.18, 0.2));
+  }
+  // The head on a shiny neck.
+  const head = new THREE.Group();
+  head.position.set(1.7, 5.1, 0);
+  head.add(ball(1.15, NECK_GREEN, -0.5, -0.95, 0, 0.95, 1.05, 0.95));
+  head.add(ball(1.0, NECK_PURPLE, -0.55, -1.3, 0, 1.05, 0.7, 1.05));
+  head.add(ball(1.0, GREY, 0, 0, 0));
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.0, 8), mat(0x3a3a40));
+  beak.rotation.z = -Math.PI / 2;
+  beak.position.set(1.25, -0.15, 0);
+  head.add(beak);
+  head.add(ball(0.22, 0xf0ece4, 0.85, 0.05, 0, 1.2, 0.8, 1.4));
+  for (const side of [-1, 1]) {
+    head.add(ball(0.3, 0xf08a1c, 0.55, 0.3, side * 0.72));
+    head.add(ball(0.13, INK, 0.72, 0.32, side * 0.84));
+  }
+  body.add(head);
+  finishNpc(root);
+  return {
+    root,
+    body,
+    head,
+    tick: (t) => {
+      // The pigeon's bob: head forward and back, now and then a peck.
+      head.position.x = 1.7 + Math.max(0, Math.sin(t * 5)) * 0.5;
+      head.rotation.z = Math.sin(t * 0.6) > 0.92 ? -0.6 : 0;
+    },
+  };
+}
+
+/** Idle for any of them: breathing, their own motion, the head toward the player when they're near. */
+export function animateNpc(rig: NpcRig, time: number, look: number): void {
+  rig.body.scale.y = 1 + Math.sin(time * 1.6) * 0.012;
+  rig.tick?.(time);
+  void look;
 }

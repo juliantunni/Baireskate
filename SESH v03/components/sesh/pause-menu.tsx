@@ -2,6 +2,9 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { legacy } from "@/lib/legacy/client";
+import { parkClock } from "@/lib/skate/clock";
+import { TIMES } from "@/lib/skate/prefs";
+import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
 import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
@@ -21,7 +24,8 @@ export function PauseMenu() {
   const [cleaning, setCleaning] = useState(false);
   const [confirm, setConfirm] = useState<Clean | null>(null);
   // Online the park is everyone's: you can only take your own graffiti down, and the floor stays as ridden.
-  const { shared } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const { shared, admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
 
   const clean = (what: Clean) => {
     if (what !== "wear") legacy.clearGraffiti();
@@ -83,6 +87,28 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => setPad(true)}>
               Joystick
             </PixelButton>
+            {admin ? (
+              // Moderators: the park's light by hand (it follows the clock where you are otherwise).
+              <div className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2" role="group" aria-label="Momento del día (moderación)">
+                <span className="font-display text-[11px] uppercase leading-none text-muted-foreground">Momento del día</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[{ id: null, name: "Según la hora" } as const, ...TIMES].map((t) => {
+                    const on = manualTime === t.id;
+                    return (
+                      <button
+                        key={t.id ?? "auto"}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => parkClock.setManual(t.id)}
+                        className={cn("rounded-md border-2 border-ink px-2 py-1 font-display text-[11px] uppercase leading-none", on ? "bg-secondary" : "bg-card text-muted-foreground")}
+                      >
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
             <PixelButton tone="paper" onClick={() => session.start()}>
               Reiniciar
             </PixelButton>

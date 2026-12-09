@@ -1,0 +1,146 @@
+"use client";
+
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { sfx } from "@/lib/skate/audio/sfx";
+import { controls } from "@/lib/skate/input";
+import { cn } from "@/lib/utils";
+import { useHud } from "./use-hud";
+
+/** How far a drag reads as a full stick push, in CSS px. */
+const TRAVEL = 54;
+/** A tap: let go this soon, having moved less than this. */
+const TAP_MS = 260;
+const TAP_PX = 14;
+const TRAIL_MS = 320;
+/** The "tap here" hint goes once you've pushed off this many times. */
+const HINT_TAPS = 3;
+
+interface Pt {
+  x: number;
+  y: number;
+  t: number;
+}
+
+/**
+ * The right side of the screen, for everything the right thumb does (no stick,
+ * no buttons): wherever you put your thumb down is the stick's centre.
+ * - Tap: push (tap again and again for speed). Tap as you land on, or roll up
+ *   to, a rail, a ledge or a coping: grind, slide or stall (it holds for you;
+ *   tap again to let go).
+ * - Slide and let go: flicks for tricks, as before (up: ollie; diagonals: flips…).
+ * - Hold down / up: manual / nose manual. Hold a direction in the air: grab.
+ * At the start of every session it pulses until you've pushed off a few times.
+ */
+export function GestureZone({ active }: { active: boolean }) {
+  const { phase } = useHud();
+  const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [trail, setTrail] = useState<Pt[]>([]);
+  const [taps, setTaps] = useState(0);
+  const down = useRef<{ x: number; y: number; t: number; far: number; id: number } | null>(null);
+  const zone = useRef<HTMLDivElement>(null);
+  const lastPhase = useRef(phase);
+
+  // A new session: the hint again.
+  useEffect(() => {
+    if (phase === "playing" && (lastPhase.current === "intro" || lastPhase.current === "over")) setTaps(0);
+    lastPhase.current = phase;
+  }, [phase]);
+
+  useEffect(() => {
+    if (active) return;
+    if (down.current) controls.flickEnd();
+    down.current = null;
+    setOrigin(null);
+    setTrail([]);
+  }, [active]);
+
+  const local = (event: PointerEvent<HTMLDivElement>) => {
+    const r = zone.current!.getBoundingClientRect();
+    return { x: event.clientX - r.left, y: event.clientY - r.top };
+  };
+
+  const track = (event: PointerEvent<HTMLDivElement>) => {
+    const d = down.current;
+    if (!d || event.pointerId !== d.id) return;
+    const dx = event.clientX - d.x;
+    const dy = event.clientY - d.y;
+    const distance = Math.hypot(dx, dy);
+    d.far = Math.max(d.far, distance);
+    const scale = distance > TRAVEL ? TRAVEL / distance : 1;
+    const x = dx * scale;
+    const y = dy * scale;
+    setKnob({ x, y });
+    const now = performance.now();
+    setTrail((points) => [...points.filter((p) => now - p.t < TRAIL_MS), { x, y, t: now }]);
+    controls.flickMove(x / TRAVEL, y / TRAVEL);
+  };
+
+  const release = (event: PointerEvent<HTMLDivElement>) => {
+    const d = down.current;
+    if (!d || event.pointerId !== d.id) return;
+    down.current = null;
+    controls.flickEnd();
+    if (performance.now() - d.t <= TAP_MS && d.far < TAP_PX) {
+      controls.tap();
+      if (phase === "playing") setTaps((n) => n + 1);
+    }
+    setOrigin(null);
+    setKnob({ x: 0, y: 0 });
+    setTimeout(() => setTrail([]), 200);
+  };
+
+  const half = TRAVEL + 10;
+  const path = trail.map((p) => `${(half + p.x).toFixed(1)},${(half + p.y).toFixed(1)}`).join(" ");
+  const hint = active && phase === "playing" && taps < HINT_TAPS;
+
+  return (
+    <div
+      ref={zone}
+      role="presentation"
+      onPointerDown={(event) => {
+        if (!active || down.current) return;
+        sfx.unlock();
+        zone.current!.setPointerCapture(event.pointerId);
+        down.current = { x: event.clientX, y: event.clientY, t: performance.now(), far: 0, id: event.pointerId };
+        setOrigin(local(event));
+        setKnob({ x: 0, y: 0 });
+        setTrail([]);
+        controls.flickBegin();
+      }}
+      onPointerMove={track}
+      onPointerUp={release}
+      onPointerCancel={release}
+      className="pointer-events-auto absolute bottom-0 right-0 top-[38%] w-[48%] touch-none select-none"
+    >
+      {hint ? (
+        <div aria-hidden="true" className="pointer-events-none absolute bottom-[18%] left-1/2 flex -translate-x-1/2 flex-col items-center gap-3">
+          <span className="relative flex size-24 items-center justify-center">
+            <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card" />
+            <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card [animation-delay:0.6s]" />
+            <span className="size-10 rounded-full border-[3px] border-ink bg-card/90 shadow-[2px_2px_0_0_var(--ink)]" />
+          </span>
+          <span className="hud-ink font-display text-sm uppercase text-card">Tocá para avanzar</span>
+        </div>
+      ) : null}
+      {origin ? (
+        <div aria-hidden="true" className="pointer-events-none absolute" style={{ left: origin.x - half, top: origin.y - half, width: half * 2, height: half * 2 }}>
+          <span className="absolute inset-[10px] rounded-full border-2 border-dashed border-card/60" />
+          {trail.length > 1 ? (
+            <svg className="absolute inset-0 size-full overflow-visible" viewBox={`0 0 ${half * 2} ${half * 2}`}>
+              <polyline points={path} fill="none" stroke="var(--ink)" strokeWidth={14} strokeLinecap="round" strokeLinejoin="round" opacity={0.25} />
+              <polyline points={path} fill="none" stroke="var(--primary)" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          ) : null}
+          <span
+            className={cn("absolute left-1/2 top-1/2 -ml-6 -mt-6 size-12 rounded-full border-[3px] border-ink bg-card/80")}
+            style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+          />
+        </div>
+      ) : null}
+      <span className="sr-only">
+        Zona de gestos: tocá para empujar; tocá al llegar a una baranda, un cantero o un coping para grindar o hacer un stall; deslizá y soltá para los trucos; mantené abajo o arriba para manual o nose manual; en el aire mantené una dirección para un grab.
+      </span>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 import { trickFamily } from "../skate/score";
 import { ORIGIN as O, PILETON_BAJO, PIRAMIDE } from "../skate/maps/villa-luro";
 import { slopeAt, terrainAt } from "../skate/world";
-import type { BankedCombo, ObjectiveDef, QuestDef, QuestInput, QuestMarker, StickMove, Tip } from "./types";
+import type { BankedCombo, ObjectiveDef, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, StickMove, Tip } from "./types";
 
 /**
  * The first quests: Christian teaches the game, one thing at a time. Each
@@ -44,6 +44,13 @@ function seconds(id: string, label: string, goal: number, doing: (input: Extract
   };
 }
 
+/** Something done on screen (the HUD reports it), with what to touch for it pulsing. */
+const did = (id: string, label: string, action: QuestAction, highlight: QuestHighlight | undefined, text: string): ObjectiveDef => ({
+  ...once(id, label, (input) => input.kind === "action" && input.action === action),
+  highlight,
+  tip: { text },
+});
+
 /** A banked combo that passes `test`. */
 const bankedCombo = (id: string, label: string, test: (c: BankedCombo) => boolean): ObjectiveDef => once(id, label, (input) => input.kind === "bank" && test(input.combo));
 
@@ -58,7 +65,7 @@ const HEELFLIP: StickMove = { stick: "der", path: [[0, 0], [DIAG, -DIAG]], label
 const TRE: StickMove = { stick: "der", path: [[0, 0], [0, 1], [-1, 0], [0, -1]], label: "360 Flip" };
 const MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, 1]], hold: true, label: "Manual" };
 const NOSE_MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, -1]], hold: true, label: "Nose manual" };
-const GRIND: StickMove = { stick: "der", path: [[0, 0]], hold: true, label: "Apretado" };
+const TAP: StickMove = { stick: "der", path: [[0, 0]], tap: true, label: "Tocá" };
 const LEFT: StickMove = { stick: "izq", path: [[0, 0], [-1, 0]], label: "Izquierda" };
 const RIGHT: StickMove = { stick: "izq", path: [[0, 0], [1, 0]], label: "Derecha" };
 const BRAKE: StickMove = { stick: "izq", path: [[0, 0], [0, 1]], hold: true, label: "Frenar" };
@@ -98,6 +105,7 @@ const downTheStairs = (input: QuestInput, mem: Record<string, unknown>): boolean
 export const QUESTS: readonly QuestDef[] = [
   {
     id: "q1-primeros-pasos",
+    giver: "christian",
     name: "Primeros pasos",
     description: "Arrancar, doblar, frenar y moverse por la zona principiante.",
     offer: [
@@ -109,8 +117,9 @@ export const QUESTS: readonly QuestDef[] = [
     rewardText: "$5",
     objectives: [
       how(once("push", "Empujá para arrancar", (i) => i.kind === "step" && i.s.mode === "ride" && i.s.speed > 45), {
-        text: "Para empujar, tocá el botón naranja de patear varias veces seguidas. Cuanto más rápido, más velocidad.",
+        text: "Para empujar, tocá la zona derecha de la pantalla, varias veces seguidas. Cuanto más rápido tocás, más velocidad.",
         keys: "W o click derecho",
+        moves: [TAP],
       }),
       {
         id: "turn",
@@ -169,18 +178,19 @@ export const QUESTS: readonly QuestDef[] = [
   },
   {
     id: "q2-ollie-manuals",
+    giver: "christian",
     name: "Ollie y manuals",
     description: "Ollie por las escaleras del piletón alto y manuals en la pirámide.",
     offer: [
       "Ahora a volar un poco. ¿Viste las escaleras que bajan al piletón alto?",
       "Tirá un ollie desde arriba y caé abajo, en la zona que te marco. Limpito.",
-      "Después andá a la pirámide y haceme un manual y un nose manual arriba: stick derecho a fondo abajo, y a fondo arriba.",
+      "Después andá a la pirámide y haceme un manual y un nose manual arriba: en la zona derecha, deslizá para abajo y mantené el dedo; y para arriba.",
     ],
     done: ["Mirá vos, ya volás y todo. Esto se pone lindo."],
     rewardText: "$10",
     objectives: [
       how(once("stairs", "Ollie bajando las escaleras", downTheStairs), {
-        text: "El ollie: desde el centro, tirá el stick derecho para arriba de un tirón. Saltá justo antes del primer escalón.",
+        text: "El ollie: en la zona derecha, deslizá el dedo para arriba de un tirón y soltá. Saltá justo antes del primer escalón.",
         keys: "Espacio o K",
         moves: [OLLIE],
       }),
@@ -194,12 +204,12 @@ export const QUESTS: readonly QuestDef[] = [
         [STAIR_LANDING],
       ), { text: "Andá a velocidad media: ni muy lento ni a fondo. Caé con la tabla derecha adentro del aro amarillo." }),
       how(once("manual", "Manual en la pirámide (1 s)", (i) => i.kind === "step" && !!i.s.manual && !i.s.manual.nose && i.s.manual.time >= 1 && inPolygon(PIRAMIDE, i.s.x, i.s.y)), {
-        text: "Manual: llevá el stick derecho a fondo para abajo y mantenelo. Para no caerte, corregí moviéndolo un poco arriba o abajo.",
+        text: "Manual: en la zona derecha, deslizá para abajo y dejá el dedo apoyado. Para no caerte, corregí moviéndolo un poco arriba o abajo.",
         keys: "Z",
         moves: [MANUAL],
       }),
       how(once("nose", "Nose manual en la pirámide (1 s)", (i) => i.kind === "step" && !!i.s.manual && i.s.manual.nose && i.s.manual.time >= 1 && inPolygon(PIRAMIDE, i.s.x, i.s.y)), {
-        text: "Nose manual: lo mismo pero con el stick derecho a fondo para arriba.",
+        text: "Nose manual: lo mismo, pero deslizando para arriba y dejando el dedo apoyado.",
         keys: "X",
         moves: [NOSE_MANUAL],
       }),
@@ -207,6 +217,7 @@ export const QUESTS: readonly QuestDef[] = [
   },
   {
     id: "q3-primeros-trucos",
+    giver: "christian",
     name: "Primeros trucos",
     description: "Flips distintos y una primera combinación.",
     offer: [
@@ -222,7 +233,7 @@ export const QUESTS: readonly QuestDef[] = [
         label: "Tres flips distintos (aterrizados)",
         goal: 3,
         tip: {
-          text: "Los flips son como el ollie, pero el tirón va en diagonal: arriba a la izquierda es kickflip, arriba a la derecha heelflip. Para el 360 flip, arrancá abajo y subí dando la vuelta por la izquierda.",
+          text: "Los flips son como el ollie, pero deslizás en diagonal: arriba a la izquierda es kickflip, arriba a la derecha heelflip. Para el 360 flip, arrancá abajo y subí dando la vuelta por la izquierda.",
           keys: "J kickflip · L heelflip · O 360 flip",
           moves: [KICKFLIP, HEELFLIP, TRE],
         },
@@ -250,10 +261,11 @@ export const QUESTS: readonly QuestDef[] = [
   },
   {
     id: "q4-grinds",
+    giver: "christian",
     name: "Grinds",
     description: "Deslizar en un rail o un borde, aguantarlo y salir parado.",
     offer: [
-      "Hora de sacar chispas. Buscá un rail o un borde y engancháte: stick derecho apretado justo al tocarlo.",
+      "Hora de sacar chispas. Buscá un rail o un borde y engancháte: tocá la zona derecha justo cuando caés sobre él.",
       "Aguantalo un par de segundos, equilibrando con el stick izquierdo.",
       "Y salí parado, eh. Nada de terminar de cara contra el piso.",
     ],
@@ -261,14 +273,14 @@ export const QUESTS: readonly QuestDef[] = [
     rewardText: "$20",
     objectives: [
       how(once("grind", "Grindeá o slideá un rail o un borde", (i) => i.kind === "event" && i.e.type === "grindStart" && i.e.style !== "stall"), {
-        text: "Saltá con un ollie hacia el rail y apretá el stick derecho justo cuando la tabla lo toca. Mantenelo apretado.",
+        text: "Saltá con un ollie hacia el rail y, en el aire, tocá la zona derecha: cuando la tabla llega al rail se engancha sola y sigue deslizando sin que tengas que mantener nada. Lo mismo arriba de un quarter: tocá al llegar al coping para un stall.",
         keys: "Shift",
-        moves: [OLLIE, GRIND],
+        moves: [OLLIE, TAP],
       }),
       how(once("hold", "Aguantá un grind 2 segundos", (i) => i.kind === "step" && !!i.s.grind && i.s.grind.style !== "stall" && i.s.grind.time >= 2), {
         text: "Arriba del rail fijate la barrita de equilibrio: corregí con el stick izquierdo para el lado contrario.",
         keys: "A / D",
-        moves: [GRIND, BALANCE],
+        moves: [BALANCE],
       }),
       how(once("exit", "Salí del grind y caé parado", (input, mem) => {
         if (input.kind !== "event") return false;
@@ -277,11 +289,12 @@ export const QUESTS: readonly QuestDef[] = [
         if (e.type === "grindEnd" && mem.style !== "stall") mem.left = s.time;
         if (e.type === "bail") mem.left = undefined;
         return e.type === "land" && typeof mem.left === "number" && s.time - mem.left < 2.5;
-      }), { text: "Para salir, tirá un ollie desde el rail (o soltá el stick al final) y caé derecho.", keys: "Espacio", moves: [OLLIE] }),
+      }), { text: "Para salir, tirá un ollie desde el rail (deslizá para arriba) o tocá la zona derecha para soltarte, y caé derecho.", keys: "Espacio", moves: [OLLIE, TAP] }),
     ],
   },
   {
     id: "q5-combos",
+    giver: "christian",
     name: "Combos",
     description: "Líneas largas: trucos, grinds y manuals encadenados.",
     offer: [
@@ -289,7 +302,7 @@ export const QUESTS: readonly QuestDef[] = [
       "Encadená trucos distintos, metele grinds o manuals en el medio y aterrizá una línea de 5.000 puntos.",
       "Si la sacás, te regalo una tabla. La mía, más o menos.",
     ],
-    done: ["Listo, ya no tengo nada más para enseñarte. La tabla es tuya: está en Tunear tabla. Ahora andá y rompela."],
+    done: ["Listo, ya no tengo nada más para enseñarte. La tabla es tuya: la ves cuando me pedís Ver tablas. Ahora andá y rompela."],
     rewardText: "una tabla nueva",
     objectives: [
       how(bankedCombo("chain", "Una línea con tres trucos distintos", (c) => tricksIn(c).size >= 3), {
@@ -297,13 +310,67 @@ export const QUESTS: readonly QuestDef[] = [
         moves: [KICKFLIP, HEELFLIP, TRE],
       }),
       how(bankedCombo("mix", "Una línea con trucos y un grind o un manual", (c) => tricksIn(c).size >= 1 && c.names.some((n) => isGrind(n) || isManual(n))), {
-        text: "El manual es el pegamento de los combos: caé de un truco directo en manual (stick derecho a fondo abajo) y salí con otro truco.",
+        text: "El manual es el pegamento de los combos: caé de un truco directo en manual (deslizá para abajo y mantené) y salí con otro truco.",
         keys: "Z",
         moves: [KICKFLIP, MANUAL, OLLIE],
       }),
       how(bankedCombo("score", "Una línea de 5.000 puntos o más", (c) => c.points >= 5000), {
         text: "Cada truco distinto suma al multiplicador. Grinds y manuals largos suman puntos por segundo. No repitas: el mismo truco vale la mitad cada vez.",
       }),
+    ],
+  },
+  // --- The rat at the back: graffiti ---------------------------------------------
+  {
+    id: "r1-graffiti",
+    giver: "rata",
+    name: "Tu primer graffiti",
+    description: "Pintar algo en el park.",
+    offer: [
+      "Pssst. ¿Ves todas estas paredes? Son nuestras. Bueno, de todos.",
+      "Tocá a tu skater y se abre tu menú: ahí está el aerosol. Entrás al modo graffiti y pintás lo que quieras, cerca tuyo.",
+      "Mandate algo, aunque sea tu firma. Si lo hacés te regalo una lata del color que quieras.",
+    ],
+    done: [
+      "¡Eso! Ya dejaste tu marca. Tomá, una lata de regalo: elegí el color en el modo graffiti (la lata con el arcoíris).",
+      "Cuando se te acabe, la recargás ahí mismo, del mismo color o de otro.",
+    ],
+    rewardText: "una lata del color que quieras",
+    objectives: [
+      did("menu", "Tocá a tu skater", "menu", "skater", "Tocá a tu personaje en la pantalla: se abre un menú alrededor."),
+      did("open", "Elegí el aerosol", "graffiti", "graffiti", "En el menú de tu skater, tocá la lata de aerosol: entrás al modo graffiti."),
+      did("paint", "Pintá algo", "paint", undefined, "Arrastrá el dedo sobre una pared o el piso cerca tuyo (adentro del cubo). Cada color es una lata que se gasta."),
+    ],
+  },
+  // --- The fly: the menu round your skater ------------------------------------------
+  {
+    id: "m1-menu",
+    giver: "mosca",
+    name: "El menú del skater",
+    description: "Abrir el menú tocando a tu personaje.",
+    offer: [
+      "Eh, vos, el nuevo. ¿Sabías que si te tocás a vos mismo se abre un menú? Así de fácil.",
+      "Ahí tenés el chat de texto para hablarle al park, el micrófono para el chat de voz, las competencias para subir tu prestigio y el aerosol para pintar.",
+      "Probalo, dale.",
+    ],
+    done: ["¿Viste? Todo a mano. Las competencias te dan prestigio y subís de nivel: se ve al lado de tu nombre."],
+    rewardText: "$10",
+    objectives: [did("menu", "Tocá a tu skater para abrir el menú", "menu", "skater", "Tocá a tu personaje: alrededor aparecen el aerosol, las competencias, el micrófono y el chat.")],
+  },
+  // --- The pigeon: cameras -------------------------------------------------------------
+  {
+    id: "p1-camara",
+    giver: "paloma",
+    name: "Otra mirada",
+    description: "Cambiar la cámara.",
+    offer: [
+      "Gru gru. Yo veo todo desde arriba, ¿sabés? Vos también podés.",
+      "Arriba a la derecha, el botón de las tres rayitas: ahí está la cámara. Cambiala y mirá el park de otra forma.",
+    ],
+    done: ["Gru. Ahora ves como una paloma. Volvé a la otra cuando quieras, desde el mismo botón."],
+    rewardText: "$5",
+    objectives: [
+      did("settings", "Abrí los ajustes (☰ arriba a la derecha)", "settings", "burger", "Tocá el botón de las tres rayitas, arriba a la derecha, debajo del engranaje."),
+      did("camera", "Cambiá la cámara", "camera", "camera", "En los ajustes, tocá el botón de la cámara."),
     ],
   },
 ];

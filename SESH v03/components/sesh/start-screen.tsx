@@ -103,8 +103,8 @@ export function StartScreen() {
         </label>
 
         <div className="grid grid-cols-[1fr_auto] gap-3">
-          <div className="relative overflow-hidden rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]">
-            <RiderPreview character={shown.id} board={board} riderOnly className={cn("h-40", !unlocked && "brightness-[0.35] grayscale")} />
+          <div className="relative overflow-hidden rounded-lg border-[3px] border-ink bg-[linear-gradient(#e4e2dd_0_52%,#bdbab4_52%_100%)] shadow-[3px_3px_0_0_var(--ink)]">
+            <RiderPreview character={shown.id} board={board} riderOnly goofy={current.stance === "goofy"} className={cn("h-40", !unlocked && "brightness-[0.35] grayscale")} />
             <span className="sr-only" aria-live="polite">
               {shown.name}
               {unlocked ? "" : " (bloqueado)"}
@@ -142,7 +142,7 @@ export function StartScreen() {
               <span className="font-display text-[10px] uppercase leading-none">Máx. combo</span>
               <span className="hud-ink font-display text-2xl leading-none tabular-nums text-primary">{formatPoints(park.bestCombo)}</span>
             </span>
-            <div className="mt-auto flex flex-col gap-1.5" role="group" aria-label="Stance">
+            <div className="mt-3 flex flex-1 flex-col gap-2" role="group" aria-label="Stance">
               {STANCES.map((option) => {
                 const active = option.id === current.stance;
                 return (
@@ -152,7 +152,7 @@ export function StartScreen() {
                     aria-pressed={active}
                     onClick={() => prefs.set({ stance: option.id })}
                     className={cn(
-                      "rounded-md border-[3px] border-ink py-1 font-display text-[10px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)]",
+                      "flex-1 rounded-md border-[3px] border-ink py-1 font-display text-[11px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)]",
                       active ? "bg-secondary text-secondary-foreground" : "bg-card text-muted-foreground",
                     )}
                   >

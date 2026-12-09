@@ -1,4 +1,5 @@
 import { clamp, wrapAngle, type Vec2 } from "./math";
+import type { SkaterMode } from "./physics";
 import { FlickRecognizer, tokenFor, type Token, type TrickId } from "./tricks";
 
 /** Keyboard shortcuts that fire a trick directly (the PC equivalent of the right stick). */
@@ -35,6 +36,8 @@ const MANUAL_KEYS = new Set(["KeyZ", "PadManual"]);
 const NOSE_MANUAL_KEYS = new Set(["KeyX", "PadNoseManual"]);
 /** A gamepad's push button: one kick per press. */
 const PAD_KICK = "PadKick";
+/** A tap on the ground still catches a rail or coping you reach this soon after. */
+const TAP_CATCH_S = 0.45;
 const STANCE_KEY = "KeyQ";
 const SWITCH_KEY = "KeyC";
 
@@ -104,6 +107,15 @@ class Controls {
   private manualThisPress = false;
   private trickQueue: TrickId[] = [];
   private flick = new FlickRecognizer();
+  /**
+   * A tap on the gesture zone (lib: GestureZone): on the ground it pushes; in
+   * the air it holds a grind or stall for you until you land (so a tap as you
+   * come onto a rail or a coping catches it, and it lasts without holding on).
+   * A tap while grinding lets go.
+   */
+  private latched = false;
+  private tapAt = -1;
+  private mode: SkaterMode = "ride";
 
   // Keyboard
   private keys = new Set<string>();
@@ -177,6 +189,31 @@ class Controls {
     const raw = this.move().x;
     if (Math.abs(raw) <= STEER_DEAD) return 0;
     return clamp((Math.sign(raw) * (Math.abs(raw) - STEER_DEAD)) / (1 - STEER_DEAD), -1, 1);
+  }
+
+  /**
+   * A tap on the gesture zone: a push on the ground (and, for a moment, ready to
+   * catch a rail or a coping you're rolling onto); in the air, a grind or stall
+   * held for you until you land; grinding, it lets go.
+   */
+  tap(): void {
+    if (this.mode === "grind") {
+      this.latched = false;
+      return;
+    }
+    if (this.mode === "ride") this.kick();
+    this.latched = true;
+    this.tapAt = this.clock;
+  }
+
+  /** The simulation says what the skater is doing after each step (for the tap's grind). */
+  setMode(mode: SkaterMode): void {
+    const was = this.mode;
+    this.mode = mode;
+    if (!this.latched) return;
+    // Off a rail or a coping, or down: it's over. On the ground, a tap's catch lasts a moment.
+    if ((was === "grind" && mode !== "grind") || mode === "bail") this.latched = false;
+    else if (mode === "ride" && (was === "air" || this.clock - this.tapAt > TAP_CATCH_S)) this.latched = false;
   }
 
   /** The kick button above the left stick (or W): one push per press. */
@@ -255,7 +292,8 @@ class Controls {
   manualHold(): { held: boolean; lean: number; nose: boolean } {
     const key = this.keyManual();
     if (key) return { held: true, lean: this.keyLean(), nose: key === "nose" };
-    const held = this.grindHeld();
+    // (a tap's grind catch doesn't hold a manual)
+    const held = this.rightDown || [...GRIND_KEYS].some((k) => this.keys.has(k));
     if (held && this.rightDown) this.manualThisPress = true;
     const lean = held ? clamp(-this.rightPos.y * 1.6, -1, 1) : 0;
     return { held, lean, nose: this.boardEnd() === "nose" };
@@ -355,13 +393,14 @@ class Controls {
     this.trickQueue.length = 0;
   }
 
-  /** Right stick (or Shift) is being held down right now. */
+  /** Right stick (or Shift) is being held down right now, or a tap is holding a grind for you. */
   grindHeld(): boolean {
-    return this.rightDown || [...GRIND_KEYS].some((k) => this.keys.has(k));
+    return this.rightDown || this.latched || [...GRIND_KEYS].some((k) => this.keys.has(k));
   }
 
-  /** Pressed recently enough to catch an obstacle you're touching now. */
+  /** Pressed recently enough to catch an obstacle you're touching now (or a tap holding one for you). */
   grindPressedWithin(window: number): boolean {
+    if (this.latched) return true;
     if (this.rightDown && this.clock - this.rightPressAt <= window) return true;
     return this.grindKeyAt >= 0 && this.grindHeld() && this.clock - this.grindKeyAt <= window;
   }
@@ -426,6 +465,7 @@ class Controls {
     this.manualZoneSince = null;
     this.trickQueue.length = 0;
     this.kicks = 0;
+    this.latched = false;
   }
 
   // --- Balance (gyroscope, falling back to the left stick / A-D) --------------

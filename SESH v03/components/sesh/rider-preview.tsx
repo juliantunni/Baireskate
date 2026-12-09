@@ -10,11 +10,11 @@ import { cn } from "@/lib/utils";
  * The rider and their board turning beside them (or just the board, with no
  * character), drawn live in 3D. Loads three.js only on the client.
  */
-export function RiderPreview({ character, board, riderOnly = false, className }: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; className?: string }) {
+export function RiderPreview({ character, board, riderOnly = false, goofy = false, className }: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const previewRef = useRef<Preview | null>(null);
-  const latest = useRef({ character, board });
-  latest.current = { character, board };
+  const latest = useRef({ character, board, goofy });
+  latest.current = { character, board, goofy };
 
   useEffect(() => {
     let cancelled = false;
@@ -36,6 +36,10 @@ export function RiderPreview({ character, board, riderOnly = false, className }:
   useEffect(() => {
     previewRef.current?.setBoard(board);
   }, [board]);
+
+  useEffect(() => {
+    previewRef.current?.setGoofy(goofy);
+  }, [goofy]);
 
   return <canvas ref={canvasRef} className={cn("block h-40 w-full", className)} aria-label="Tu personaje y tu tabla" role="img" />;
 }

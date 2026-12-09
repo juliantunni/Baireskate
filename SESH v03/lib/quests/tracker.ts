@@ -2,7 +2,9 @@ import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { QUEST_REWARDS } from "./rewards";
-import type { QuestDef, QuestInput, QuestMarker, QuestSample, QuestStatus } from "./types";
+import { cameraMode } from "../skate/camera-mode";
+import { radialMenu } from "../skate/screen-anchor";
+import type { NpcId, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, QuestStatus } from "./types";
 
 /**
  * Quest progress: which quest you're on, how far along each objective is, which
@@ -25,7 +27,7 @@ export interface QuestView {
   active: { def: QuestDef; progress: Record<string, number> } | null;
   done: readonly string[];
   /** Just finished: for the HUD's notice (`id` changes each time). */
-  finished: { id: number; quest: string; reward: string } | null;
+  finished: { id: number; quest: string; reward: string; giver: NpcId } | null;
 }
 
 function load(): Saved {
@@ -80,7 +82,30 @@ class QuestTracker {
     // What the server says is done counts too (another device, or a cleared browser).
     legacy.subscribe(() => this.mergeServer());
     this.mergeServer();
+    // What's done on screen: the camera changed, the menu round the skater opened, into graffiti mode.
+    cameraMode.subscribe(() => this.action("camera"));
+    radialMenu.subscribe(() => {
+      if (radialMenu.get()) this.action("menu");
+    });
+    let phase = hud.getSnapshot().phase;
+    hud.subscribe(() => {
+      const next = hud.getSnapshot().phase;
+      if (next === "graffiti" && phase !== "graffiti") this.action("graffiti");
+      phase = next;
+    });
     this.emit();
+  }
+
+  /** Something done on screen (see QuestAction). */
+  action(action: QuestAction): void {
+    if (this.saved.active) this.feed({ kind: "action", action });
+  }
+
+  /** What to make pulse on the HUD: the step to do now of the quest you're on. */
+  highlight(): QuestHighlight | null {
+    const a = this.view.active;
+    if (!a) return null;
+    return a.def.objectives.find((o) => (a.progress[o.id] ?? 0) < o.goal)?.highlight ?? null;
   }
 
   private mergeServer(): void {
@@ -117,9 +142,9 @@ class QuestTracker {
     return reward && reward.requires.every((r) => this.saved.done.includes(r)) ? "available" : "locked";
   }
 
-  /** The next quest you can take (in order), if any. */
-  next(): QuestDef | null {
-    return QUESTS.find((q) => this.status(q.id) === "available") ?? null;
+  /** The next quest this one has for you (in order), if any. */
+  next(giver: NpcId): QuestDef | null {
+    return QUESTS.find((q) => q.giver === giver && this.status(q.id) === "available") ?? null;
   }
 
   accept(id: string): void {
@@ -193,7 +218,7 @@ class QuestTracker {
     if (!this.saved.done.includes(def.id)) this.saved.done.push(def.id);
     this.persist();
     this.finishedId += 1;
-    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText } };
+    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver } };
     this.emit();
     // The server pays (once).
     this.claiming.add(def.id);

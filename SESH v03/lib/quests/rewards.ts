@@ -11,6 +11,8 @@ export interface QuestReward {
   coins?: number;
   /** A new board for the collection. */
   board?: BoardDesign;
+  /** A can of paint in a colour of your choosing (legacy/paint.ts: CUSTOM_COLOR), full. */
+  customCan?: boolean;
 }
 
 /** The board the last of the first quests gives: Christian's colours. */
@@ -22,4 +24,8 @@ export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
   "q3-primeros-trucos": { requires: ["q2-ollie-manuals"], coins: 10 },
   "q4-grinds": { requires: ["q3-primeros-trucos"], coins: 20 },
   "q5-combos": { requires: ["q4-grinds"], board: PROFE_BOARD },
+  // The other NPCs' own (any time).
+  "r1-graffiti": { requires: [], customCan: true },
+  "m1-menu": { requires: [], coins: 10 },
+  "p1-camara": { requires: [], coins: 5 },
 };

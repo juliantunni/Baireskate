@@ -4,7 +4,7 @@
  * pyramid, the bank), and the server's side pays each reward once, in order.
  */
 import assert from "node:assert/strict";
-import { applyProfileOp } from "../lib/server/park-rules";
+import { spendPaint, applyProfileOp } from "../lib/server/park-rules";
 import { QUESTS, QUEST_BY_ID } from "../lib/quests/quests";
 import { PROFE_BOARD, QUEST_REWARDS } from "../lib/quests/rewards";
 import { quests } from "../lib/quests/tracker";
@@ -60,7 +60,7 @@ const progress = (quest: string, objective: string) => quests.get().active?.def.
 const ev = (e: SkateEvent, s: Partial<QuestSample> = {}) => quests.event({ kind: "event", e, s: { ...sample(), ...s } });
 
 console.log("Quest 1: primeros pasos");
-check("it's the first one offered", () => assert.equal(quests.next()?.id, "q1-primeros-pasos"));
+check("it's the first one offered", () => assert.equal(quests.next("christian")?.id, "q1-primeros-pasos"));
 quests.accept("q1-primeros-pasos");
 check("pushing, turning both ways and braking (real physics)", () => {
   place(1200 + O, 330 + O, Math.PI / 2, 0);
@@ -111,7 +111,7 @@ check("carving the bank (3 s on its walls, at speed)", () => {
 check("all done: the quest completes, the next is offered", () => {
   assert.ok(quests.get().done.includes("q1-primeros-pasos"));
   assert.equal(quests.get().active, null);
-  assert.equal(quests.next()?.id, "q2-ollie-manuals");
+  assert.equal(quests.next("christian")?.id, "q2-ollie-manuals");
 });
 
 console.log("Quest 2: ollie y manuals");
@@ -213,7 +213,7 @@ check("three tricks, a mix with a grind or manual, and 5,000 points", () => {
   assert.equal(progress("q5-combos", "score"), 0);
   bank(["Ollie", "BS 5-0 Grind"], 5200);
   assert.ok(quests.get().done.includes("q5-combos"));
-  assert.equal(quests.next(), null);
+  assert.equal(quests.next("christian"), null);
 });
 
 console.log("Server: rewards");
@@ -228,12 +228,31 @@ check("each reward once", () => {
   const again = applyProfileOp(one.profile, { op: "quest", player: P, quest: "q1-primeros-pasos" });
   assert.equal(again.profile.coins, 5);
 });
-check("all five: $45 and the Profe's board in the collection", () => {
+check("Christian's five: $45 and his board in the collection", () => {
   let p = base;
-  for (const q of QUESTS) p = applyProfileOp(p, { op: "quest", player: P, quest: q.id }).profile;
+  for (const q of QUESTS.filter((q) => q.giver === "christian")) p = applyProfileOp(p, { op: "quest", player: P, quest: q.id }).profile;
   assert.equal(p.coins, 45);
   assert.ok(p.boards.some((b) => b.id === PROFE_BOARD.id));
+});
+check("every quest: $60 and the rat's can of your own colour, full; its colour free to change while full, a refill otherwise", () => {
+  let p = base;
+  for (const q of QUESTS) p = applyProfileOp(p, { op: "quest", player: P, quest: q.id }).profile;
+  assert.equal(p.coins, 60);
   assert.equal(Object.keys(p.quests ?? {}).length, QUESTS.length);
+  assert.ok(p.customColor);
+  assert.equal(p.paint?.["color:custom"], 816);
+  p = applyProfileOp(p, { op: "buy", player: P, item: "color:custom", hex: "#123456" }).profile;
+  assert.equal(p.customColor, "#123456");
+  assert.equal(p.coins, 60);
+  // Paint with it (its colour is the can's), then refill in another colour.
+  const stroke = { id: "k1", author: "x", color: "#123456", width: 2, pts: [0, 0, 0, 0, 1, 0, 100, 0, 0, 0, 1, 0], breaks: [] } as never;
+  p = spendPaint(p, stroke).profile as typeof p;
+  assert.ok((p.paint?.["color:custom"] ?? 0) < 816);
+  p = applyProfileOp(p, { op: "buy", player: P, item: "color:custom", hex: "#abcdef" }).profile;
+  assert.equal(p.customColor, "#abcdef");
+  assert.equal(p.paint?.["color:custom"], 816);
+  assert.equal(p.coins, 45);
+  assert.throws(() => applyProfileOp(base, { op: "buy", player: P, item: "color:custom", hex: "#abcdef" }));
 });
 check("every quest has a reward and every reward a quest", () => {
   assert.deepEqual(QUESTS.map((q) => q.id).sort(), Object.keys(QUEST_REWARDS).sort());

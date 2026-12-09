@@ -4,8 +4,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Brush, Check, Coins, Eraser, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { graffitiMode, type GraffitiAction } from "@/lib/legacy/graffiti-mode";
-import { CAN_INK, CAN_PRICE } from "@/lib/legacy/paint";
+import { CAN_INK, CAN_PRICE, CUSTOM_COLOR } from "@/lib/legacy/paint";
 import { BRUSHES, COLORS, SESSION_COIN_CAP, owns } from "@/lib/legacy/unlocks";
+import { quests } from "@/lib/quests/tracker";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { formatPoints } from "./use-hud";
@@ -19,7 +20,7 @@ const ACTIONS: { id: GraffitiAction; label: string; Icon: typeof Brush }[] = [
   { id: "move", label: "Mover la cámara", Icon: Move },
 ];
 
-type ShopItem = { id: string; name: string; price: number; pick: () => void };
+type ShopItem = { id: string; name: string; price: number; pick: () => void; hex?: string };
 
 /**
  * Graffiti mode: tools on the right, colours and brushes along the bottom,
@@ -32,6 +33,9 @@ export function GraffitiPanel() {
   const settings = useSyncExternalStore(graffitiMode.subscribe, graffitiMode.get, graffitiMode.get);
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const coins = view.coins ?? 0;
+  // The quest step to do now, if you're on one (painting is a step of the rat's).
+  const questView = useSyncExternalStore(quests.subscribe, quests.get, quests.get);
+  const step = questView.active?.def.objectives.find((o) => (questView.active!.progress[o.id] ?? 0) < o.goal) ?? null;
   const [offer, setOffer] = useState<ShopItem | null>(null);
   const [buying, setBuying] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -43,13 +47,15 @@ export function GraffitiPanel() {
     const timer = setTimeout(() => setRefused(null), 3500);
     return () => clearTimeout(timer);
   }, [view.outOfPaint]);
-  const selectedColor = COLORS.find((c) => c.hex === settings.color) ?? COLORS[0]!;
+  // The shop's colours, and your own can's (the rat's present) first, if you have it.
+  const palette = [...(view.customColor ? [{ id: CUSTOM_COLOR, hex: view.customColor, name: "Tu color" }] : []), ...COLORS];
+  const selectedColor = palette.find((c) => c.hex === settings.color) ?? COLORS[0]!;
   const level = (id: string) => Math.max(0, Math.min(1, (view.paint[id] ?? 0) / CAN_INK));
   const selectedLevel = level(selectedColor.id);
 
   const buy = async (item: ShopItem) => {
     setBuying(true);
-    const why = await legacy.buy(item.id);
+    const why = await legacy.buy(item.id, item.hex);
     setBuying(false);
     if (why) {
       setRefusal(why);
@@ -78,6 +84,11 @@ export function GraffitiPanel() {
     <div className="pointer-events-none absolute inset-0 z-20">
       <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex max-w-[55vw] flex-col gap-1 rounded-lg border-[3px] border-ink bg-card px-2 py-1.5 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
         <span className="font-display text-[13px] uppercase leading-none">Graffiti</span>
+        {step ? (
+          <span className="rounded-md bg-accent px-1.5 py-0.5 text-sm font-semibold leading-tight text-accent-foreground" role="status">
+            Misión: {step.label}
+          </span>
+        ) : null}
         <span className="flex items-center gap-1 font-display text-[13px] leading-none tabular-nums">
           <Coins className="size-3.5 text-accent" aria-hidden="true" />
           {view.coins === null ? "…" : formatPoints(coins)}
@@ -179,7 +190,27 @@ export function GraffitiPanel() {
           </div>
         ) : null}
         <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-lg border-[3px] border-ink bg-card p-1.5 shadow-[3px_3px_0_0_var(--ink)]" role="radiogroup" aria-label="Color">
-          {COLORS.map((c) => {
+          {view.customColor ? (
+            <label
+              className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 border-ink bg-[conic-gradient(#e8322e,#ffd23f,#2fbf71,#45c9f0,#7b3fe0,#ff5fb0,#e8322e)]"
+              title="Cambiar el color de tu lata (gratis con la lata llena; si no, al recargarla)"
+            >
+              <span className="sr-only">Cambiar el color de tu lata</span>
+              <input
+                type="color"
+                value={view.customColor}
+                onChange={(event) => {
+                  const hex = event.target.value.toLowerCase();
+                  const pick = () => graffitiMode.set({ color: hex });
+                  // Full: free. Otherwise it's a refill in the new colour.
+                  if (level(CUSTOM_COLOR) >= 1) void legacy.buy(CUSTOM_COLOR, hex).then((why) => (why ? setRefused(why) : pick()));
+                  else ask({ id: CUSTOM_COLOR, name: "Recargar tu lata con este color", price: CAN_PRICE, pick, hex });
+                }}
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+              />
+            </label>
+          ) : null}
+          {palette.map((c) => {
             const full = level(c.id);
             // Never bought: shown in its colour, with a lock. Bought and used up: an empty can.
             const locked = view.paint[c.id] === undefined;

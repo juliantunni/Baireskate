@@ -200,11 +200,24 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
 
   const coins = view.coins ?? 0;
 
+  // Esc (or a gamepad's B) closes it.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      close.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   return (
-    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3">
+    <div data-pad-menu className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3">
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="tuner-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-4">
         <div className="flex items-center justify-between gap-2">
-          <PanelTitle id="tuner-title">Tunear tabla</PanelTitle>
+          <PanelTitle id="tuner-title">Tablas</PanelTitle>
           <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
             <Coins className="size-3.5 text-accent" aria-hidden="true" />
             {view.coins === null ? "…" : formatPoints(coins)}

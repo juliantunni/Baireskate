@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
-import { CAN_INK, CAN_PRICE, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
+import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { QUEST_REWARDS } from "@/lib/quests/rewards";
 import { simplifyStroke } from "@/lib/legacy/simplify";
@@ -156,6 +156,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.quests ? { quests: saved.quests } : {}),
     ...(saved?.prestige ? { prestige: saved.prestige } : {}),
     ...(saved?.prestigeComps ? { prestigeComps: saved.prestigeComps } : {}),
+    ...(saved?.customColor ? { customColor: saved.customColor } : {}),
   };
   let dirty = !saved || !saved.paint;
   // Items taken out of the shop are refunded.
@@ -193,6 +194,11 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       profile.quests = { ...done, [quest]: Date.now() };
       if (reward.coins) profile.coins += reward.coins;
       if (reward.board && !profile.boards.some((b) => b.id === reward.board!.id)) profile.boards = [...profile.boards, { ...reward.board }];
+      // A can of your own colour, full.
+      if (reward.customCan) {
+        profile.customColor ??= CUSTOM_DEFAULT_HEX;
+        profile.paint = { ...profile.paint, [CUSTOM_COLOR]: CAN_INK };
+      }
       return { profile, reply: { profile, coins: reward.coins ?? 0 }, dirty: true };
     }
     case "prestigeGrant": {
@@ -242,6 +248,22 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       return { profile, reply: { profile }, dirty: true };
     }
     case "buy": {
+      if (op.item === CUSTOM_COLOR) {
+        // Your own colour: only once you have the can. Full: changing its colour is free. Otherwise a
+        // refill, in the same colour or a new one.
+        if (!profile.customColor) throw new Error("todavía no tenés esa lata");
+        const hex = op.hex === undefined ? profile.customColor : String(op.hex).toLowerCase();
+        if (!HEX.test(hex)) throw new Error("color inválido");
+        if ((profile.paint![CUSTOM_COLOR] ?? 0) >= CAN_INK) {
+          profile.customColor = hex;
+          return { profile, reply: { profile }, dirty: true };
+        }
+        if (profile.coins < CAN_PRICE) throw new Error("no alcanzan las monedas");
+        profile.coins -= CAN_PRICE;
+        profile.customColor = hex;
+        profile.paint = { ...profile.paint, [CUSTOM_COLOR]: CAN_INK };
+        return { profile, reply: { profile }, dirty: true };
+      }
       const price = priceOf(String(op.item));
       if (price === null) throw new Error("no existe");
       if (String(op.item).startsWith("color:")) {
@@ -272,7 +294,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
  * runs dry; thinning it out can make it read a touch longer).
  */
 export function spendPaint(saved: Partial<PlayerProfile> | undefined, stroke: GraffitiStroke): { profile: Partial<PlayerProfile>; left: number; color: string } {
-  const color = colorIdOf(stroke.color);
+  const color = colorIdOf(stroke.color, saved?.customColor);
   if (!color) throw new Error("color inválido");
   const paint = paintOf({ owned: saved?.owned ?? [], paint: saved?.paint });
   const have = paint[color] ?? 0;

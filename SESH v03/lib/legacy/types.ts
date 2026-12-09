@@ -142,6 +142,8 @@ export interface PlayerProfile {
   bestCombo: number;
   /** Paint left in each colour's can (see legacy/paint.ts); missing in profiles from before cans. */
   paint?: Record<string, number>;
+  /** The colour of your own can (legacy/paint.ts: CUSTOM_COLOR), once you have it. */
+  customColor?: string;
   /** Quests done (their rewards paid), and when. */
   quests?: Record<string, number>;
   /** Coins earned this session (capped at SESSION_COIN_CAP), and when it started. */
@@ -164,7 +166,8 @@ export type ParkOp =
   | { op: "boardSave"; player: string; board: BoardDesign }
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
-  | { op: "buy"; player: string; item: string }
+  /** `hex`: for your own colour's can, the colour (changing it is free while the can is full). */
+  | { op: "buy"; player: string; item: string; hex?: string }
   | { op: "profile"; player: string }
   | { op: "quest"; player: string; quest: string }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */

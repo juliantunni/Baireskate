@@ -13,20 +13,47 @@ import { buildSkater, poseSkater, type SkaterRig } from "./skater3d";
 export interface Preview {
   setCharacter(kind: CharacterId | null): void;
   setBoard(design: BoardDesign): void;
+  /** Rider on the board: goofy stands the other way round (left foot back). */
+  setGoofy(goofy: boolean): void;
   dispose(): void;
 }
 
-export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean }): Preview {
+/** Standing still, for the menus. */
+const REST = {
+  x: 0,
+  y: 0,
+  z: 0,
+  heading: 0,
+  switchStance: false,
+  crouch: 0,
+  pushing: false,
+  pushClock: 0,
+  lean: 0,
+  grabbing: false,
+  airborne: false,
+  bail: null,
+  lift: 0,
+  speed: 0,
+  ticTac: false,
+  stall: null,
+  time: 0,
+} as const;
+
+export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean }): Preview {
+  // Colours as the game draws them (no colour management, linear out): with it on they come out washed.
+  THREE.ColorManagement.enabled = false;
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 1, 200);
-  scene.add(new THREE.AmbientLight(0xe6e4ee, Math.PI * 0.7));
-  const sun = new THREE.DirectionalLight(0xfff4e6, Math.PI * 0.6);
+  // The game's light (toon.ts), a touch brighter.
+  scene.add(new THREE.AmbientLight(0xcfd0da, Math.PI * 0.6));
+  const sun = new THREE.DirectionalLight(0xfff4e6, Math.PI * 0.55);
   sun.position.set(-8, 14, 12);
   scene.add(sun);
-  const fill = new THREE.DirectionalLight(0xc4d2ff, Math.PI * 0.25);
+  const fill = new THREE.DirectionalLight(0xc4d2ff, Math.PI * 0.2);
   fill.position.set(10, 6, -6);
   scene.add(fill);
 
@@ -36,15 +63,30 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   // The board stands on its tail (long axis up) and turns about it.
   const turntable = new THREE.Group();
   scene.add(turntable);
+  // Rider on the board (riderOnly): both in one group, turned three-quarters to us, a shadow under it.
+  const stage = new THREE.Group();
+  stage.rotation.y = 0.32;
+  scene.add(stage);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.scale.set(7.5, 3, 1);
+  shadow.position.y = 0.02;
+  stage.add(shadow);
+  let goofy = options.goofy ?? false;
+  const DECK = (3 - 1.2) * 0.85;
+  const BOARD_SCALE = 0.85;
 
   const layout = () => {
     const withRider = rig !== null;
-    // Just the rider, in the middle (the start screen's character picker).
-    if (options.riderOnly && rig) {
+    stage.visible = !!options.riderOnly;
+    // The rider on their board, in the middle (the start screen's character picker).
+    if (options.riderOnly) {
       turntable.visible = false;
-      rig.root.position.x = 0;
-      camera.position.set(0, 7.5, 30);
-      camera.lookAt(0, 7, 0);
+      if (rig && rig.root.parent !== stage) stage.add(rig.root);
+      if (boardModel && boardModel.group.parent !== stage) stage.add(boardModel.group);
+      poseOnBoard();
+      camera.position.set(0, 9, 34);
+      camera.lookAt(0, 6.2, 0);
       return;
     }
     turntable.visible = true;
@@ -55,51 +97,44 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     camera.lookAt(0, 6.2, 0);
   };
 
+  /** Rides it: nose to our right (regular) or left (goofy), facing us either way. */
+  const poseOnBoard = () => {
+    const heading = goofy ? Math.PI : 0;
+    if (rig) {
+      poseSkater(rig, { ...REST, heading, switchStance: goofy }, DECK, 1);
+      bodyY = rig.body.position.y;
+    }
+    if (boardModel) {
+      boardModel.group.scale.setScalar(BOARD_SCALE);
+      boardModel.group.position.set(0, 1.3 * BOARD_SCALE, 0);
+      boardModel.group.rotation.set(0, -heading, 0);
+    }
+  };
+
   const setCharacter = (kind: CharacterId | null) => {
-    if (rig) scene.remove(rig.root);
+    if (rig) rig.root.parent?.remove(rig.root);
     rig = kind ? buildSkater(kind) : null;
     if (rig) {
       scene.add(rig.root);
-      poseSkater(
-        rig,
-        {
-          x: 0,
-          y: 0,
-          z: 0,
-          heading: -Math.PI / 2,
-          switchStance: false,
-          crouch: 0,
-          pushing: false,
-          pushClock: 0,
-          lean: 0,
-          grabbing: false,
-          airborne: false,
-          bail: null,
-          lift: 0,
-          speed: 0,
-          ticTac: false,
-          stall: null,
-          time: 0,
-        },
-        0,
-        1,
-      );
+      poseSkater(rig, { ...REST, heading: -Math.PI / 2 }, 0, 1);
       // Facing us, a quarter turn toward the board.
       rig.root.rotation.y = Math.PI * 1.5 + 0.35;
       bodyY = rig.body.position.y;
+      if (options.riderOnly) scene.remove(rig.root);
     }
     layout();
   };
 
   const setBoard = (design: BoardDesign) => {
     if (boardModel) {
-      turntable.remove(boardModel.group);
+      boardModel.group.parent?.remove(boardModel.group);
       boardModel.dispose();
     }
     boardModel = buildBoardModel(design);
     // Nose up: the board's length (local x) turned to stand vertical.
     boardModel.group.rotation.z = Math.PI / 2;
     turntable.add(boardModel.group);
+    layout();
   };
 
   setCharacter(options.character);
@@ -131,6 +166,10 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   return {
     setCharacter,
     setBoard,
+    setGoofy(next: boolean) {
+      goofy = next;
+      layout();
+    },
     dispose() {
       cancelAnimationFrame(raf);
       observer.disconnect();

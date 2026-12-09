@@ -17,7 +17,7 @@ export const CAMERA_VIEWS = {
   seguir: { pitch: (16 * Math.PI) / 180, fov: (62 * Math.PI) / 180, distance: 112, lead: 30, yawGround: 2.6, yawAir: 0.9 },
 } as const;
 /** How strong each chase view's fisheye is (the high view has none). */
-export const FISHEYE = { alta: 0, seguir: 0.22 } as const;
+export const FISHEYE = { alta: 0.08, seguir: 0.32 } as const;
 export type CameraView = keyof typeof CAMERA_VIEWS;
 const FOLLOW_EASE_MS = 140;
 const SNAP_DISTANCE = TILE * 14;

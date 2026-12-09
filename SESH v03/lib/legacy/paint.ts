@@ -43,8 +43,19 @@ export function strokeInk(stroke: Pick<GraffitiStroke, "pts" | "breaks" | "width
   return Math.max(length * stroke.width, stroke.width * stroke.width * 0.8);
 }
 
-export function colorIdOf(hex: string): string | null {
-  return COLORS.find((c) => c.hex.toLowerCase() === hex.toLowerCase())?.id ?? null;
+/**
+ * The can of your own colour (the rat's present, lib/quests): one can whose
+ * colour you choose, and can change when it's full or as you refill it.
+ */
+export const CUSTOM_COLOR = "color:custom";
+/** It comes in this colour, until you pick another. */
+export const CUSTOM_DEFAULT_HEX = "#18b8a8";
+
+/** Which can a colour comes from: one of the shop's, or your own colour (`custom`: its hex). */
+export function colorIdOf(hex: string, custom?: string | null): string | null {
+  const shop = COLORS.find((c) => c.hex.toLowerCase() === hex.toLowerCase())?.id;
+  if (shop) return shop;
+  return custom && custom.toLowerCase() === hex.toLowerCase() ? CUSTOM_COLOR : null;
 }
 
 /** Paint left in each can (0..CAN_INK). Profiles from before cans get a full can of every colour they had. */

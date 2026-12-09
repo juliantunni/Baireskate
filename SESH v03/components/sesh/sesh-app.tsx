@@ -4,22 +4,19 @@ import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
 import { CompPanel } from "./comp-ui";
 import { DuelPanel } from "./duel-ui";
-import { NpcDialog, QuestTracker } from "./quest-ui";
-import { FlickStick } from "./flick-stick";
+import { NpcDialog, NpcShop, QuestTracker, SkaterHint } from "./quest-ui";
 import { GameCanvas } from "./game-canvas";
+import { GestureZone } from "./gesture-zone";
 import { GamepadBadge, usePadActive } from "./gamepad-ui";
 import { GraffitiPanel } from "./graffiti-panel";
-import { HudButtons, HudClock } from "./hud-top";
-import { KickButton } from "./kick-button";
+import { HudButtons, HudClock, RadialMenu } from "./hud-top";
 import { MoveStick } from "./move-stick";
 import { PauseMenu } from "./pause-menu";
 import { ResultsScreen } from "./results-screen";
-import { StanceButton } from "./stance-button";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
 import { useHud } from "./use-hud";
 import { WatchPanel } from "./watch-ui";
-import { WhereReadout } from "./where-readout";
 
 /**
  * Full-screen game: the 3D park underneath, the HUD on top. Clock and score
@@ -45,7 +42,6 @@ export function SeshApp() {
       <div className={painting ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
-          <WhereReadout />
           <OnlineBar />
           <QuestTracker />
           <ChatLog />
@@ -62,15 +58,9 @@ export function SeshApp() {
           <ChatInput />
         </div>
 
-        <div className={pad ? "hidden" : "absolute inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] flex items-end justify-between px-[max(1rem,7vw)]"}>
+        {pad || watching ? null : <GestureZone active={playing} />}
+        <div className={pad ? "hidden" : "absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]"}>
           <MoveStick active={playing || watching} />
-          <div className={watching ? "invisible" : "relative"}>
-            <div className="absolute bottom-full right-[4.25rem] mb-3 flex items-end gap-3">
-              <KickButton active={playing} />
-              <StanceButton active={playing} />
-            </div>
-            <FlickStick active={playing} />
-          </div>
         </div>
       </div>
 
@@ -78,6 +68,9 @@ export function SeshApp() {
       {phase === "paused" ? <PauseMenu /> : null}
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
+      <RadialMenu />
+      <SkaterHint />
+      <NpcShop />
       <GamepadBadge />
       <CrtOverlay />
     </main>

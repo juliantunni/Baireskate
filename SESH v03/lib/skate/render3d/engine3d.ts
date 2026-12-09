@@ -11,8 +11,8 @@ import { SkaterSim, boardPose, horizontalSpeed, stallKind, type SkateEvent } fro
 import { ComboTracker } from "../score";
 import { session } from "../session";
 import { spectate } from "../spectate";
-import { whereStore } from "../where";
 import { gamepad } from "../gamepad";
+import { parkClock } from "../clock";
 import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -29,10 +29,12 @@ import { RACE_RINGS, ringOfPass, throughRing } from "../../comp/course";
 import { buildRace } from "./race3d";
 import { net } from "../../multiplayer/net";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
-import { NPC_SPOT, npc } from "../../quests/npc";
+import { NPCS, npc } from "../../quests/npc";
+import type { NpcId } from "../../quests/types";
+import { anchors, radialMenu } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
-import { animateProfe, buildProfe } from "./npc3d";
+import { animateNpc, animateProfe, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
 
 const STEP = 1 / 120;
 /** How close (px) to another player a tap must land to pick them. */
@@ -145,12 +147,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Christian at the entrance (no collision: he never gets in the way), and the quest markers.
   quests.start();
   npc.start();
-  const profe = buildProfe();
-  profe.root.scale.setScalar(SKATER_SCALE);
-  profe.root.position.set(NPC_SPOT.x, heightAt(NPC_SPOT.x, NPC_SPOT.y), NPC_SPOT.y);
-  let profeFacing = NPC_SPOT.heading;
-  profe.root.rotation.y = -profeFacing;
-  scene.add(profe.root);
+  // The park's regulars (lib/quests/npc.ts): Christian, the rat, the fly, the pigeon.
+  const BUILD: Record<NpcId, () => NpcRig> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc };
+  const people = NPCS.map((def) => {
+    const rig = BUILD[def.id]();
+    rig.root.scale.setScalar(SKATER_SCALE);
+    rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
+    rig.root.rotation.y = -def.heading;
+    scene.add(rig.root);
+    return { def, rig, facing: def.heading };
+  });
   // The race course (shown while you race).
   const race = buildRace(scene);
   let racePrev = { x: 0, y: 0 };
@@ -196,6 +202,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   let riderKind = prefs.get().character;
   applyTime(prefs.get().time);
+  // The light follows the time where you are (or a moderator's pick).
+  parkClock.start();
   // Picks on the start screen: a new rider, a new light.
   const unsubscribePrefs = prefs.subscribe(() => {
     const p = prefs.get();
@@ -284,7 +292,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLElement && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) return;
     const phase = hud.getSnapshot().phase;
-    // Talking to Christian: E (or Space) goes on, Esc walks away; the board waits.
+    // Looking at Christian's boards: that panel has the keys.
+    if (npc.get().shop) return;
+    // Talking to someone: E (or Space) goes on, Esc walks away; the board waits.
     if (npc.talking && phase === "playing") {
       if (event.code === "KeyE" || event.code === "Space") npc.interact();
       else if (event.code === "Escape") npc.close();
@@ -376,8 +386,26 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     now: () => elapsed,
     recenter: () => camera.recenter(sim.s.heading),
     unlock: () => sfx.unlock(),
-    // Tapping another player challenges them to a duel (after asking).
+    // Tapping yourself opens your menu; the bubble over someone you're next to, a talk; another
+    // player, a duel (after asking).
     pick: (at) => {
+      if (hud.getSnapshot().phase !== "playing") return false;
+      const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55);
+      if (me && Math.hypot(me.x - at.x, me.y - at.y) < Math.max(PICK_PX, me.scale * 7)) {
+        radialMenu.toggle();
+        return true;
+      }
+      const near = npc.get().near;
+      if (near && !npc.talking) {
+        const p = people.find((x) => x.def.id === near)!;
+        for (const h of [p.def.height + 5, p.def.height * 0.5]) {
+          const s = project(p.def.x, p.def.y, heightAt(p.def.x, p.def.y) + h);
+          if (s && Math.hypot(s.x - at.x, s.y - at.y) < Math.max(PICK_PX * 1.6, s.scale * 8)) {
+            npc.interact(near);
+            return true;
+          }
+        }
+      }
       if (duel.busy || comp.busy) return false;
       let best: { id: string; name: string; d: number } | null = null;
       for (const tag of lastTags) {
@@ -659,7 +687,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   /** Graffiti camera: below this height the highway's underside stays in view. */
   const CEILING_VIEW = 100;
   let wasShown = false;
-  let lastWhere = 0;
   /** Watching: where the camera's point is (the free camera flies it; following, it's the player's). */
   const watchPoint = { x: AREAS[0]!.x, y: AREAS[0]!.y, z: 0, vx: 0, vy: 0, air: false, steer: false };
   let watchPrev: { id: string; x: number; y: number } | null = null;
@@ -839,12 +866,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
 
     updateSkater();
-    // The coordinates readout: you, or the spectator camera's point (a few times a second).
-    if (now - lastWhere > 200) {
-      lastWhere = now;
-      if (watching) whereStore.set(watchPoint.x, watchPoint.y, watchPoint.z);
-      else whereStore.set(sim.s.x, sim.s.y, sim.s.z);
-    }
     // Watching: no skater of your own.
     rig.root.visible = !watching;
     board.visible = !watching;
@@ -861,25 +882,30 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       race.update({ on: (v.phase === "countdown" || v.phase === "live") && v.mode === "race" && v.in, pass: v.phase === "countdown" ? 0 : comp.racePass }, elapsed);
     }
 
-    // Christian: near enough to talk? He turns to face you when you come over.
+    // The regulars: who you're next to; they turn to face you when you come over.
     if (playing) npc.update(s.x, s.y);
     else npc.close();
-    const toYou = Math.atan2(s.y - NPC_SPOT.y, s.x - NPC_SPOT.x);
     const npcView = npc.get();
-    const wantFacing = npcView.near ? toYou : NPC_SPOT.heading;
-    profeFacing += Math.atan2(Math.sin(wantFacing - profeFacing), Math.cos(wantFacing - profeFacing)) * Math.min(1, (dtMs / 1000) * 3);
-    profe.root.rotation.y = -profeFacing;
-    profe.root.position.y = heightAt(NPC_SPOT.x, NPC_SPOT.y);
-    animateProfe(profe, elapsed, 0, 0);
+    const npcTags = people.map((p) => {
+      const near = npcView.near === p.def.id;
+      const want = near ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
+      p.facing += Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing)) * Math.min(1, (dtMs / 1000) * 3);
+      p.rig.root.rotation.y = -p.facing;
+      p.rig.root.position.y = heightAt(p.def.x, p.def.y);
+      if (p.def.id === "christian") animateProfe(p.rig, elapsed, 0, 0);
+      else animateNpc(p.rig, elapsed, 0);
+      const talkingHere = npcView.dialog?.npc === p.def.id || (npcView.shop && p.def.id === "christian");
+      return {
+        id: `npc:${p.def.id}`,
+        x: p.def.x,
+        y: p.def.y,
+        h: heightAt(p.def.x, p.def.y) + p.def.height,
+        name: "",
+        // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
+        chat: !playing || talkingHere ? null : near ? (coarse ? "TOCÁ PARA HABLAR" : "TOCÁ O E PARA HABLAR") : npcView.hasQuest.includes(p.def.id) ? "!" : null,
+      };
+    });
     showMarkers(elapsed);
-    const npcTag = {
-      id: "npc",
-      x: NPC_SPOT.x,
-      y: NPC_SPOT.y,
-      h: heightAt(NPC_SPOT.x, NPC_SPOT.y) + 14,
-      name: "", // no name over his head
-      chat: !playing || npc.talking ? null : npcView.near ? (coarse ? "Tocá Hablar" : "E · hablar") : npcView.hasQuest ? "!" : null,
-    };
     lights.follow(s.x, s.z, s.y);
     post.render(renderer, scene, camera3, elapsed);
 
@@ -892,8 +918,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       project,
       { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
-      [...tags, npcTag],
+      [...tags, ...npcTags],
     );
+    // For HTML that follows the skater (the menu round them).
+    if (anchors.watched) {
+      anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55) : null);
+      anchors.flush();
+    }
   };
   raf = requestAnimationFrame(frame);
 

@@ -50,6 +50,8 @@ export interface LegacyView {
   outOfPaint: { id: number; text: string } | null;
   /** Prestige from competitions won (lib/comp/prestige.ts). */
   prestige: number;
+  /** The colour of your own can (the rat's present), once you have it. */
+  customColor: string | null;
   /** Logged in as a moderator (at /admin): the eraser takes anyone's graffiti. */
   admin: boolean;
 }
@@ -81,7 +83,7 @@ async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -206,7 +208,7 @@ class LegacyClient {
     // Thinned out right away, so it looks here exactly as it will for everyone.
     const stroke = simplifyStroke(painted);
     // Out of the can now (the server keeps the real count and answers with it).
-    const color = colorIdOf(stroke.color);
+    const color = colorIdOf(stroke.color, this.view.customColor);
     if (color) this.set({ paint: { ...this.view.paint, [color]: Math.max(0, (this.view.paint[color] ?? 0) - strokeInk(stroke)) } });
     this.strokes.set(stroke.id, stroke);
     this.unsentStrokes.set(stroke.id, stroke);
@@ -252,7 +254,7 @@ class LegacyClient {
 
   /** Paint left in the can of this colour (CSS hex), in world units². */
   paintLeft(hex: string): number {
-    const id = colorIdOf(hex);
+    const id = colorIdOf(hex, this.view.customColor);
     return id ? (this.view.paint[id] ?? 0) : 0;
   }
 
@@ -457,6 +459,7 @@ class LegacyClient {
       ...(session && session.id === this.session ? { sessionCoins: session.earned } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
       ...(profile.quests ? { quests: profile.quests } : {}),
+      ...(profile.customColor ? { customColor: profile.customColor } : {}),
       ...(Number.isFinite(profile.prestige) ? { prestige: Math.max(this.view.prestige, Number(profile.prestige)) } : {}),
       // (answers to combos leave the boards out)
       ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard } : {}),
@@ -591,9 +594,10 @@ class LegacyClient {
     }
   }
 
-  async buy(item: string): Promise<string | null> {
+  /** `hex`: your own colour's can (legacy/paint.ts: CUSTOM_COLOR) in this colour. */
+  async buy(item: string, hex?: string): Promise<string | null> {
     try {
-      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "buy", player: this.player, item });
+      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "buy", player: this.player, item, ...(hex ? { hex } : {}) });
       this.takeProfile(profile);
       this.set({ online: true });
       return null;

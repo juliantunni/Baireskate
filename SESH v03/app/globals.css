@@ -106,6 +106,18 @@
   .menu-halftone {
     background: radial-gradient(circle, color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1.5px) 0 0 / 6px 6px;
   }
+  /* The gesture zone's "tap here": rings spreading out from the spot, over and over. */
+  .tap-ripple {
+    animation: tap-ripple 1.2s ease-out infinite;
+  }
+  /* A quest step's button: pulsing until you touch it. */
+  .quest-pulse {
+    animation: quest-pulse 1s ease-in-out infinite;
+  }
+  /* The menu round the skater: each button pops out. */
+  .radial-pop {
+    animation: radial-pop 0.18s ease-out both;
+  }
   .combo-pop {
     animation: combo-pop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
   }
@@ -131,6 +143,38 @@
   100% {
     opacity: 0;
     transform: translateY(-10px);
+  }
+}
+
+@keyframes tap-ripple {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@keyframes quest-pulse {
+  0%,
+  100% {
+    box-shadow: 3px 3px 0 0 var(--ink), 0 0 0 0 var(--accent);
+  }
+  50% {
+    box-shadow: 3px 3px 0 0 var(--ink), 0 0 0 6px var(--accent);
+  }
+}
+
+@keyframes radial-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
   }
 }
 

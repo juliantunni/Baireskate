@@ -27,7 +27,15 @@ export interface BankedCombo {
 export type QuestInput =
   | { kind: "step"; s: QuestSample; dt: number }
   | { kind: "event"; e: SkateEvent; s: QuestSample }
-  | { kind: "bank"; combo: BankedCombo; s: QuestSample };
+  | { kind: "bank"; combo: BankedCombo; s: QuestSample }
+  /** Something done on screen: the menu round the skater opened, the camera changed, a graffiti painted… */
+  | { kind: "action"; action: QuestAction };
+
+/** What the HUD reports (tracker.action). */
+export type QuestAction = "menu" | "settings" | "camera" | "graffiti" | "paint";
+
+/** A part of the HUD to make pulse while it's what you have to touch next. */
+export type QuestHighlight = "skater" | "burger" | "camera" | "graffiti";
 
 /** A spot in the park the HUD points out (a checkpoint, a landing zone): park x, y and a radius. */
 export interface QuestMarker {
@@ -41,7 +49,10 @@ export interface QuestMarker {
  * centre (x right, y down, -1..1); `hold` keeps it there at the end.
  */
 export interface StickMove {
+  /** "izq": the left stick; "der": the gesture zone on the right. */
   stick: "izq" | "der";
+  /** A tap there (the path is just where). */
+  tap?: boolean;
   path: readonly (readonly [number, number])[];
   hold?: boolean;
   /** What it does ("Kickflip"…), under the drawing. */
@@ -68,13 +79,19 @@ export interface ObjectiveDef {
   /** How progress reads in the HUD ("2/3", "1,4 s"…); default "n/goal" (hidden when goal is 1). */
   format?: (progress: number) => string;
   markers?: readonly QuestMarker[];
+  /** What to touch on screen for it (it pulses while this is the step to do). */
+  highlight?: QuestHighlight;
   /** How to do it (Christian explains it, and the HUD draws it). */
   tip?: Tip;
   update(input: QuestInput, progress: number, mem: Record<string, unknown>): number;
 }
 
+/** Who gives it (lib/quests/npc.ts). */
+export type NpcId = "christian" | "rata" | "mosca" | "paloma";
+
 export interface QuestDef {
   id: string;
+  giver: NpcId;
   name: string;
   description: string;
   /** What Christian says when he offers it, and when it's done. */

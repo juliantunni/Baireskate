@@ -40,8 +40,8 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     title: "Moverse",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Botón de patada" keys="W">
-          Cada toque empuja. Tocalo seguido y rápido para tomar velocidad.
+        <Row input="Tocá la zona derecha" keys="W">
+          Cada toque empuja. Tocá seguido y rápido para tomar velocidad.
         </Row>
         <Row input="Stick izq. a los lados" keys="A / D">
           Gira.
@@ -67,7 +67,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
           Es el stick izquierdo: a los lados gira, hacia atrás frena, hacia adelante salís por el borde, en círculo cambia a switch.
         </Row>
         <Row input="Click izquierdo + arrastrar">
-          Es el stick derecho: flips, grabs, grinds y manuals, con los mismos gestos.
+          Es la zona derecha: flips, grabs, grinds y manuals, con los mismos gestos.
         </Row>
         <Row input="Doble click">
           Centra la cámara detrás del skater.
@@ -92,13 +92,13 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     title: "Trucos",
     body: (
       <div className="flex flex-col gap-3">
-        <p className="text-sm leading-snug">Deslizá el stick derecho (o arrastrá con click izquierdo) con estos gestos:</p>
+        <p className="text-sm leading-snug">Deslizá el dedo en la zona derecha de la pantalla (o arrastrá con click izquierdo) con estos gestos, y soltá:</p>
         <TrickTable />
       </div>
     ),
     touchBody: (
       <div className="flex flex-col gap-3">
-        <p className="text-sm leading-snug">Deslizá el stick derecho con estos gestos:</p>
+        <p className="text-sm leading-snug">Deslizá el dedo en la zona derecha de la pantalla con estos gestos, y soltá:</p>
         <TrickTable />
       </div>
     ),
@@ -110,11 +110,11 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
         <Row input="Stick izq. a los lados" keys="A / D">
           Girás: 180, 360, 540…
         </Row>
-        <Row input="Stick der. mantenido hacia un lado" keys="F">
+        <Row input="Zona der.: deslizá y mantené hacia un lado" keys="F">
           Grab. Cada dirección es uno distinto.
         </Row>
-        <Row input="Botón O / N" keys="Q">
-          Con N, los trucos salen nollie.
+        <Row input="Nollie" keys="Q">
+          Con Q (o Y en el joystick) los trucos salen nollie.
         </Row>
       </ul>
     ),
@@ -123,10 +123,10 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     title: "Manuals",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Stick der. a fondo abajo y mantener" keys="Z">
+        <Row input="Zona der.: deslizá abajo y mantené" keys="Z">
           Manual, rodando o al aterrizar.
         </Row>
-        <Row input="Stick der. a fondo arriba y mantener" keys="X">
+        <Row input="Zona der.: deslizá arriba y mantené" keys="X">
           Nose manual, rodando o al aterrizar.
         </Row>
         <Row input="Soltar flickeando">Salís del manual con un flip.</Row>
@@ -138,12 +138,12 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     title: "Grinds y slides",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Stick der. apretado al tocar" keys="Shift / click izq.">
-          Justo al caer sobre un rail o ledge, y mantenelo.
+        <Row input="Tocá la zona derecha en el aire" keys="Shift / click izq.">
+          Al caer sobre un rail o un cantero te enganchás solo y seguís deslizando sin mantener nada. Tocá otra vez para soltarte.
         </Row>
         <Row input="Ángulo de la tabla">Alineada: grind. Cruzada: slide.</Row>
         <Row input="Stick un poco abajo / arriba">De cola (5-0, tailslide) o de nariz (nosegrind, noseslide).</Row>
-        <Row input="Soltar o flickear">Te bajás o salís saltando.</Row>
+        <Row input="Tocar o deslizar arriba">Te bajás, o salís saltando con un ollie.</Row>
       </ul>
     ),
   },
@@ -156,18 +156,19 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
         <Row input="Stick izq. adelante en el borde" keys="W">
           Salís por encima.
         </Row>
-        <Row input="Stick der. en el borde">En ángulo grindeás el coping. Derecho, stall.</Row>
+        <Row input="Tocá al llegar al borde">En ángulo grindeás el coping. Derecho, stall.</Row>
         <Row input="Stalls">Stick abajo: tail stall. Arriba: nose stall. Izquierda: invert (solo en copings). Derecha: rock and roll. Centro: axle stall.</Row>
       </ul>
     ),
   },
   {
-    title: "Christian",
+    title: "Los del park",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="En la entrada">Christian te da misiones para aprender: arrancar, ollies, flips, grinds y combos, y te explica cómo se hace cada cosa.</Row>
+        <Row input="En la entrada">Christian te da misiones para aprender: arrancar, ollies, flips, grinds y combos, y te explica cómo se hace cada cosa. También tiene tablas: comprás y pintás las tuyas.</Row>
+        <Row input="Los demás">La Rata, al fondo a la izquierda, te enseña a pintar graffitis; la Mosca, el menú de tu skater; la Paloma, las cámaras.</Row>
         <Row input="Acercate" keys="E">
-          Hablale con E, el botón B del joystick o el botón Hablar. Cada misión da un premio, una sola vez.
+          Tocá el globo sobre su cabeza (o E, o el botón B del joystick). Cada misión da un premio, una sola vez.
         </Row>
         <Row input="La misión">Arriba a la izquierda ves lo que te falta y el dibujo de cómo mover los sticks. Los aros amarillos en el piso marcan dónde ir.</Row>
       </ul>
