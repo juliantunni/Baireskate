@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { controls } from "@/lib/skate/input";
+import { radialMenu, tapTargets } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { useHud } from "./use-hud";
 
@@ -82,8 +83,14 @@ export function GestureZone({ active }: { active: boolean }) {
     down.current = null;
     controls.flickEnd();
     if (performance.now() - d.t <= TAP_MS && d.far < TAP_PX) {
-      controls.tap();
-      if (phase === "playing") setTaps((n) => n + 1);
+      // On someone standing over the zone (a regular's bubble, yourself, another player): that, not a push.
+      const view = document.querySelector("main canvas")?.getBoundingClientRect();
+      const at = { x: event.clientX - (view?.left ?? 0), y: event.clientY - (view?.top ?? 0) };
+      if (!tapTargets.pick?.(at)) {
+        radialMenu.set(false);
+        controls.tap();
+        if (phase === "playing") setTaps((n) => n + 1);
+      }
     }
     setOrigin(null);
     setKnob({ x: 0, y: 0 });
@@ -97,6 +104,7 @@ export function GestureZone({ active }: { active: boolean }) {
   return (
     <div
       ref={zone}
+      data-gesture-zone
       role="presentation"
       onPointerDown={(event) => {
         if (!active || down.current) return;

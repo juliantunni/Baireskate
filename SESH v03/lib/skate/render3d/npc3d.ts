@@ -227,9 +227,13 @@ export function buildMoscaNpc(): NpcRig {
   const SHELL_LIGHT = 0x46536a;
   const EYE = 0xc8262e;
   const root = new THREE.Group();
+  // Hovering a hand off the floor, at the rat's size.
+  const hover = new THREE.Group();
+  hover.scale.setScalar(FLY_SCALE);
+  root.add(hover);
   const body = new THREE.Group();
-  root.add(body);
-  // Two thin legs, and little feet.
+  hover.add(body);
+  // Two thin legs, dangling, and little feet.
   for (const side of [-1, 1]) {
     body.add(capsule(0.28, 2.4, INK, 0, 1.6, side * 0.75));
     body.add(ball(0.42, INK, 0.25, 0.25, side * 0.75, 1.5, 0.5, 1));
@@ -274,13 +278,19 @@ export function buildMoscaNpc(): NpcRig {
   paper.rotation.z = Math.PI / 2;
   paper.position.x = 0.65;
   cig.add(paper);
-  const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.35, 8), mat(0xd99a4a));
+  // (all white, with a glowing red tip)
+  const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.35, 8), mat(0xe6e3dc));
   filter.rotation.z = Math.PI / 2;
   filter.position.x = 0.1;
   cig.add(filter);
-  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff6a1f }));
-  ember.position.x = 1.33;
+  const ember = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.16, 8), new THREE.MeshBasicMaterial({ color: 0xe8261e }));
+  ember.rotation.z = Math.PI / 2;
+  ember.position.x = 1.37;
   cig.add(ember);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xff5a2a, transparent: true, opacity: 0.55, depthWrite: false }));
+  glow.scale.setScalar(0.55);
+  glow.position.x = 1.45;
+  cig.add(glow);
   head.add(cig);
   body.add(head);
   // Wings: two thin see-through leaves on the back.
@@ -294,34 +304,60 @@ export function buildMoscaNpc(): NpcRig {
     body.add(w);
     wings.push(w);
   }
-  // Smoke: little grey puffs rising from the tip, over and over.
-  const puffMat = new THREE.MeshBasicMaterial({ color: 0xd8d8de, transparent: true, opacity: 0.5, depthWrite: false });
-  const puffs = [0, 1, 2].map(() => {
-    const p = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), puffMat.clone());
+  // Smoke: soft round puffs (sprites) leaving the tip, swelling, drifting and fading, one after another.
+  const PUFFS = 7;
+  const puffs = Array.from({ length: PUFFS }, () => {
+    const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xe9e9ee, transparent: true, opacity: 0, depthWrite: false }));
     root.add(p);
     return p;
   });
   const tipAt = new THREE.Vector3();
   finishNpc(root);
-  for (const p of puffs) p.castShadow = false;
+  for (const p of [...puffs, glow]) p.castShadow = false;
   return {
     root,
     body,
     head,
     tick: (t) => {
-      for (const w of wings) w.rotation.y = Math.sin(t * 40) * 0.05;
-      ember.scale.setScalar(1 + Math.sin(t * 3) * 0.25);
+      // Floating: a slow bob, and a buzz in the wings.
+      hover.position.y = FLY_LIFT + Math.sin(t * 2.2) * 0.45;
+      hover.rotation.z = Math.sin(t * 1.3) * 0.04;
+      for (const w of wings) w.rotation.y = Math.sin(t * 55) * 0.35;
+      (glow.material as THREE.SpriteMaterial).opacity = 0.4 + Math.sin(t * 3) * 0.2;
       root.updateMatrixWorld();
       ember.getWorldPosition(tipAt);
       root.worldToLocal(tipAt);
       puffs.forEach((p, i) => {
-        const k = (t * 0.45 + i / puffs.length) % 1;
-        p.position.set(tipAt.x + k * 0.8, tipAt.y + k * 3.2, tipAt.z + Math.sin(k * 6 + i) * 0.4);
-        p.scale.setScalar(0.6 + k * 1.6);
-        (p.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - k);
+        const k = (t * 0.32 + i / PUFFS) % 1;
+        // Up and a little back, curling side to side as it goes.
+        p.position.set(tipAt.x + k * 1.2 + Math.sin(k * 5 + i * 1.7) * 0.5 * k, tipAt.y + 0.2 + k * 4.5, tipAt.z + Math.cos(k * 4 + i) * 0.6 * k);
+        p.scale.setScalar(0.35 + k * 2.4);
+        (p.material as THREE.SpriteMaterial).opacity = 0.55 * Math.min(1, k * 6) * (1 - k) ** 1.4;
+        (p.material as THREE.SpriteMaterial).rotation = i + k * 1.5;
       });
     },
   };
+}
+
+/** How big the fly is (the rat's size), and how high it hovers off the floor. */
+const FLY_SCALE = 1.2;
+const FLY_LIFT = 2.4;
+
+/** A soft round dot (white middle fading out), for smoke and glows. */
+let dot: THREE.Texture | null = null;
+function softDot(): THREE.Texture {
+  if (dot) return dot;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.45, "rgba(255,255,255,0.55)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  dot = new THREE.CanvasTexture(c);
+  return dot;
 }
 
 /** The pigeon: grey, a shiny green and purple neck, orange eyes and feet; it bobs its head. Faces +x. */

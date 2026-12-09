@@ -40,6 +40,14 @@ class Anchors {
 
 export const anchors = new Anchors();
 
+/**
+ * What a tap at this spot (CSS px, from the game view's top left) touches in
+ * the game: yourself (your menu), the bubble or body of someone you're next to
+ * (a talk), another player (a duel). The engine sets it; the gesture zone asks
+ * it first, so a tap on someone standing over the zone isn't taken as a push.
+ */
+export const tapTargets: { pick: ((at: { x: number; y: number }) => boolean) | null } = { pick: null };
+
 /** The menu round your skater (opened by tapping them). */
 class RadialMenu {
   private open = false;

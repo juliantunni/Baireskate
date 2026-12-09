@@ -31,7 +31,7 @@ import { net } from "../../multiplayer/net";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { NPCS, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
-import { anchors, radialMenu } from "../screen-anchor";
+import { anchors, radialMenu, tapTargets } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
 import { animateNpc, animateProfe, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
@@ -199,7 +199,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   // Gamepads (they send key events and drive the sticks; see gamepad.ts).
   gamepad.start();
-  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   let riderKind = prefs.get().character;
   applyTime(prefs.get().time);
   // The light follows the time where you are (or a moderator's pick).
@@ -381,46 +380,53 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   document.addEventListener("visibilitychange", onVisibility);
 
   // --- Playfield: drag = right stick; with a mouse, right button = push + left stick --
+  // Tapping yourself opens your menu; the bubble over someone you're next to, a talk; another
+  // player, a duel (after asking).
+  const pickAt = (at: { x: number; y: number }): boolean => {
+    if (hud.getSnapshot().phase !== "playing") return false;
+    const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55);
+    if (me && Math.hypot(me.x - at.x, me.y - at.y) < Math.max(PICK_PX, me.scale * 7)) {
+      radialMenu.toggle();
+      return true;
+    }
+    // The one you're next to: their bubble (drawn just over their head, up to ~110 px wide and 40
+    // tall) or their body. Generous: small ones (the pigeon) are hard to hit otherwise.
+    const near = npc.get().near;
+    if (near && !npc.talking) {
+      const p = people.find((x) => x.def.id === near)!;
+      const ground = heightAt(p.def.x, p.def.y);
+      const head = project(p.def.x, p.def.y, ground + p.def.height);
+      const middle = project(p.def.x, p.def.y, ground + p.def.height * 0.5);
+      const onBubble = head && Math.abs(at.x - head.x) < 120 && at.y > head.y - 56 && at.y < head.y + 8;
+      const onBody = middle && Math.hypot(at.x - middle.x, at.y - middle.y) < Math.max(PICK_PX * 1.6, middle.scale * 9);
+      if (onBubble || onBody) {
+        npc.interact(near);
+        return true;
+      }
+    }
+    if (duel.busy || comp.busy) return false;
+    let best: { id: string; name: string; d: number } | null = null;
+    for (const tag of lastTags) {
+      // Anywhere from their feet to their head.
+      for (const h of [tag.h, tag.h * 0.5]) {
+        const s = project(tag.x, tag.y, h);
+        if (!s) continue;
+        const d = Math.hypot(s.x - at.x, s.y - at.y);
+        if (d < PICK_PX && (!best || d < best.d)) best = { id: tag.id, name: tag.name, d };
+      }
+    }
+    if (!best) return false;
+    duel.ask(best.id, best.name);
+    return true;
+  };
+  // (the gesture zone asks too: see tapTargets)
+  tapTargets.pick = pickAt;
   const playfield = attachPlayfieldInput(canvas, {
     playing: () => hud.getSnapshot().phase === "playing",
     now: () => elapsed,
     recenter: () => camera.recenter(sim.s.heading),
     unlock: () => sfx.unlock(),
-    // Tapping yourself opens your menu; the bubble over someone you're next to, a talk; another
-    // player, a duel (after asking).
-    pick: (at) => {
-      if (hud.getSnapshot().phase !== "playing") return false;
-      const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55);
-      if (me && Math.hypot(me.x - at.x, me.y - at.y) < Math.max(PICK_PX, me.scale * 7)) {
-        radialMenu.toggle();
-        return true;
-      }
-      const near = npc.get().near;
-      if (near && !npc.talking) {
-        const p = people.find((x) => x.def.id === near)!;
-        for (const h of [p.def.height + 5, p.def.height * 0.5]) {
-          const s = project(p.def.x, p.def.y, heightAt(p.def.x, p.def.y) + h);
-          if (s && Math.hypot(s.x - at.x, s.y - at.y) < Math.max(PICK_PX * 1.6, s.scale * 8)) {
-            npc.interact(near);
-            return true;
-          }
-        }
-      }
-      if (duel.busy || comp.busy) return false;
-      let best: { id: string; name: string; d: number } | null = null;
-      for (const tag of lastTags) {
-        // Anywhere from their feet to their head.
-        for (const h of [tag.h, tag.h * 0.5]) {
-          const s = project(tag.x, tag.y, h);
-          if (!s) continue;
-          const d = Math.hypot(s.x - at.x, s.y - at.y);
-          if (d < PICK_PX && (!best || d < best.d)) best = { id: tag.id, name: tag.name, d };
-        }
-      }
-      if (!best) return false;
-      duel.ask(best.id, best.name);
-      return true;
-    },
+    pick: (at) => pickAt(at),
   });
   const trail = playfield.trail;
   let lastTags: RemoteTag[] = [];
@@ -903,7 +909,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         name: "",
         // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
         // (the "!" only from close enough to matter, not through half the park's walls)
-        chat: !playing || talkingHere ? null : near ? (coarse ? "TOCÁ PARA HABLAR" : "TOCÁ O E PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
+        chat: !playing || talkingHere ? null : near ? "PRESIONA PARA HABLAR" : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
     showMarkers(elapsed);
@@ -932,6 +938,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   return {
     destroy() {
       cancelAnimationFrame(raf);
+      if (tapTargets.pick === pickAt) tapTargets.pick = null;
       observer.disconnect();
       painter.dispose();
       remotes.dispose();

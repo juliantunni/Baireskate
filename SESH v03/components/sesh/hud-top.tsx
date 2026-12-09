@@ -198,6 +198,8 @@ export function RadialMenu() {
       if (ref.current && event.target instanceof Node && ref.current.contains(event.target)) return;
       // (a tap on the skater toggles it from the game itself)
       if (event.target instanceof HTMLCanvasElement) return;
+      // (nor on the gesture zone: a tap there decides for itself, it may be on you)
+      if (event.target instanceof Element && event.target.closest("[data-gesture-zone]")) return;
       radialMenu.set(false);
     };
     window.addEventListener("pointerdown", away, true);
