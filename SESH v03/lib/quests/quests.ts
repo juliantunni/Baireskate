@@ -370,7 +370,10 @@ export const QUESTS: readonly QuestDef[] = [
       "Gru gru. Yo veo todo desde arriba, ¿sabés? Vos también podés.",
       "Arriba a la derecha, el botón de las tres rayitas: ahí está la cámara. Cambiala y mirá el park de otra forma.",
     ],
-    done: ["Gru. Ahora ves como una paloma. Volvé a la otra cuando quieras, desde el mismo botón."],
+    done: [
+      "Gru. Ahora ves como una paloma. Volvé a la otra cuando quieras, desde el mismo botón.",
+      "Y un truco de paloma vieja: si la cámara te queda torcida, hacé doble tap al lado de tu personaje o al lado del stick de movimiento (en cualquier lado menos la zona de los trucos) y se pone otra vez detrás tuyo.",
+    ],
     rewardText: "$5",
     objectives: [
       did("settings", "Abrí los ajustes (☰ arriba a la derecha)", "settings", "burger", "Tocá el botón de las tres rayitas, arriba a la derecha, debajo del engranaje."),
