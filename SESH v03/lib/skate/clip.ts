@@ -1,4 +1,5 @@
 import { sfx } from "./audio/sfx";
+import { defragmentMp4, isFragmentedMp4 } from "./mp4-defrag";
 
 /**
  * Clips: up to 30 seconds of the game as you play (the 3D view with the names
@@ -123,14 +124,17 @@ class Clips {
     const name = `sesh-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${extOf(s.mime)}`;
     // The whole clip: nothing to do.
     if (from <= 0.05 && to >= s.duration - 0.05) {
-      this.set({ kind: "ready", blob: s.blob, url: s.url, mime: s.mime, name, duration: s.duration });
+      const blob = await playable(s.blob);
+      const url = blob === s.blob ? s.url : URL.createObjectURL(blob);
+      if (url !== s.url) URL.revokeObjectURL(s.url);
+      this.set({ kind: "ready", blob, url, mime: s.mime, name, duration: s.duration });
       return;
     }
     const mime = pickMime() ?? s.mime;
     const source = s;
     this.set({ kind: "trimming", progress: 0 });
     try {
-      const blob = await this.replay(source.url, from, to, mime);
+      const blob = await playable(await this.replay(source.url, from, to, mime));
       URL.revokeObjectURL(source.url);
       this.set({ kind: "ready", blob, url: URL.createObjectURL(blob), mime, name: name.replace(/\.\w+$/, `.${extOf(mime)}`), duration: to - from });
     } catch {
@@ -227,6 +231,20 @@ class Clips {
       };
       video.onerror = () => reject(new Error("video"));
     });
+  }
+}
+
+/**
+ * What apps can play whole: the browser's MP4 comes in fragments (WhatsApp and
+ * Instagram stop after the first, ~3 s), so it's rebuilt as a regular MP4.
+ */
+async function playable(blob: Blob): Promise<Blob> {
+  if (!blob.type.startsWith("video/mp4")) return blob;
+  try {
+    const buf = await blob.arrayBuffer();
+    return isFragmentedMp4(buf) ? new Blob([defragmentMp4(buf)], { type: "video/mp4" }) : blob;
+  } catch {
+    return blob;
   }
 }
 
