@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { DEFAULT_BOARD } from "@/lib/legacy/types";
 import { buildBoardModel } from "@/lib/skate/render3d/board-model";
 import { buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc } from "@/lib/skate/render3d/npc3d";
+import { buildBars, buildGround, buildObstacles, buildScenery, setCeilingVisible } from "@/lib/skate/render3d/scenery";
 import { buildSkater, poseSkater } from "@/lib/skate/render3d/skater3d";
 
 /**
@@ -51,7 +53,24 @@ const rider = (kind: "ardilla" | "rata" | "gato" | "cucaracha") => () => {
   return rig.root;
 };
 
+/** The whole park as the game draws it: floor and bowls, obstacles, rails and bars, the surroundings and the highway over it. */
+const park = () => {
+  setCeilingVisible(true);
+  const root = new THREE.Group();
+  root.name = "Villa Luro";
+  const part = (name: string, o: THREE.Object3D) => {
+    o.name = name;
+    root.add(o);
+  };
+  part("Piso y bowls", buildGround());
+  part("Obstaculos", buildObstacles());
+  part("Barandas y rails", buildBars());
+  part("Entorno", buildScenery());
+  return root;
+};
+
 const MODELS: readonly Model[] = [
+  { id: "park", name: "Park completo (Villa Luro)", build: park },
   { id: "cucaracha", name: "Cucaracha", build: rider("cucaracha") },
   { id: "rata", name: "Rata", build: rider("rata") },
   { id: "gato", name: "Gato", build: rider("gato") },
@@ -67,8 +86,38 @@ const MODELS: readonly Model[] = [
   { id: "npc-paloma", name: "Paloma (NPC)", build: () => buildPalomaNpc().root },
 ];
 
+/** Many copies of one shape (fence posts, beams…) as one ordinary mesh, which every program opens. */
+function flattenInstances(root: THREE.Object3D): void {
+  const found: THREE.InstancedMesh[] = [];
+  root.traverse((o) => {
+    if ((o as THREE.InstancedMesh).isInstancedMesh) found.push(o as THREE.InstancedMesh);
+  });
+  const m = new THREE.Matrix4();
+  for (const inst of found) {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < inst.count; i++) {
+      inst.getMatrixAt(i, m);
+      parts.push(inst.geometry.clone().applyMatrix4(m));
+    }
+    const merged = parts.length ? mergeGeometries(parts) : null;
+    if (!merged) {
+      inst.parent?.remove(inst);
+      continue;
+    }
+    const mesh = new THREE.Mesh(merged, inst.material);
+    mesh.name = inst.name;
+    mesh.position.copy(inst.position);
+    mesh.quaternion.copy(inst.quaternion);
+    mesh.scale.copy(inst.scale);
+    mesh.visible = inst.visible;
+    inst.parent?.add(mesh);
+    inst.parent?.remove(inst);
+  }
+}
+
 /** Plain materials glTF understands (the toon ones carry their colour, vertex colours and texture over). */
 function toExportable(root: THREE.Object3D): void {
+  flattenInstances(root);
   const drop: THREE.Object3D[] = [];
   root.traverse((o) => {
     // Sprites (the fly's smoke) aren't meshes: left out.
@@ -149,7 +198,7 @@ export function ModelExport() {
 
   const all = async () => {
     for (const m of MODELS) {
-      await one(m);
+      if (m.id !== "park") await one(m);
       // (a moment between downloads, or the browser may block the rest)
       await new Promise((r) => setTimeout(r, 400));
     }
@@ -159,6 +208,7 @@ export function ModelExport() {
     <main className="mx-auto flex min-h-dvh max-w-lg flex-col gap-5 bg-card p-6 text-card-foreground">
       <header className="flex flex-col gap-2">
         <h1 className="font-display text-2xl uppercase">Modelos 3D</h1>
+        <p className="text-sm leading-snug">El park completo pesa más (varios MB): tarda unos segundos en armarse.</p>
         <p className="text-sm leading-snug">
           Los personajes del juego en .glb, en metros. En Blender: Archivo → Importar → glTF 2.0. En Nomad: abrí el archivo. Cada parte del cuerpo es una pieza aparte, con su nombre, lista para
           separar o riggear. Los colores van como materiales simples: el sombreado y la línea de tinta del juego se dibujan en pantalla, no están en el modelo.
@@ -170,7 +220,7 @@ export function ModelExport() {
         onClick={() => void all()}
         className="rounded-lg border-[3px] border-ink bg-primary px-4 py-3 font-display text-sm uppercase shadow-[3px_3px_0_0_var(--ink)] disabled:opacity-60"
       >
-        Descargar todos
+        Descargar todos los personajes
       </button>
       <ul className="flex flex-col gap-2">
         {MODELS.map((m) => (
