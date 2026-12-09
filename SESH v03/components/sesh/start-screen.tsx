@@ -7,7 +7,7 @@ import { levelOf } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
 import { ownsSkin, skinOf } from "@/lib/legacy/unlocks";
 import { controls } from "@/lib/skate/input";
-import { CHARACTERS, DEFAULT_PREFS, NAME_MAX, STANCES, prefs } from "@/lib/skate/prefs";
+import { CHARACTERS, DEFAULT_PREFS, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { HowToPlay } from "./how-to-play";
@@ -71,8 +71,9 @@ export function StartScreen() {
   };
 
   const skate = () => {
-    // Only a character that's yours.
+    // Only a character that's yours. Everyone starts at the entrance, by Christian (there's no area pick any more).
     if (!ownsSkin(park.owned, current.character)) prefs.set({ character: "cucaracha" });
+    if (current.area !== START_AREAS[0]?.id) prefs.set({ area: START_AREAS[0]!.id });
     // Ask for motion access inside the tap on touch devices (iOS requirement).
     if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
     session.start();

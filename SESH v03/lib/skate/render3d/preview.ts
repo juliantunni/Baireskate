@@ -97,9 +97,9 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     camera.lookAt(0, 6.2, 0);
   };
 
-  /** Rides it: nose to our right (regular) or left (goofy), facing us either way. */
+  /** Rides it facing us (the rig's chest is its -z): nose to our left (regular) or right (goofy, mirrored). */
   const poseOnBoard = () => {
-    const heading = goofy ? Math.PI : 0;
+    const heading = goofy ? 0 : Math.PI;
     if (rig) {
       poseSkater(rig, { ...REST, heading, switchStance: goofy }, DECK, 1);
       bodyY = rig.body.position.y;
