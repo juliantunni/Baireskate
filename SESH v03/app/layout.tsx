@@ -8,12 +8,43 @@ const rubik = Rubik({ subsets: ['latin'], variable: '--font-rubik' })
 // Barlow Condensed: running text, dialogs and the lines over the game.
 const barlow = Barlow_Condensed({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-barlow' })
 
+const TITLE = 'Sesh Play!'
+const DESCRIPTION = 'Multijugador online de skate para disfrutar con tus amigos y amigas. ¡Comparte tu mejor combo!'
+
 export const metadata: Metadata = {
-  title: 'Sesh v03 — Skate',
-  description:
-    'Juego de skate: una ardilla patinando la cocina o el skatepark de Villa Luro. Trucos con flick, grinds, manuals y bowls.',
+  metadataBase: new URL('https://seshplay.vercel.app'),
+  title: TITLE,
+  description: DESCRIPTION,
+  applicationName: TITLE,
+  // What a shared link shows (WhatsApp, Instagram, X…).
+  openGraph: { title: TITLE, description: DESCRIPTION, url: '/', siteName: TITLE, type: 'website', locale: 'es_AR' },
+  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION },
   generator: 'v0.app',
 }
+
+/**
+ * The game moved to seshplay.vercel.app. On the old address this sends you
+ * there and brings what this browser kept of you (your player, so your coins,
+ * levels, skins and quests; your name and settings) in the link's #fragment
+ * (which never reaches a server); there, it's put back and the fragment
+ * dropped. Runs before anything else reads it. After the first move the old
+ * address just sends you over (so old settings don't overwrite newer ones).
+ */
+const MOVE_SCRIPT = `(function(){try{
+var NEW="seshplay.vercel.app",OLD=["villaluroskate.vercel.app"];
+if(OLD.indexOf(location.hostname)>=0){
+var to="https://"+NEW+location.pathname+location.search;
+if(localStorage.getItem("sesh-moved")!=="1"){var d={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("sesh")===0&&k!=="sesh-moved")d[k]=localStorage.getItem(k);}
+localStorage.setItem("sesh-moved","1");
+to+="#carry="+btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+location.replace(to);return;}
+var m=location.hash.match(/^#carry=([A-Za-z0-9_-]+)/);
+if(m){var s=m[1].replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";
+var o=JSON.parse(decodeURIComponent(escape(atob(s))));
+var prev=localStorage.getItem("sesh-player");if(prev&&o["sesh-player"]&&prev!==o["sesh-player"])localStorage.setItem("sesh-player-before-move",prev);
+for(var k in o){if(k.indexOf("sesh")===0&&typeof o[k]==="string")localStorage.setItem(k,o[k]);}
+history.replaceState(null,"",location.pathname+location.search);}
+}catch(e){}})();`
 
 export const viewport: Viewport = {
   themeColor: '#304060',
@@ -32,6 +63,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es" className={`${rubik.variable} ${barlow.variable} bg-background`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: MOVE_SCRIPT }} />
+      </head>
       <body className="antialiased">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
