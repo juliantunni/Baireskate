@@ -65,7 +65,6 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   scene.add(turntable);
   // Rider on the board (riderOnly): both in one group, turned three-quarters to us, a shadow under it.
   const stage = new THREE.Group();
-  stage.rotation.y = 0.32;
   scene.add(stage);
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
@@ -108,6 +107,16 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
       boardModel.group.scale.setScalar(BOARD_SCALE);
       boardModel.group.position.set(0, 1.3 * BOARD_SCALE, 0);
       boardModel.group.rotation.set(0, -heading, 0);
+    }
+    // Turn the lot so the rider's face looks at us (every character's head looks along its own +x),
+    // a touch off to one side.
+    if (rig) {
+      stage.rotation.y = 0;
+      stage.updateMatrixWorld(true);
+      const o = rig.head.localToWorld(new THREE.Vector3(0, 0, 0));
+      const f = rig.head.localToWorld(new THREE.Vector3(1, 0, 0)).sub(o);
+      const facing = Math.atan2(f.x, f.z);
+      stage.rotation.y = (goofy ? -0.2 : 0.2) - facing;
     }
   };
 
