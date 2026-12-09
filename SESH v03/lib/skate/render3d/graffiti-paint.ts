@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { quests } from "../../quests/tracker";
 import { legacy } from "../../legacy/client";
 import { graffitiMode } from "../../legacy/graffiti-mode";
 import { PAINT_BELOW, PAINT_HALF, PAINT_UP, inPaintZone } from "../../legacy/paint";
@@ -668,6 +669,8 @@ export class GraffitiPainter {
     if (tap && stroke.reach) stroke.reach.splice(0, 2, stroke.reach[2] ?? 0, stroke.reach[3] ?? 0);
     if (stroke.pts.length >= 12) {
       legacy.addStroke(stroke);
+      // (a quest step: the rat's "paint something")
+      quests.action("paint");
       this.mine.push(stroke.id);
     }
     this.redrawLive();

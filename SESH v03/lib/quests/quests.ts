@@ -327,7 +327,7 @@ export const QUESTS: readonly QuestDef[] = [
     description: "Pintar algo en el park.",
     offer: [
       "Pssst. ¿Ves todas estas paredes? Son nuestras. Bueno, de todos.",
-      "Tocá a tu skater y se abre tu menú: ahí está el aerosol. Entrás al modo graffiti y pintás lo que quieras, cerca tuyo.",
+      "Presioná sobre tu personaje y se abre tu menú: ahí está el aerosol. Entrás al modo graffiti y pintás lo que quieras, cerca tuyo.",
       "Mandate algo, aunque sea tu firma. Si lo hacés te regalo una lata del color que quieras.",
     ],
     done: [
@@ -336,9 +336,9 @@ export const QUESTS: readonly QuestDef[] = [
     ],
     rewardText: "una lata del color que quieras",
     objectives: [
-      did("menu", "Tocá a tu skater", "menu", "skater", "Tocá a tu personaje en la pantalla: se abre un menú alrededor."),
+      did("menu", "Tocá sobre tu skater", "menu", "skater", "Presioná sobre tu personaje en la pantalla: se abre un menú alrededor."),
       did("open", "Elegí el aerosol", "graffiti", "graffiti", "En el menú de tu skater, tocá la lata de aerosol: entrás al modo graffiti."),
-      did("paint", "Pintá algo", "paint", undefined, "Arrastrá el dedo sobre una pared o el piso cerca tuyo (adentro del cubo). Cada color es una lata que se gasta."),
+      did("paint", "Pintá algo", "paint", undefined, "En el modo graffiti, arrastrá el dedo sobre una pared o el piso cerca tuyo (adentro del cubo amarillo) y soltá. Con un trazo alcanza. Cada color es una lata que se gasta."),
     ],
   },
   // --- The fly: the menu round your skater ------------------------------------------
@@ -348,13 +348,13 @@ export const QUESTS: readonly QuestDef[] = [
     name: "El menú del skater",
     description: "Abrir el menú tocando a tu personaje.",
     offer: [
-      "Eh, vos, el nuevo. ¿Sabías que si te tocás a vos mismo se abre un menú? Así de fácil.",
+      "Eh, vos, el nuevo. ¿Sabías que si presionás sobre tu personaje se abre un menú? Así de fácil.",
       "Ahí tenés el chat de texto para hablarle al park, el micrófono para el chat de voz, las competencias para subir tu prestigio y el aerosol para pintar.",
       "Probalo, dale.",
     ],
     done: ["¿Viste? Todo a mano. Las competencias te dan prestigio y subís de nivel: se ve al lado de tu nombre."],
     rewardText: "$10",
-    objectives: [did("menu", "Tocá a tu skater para abrir el menú", "menu", "skater", "Tocá a tu personaje: alrededor aparecen el aerosol, las competencias, el micrófono y el chat.")],
+    objectives: [did("menu", "Tocá sobre tu skater para abrir el menú", "menu", "skater", "Presioná sobre tu personaje: alrededor aparecen el aerosol, las competencias, el micrófono y el chat.")],
   },
   // --- The pigeon: cameras -------------------------------------------------------------
   {

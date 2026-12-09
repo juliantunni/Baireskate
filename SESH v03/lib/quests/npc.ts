@@ -76,7 +76,7 @@ const GREETING: Record<NpcId, readonly string[]> = {
 const ALL_DONE: Record<NpcId, string> = {
   christian: "Ya te enseñé todo lo que sé. Ahora el park te enseña el resto.",
   rata: "Seguí pintando, que el gris aburre. Las latas se recargan en el modo graffiti.",
-  mosca: "Acordate: te tocás y tenés todo a mano. Y si nadie te gana en las competencias, subís de nivel.",
+  mosca: "Acordate: presionás sobre tu personaje y tenés todo a mano. Y si nadie te gana en las competencias, subís de nivel.",
   paloma: "Gru. Probá las dos cámaras patinando: cada una sirve para algo.",
 };
 
