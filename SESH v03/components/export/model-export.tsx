@@ -1,0 +1,209 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import * as THREE from "three";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { DEFAULT_BOARD } from "@/lib/legacy/types";
+import { buildBoardModel } from "@/lib/skate/render3d/board-model";
+import { buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc } from "@/lib/skate/render3d/npc3d";
+import { buildSkater, poseSkater } from "@/lib/skate/render3d/skater3d";
+
+/**
+ * The game's characters as .glb files (Blender: File → Import → glTF 2.0; Nomad:
+ * open the file). Built by the game's own code, in meters (the game works in
+ * 15 units to the meter), standing still. Each body part is its own mesh, named
+ * as in the game, so they're easy to pick apart or rig. Colours come as plain
+ * materials (the game's toon shading and ink lines are done on screen, not in
+ * the model); the board keeps its graphics as textures.
+ */
+
+const UNITS_PER_METER = 15;
+
+const STILL = {
+  x: 0,
+  y: 0,
+  z: 0,
+  heading: 0,
+  switchStance: false,
+  crouch: 0,
+  pushing: false,
+  pushClock: 0,
+  lean: 0,
+  grabbing: false,
+  airborne: false,
+  bail: null,
+  lift: 0,
+  speed: 0,
+  ticTac: false,
+  stall: null,
+  time: 0,
+} as const;
+
+interface Model {
+  id: string;
+  name: string;
+  build: () => THREE.Object3D;
+}
+
+const rider = (kind: "ardilla" | "rata" | "gato" | "cucaracha") => () => {
+  const rig = buildSkater(kind);
+  poseSkater(rig, STILL, 0, 1);
+  return rig.root;
+};
+
+const MODELS: readonly Model[] = [
+  { id: "cucaracha", name: "Cucaracha", build: rider("cucaracha") },
+  { id: "rata", name: "Rata", build: rider("rata") },
+  { id: "gato", name: "Gato", build: rider("gato") },
+  { id: "ardilla", name: "Ardilla", build: rider("ardilla") },
+  {
+    id: "tabla",
+    name: "Tabla",
+    build: () => buildBoardModel(DEFAULT_BOARD).group,
+  },
+  { id: "npc-christian", name: "Christian (NPC)", build: () => buildProfe().root },
+  { id: "npc-rata", name: "Rata del graffiti (NPC)", build: () => buildRataNpc().root },
+  { id: "npc-mosca", name: "Mosca (NPC)", build: () => buildMoscaNpc().root },
+  { id: "npc-paloma", name: "Paloma (NPC)", build: () => buildPalomaNpc().root },
+];
+
+/** Plain materials glTF understands (the toon ones carry their colour, vertex colours and texture over). */
+function toExportable(root: THREE.Object3D): void {
+  const drop: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    // Sprites (the fly's smoke) aren't meshes: left out.
+    if ((o as THREE.Sprite).isSprite) {
+      drop.push(o);
+      return;
+    }
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const swap = (m: THREE.Material): THREE.Material => {
+      const src = m as THREE.MeshToonMaterial;
+      const out = new THREE.MeshStandardMaterial({
+        name: src.name || undefined,
+        color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+        map: src.map ?? null,
+        vertexColors: src.vertexColors,
+        transparent: src.transparent,
+        opacity: src.opacity,
+        side: src.side,
+        roughness: 0.85,
+        metalness: 0,
+      });
+      return out;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+  });
+  for (const o of drop) o.parent?.remove(o);
+}
+
+async function exportGlb(model: Model): Promise<Blob> {
+  const scene = new THREE.Scene();
+  const holder = new THREE.Group();
+  holder.name = model.name;
+  holder.scale.setScalar(1 / UNITS_PER_METER);
+  const object = model.build();
+  object.name = object.name || model.id;
+  holder.add(object);
+  scene.add(holder);
+  toExportable(holder);
+  scene.updateMatrixWorld(true);
+  const data = await new GLTFExporter().parseAsync(scene, { binary: true, onlyVisible: true });
+  return new Blob([data as ArrayBuffer], { type: "model/gltf-binary" });
+}
+
+function save(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function ModelExport() {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sizes, setSizes] = useState<Record<string, number>>({});
+  // (for checking the exports from the console without downloading: __seshExportSize("rata"))
+  useEffect(() => {
+    (window as unknown as { __seshExportSize?: typeof exportSize }).__seshExportSize = exportSize;
+  }, []);
+
+  const one = async (m: Model) => {
+    setBusy(m.id);
+    setError(null);
+    try {
+      const blob = await exportGlb(m);
+      setSizes((s) => ({ ...s, [m.id]: blob.size }));
+      save(blob, `sesh-${m.id}.glb`);
+    } catch (e) {
+      setError(`No se pudo exportar ${m.name}: ${(e as Error).message}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const all = async () => {
+    for (const m of MODELS) {
+      await one(m);
+      // (a moment between downloads, or the browser may block the rest)
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  };
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-lg flex-col gap-5 bg-card p-6 text-card-foreground">
+      <header className="flex flex-col gap-2">
+        <h1 className="font-display text-2xl uppercase">Modelos 3D</h1>
+        <p className="text-sm leading-snug">
+          Los personajes del juego en .glb, en metros. En Blender: Archivo → Importar → glTF 2.0. En Nomad: abrí el archivo. Cada parte del cuerpo es una pieza aparte, con su nombre, lista para
+          separar o riggear. Los colores van como materiales simples: el sombreado y la línea de tinta del juego se dibujan en pantalla, no están en el modelo.
+        </p>
+      </header>
+      <button
+        type="button"
+        disabled={busy !== null}
+        onClick={() => void all()}
+        className="rounded-lg border-[3px] border-ink bg-primary px-4 py-3 font-display text-sm uppercase shadow-[3px_3px_0_0_var(--ink)] disabled:opacity-60"
+      >
+        Descargar todos
+      </button>
+      <ul className="flex flex-col gap-2">
+        {MODELS.map((m) => (
+          <li key={m.id} className="flex items-center justify-between gap-3 rounded-lg border-[3px] border-ink bg-card px-3 py-2 shadow-[3px_3px_0_0_var(--ink)]">
+            <span className="flex flex-col">
+              <span className="font-semibold">{m.name}</span>
+              <span className="text-xs text-muted-foreground">
+                sesh-{m.id}.glb{sizes[m.id] ? ` · ${(sizes[m.id]! / 1024).toFixed(0)} KB` : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void one(m)}
+              className="rounded-md border-[3px] border-ink bg-secondary px-3 py-1.5 font-display text-xs uppercase disabled:opacity-60"
+              data-model={m.id}
+            >
+              {busy === m.id ? "…" : "Descargar"}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </main>
+  );
+}
+
+/** For checking: builds one without saving it (its size in bytes). */
+async function exportSize(id: string): Promise<number> {
+  const m = MODELS.find((x) => x.id === id);
+  return m ? (await exportGlb(m)).size : -1;
+}
