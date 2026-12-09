@@ -36,20 +36,22 @@ export const PHYS = {
   /** Up a wall ride the climb tops out here (before the wall takes its share). */
   wallRideMaxClimb: 170,
   /** One kick (button above the left stick): a single tap rolls you off slowly... */
-  kickGain: 29,
+  kickGain: 27.5,
   /** ...and kicks in quick succession (within kickCadence) build speed fast. */
-  kickGainFast: 45,
+  kickGainFast: 43,
   kickCadence: 0.55,
   /** Each kick's speed is added over this long (also the kick animation). */
   kickSeconds: 0.28,
   /** Kicking can't take you past this; ramps and transitions can. */
-  pushTopSpeed: 140,
+  pushTopSpeed: 133,
   /** Absolute speed cap, so the mouse stays controllable. */
-  maxSpeed: 160,
+  maxSpeed: 152,
   /** Smooth floor tiles: speed holds a good while and bleeds off gently. */
   rollFriction: 10,
   /** Riding down a quarter pipe or bowl wall pulls harder than a flat ramp (pumping). */
   transitionPump: 1.4,
+  /** Going up a ramp or a bowl wall, gravity holds you back only this much: you climb out with less speed. */
+  uphillEase: 0.76,
   /** Most vertical speed a lip can throw you up with. */
   maxLaunch: 120,
   grassFriction: 210,

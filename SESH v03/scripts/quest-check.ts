@@ -77,9 +77,9 @@ check("pushing, turning both ways and braking (real physics)", () => {
     }
   }
   assert.equal(progress("q1-primeros-pasos", "turn"), 1, "turn");
-  controls.setStick(0, 0);
-  controls.kick();
-  run(0.3);
+  // (back on the open flat, rolling: the turns may have ended against something)
+  place(1200 + O, 330 + O, Math.PI / 2, 70);
+  run(0.2);
   controls.setStick(0, 1);
   run(2);
   controls.setStick(0, 0);

@@ -32,6 +32,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
     items: [
       { key: "gravity", label: "Gravedad en pendientes", min: 200, max: 900, step: 10 },
       { key: "transitionPump", label: "Impulso al bajar transiciones", min: 1, max: 3.5, step: 0.05 },
+      { key: "uphillEase", label: "Gravedad al subir rampas", min: 0.4, max: 1, step: 0.02 },
       { key: "launchScale", label: "Impulso al salir de rampas", min: 0.2, max: 1.2, step: 0.01 },
       { key: "maxLaunch", label: "Salida máxima de rampas", min: 50, max: 260, step: 5 },
       { key: "shellGravity", label: "Gravedad en tubo y cradle", min: 60, max: 400, step: 5 },

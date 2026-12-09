@@ -8,7 +8,9 @@ export type TrickId =
   | "tre_flip"
   | "hardflip"
   | "nollie_kickflip"
-  | "nollie_heelflip";
+  | "nollie_heelflip"
+  | "nollie_tre_flip"
+  | "nollie_hardflip";
 
 export interface TrickDef {
   id: TrickId;
@@ -35,6 +37,8 @@ export const TRICKS: Readonly<Record<TrickId, TrickDef>> = {
   hardflip: { id: "hardflip", name: "Hardflip", points: 520, roll: -1, yaw: -0.5, duration: 0.48, nose: false },
   nollie_kickflip: { id: "nollie_kickflip", name: "Nollie Kickflip", points: 420, roll: 1, yaw: 0, duration: 0.42, nose: true },
   nollie_heelflip: { id: "nollie_heelflip", name: "Nollie Heelflip", points: 420, roll: -1, yaw: 0, duration: 0.42, nose: true },
+  nollie_tre_flip: { id: "nollie_tre_flip", name: "Nollie 360 Flip", points: 880, roll: 1, yaw: 1, duration: 0.54, nose: true },
+  nollie_hardflip: { id: "nollie_hardflip", name: "Nollie Hardflip", points: 700, roll: -1, yaw: -0.5, duration: 0.5, nose: true },
 };
 
 /** Tricks that don't need a pop (you're already airborne) are every flip/shuv; the plain ollie only pops. */
@@ -69,9 +73,15 @@ export function recognize(tokens: readonly Token[]): TrickId | null {
   const viaLeft = tokens.some((t, i) => i > 0 && i < tokens.length - 1 && (t === "L" || t === "UL" || t === "DL"));
   const viaRight = tokens.some((t, i) => i > 0 && i < tokens.length - 1 && (t === "R" || t === "UR" || t === "DR"));
 
+  // The nollie side: the same gestures upside down (pull up, flick down).
   if (isUp(first) && tokens.length > 1 && isDown(last)) {
-    if (last === "DL") return "nollie_kickflip";
-    if (last === "DR") return "nollie_heelflip";
+    if (last === "D") {
+      if (viaLeft && tokens.length >= 3) return "nollie_tre_flip";
+      if (viaRight && tokens.length >= 3) return "nollie_hardflip";
+      return "nollie";
+    }
+    if (last === "DL") return viaLeft && tokens.length >= 3 ? "nollie_tre_flip" : "nollie_kickflip";
+    if (last === "DR") return viaRight && tokens.length >= 3 ? "nollie_hardflip" : "nollie_heelflip";
     return "nollie";
   }
 
@@ -100,6 +110,13 @@ export function recognize(tokens: readonly Token[]): TrickId | null {
       return "pop_shuvit";
     case "R":
       return "fs_shuvit";
+    // Flicked down (and let go at once; held, it's a manual): the nollie ones.
+    case "D":
+      return "nollie";
+    case "DL":
+      return "nollie_kickflip";
+    case "DR":
+      return "nollie_heelflip";
     default:
       return null;
   }
@@ -152,6 +169,8 @@ const NOLLIE_OF: Partial<Record<TrickId, TrickId>> = {
   ollie: "nollie",
   kickflip: "nollie_kickflip",
   heelflip: "nollie_heelflip",
+  tre_flip: "nollie_tre_flip",
+  hardflip: "nollie_hardflip",
 };
 
 /**

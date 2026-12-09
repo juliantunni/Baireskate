@@ -538,8 +538,10 @@ export class SkaterSim {
     // Gravity along the surface; riding down a quarter pipe or bowl wall pumps extra speed.
     const slope = slopeAt(s.x, s.y);
     const k = 1 / (1 + slope.x * slope.x + slope.y * slope.y);
-    const downhill = s.vx * slope.x + s.vy * slope.y < 0;
-    const pump = downhill && transition ? PHYS.transitionPump : 1;
+    const along = s.vx * slope.x + s.vy * slope.y;
+    const downhill = along < 0;
+    // Down a transition: pumped; up a slope: eased (a slow climb still makes it out of the bowl).
+    const pump = downhill && transition ? PHYS.transitionPump : along > 2 ? PHYS.uphillEase : 1;
     s.vx -= PHYS.gravity * slope.x * k * dt * pump;
     s.vy -= PHYS.gravity * slope.y * k * dt * pump;
 
