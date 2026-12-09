@@ -148,7 +148,37 @@ class Net {
     comp.attach((msg) => this.send(msg), () => this.selfId);
     prefs.subscribe(() => this.sendLook());
     legacy.subscribe(() => this.sendLook());
-    this.connect();
+    // In the park only once you leave the start screen: someone sitting on the menu isn't online
+    // (not in the list, not in the count).
+    const follow = () => this.setPresent(hud.getSnapshot().phase !== "intro");
+    hud.subscribe(follow);
+    follow();
+  }
+
+  private present = false;
+
+  /** Into the park (connect) or back to the start screen (leave it). */
+  private setPresent(on: boolean): void {
+    if (on === this.present) return;
+    this.present = on;
+    if (on) {
+      this.retry = 1000;
+      if (!this.ws) this.connect();
+      return;
+    }
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    const ws = this.ws;
+    this.ws = null;
+    this.selfId = "";
+    this.players.clear();
+    this.voiceHooks?.drop();
+    duel.reset();
+    comp.reset();
+    ws?.close();
+    if (this.view.status !== "off") this.set({ status: "connecting", count: 0, roster: [] });
   }
 
   private look(): RemoteLook {
@@ -157,6 +187,7 @@ class Net {
   }
 
   private connect(): void {
+    if (!this.present) return;
     const url = serverUrl();
     if (!url) {
       this.set({ status: "off" });
@@ -197,7 +228,7 @@ class Net {
   }
 
   private scheduleRetry(): void {
-    if (this.retryTimer) return;
+    if (this.retryTimer || !this.present) return;
     // Full park: try again in a while; otherwise back off up to 15 s.
     const wait = this.view.status === "full" ? 30_000 : this.retry;
     this.retry = Math.min(this.retry * 2, 15_000);
