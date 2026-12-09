@@ -66,6 +66,13 @@ check("no trick from a grab", controls.takeTrick() === null);
 // Start: Escape.
 events.length = 0; pad.buttons[9]!.pressed = true; step(); pad.buttons[9]!.pressed = false; step();
 check("Start = Escape", events.includes("keydown:Escape"));
+// Back on the keyboard with a button still reading as held: the pad stops being the active device.
+pad.buttons[16]!.pressed = true; step();
+check("pad active", gamepad.get().active);
+for (const f of listeners.keydown ?? []) f({ type: "keydown", code: "KeyW", isTrusted: true });
+step(5);
+check("keyboard takes over", !gamepad.get().active);
+pad.buttons[16]!.pressed = false; step();
 // Remap A to jump → B.
 gamepad.captureButton("jump"); pad.buttons[1]!.pressed = true; step(); pad.buttons[1]!.pressed = false; step();
 check("remap jump to B", gamepad.get().settings.buttons.jump === 1 && gamepad.get().settings.buttons.interact === 0);

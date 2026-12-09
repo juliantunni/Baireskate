@@ -137,6 +137,7 @@ class Gamepads {
   private changeId = 0;
   // What the pad was doing last frame.
   private prevButtons: boolean[] = [];
+  private prevSticks = false;
   private heldCodes = new Set<string>();
   private leftWritten = false;
   private rightDown = false;
@@ -206,7 +207,7 @@ class Gamepads {
 
   cancelCapture(): void {
     this.captureCb = null;
-    this.set({ capturing: null });
+    if (this.view.capturing) this.set({ capturing: null });
   }
 
   /** Starts listening (once, in the browser). */
@@ -280,7 +281,12 @@ class Gamepads {
     const down = (i: number | null) => i !== null && !!pressed[i];
     const justDown = (i: number | null) => i !== null && !!pressed[i] && !this.prevButtons[i];
 
-    const used = pressed.some(Boolean) || left.m > 0 || right.m > 0;
+    // Something new on the pad (a press, a stick leaving its dead zone) makes it what you're using; only a
+    // change counts, so a button or a stick that reads as held all along can't keep it there after you go
+    // back to the keyboard.
+    const sticks = left.m > 0.15 || right.m > 0.15;
+    const used = pressed.some((p, i) => p && !this.prevButtons[i]) || (sticks && !this.prevSticks);
+    this.prevSticks = sticks;
     if (used && !this.view.active) this.set({ active: true });
 
     // Remapping: the next new press (or a stick pushed well over) is the answer.

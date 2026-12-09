@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Gamepad2 } from "lucide-react";
 import { DEFAULT_PAD, PAD_ACTIONS, buttonName, gamepad, type PadSettings } from "@/lib/skate/gamepad";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,9 @@ const SMALL = "rounded-md border-[3px] border-ink px-2 py-1 font-display text-[1
 export function GamepadSettings({ onClose }: { onClose: () => void }) {
   const view = useGamepad();
   const st = view.settings;
+  // (the latest onClose, so the key listener isn't torn down and set up again on every render)
+  const close = useRef(onClose);
+  close.current = onClose;
   // Escape (or B) closes; while waiting for a button, it cancels that instead.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -28,14 +31,14 @@ export function GamepadSettings({ onClose }: { onClose: () => void }) {
       event.stopPropagation();
       event.preventDefault();
       if (gamepad.get().capturing) gamepad.cancelCapture();
-      else onClose();
+      else close.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       gamepad.cancelCapture();
     };
-  }, [onClose]);
+  }, []);
 
   const cap = view.capturing;
 
@@ -135,8 +138,9 @@ function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: (
 }
 
 /**
- * A joystick plugged in or out: a notice for a few seconds; while one is
- * connected, a small badge (bottom left) that opens its settings.
+ * A joystick plugged in or out: a notice for a few seconds; while you're
+ * playing with it, a small badge (bottom centre) that opens its settings (back
+ * on the keyboard, mouse or a touch, it goes, as the on-screen sticks come back).
  */
 export function GamepadBadge() {
   const view = useGamepad();
@@ -159,13 +163,13 @@ export function GamepadBadge() {
           {notice.text}
         </div>
       ) : null}
-      {view.connected ? (
+      {view.connected && view.active ? (
         <button
           type="button"
           onClick={() => setOpen(true)}
           title={`${view.name}: ajustes del joystick`}
           aria-label={`Joystick conectado (${view.name}). Ajustes`}
-          className="pointer-events-auto fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border-[3px] border-ink bg-card px-2.5 py-1 font-display text-[11px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)]"
+          className="pointer-events-auto fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border-[3px] border-ink bg-card px-2.5 py-1 font-display text-[11px] uppercase leading-none text-ink shadow-[2px_2px_0_0_var(--ink)]"
         >
           <Gamepad2 className="size-4 text-[#2fbf71]" aria-hidden="true" />
           Joystick
