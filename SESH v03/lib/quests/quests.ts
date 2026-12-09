@@ -350,11 +350,15 @@ export const QUESTS: readonly QuestDef[] = [
     offer: [
       "Eh, vos, el nuevo. ¿Sabías que si presionás sobre tu personaje se abre un menú? Así de fácil.",
       "Ahí tenés el chat de texto para hablarle al park, el micrófono para el chat de voz, las competencias para subir tu prestigio y el aerosol para pintar.",
+      "Y el botón de play: filmás un clip de hasta 30 segundos con tu combo y el puntaje en pantalla. Lo recortás y lo compartís directo a WhatsApp o a las stories. Si clavás algo zarpado, que se entere todo el mundo.",
       "Probalo, dale.",
     ],
-    done: ["¿Viste? Todo a mano. Las competencias te dan prestigio y subís de nivel: se ve al lado de tu nombre."],
+    done: [
+      "¿Viste? Todo a mano. Las competencias te dan prestigio y subís de nivel: se ve al lado de tu nombre.",
+      "Y no te olvides de filmarte: cuando te salga ese combo, grabalo con el play y compartilo. Bzzz, yo lo veo seguro.",
+    ],
     rewardText: "$10",
-    objectives: [did("menu", "Tocá sobre tu skater para abrir el menú", "menu", "skater", "Presioná sobre tu personaje: alrededor aparecen el aerosol, las competencias, el micrófono y el chat.")],
+    objectives: [did("menu", "Tocá sobre tu skater para abrir el menú", "menu", "skater", "Presioná sobre tu personaje: alrededor aparecen el aerosol, el play para filmar clips, las competencias, el micrófono y el chat.")],
   },
   // --- The pigeon: cameras -------------------------------------------------------------
   {
