@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { ChevronLeft, ChevronRight, Lock, LockOpen, Users } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
+import { menuMusic } from "@/lib/skate/audio/menu-music";
 import { ownsSkin, skinOf } from "@/lib/legacy/unlocks";
 import { controls } from "@/lib/skate/input";
 import { CHARACTERS, DEFAULT_PREFS, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
@@ -38,6 +39,11 @@ export function StartScreen() {
   const [buyError, setBuyError] = useState<string | null>(null);
   // Your coins, skins and boards come from the park server.
   useEffect(() => legacy.start(), []);
+  // The soundtrack, while you're here.
+  useEffect(() => {
+    menuMusic.set(true);
+    return () => menuMusic.set(false);
+  }, []);
 
   const loaded = park.coins !== null;
   const shown = CHARACTERS[viewing]!;
