@@ -30,7 +30,7 @@ export const metadata: Metadata = {
  * dropped. Runs before anything else reads it. After the first move the old
  * address just sends you over (so old settings don't overwrite newer ones).
  */
-const MOVE_SCRIPT = `(function(){try{
+const MOVE_SCRIPT = String.raw`(function(){try{
 var NEW="seshplay.vercel.app",OLD=["villaluroskate.vercel.app"];
 if(OLD.indexOf(location.hostname)>=0){
 var to="https://"+NEW+location.pathname+location.search;
