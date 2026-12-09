@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { buildSkater, poseSkater } from "./skater3d";
-import { toonMaterial } from "./toon";
+import { NO_INK_LAYER, toonMaterial } from "./toon";
 
 /**
  * Christian, the instructor at the entrance: a person in the riders' toon style,
@@ -227,13 +227,13 @@ export function buildMoscaNpc(): NpcRig {
   const SHELL_LIGHT = 0x46536a;
   const EYE = 0xc8262e;
   const root = new THREE.Group();
-  // Hovering a hand off the floor, at the rat's size.
+  // Standing on the floor, at the rat's size.
   const hover = new THREE.Group();
   hover.scale.setScalar(FLY_SCALE);
   root.add(hover);
   const body = new THREE.Group();
   hover.add(body);
-  // Two thin legs, dangling, and little feet.
+  // Two thin legs, and little feet.
   for (const side of [-1, 1]) {
     body.add(capsule(0.28, 2.4, INK, 0, 1.6, side * 0.75));
     body.add(ball(0.42, INK, 0.25, 0.25, side * 0.75, 1.5, 0.5, 1));
@@ -313,16 +313,16 @@ export function buildMoscaNpc(): NpcRig {
   });
   const tipAt = new THREE.Vector3();
   finishNpc(root);
-  for (const p of [...puffs, glow]) p.castShadow = false;
+  // (no ink round the smoke and the glow: they're soft)
+  for (const p of [...puffs, glow]) {
+    p.castShadow = false;
+    p.layers.set(NO_INK_LAYER);
+  }
   return {
     root,
     body,
     head,
     tick: (t) => {
-      // Floating: a slow bob, and a buzz in the wings.
-      hover.position.y = FLY_LIFT + Math.sin(t * 2.2) * 0.45;
-      hover.rotation.z = Math.sin(t * 1.3) * 0.04;
-      for (const w of wings) w.rotation.y = Math.sin(t * 55) * 0.35;
       (glow.material as THREE.SpriteMaterial).opacity = 0.4 + Math.sin(t * 3) * 0.2;
       root.updateMatrixWorld();
       ember.getWorldPosition(tipAt);
@@ -339,9 +339,8 @@ export function buildMoscaNpc(): NpcRig {
   };
 }
 
-/** How big the fly is (the rat's size), and how high it hovers off the floor. */
+/** How big the fly is (the rat's size). */
 const FLY_SCALE = 1.2;
-const FLY_LIFT = 2.4;
 
 /** A soft round dot (white middle fading out), for smoke and glows. */
 let dot: THREE.Texture | null = null;
