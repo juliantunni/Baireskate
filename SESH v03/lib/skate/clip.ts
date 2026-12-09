@@ -1,4 +1,5 @@
 import { sfx } from "./audio/sfx";
+import { hud } from "./hud-store";
 import { defragmentMp4, isFragmentedMp4 } from "./mp4-defrag";
 
 /**
@@ -71,6 +72,10 @@ class Clips {
       this.set({ kind: "error", text: "Este navegador no puede grabar clips." });
       return;
     }
+    // Only what happens from now on pops up in the clip.
+    const st = hud.getSnapshot();
+    this.seen = { banked: st.banked?.id ?? -1, bail: st.bail?.id ?? -1 };
+    this.flash = null;
     this.canvas = document.createElement("canvas");
     this.canvas.width = 2;
     this.canvas.height = 2;
@@ -105,6 +110,105 @@ class Clips {
     }
     this.ctx.drawImage(view, 0, 0, w, h);
     if (overlay) this.ctx.drawImage(overlay, 0, 0, w, h);
+    this.drawCombo(this.ctx, w, h);
+  }
+
+  // --- The combo in the clip ------------------------------------------------------
+  // The HUD's combo isn't part of the 3D view (it's HTML), so the clip draws its
+  // own: the running line (tricks, points x multiplier) at the top while you
+  // build it, then the total when it's banked, or what the fall cost.
+
+  private flash: { kind: "banked" | "bail"; id: number; at: number } | null = null;
+  private seen = { banked: -1, bail: -1 };
+  private fonts: { display: string; body: string } | null = null;
+
+  private drawCombo(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    const state = hud.getSnapshot();
+    const now = performance.now();
+    if (state.banked && state.banked.id !== this.seen.banked) {
+      this.seen.banked = state.banked.id;
+      this.flash = { kind: "banked", id: state.banked.id, at: now };
+    }
+    if (state.bail && state.bail.id !== this.seen.bail) {
+      this.seen.bail = state.bail.id;
+      this.flash = { kind: "bail", id: state.bail.id, at: now };
+    }
+    if (!this.fonts) {
+      const css = getComputedStyle(document.documentElement);
+      this.fonts = {
+        display: css.getPropertyValue("--font-rubik").trim() || "Rubik, sans-serif",
+        body: css.getPropertyValue("--font-barlow").trim() || "'Barlow Condensed', sans-serif",
+      };
+    }
+    const u = Math.min(w, h) / 360;
+    const cx = w / 2;
+    const top = 22 * u;
+    const INK = "#1c1a22";
+    const WARN = "#f8b800";
+    const RED = "#e8322e";
+    const outline = (text: string, x: number, y: number, fill: string, size: number) => {
+      ctx.lineJoin = "round";
+      ctx.lineWidth = Math.max(3, size * 0.22);
+      ctx.strokeStyle = INK;
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = fill;
+      ctx.fillText(text, x, y);
+    };
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const combo = state.combo;
+    if (combo) {
+      const names = combo.names.length > 4 ? ["…", ...combo.names.slice(-4)] : [...combo.names];
+      const line = names.join(" + ");
+      const points = `${fmt(combo.base)}  x${fmtX(combo.multiplier)}`;
+      const nameSize = 13 * u;
+      const pointSize = 15 * u;
+      ctx.font = `600 ${nameSize}px ${this.fonts.body}`;
+      const nameW = Math.min(w * 0.9, ctx.measureText(line).width);
+      ctx.font = `800 ${pointSize}px ${this.fonts.display}`;
+      const pointW = ctx.measureText(points).width;
+      const boxW = Math.max(nameW, pointW) + 24 * u;
+      const boxH = nameSize + pointSize + 22 * u;
+      ctx.fillStyle = "rgba(28,26,34,0.8)";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3 * u;
+      roundRect(ctx, cx - boxW / 2, top, boxW, boxH, 8 * u);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = `600 ${nameSize}px ${this.fonts.body}`;
+      ctx.fillStyle = "#f8f8f0";
+      ctx.fillText(line, cx, top + 8 * u, w * 0.9);
+      ctx.font = `800 ${pointSize}px ${this.fonts.display}`;
+      ctx.fillStyle = WARN;
+      ctx.fillText(points, cx, top + 12 * u + nameSize);
+    } else if (this.flash && now - this.flash.at < BANK_SHOW_MS) {
+      // A pop: big, then settling.
+      const k = (now - this.flash.at) / BANK_SHOW_MS;
+      const pop = k < 0.12 ? 0.6 + (k / 0.12) * 0.55 : 1.15 - Math.min(0.15, (k - 0.12) * 0.6);
+      if (this.flash.kind === "banked" && state.banked) {
+        const b = state.banked;
+        const size = 30 * u * pop;
+        ctx.font = `900 ${size}px ${this.fonts.display}`;
+        outline(`+${fmt(b.points)}`, cx, top, WARN, size);
+        const small = 12 * u;
+        ctx.font = `700 ${small}px ${this.fonts.body}`;
+        const detail = `${b.names.length} truco${b.names.length === 1 ? "" : "s"} · ${fmt(b.base)} x${fmtX(b.multiplier)}`;
+        outline(detail, cx, top + size + 6 * u, "#f8f8f0", small);
+      } else if (this.flash.kind === "bail" && state.bail) {
+        const size = 22 * u * pop;
+        ctx.font = `900 ${size}px ${this.fonts.display}`;
+        let y = top;
+        if (state.bail.lost) {
+          outline(`-${fmt(state.bail.lost)}`, cx, y, RED, size);
+          y += size + 4 * u;
+        }
+        const small = 14 * u;
+        ctx.font = `700 ${small}px ${this.fonts.body}`;
+        outline(state.bail.text, cx, y, RED, small);
+      }
+    }
+    ctx.restore();
   }
 
   /** Stops early (the clip is what's been recorded so far). */
@@ -246,6 +350,21 @@ async function playable(blob: Blob): Promise<Blob> {
   } catch {
     return blob;
   }
+}
+
+/** How long the banked total (or the fall) stays in the clip. */
+const BANK_SHOW_MS = 2200;
+const fmt = (n: number) => Math.round(n).toLocaleString("es-AR");
+const fmtX = (m: number) => (Number.isInteger(m) ? String(m) : m.toFixed(1).replace(".", ","));
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 /** Recorded WebM often says its length is Infinity: fall back. */
