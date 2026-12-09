@@ -902,7 +902,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         h: heightAt(p.def.x, p.def.y) + p.def.height,
         name: "",
         // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
-        chat: !playing || talkingHere ? null : near ? (coarse ? "TOCÁ PARA HABLAR" : "TOCÁ O E PARA HABLAR") : npcView.hasQuest.includes(p.def.id) ? "!" : null,
+        // (the "!" only from close enough to matter, not through half the park's walls)
+        chat: !playing || talkingHere ? null : near ? (coarse ? "TOCÁ PARA HABLAR" : "TOCÁ O E PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
     showMarkers(elapsed);
