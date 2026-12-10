@@ -1,0 +1,130 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MetricsSummary } from "@/lib/server/metrics";
+import { cn } from "@/lib/utils";
+import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
+
+const ENVS = [
+  { id: "production", label: "Producción" },
+  { id: "preview", label: "Preview" },
+  { id: "development", label: "Local" },
+] as const;
+
+const pct = (part: number | null, whole: number) => (part === null ? "—" : whole === 0 ? "0%" : `${Math.round((part / whole) * 100)}%`);
+
+/** Anonymous play numbers: players per day, new players, and who comes back (day 1, day 7). */
+export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
+  const [env, setEnv] = useState<string>("production");
+  const [data, setData] = useState<MetricsSummary | null | "none">(null);
+  const [error, setError] = useState(false);
+  const loggedOut = useRef(onLoggedOut);
+  loggedOut.current = onLoggedOut;
+
+  const load = useCallback(async () => {
+    setData(null);
+    setError(false);
+    try {
+      const res = await fetch(`/api/metrics?env=${env}`, { cache: "no-store" });
+      if (res.status === 401) return loggedOut.current();
+      if (!res.ok) throw new Error();
+      const body = (await res.json()) as { summary: MetricsSummary | null };
+      setData(body.summary ?? "none");
+    } catch {
+      setError(true);
+    }
+  }, [env]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const th = "px-2 py-1 text-left font-display text-[11px] uppercase leading-none text-muted-foreground";
+  const td = "px-2 py-1 tabular-nums";
+  return (
+    <GbcPanel className="flex flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-display text-xl uppercase leading-none">Métricas</h2>
+        <span className="flex-1" />
+        {ENVS.map((e) => (
+          <PixelButton key={e.id} tone={env === e.id ? "accent" : "paper"} className="px-2.5 py-1.5 text-[12px]" onClick={() => setEnv(e.id)}>
+            {e.label}
+          </PixelButton>
+        ))}
+        <PixelButton tone="paper" className="px-2.5 py-1.5 text-[12px]" onClick={() => void load()}>
+          Recargar
+        </PixelButton>
+      </div>
+      {error ? <p className="text-sm text-primary">No se pudieron cargar las métricas.</p> : null}
+      {data === null && !error ? <p className="text-sm text-muted-foreground">Cargando…</p> : null}
+      {data === "none" ? <p className="text-sm text-muted-foreground">Sin base de datos (falta DATABASE_URL): no hay métricas.</p> : null}
+      {data && data !== "none" ? (
+        <>
+          <p className="text-base">
+            Total: <b>{data.totals.players}</b> jugadores, <b>{data.totals.skaters}</b> entraron al park, <b>{data.totals.quests}</b> quests,{" "}
+            <b>{data.totals.clips}</b> clips grabados, <b>{data.totals.shares}</b> compartidos o bajados.
+          </p>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="overflow-x-auto">
+              <h3 className="mb-1 font-display text-[13px] uppercase">Por día (últimos 14)</h3>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className={th}>Día</th>
+                    <th className={th}>Entraron</th>
+                    <th className={th}>Patinaron</th>
+                    <th className={th}>Nuevos</th>
+                    <th className={th}>Quests</th>
+                    <th className={th}>Clips</th>
+                    <th className={th}>Compartidos</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.days.map((d) => (
+                    <tr key={d.day} className={cn(d.visitors === 0 && "text-muted-foreground")}>
+                      <td className={td}>{d.day.slice(5)}</td>
+                      <td className={td}>{d.visitors}</td>
+                      <td className={td}>{d.skaters}</td>
+                      <td className={td}>{d.newPlayers}</td>
+                      <td className={td}>{d.quests}</td>
+                      <td className={td}>{d.clips}</td>
+                      <td className={td}>{d.shares}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="overflow-x-auto">
+              <h3 className="mb-1 font-display text-[13px] uppercase">Vuelven (por día en que llegaron)</h3>
+              {data.cohorts.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Todavía no hay jugadores nuevos.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      <th className={th}>Llegaron</th>
+                      <th className={th}>Jugadores</th>
+                      <th className={th}>Día 1</th>
+                      <th className={th}>Día 7</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.cohorts.map((c) => (
+                      <tr key={c.day}>
+                        <td className={td}>{c.day.slice(5)}</td>
+                        <td className={td}>{c.players}</td>
+                        <td className={td}>{pct(c.d1, c.players)}</td>
+                        <td className={td}>{pct(c.d7, c.players)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <p className="mt-1 text-[12px] text-muted-foreground">Día 1 / Día 7: qué parte volvió a abrir el juego al día siguiente / a la semana. “—”: todavía no pasó ese tiempo.</p>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </GbcPanel>
+  );
+}

@@ -1,6 +1,7 @@
 import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
 import { defragmentMp4, isFragmentedMp4 } from "./mp4-defrag";
+import { track } from "../metrics";
 
 /**
  * Clips: up to 30 seconds of the game as you play (the 3D view with the names
@@ -72,6 +73,7 @@ class Clips {
       this.set({ kind: "error", text: "Este navegador no puede grabar clips." });
       return;
     }
+    track("clip_rec");
     // Only what happens from now on pops up in the clip.
     const st = hud.getSnapshot();
     this.seen = { banked: st.banked?.id ?? -1, bail: st.bail?.id ?? -1 };

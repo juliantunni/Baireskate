@@ -1290,55 +1290,6 @@ function block(x0: number, y0: number, x1: number, y1: number, z0: number, z1: n
 
 const basic = (color: number) => toonMaterial(color);
 
-/** Giant kitchen furniture around the kitchen map (cabinets, countertop, wall cabinets, fridge, oven). */
-function kitchenScenery(): THREE.Group {
-  const g = new THREE.Group();
-  const cabinet = basic(0xc8925a);
-  const door = basic(0xb07c48);
-  const handle = basic(0xd8dce4);
-  const counter = basic(0xece8e0);
-  const D = 150;
-  const TOP = 330;
-  /** A run of cabinets along one side; `front` points into the room. */
-  const run = (x0: number, y0: number, x1: number, y1: number, front: "n" | "s" | "e" | "w") => {
-    g.add(block(x0, y0, x1, y1, 36, TOP, cabinet));
-    const o = 10;
-    g.add(block(x0 - (front === "w" ? o : 0), y0 - (front === "n" ? o : 0), x1 + (front === "e" ? o : 0), y1 + (front === "s" ? o : 0), TOP, TOP + 16, counter));
-    const alongX = front === "n" || front === "s";
-    const length = alongX ? x1 - x0 : y1 - y0;
-    const doors = Math.max(1, Math.round(length / 130));
-    for (let i = 0; i < doors; i++) {
-      const s0 = (length / doors) * i + 8;
-      const s1 = (length / doors) * (i + 1) - 8;
-      const face = front === "s" ? y1 : front === "n" ? y0 : front === "e" ? x1 : x0;
-      const out = front === "s" || front === "e" ? 1 : -1;
-      if (alongX) {
-        g.add(block(x0 + s0, face, x0 + s1, face + out * 1.2, 52, TOP - 16, door));
-        g.add(block(x0 + (s0 + s1) / 2 - 18, face, x0 + (s0 + s1) / 2 + 18, face + out * 3, TOP - 44, TOP - 36, handle));
-      } else {
-        g.add(block(face, y0 + s0, face + out * 1.2, y0 + s1, 52, TOP - 16, door));
-        g.add(block(face, y0 + (s0 + s1) / 2 - 18, face + out * 3, y0 + (s0 + s1) / 2 + 18, TOP - 44, TOP - 36, handle));
-      }
-    }
-  };
-  run(-D, -D, WORLD_W + D, 16, "s");
-  run(-D, WORLD_H - 16, WORLD_W + D, WORLD_H + D, "n");
-  run(-D, 320, 16, WORLD_H - 16, "e");
-  run(WORLD_W - 16, 16, WORLD_W + D, 260, "w");
-  run(WORLD_W - 16, 500, WORLD_W + D, WORLD_H - 16, "w");
-  // Wall cabinets over the north run.
-  g.add(block(0, -D, WORLD_W, -60, 590, 810, cabinet));
-  // Fridge (west) and oven (east).
-  g.add(block(-D - 20, 16, 16, 320, 36, 900, basic(0xf4f4f0)));
-  g.add(block(14, 260, 18, 270, 120, 260, handle));
-  g.add(block(14, 260, 18, 270, 360, 560, handle));
-  g.add(block(WORLD_W - 16, 260, WORLD_W + D, 500, 36, 330, basic(0x404048)));
-  g.add(block(WORLD_W - 18, 290, WORLD_W - 15, 470, 90, 250, basic(0x181820)));
-  return g;
-}
-
-
-
 /** One unit box per entry, in a single instanced mesh. Rotation is about the world's vertical, then the box's own length axis tilt. */
 type Piece = { cx: number; cy: number; cz: number; sx: number; sy: number; sz: number; yaw?: number; tilt?: number };
 function pieces(list: readonly Piece[], material: THREE.Material): THREE.InstancedMesh {
@@ -2056,7 +2007,7 @@ function buildCeiling(): THREE.Group {
 }
 
 export function buildScenery(): THREE.Group {
-  const g = THEME === "kitchen" ? kitchenScenery() : underpassScenery();
+  const g = underpassScenery();
   if (THEME === "underpass") {
     g.add(underpassWalls());
     g.add(buildCeiling());

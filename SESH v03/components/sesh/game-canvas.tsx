@@ -6,10 +6,7 @@ interface Engine {
   destroy(): void;
 }
 
-/**
- * Mounts the game renderer on the client: the new Three.js engine by default,
- * or the old Pixi 2.5D one with `?engine=pixi` (to compare them side by side).
- */
+/** Mounts the game's Three.js renderer on the client. */
 export function GameCanvas() {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -20,11 +17,8 @@ export function GameCanvas() {
     let cancelled = false;
     void (async () => {
       await document.fonts.ready;
-      const legacy = new URLSearchParams(window.location.search).get("engine") === "pixi";
       const font = getComputedStyle(element).fontFamily;
-      const created = legacy
-        ? await (await import("@/lib/skate/render/engine")).createSkateEngine(element, font)
-        : await (await import("@/lib/skate/render3d/engine3d")).createSkateEngine3D(element, font);
+      const created = await (await import("@/lib/skate/render3d/engine3d")).createSkateEngine3D(element, font);
       if (cancelled) created.destroy();
       else engine = created;
     })();

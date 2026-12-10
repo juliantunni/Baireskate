@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
 import { CompPanel } from "./comp-ui";
@@ -35,6 +37,7 @@ export function SeshApp() {
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
   const pad = usePadActive();
+  useEffect(startMetrics, []);
 
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink">

@@ -2,6 +2,7 @@ import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { QUEST_REWARDS } from "./rewards";
+import { track } from "../metrics";
 import { cameraMode } from "../skate/camera-mode";
 import { radialMenu } from "../skate/screen-anchor";
 import type { NpcId, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, QuestStatus } from "./types";
@@ -220,6 +221,7 @@ class QuestTracker {
     this.finishedId += 1;
     this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver } };
     this.emit();
+    track("quest", { id: def.id });
     // The server pays (once).
     this.claiming.add(def.id);
     void legacy.claimQuest(def.id).finally(() => this.claiming.delete(def.id));

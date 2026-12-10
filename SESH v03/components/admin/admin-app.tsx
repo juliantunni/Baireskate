@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { GraffitiStroke, ParkSync } from "@/lib/legacy/types";
 import { PARK, VILLA_LURO } from "@/lib/skate/maps/villa-luro";
 import { cn } from "@/lib/utils";
+import { MetricsPanel } from "./metrics-panel";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 
 /**
@@ -333,6 +334,7 @@ export function AdminApp() {
             Salir
           </PixelButton>
         </header>
+        <MetricsPanel onLoggedOut={() => setStatus("login")} />
         <p className="text-base leading-snug text-muted-foreground">
           Lo más nuevo primero. Los trazos que una misma persona pintó juntos (en el mismo lugar, con pocos minutos de diferencia) forman una pieza; cada
           una se ve aplanada sobre la superficie donde está, con un punto rojo en el mapa del park. En el juego, logueado acá, el borrador del modo

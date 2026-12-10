@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Download, Play, Scissors, Share2, Square, Trash2 } from "lucide-react";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
 import { cn } from "@/lib/utils";
+import { track } from "@/lib/metrics";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
 const IDLE: ClipState = { kind: "idle" };
@@ -183,6 +184,7 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
     setNote(null);
     try {
       await navigator.share({ files: [file()], title: "SESH", text: "Mi clip en SESH" });
+      track("clip_share");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajalo y compartilo desde tu galería.");
     }
@@ -194,6 +196,7 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
         <a
           href={state.url}
           download={state.name}
+          onClick={() => track("clip_download")}
           className="flex items-center justify-center gap-2 rounded-lg border-[3px] border-ink bg-primary px-3 py-2.5 font-display text-[13px] uppercase leading-none shadow-[3px_3px_0_0_var(--ink)]"
         >
           <Download className="size-4" aria-hidden="true" />
