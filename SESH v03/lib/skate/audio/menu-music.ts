@@ -30,26 +30,36 @@ class MenuMusic {
   /** On the start screen (true) or off it (false). */
   set(on: boolean): void {
     this.wanted = on;
-    if (on) {
-      window.addEventListener("pointerdown", this.gesture, true);
-      window.addEventListener("keydown", this.gesture, true);
-    }
+    if (on) this.listen(true);
     this.sync();
   }
 
+  // Every kind of first touch, since phones only allow sound on some of them
+  // (a finger going down doesn't count, lifting it does). We keep listening
+  // until the song is actually playing.
+  private static readonly GESTURES = ["pointerdown", "pointerup", "touchend", "click", "keydown"] as const;
+
+  private listen(on: boolean): void {
+    for (const g of MenuMusic.GESTURES) {
+      if (on) window.addEventListener(g, this.gesture, true);
+      else window.removeEventListener(g, this.gesture, true);
+    }
+  }
+
   /** A tap or a key: now it may play. */
-  private gesture = () => {
-    window.removeEventListener("pointerdown", this.gesture, true);
-    window.removeEventListener("keydown", this.gesture, true);
-    this.sync();
-  };
+  private gesture = () => this.sync();
 
   private sync(): void {
     if (typeof window === "undefined") return;
     const play = this.wanted && !sfx.muted;
     if (play) {
       const a = this.element();
-      if (a.paused) void a.play().catch(() => {});
+      if (a.paused) {
+        a.play().then(
+          () => this.listen(false),
+          () => {},
+        );
+      } else this.listen(false);
       this.fadeTo(VOLUME);
     } else if (this.audio) {
       this.fadeTo(0, () => this.audio?.pause());
@@ -75,6 +85,7 @@ class MenuMusic {
 
   dispose(): void {
     this.set(false);
+    this.listen(false);
     this.unsubscribe?.();
   }
 }
