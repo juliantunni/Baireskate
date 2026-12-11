@@ -22,7 +22,8 @@ function useFlash<T extends { id: number }>(value: T | null): T | null {
  * points and the multiplier; then the banked total, or the bail that lost it.
  */
 export function ComboDisplay() {
-  const { combo, banked, bail, phase } = useHud();
+  const { combo, banked, bail, notice, phase } = useHud();
+  const noticeFlash = useFlash(notice ?? null);
   const bankedFlash = useFlash(banked);
   const bailFlash = useFlash(bail);
   if (phase !== "playing") return null;
@@ -54,7 +55,11 @@ export function ComboDisplay() {
           <p className="font-display text-[14px] leading-relaxed text-destructive [text-shadow:2px_2px_0_var(--ink)]">{bailFlash.text}</p>
         </div>
       ) : null}
-
+      {noticeFlash ? (
+        <p key={noticeFlash.id} role="status" className="combo-pop max-w-xs rounded-lg border-[3px] border-ink bg-accent px-3 py-2 text-sm leading-snug text-ink">
+          {noticeFlash.text}
+        </p>
+      ) : null}
     </div>
   );
 }

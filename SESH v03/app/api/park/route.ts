@@ -55,6 +55,12 @@ export async function POST(request: Request): Promise<Response> {
       if (points === null) return Response.json({ error: "esa competencia no la ganaste" }, { status: 400 });
       return Response.json(await parkStore.apply({ op: "prestigeGrant", player: op.player, comp: op.comp, points }));
     }
+    // Graffiti stays in the park: with the login on, only logged-in players paint, as themselves (moderators too).
+    if (op.op === "stroke" && authConfigured() && !isAdmin(request)) {
+      const account = accountOf(request);
+      if (!account) return Response.json({ error: "Para dejar tu marca tenés que entrar con Google" }, { status: 400 });
+      if (account.player !== op.stroke?.author) return Response.json({ error: "esa no es tu cuenta" }, { status: 400 });
+    }
     // A stroke painted anywhere only for a logged-in moderator (the game never sets it).
     if (op.op === "stroke") op.free = isAdmin(request);
     const result = await parkStore.apply(op);

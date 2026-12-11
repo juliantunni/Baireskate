@@ -1,3 +1,4 @@
+import { account } from "../account";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
 import type { NpcId, QuestDef, Tip } from "./types";
@@ -150,6 +151,12 @@ class Npcs {
           offer: null,
         },
       });
+      return;
+    }
+    // The Rata teaches graffiti, and guests don't paint.
+    if (id === "rata" && !account.earns()) {
+      lines.push(say("¿Querés dejar tu marca en el park? Primero entrá con Google, si no tus graffitis no quedan."), say("Volvé cuando tengas cuenta y te enseño a pintar."));
+      this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
       return;
     }
     this.quest(id, lines);

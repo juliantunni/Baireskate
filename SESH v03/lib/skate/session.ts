@@ -1,3 +1,4 @@
+import { GRAFFITI_NEEDS_LOGIN, account } from "../account";
 import { legacy } from "../legacy/client";
 import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
@@ -5,6 +6,7 @@ import { controls } from "./input";
 import { spectate } from "./spectate";
 
 let resetRequested = true;
+let noticeId = 0;
 
 /** Commands from the React HUD to the game loop; the HUD store's phase is the single source of truth. */
 export const session = {
@@ -39,6 +41,12 @@ export const session = {
   /** Graffiti mode: the skater stops where they are and the camera is yours to paint with. */
   graffiti(): void {
     if (hud.getSnapshot().phase !== "playing") return;
+    // Guests don't paint: graffiti stays in the park, so it needs an account.
+    if (!account.earns()) {
+      noticeId += 1;
+      hud.update({ notice: { text: GRAFFITI_NEEDS_LOGIN, id: noticeId } });
+      return;
+    }
     controls.releaseAll();
     sfx.silenceLoops();
     hud.update({ phase: "graffiti" });

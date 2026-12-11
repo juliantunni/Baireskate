@@ -19,6 +19,8 @@ export interface AccountView {
 }
 
 const PLAYER_KEY = "sesh-player";
+/** What guests are told when they try to paint (graffiti needs an account). */
+export const GRAFFITI_NEEDS_LOGIN = "Para dejar tu marca tenés que entrar con Google";
 let view: AccountView = { status: "loading", configured: false, name: "", guest: false, result: null };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<AccountView>) => {

@@ -20,6 +20,8 @@ export interface HudSnapshot {
   banked: { points: number; id: number; names: readonly string[]; base: number; multiplier: number; line?: LineReport } | null;
   /** The last fall: why, and the points of the combo it lost (0 if there was none). */
   bail: { text: string; id: number; lost?: number } | null;
+  /** A short message over the park (e.g. why graffiti needs an account); `id` changes to show it again. */
+  notice?: { text: string; id: number } | null;
   bestLine: number;
   /** The best combo of the session in detail: its tricks, base points, multiplier and total. */
   bestCombo: { names: readonly string[]; base: number; multiplier: number; points: number } | null;

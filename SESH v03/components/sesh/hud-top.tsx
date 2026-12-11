@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Maximize, Menu, MessageCircle, Minimize, Settings, SprayCan, SwitchCamera, Volume2, VolumeX, X } from "lucide-react";
+import { account } from "@/lib/account";
 import { quests } from "@/lib/quests/tracker";
 import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
@@ -215,13 +216,13 @@ export function RadialMenu() {
       node: (
         <button
           type="button"
-          className={cn(ROUND_BUTTON, pending.has("graffiti") && "quest-pulse")}
+          className={cn(ROUND_BUTTON, pending.has("graffiti") && "quest-pulse", !account.earns() && "opacity-50")}
           onClick={() => {
             radialMenu.set(false);
             session.graffiti();
           }}
-          aria-label="Modo graffiti: pintar el parque"
-          title="Graffiti (G)"
+          aria-label={account.earns() ? "Modo graffiti: pintar el parque" : "Graffiti: entrá con Google para pintar"}
+          title={account.earns() ? "Graffiti (G)" : "Graffiti: entrá con Google para pintar"}
         >
           <SprayCan className="size-5" aria-hidden="true" />
         </button>
