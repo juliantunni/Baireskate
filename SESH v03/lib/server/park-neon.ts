@@ -15,6 +15,8 @@ const ECONOMY_RESET = "v04-economy";
 const CANS_X2 = "v04-cans-x2";
 /** The park grew a metre all round and everything in it moved PARK_SHIFT in (see resetOnce). */
 const PARK_GROW = "v04-park-grow";
+/** Scores counted by the server from now on (line.ts): the weekly ranking and everyone's best combo start over (see resetOnce). */
+const SCORES_RESET = "v04-scores-server";
 
 /** Strokes per answer at most, and roughly how many bytes of them (Vercel refuses answers over 4.5 MB). */
 const STROKE_PAGE = 2000;
@@ -63,6 +65,14 @@ export class NeonParkStore implements ParkStore {
       await tx.execute(sql`delete from park_weekly`);
       await tx.execute(sql`update park_profiles set data = jsonb_set(jsonb_set(data, '{coins}', '0'), '{bestCombo}', '0'), updated_at = now()`);
       console.log(`[park] reset ${ECONOMY_RESET}: coins, best combos and the weekly ranking`);
+    });
+    // Scores are counted by the server now: the old ones (whatever the game said) go. Coins and purchases stay.
+    await this.db.transaction(async (tx) => {
+      const claimed = await tx.execute(sql`insert into park_resets (id) values (${SCORES_RESET}) on conflict do nothing returning id`);
+      if (claimed.rows.length === 0) return;
+      await tx.execute(sql`delete from park_weekly`);
+      await tx.execute(sql`update park_profiles set data = jsonb_set(data, '{bestCombo}', '0'), updated_at = now()`);
+      console.log(`[park] ${SCORES_RESET}: weekly ranking and best combos cleared`);
     });
     // Cans got twice as big: the paint already in them doubles too, so a full can stays full.
     await this.db.transaction(async (tx) => {
