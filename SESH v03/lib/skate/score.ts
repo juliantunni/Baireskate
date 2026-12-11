@@ -1,4 +1,5 @@
 import { hud } from "./hud-store";
+import { HOLD_RATE, REPEAT_FACTOR, trickFamily, type LineReport } from "./line";
 import type { SkateEvent, SkaterMode } from "./physics";
 
 /**
@@ -7,33 +8,14 @@ import type { SkateEvent, SkaterMode } from "./physics";
  */
 export const LINE_GRACE_S = 0.4;
 const GRIND_ENTRY_POINTS = { grind: 150, crooked: 180, slide: 200, stall: 100 } as const;
-const GRIND_POINTS_PER_S = 240;
+const GRIND_POINTS_PER_S = HOLD_RATE.grind;
 /** Stalls sit still on the edge: they pay less while held than a grind that's moving. */
-const STALL_POINTS_PER_S = 100;
+const STALL_POINTS_PER_S = HOLD_RATE.stall;
 const MANUAL_ENTRY_POINTS = 120;
-const MANUAL_POINTS_PER_S = 200;
+const MANUAL_POINTS_PER_S = HOLD_RATE.manual;
 const GRAB_ENTRY_POINTS = 150;
-const GRAB_POINTS_PER_S = 260;
-/** Each time the very same trick repeats in a line its points halve again (100%, 50%, 25%…). */
-export const REPEAT_FACTOR = 0.5;
-
-/** Stance words that make a variant of a trick rather than a different trick. */
-const STANCE_WORDS = /^(Switch|Fakie|Nollie) /;
-
-/**
- * What a piece of a line is a variant of, for the multiplier: its name without
- * the stance it was done in. "Kickflip", "Fakie Kickflip", "Switch Kickflip",
- * "Nollie Kickflip" and "Switch Fakie Kickflip" are all the kickflip; "Nollie"
- * is the ollie off the nose. Everything else stays apart: a heelflip, a pop
- * shuvit and an FS pop shuvit are different tricks; FS and BS grinds are
- * different grinds (but a switch one is a variant); a manual and a nose manual,
- * each stall, each grab and each spin (FS 360 / BS 360) are their own.
- */
-export function trickFamily(name: string): string {
-  let family = name;
-  while (STANCE_WORDS.test(family)) family = family.replace(STANCE_WORDS, "");
-  return family === "Nollie" || family === "" ? "Ollie" : family;
-}
+const GRAB_POINTS_PER_S = HOLD_RATE.grab;
+export { REPEAT_FACTOR, trickFamily };
 
 interface Entry {
   name: string;
@@ -42,6 +24,9 @@ interface Entry {
   weight: number;
   /** What it adds to the multiplier: 1 for the first of its family (trickFamily) in the line, else 0. */
   counts: number;
+  /** Its points before the repeat halving, and the seconds it was held: what the server counts it from (line.ts). */
+  entry: number;
+  held: number;
 }
 
 interface Holding {
@@ -70,6 +55,8 @@ export class ComboTracker {
   private bailId = 0;
   private bestLine = 0;
   private landed = 0;
+  /** Seconds since the line's first piece (the server checks the holds fit in it). */
+  private lineTime = 0;
 
   reset(): void {
     this.entries = [];
@@ -143,7 +130,11 @@ export class ComboTracker {
   /** Grinds, manuals and grabs pay per second; riding clean on the ground runs out the grace and banks the line. */
   tick(dt: number, mode: SkaterMode): void {
     const held = [this.holding, this.grab].filter((h): h is Holding => h !== null);
-    held.forEach((h) => (h.entry.points += h.perSecond * dt));
+    held.forEach((h) => {
+      h.entry.points += h.perSecond * dt;
+      h.entry.held += dt;
+    });
+    if (this.entries.length > 0) this.lineTime += dt;
     if (held.length > 0) this.publish();
     if (mode === "ride" && !this.holding && this.entries.length > 0 && this.graceLeft > 0) {
       this.graceLeft -= dt;
@@ -174,10 +165,11 @@ export class ComboTracker {
     const weight = REPEAT_FACTOR ** repeats;
     const family = trickFamily(name);
     const counts = this.entries.some((e) => trickFamily(e.name) === family) ? 0 : 1;
-    return { name, points: points * weight, weight, counts };
+    return { name, points: points * weight, weight, counts, entry: points, held: 0 };
   }
 
   private add(entry: Entry): void {
+    if (this.entries.length === 0) this.lineTime = 0;
     this.entries.push(entry);
     this.graceLeft = 0;
     this.publish();
@@ -199,6 +191,10 @@ export class ComboTracker {
     const points = Math.round(base * multiplier);
     this.score += points;
     const names = this.entries.map((e) => e.name);
+    const line: LineReport = {
+      pieces: this.entries.map((e) => (e.held > 0 ? { n: e.name, p: e.entry, h: Math.round(e.held * 1000) / 1000 } : { n: e.name, p: e.entry })),
+      s: Math.round(this.lineTime * 1000) / 1000,
+    };
     const best = points > this.bestLine ? { names, base, multiplier, points } : null;
     this.bestLine = Math.max(this.bestLine, points);
     this.bankId += 1;
@@ -208,7 +204,7 @@ export class ComboTracker {
     hud.update({
       score: this.score,
       combo: null,
-      banked: { points, id: this.bankId, names, base, multiplier },
+      banked: { points, id: this.bankId, names, base, multiplier, line },
       bestLine: this.bestLine,
       ...(best ? { bestCombo: best } : {}),
       landedTricks: this.landed,

@@ -3,6 +3,10 @@ import { authorTag } from "@/lib/server/park-rules";
 import type { ParkOp } from "@/lib/legacy/types";
 import { verifyWin } from "@/lib/server/comp-verify";
 import { isAdmin } from "@/lib/server/admin";
+import { accountOf, authConfigured } from "@/lib/server/account";
+
+/** What earns or spends: with the login on, only for a logged-in player and their own id (guests earn nothing). */
+const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "quest", "prestige", "buy", "boardSave", "boardSelect", "boardBuy"]);
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -41,6 +45,11 @@ export async function POST(request: Request): Promise<Response> {
   try {
     // Only this server grants prestige, after checking with the live server who won.
     if (op.op === "prestigeGrant") return Response.json({ error: "no" }, { status: 400 });
+    if (authConfigured() && ACCOUNT_OPS.has(op.op)) {
+      const account = accountOf(request);
+      if (!account) return Response.json({ error: "Entrá con Google para ganar monedas y guardar tu progreso" }, { status: 400 });
+      if (account.player !== (op as { player?: string }).player) return Response.json({ error: "esa no es tu cuenta" }, { status: 400 });
+    }
     if (op.op === "prestige") {
       const points = await verifyWin(String(op.comp ?? ""), authorTag(String(op.player ?? "")));
       if (points === null) return Response.json({ error: "esa competencia no la ganaste" }, { status: 400 });
@@ -54,6 +63,8 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     // Database trouble is the server's fault; anything else is a refused change.
     const db = error instanceof Error && ("code" in error || /connect|ECONN|timeout/i.test(error.message));
+    // A line the server didn't believe: kept in the logs, in case it's a real trick line.ts doesn't know yet.
+    if (!db && op.op === "combo") console.warn("[park] combo refused", JSON.stringify(op.line ?? null).slice(0, 800));
     return failure(error, db ? 500 : 400);
   }
 }

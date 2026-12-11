@@ -6,6 +6,7 @@ import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore } from "./park-db";
+import { newPlayerId } from "./account";
 import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
@@ -304,6 +305,27 @@ export class NeonParkStore implements ParkStore {
       default:
         throw new Error("operación desconocida");
     }
+  }
+
+  private accountsReady: Promise<unknown> | null = null;
+
+  async link(sub: string, device: string): Promise<string> {
+    this.accountsReady ??= this.db
+      .execute(sql`create table if not exists park_accounts (sub text primary key, player text not null unique, created_at timestamptz not null default now())`)
+      .catch((error: unknown) => {
+        this.accountsReady = null;
+        throw error;
+      });
+    await this.accountsReady;
+    const known = await this.db.execute(sql`select player from park_accounts where sub = ${sub}`);
+    if (known.rows[0]) return String(known.rows[0].player);
+    // This device's id, unless another account already plays as it (then a new one). A race with
+    // another login of the same account keeps whichever got there first.
+    const taken = ID.test(device) ? await this.db.execute(sql`select 1 from park_accounts where player = ${device}`) : null;
+    const player = taken && taken.rows.length === 0 ? device : newPlayerId();
+    await this.db.execute(sql`insert into park_accounts (sub, player) values (${sub}, ${player}) on conflict do nothing`);
+    const linked = await this.db.execute(sql`select player from park_accounts where sub = ${sub}`);
+    return String(linked.rows[0]?.player ?? player);
   }
 
   private profile(op: ProfileOp): Promise<ApplyResult> {

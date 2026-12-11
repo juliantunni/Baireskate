@@ -93,7 +93,12 @@ check("the server refuses a line bigger than the box", () => {
 });
 
 console.log(`Coins: at most ${SESSION_COIN_CAP} a session`);
-const combo = (p: Partial<PlayerProfile>, session: string, points = 25000) => applyProfileOp(p, { op: "combo", player: PLAYER, points, session });
+/** A big line (the server counts it: line.ts): eight different tricks, x8. */
+const BIG_LINE = {
+  s: 3,
+  pieces: ["Kickflip", "Heelflip", "360 Flip", "Hardflip", "Pop Shuvit", "FS Pop Shuvit", "Nollie 360 Flip", "Nollie Hardflip"].map((n) => ({ n, p: n.includes("Shuvit") ? 250 : 500 })),
+};
+const combo = (p: Partial<PlayerProfile>, session: string, points = 25000) => applyProfileOp(p, { op: "combo", player: PLAYER, points, session, line: BIG_LINE });
 check("12 coins a big combo, until the session's 50", () => {
   let p = fresh();
   const got: number[] = [];

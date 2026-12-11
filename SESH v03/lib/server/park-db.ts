@@ -4,7 +4,8 @@ import path from "node:path";
 import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
-import { PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { newPlayerId } from "./account";
+import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -24,6 +25,12 @@ export interface ParkStore {
   apply(op: ParkOp): Promise<ApplyResult>;
   /** This week's best skaters. */
   weekly(): Promise<WeeklyTop>;
+  /**
+   * The player id a Google account plays as (lib/server/account.ts). The first
+   * time, it's the id this device had (`device`), so its progress carries over,
+   * unless another account already has that one: then a new id.
+   */
+  link(sub: string, device: string): Promise<string>;
   /** Moderation (the admin page, lib/server/admin.ts): erases these strokes whoever painted them. */
   moderate(ids: string[]): Promise<{ rev: number; erased: number }>;
 }
@@ -34,6 +41,8 @@ interface Saved {
   wear: { upto: number; marks: WearMark[]; epoch: number; nextSeq: number };
   profiles: Record<string, PlayerProfile>;
   weekly: { week: string; entries: Record<string, { name: string; char: string; best: number; at: number }> };
+  /** Google accounts (their `sub`) and the player id each plays as. */
+  accounts?: Record<string, { player: string; at: number }>;
   /** How far the park's contents have been moved in (v04's bigger park: PARK_SHIFT). */
   shifted?: number;
 }
@@ -144,6 +153,20 @@ class FileParkStore implements ParkStore {
     });
   }
 
+  link(sub: string, device: string): Promise<string> {
+    return this.serial(async () => {
+      const s = await this.load();
+      const accounts = (s.accounts ??= {});
+      const known = accounts[sub];
+      if (known) return known.player;
+      const taken = Object.values(accounts).some((a) => a.player === device);
+      const player = ID.test(device) && !taken ? device : newPlayerId();
+      accounts[sub] = { player, at: Date.now() };
+      this.scheduleSave();
+      return player;
+    });
+  }
+
   apply(op: ParkOp): Promise<ApplyResult> {
     return this.serial(async () => {
       const s = await this.load();
@@ -223,7 +246,7 @@ class FileParkStore implements ParkStore {
 
 // One store per server process, kept across hot reloads in development (bump the version when
 // the store's code changes, so a reload swaps in the new one).
-const STORE_VERSION = 8;
+const STORE_VERSION = 9;
 const holder = globalThis as unknown as { __seshParkStore?: { version: number; store: ParkStore } };
 if (holder.__seshParkStore?.version !== STORE_VERSION) {
   const db = getDb();

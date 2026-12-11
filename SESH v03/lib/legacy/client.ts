@@ -1,3 +1,5 @@
+import { account } from "@/lib/account";
+import type { LineReport } from "@/lib/skate/line";
 import { hud } from "../skate/hud-store";
 import { prefs } from "../skate/prefs";
 import { colorIdOf, paintOf, strokeInk } from "./paint";
@@ -81,6 +83,9 @@ async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Why a guest can't (account.ts): playing without logging in earns and saves nothing. */
+const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
+
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
   private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null };
@@ -157,7 +162,7 @@ class LegacyClient {
       const banked = hud.getSnapshot().banked;
       if (!banked || banked.id === this.lastBank) return;
       this.lastBank = banked.id;
-      if (banked.points > 0) void this.bankCombo(banked.points);
+      if (banked.points > 0 && account.earns()) void this.bankCombo(banked.points, banked.line);
     });
     // Closing the tab or switching apps on the phone: what's still here goes up before the page sleeps.
     window.addEventListener("pagehide", this.leave);
@@ -510,6 +515,7 @@ class LegacyClient {
   }
 
   private async boardOp(op: ParkOp): Promise<string | null> {
+    if (!account.earns()) return GUEST;
     try {
       const { profile } = await post<{ profile?: PlayerProfile }>(op);
       this.takeProfile(profile);
@@ -534,7 +540,7 @@ class LegacyClient {
 
   private earnedId = 0;
 
-  private async bankCombo(points: number): Promise<void> {
+  private async bankCombo(points: number, line: LineReport | undefined): Promise<void> {
     // Shown at once; the server's count wins when it answers.
     const coins = Math.max(0, Math.min(coinsFor(points), SESSION_COIN_CAP - this.view.sessionCoins));
     this.earnedId += 1;
@@ -549,20 +555,25 @@ class LegacyClient {
         op: "combo",
         player: this.player,
         points,
+        // (the server counts the points from the line itself)
+        line,
         // (for the weekly ranking)
         name: prefs.get().name,
         char: prefs.get().character,
         session: this.session,
       });
       this.takeProfile(profile);
-    } catch {
-      this.set({ online: false });
+    } catch (error) {
+      // Refused (a line the server doesn't believe): the coins shown go back at the next profile load.
+      if (error instanceof Refused) void this.loadProfile();
+      else this.set({ online: false });
     }
   }
 
   /** Buys a colour or tool; resolves to null when bought, or why not. */
   /** A quest done: the server pays its reward (once; resolves to why not, or null). */
   async claimQuest(quest: string): Promise<string | null> {
+    if (!account.earns()) return GUEST;
     try {
       const { profile, coins } = await post<{ profile?: PlayerProfile; coins?: number }>({ op: "quest", player: this.player, quest });
       this.takeProfile(profile);
@@ -581,6 +592,7 @@ class LegacyClient {
 
   /** A competition won: the server checks with the live server, then pays its prestige (once). */
   async claimPrestige(comp: string): Promise<void> {
+    if (!account.earns()) return;
     // (the live server may need a moment to file the result)
     for (const wait of [300, 1500, 4000]) {
       await new Promise((r) => setTimeout(r, wait));
@@ -596,6 +608,7 @@ class LegacyClient {
 
   /** `hex`: your own colour's can (legacy/paint.ts: CUSTOM_COLOR) in this colour. */
   async buy(item: string, hex?: string): Promise<string | null> {
+    if (!account.earns()) return GUEST;
     try {
       const { profile } = await post<{ profile?: PlayerProfile }>({ op: "buy", player: this.player, item, ...(hex ? { hex } : {}) });
       this.takeProfile(profile);

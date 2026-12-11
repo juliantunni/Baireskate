@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import { ChevronLeft, ChevronRight, Lock, LockOpen, Users } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
+import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
 import { menuMusic } from "@/lib/skate/audio/menu-music";
 import { ownsSkin, skinOf } from "@/lib/legacy/unlocks";
@@ -24,12 +25,138 @@ const fetchOnline = async (url: string): Promise<number | null> => {
 };
 
 /**
+ * The home screen: first the choice (log in with Google, which keeps your
+ * progress, or "Patinar ya!" as a guest: a name and straight to the park,
+ * earning and saving nothing); logged in, the full menu.
+ */
+export function StartScreen() {
+  const me = useSyncExternalStore(account.subscribe, account.get, account.get);
+  // Without the login set up (playing locally), the full menu as before is a tap away.
+  const [noLogin, setNoLogin] = useState(false);
+  // Your coins, skins and boards (and the park's graffiti) come from the park server.
+  useEffect(() => legacy.start(), []);
+  useEffect(() => {
+    void account.load();
+    // Back from a guest session: the choice again.
+    account.leaveGuest();
+  }, []);
+  // The soundtrack, while you're here.
+  useEffect(() => {
+    menuMusic.set(true);
+    return () => menuMusic.set(false);
+  }, []);
+  if (me.status === "in" || noLogin) return <FullMenu />;
+  return <Welcome loading={me.status === "loading"} configured={me.configured} failed={me.result === "error"} onNoLogin={() => setNoLogin(true)} />;
+}
+
+function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean; configured: boolean; failed: boolean; onNoLogin: () => void }) {
+  const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
+  const [guest, setGuest] = useState(false);
+  const [help, setHelp] = useState(false);
+
+  const skateAsGuest = () => {
+    // Guests ride the cockroach, from the entrance.
+    prefs.set({ character: "cucaracha", area: START_AREAS[0]!.id, name: current.name.trim() });
+    if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
+    account.playAsGuest();
+    session.start();
+  };
+
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto bg-card text-card-foreground">
+      <div aria-hidden="true" className="menu-halftone pointer-events-none fixed inset-0" />
+      <div className="relative mx-auto flex w-full max-w-xs flex-col gap-5 px-4 pb-8 pt-6">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full" />
+
+        {guest ? (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              skateAsGuest();
+            }}
+          >
+            <label className="flex items-center gap-2 rounded-lg border-[3px] border-ink bg-card px-3 py-2 shadow-[3px_3px_0_0_var(--ink)] focus-within:outline-4 focus-within:outline-offset-2 focus-within:outline-trim">
+              <span className="sr-only">Tu nombre</span>
+              <input
+                autoFocus
+                value={current.name}
+                maxLength={NAME_MAX}
+                autoComplete="nickname"
+                placeholder="Tu nombre"
+                onChange={(event) => prefs.set({ name: event.target.value })}
+                className="min-w-0 flex-1 bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground"
+              />
+            </label>
+            <p role="note" className="rounded-lg border-[3px] border-ink bg-accent px-3 py-2 text-sm leading-snug shadow-[3px_3px_0_0_var(--ink)]">
+              Como invitado <strong>no ganás monedas</strong> y <strong>no se guarda tu progreso</strong>. Para eso, entrá con Google.
+            </p>
+            <PixelButton type="submit" className="py-3.5 text-[15px]">
+              ¡A la pista!
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => setGuest(false)}>
+              Volver
+            </PixelButton>
+          </form>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <PixelButton tone="paper" disabled={loading || !configured} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
+              <span className="flex items-center gap-2 text-[15px] leading-none">
+                <GoogleMark />
+                Entrar con Google
+              </span>
+              <span className="text-[9px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
+            </PixelButton>
+            <PixelButton autoFocus onClick={() => setGuest(true)} className="py-3.5 text-[15px]">
+              Patinar ya!
+            </PixelButton>
+            {failed ? (
+              <p role="alert" className="text-sm leading-snug text-destructive">
+                No se pudo entrar con Google. Probá de nuevo.
+              </p>
+            ) : null}
+            {!loading && !configured ? (
+              <p className="text-xs leading-snug text-muted-foreground">
+                El login con Google todavía no está configurado.{" "}
+                <button type="button" onClick={onNoLogin} className="underline">
+                  Seguir sin cuenta
+                </button>
+              </p>
+            ) : null}
+            <PixelButton tone="paper" onClick={() => setHelp(true)}>
+              Cómo jugar
+            </PixelButton>
+          </div>
+        )}
+
+        <WeeklyTop variant="menu" className="mt-2" />
+      </div>
+      {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+    </div>
+  );
+}
+
+/** Google's "G", in its colours. */
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-4 shrink-0" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.4 5.7c4.3-4 6.9-9.9 6.9-17.2z" />
+      <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z" />
+      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z" />
+    </svg>
+  );
+}
+
+/**
  * Title card: the logo, your name and level, who rides (everyone starts as the
  * cockroach; the others are bought with coins), your coins and best combo,
  * your stance; Skate, Watch, How to play; the week's top five.
  */
-export function StartScreen() {
+function FullMenu() {
   const [help, setHelp] = useState(false);
+  const me = useSyncExternalStore(account.subscribe, account.get, account.get);
   const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const board = park.boards.find((b) => b.id === park.activeBoard) ?? park.boards[0]!;
@@ -37,14 +164,6 @@ export function StartScreen() {
   const [viewing, setViewing] = useState(() => Math.max(0, CHARACTERS.findIndex((c) => c.id === current.character)));
   const [buying, setBuying] = useState(false);
   const [buyError, setBuyError] = useState<string | null>(null);
-  // Your coins, skins and boards come from the park server.
-  useEffect(() => legacy.start(), []);
-  // The soundtrack, while you're here.
-  useEffect(() => {
-    menuMusic.set(true);
-    return () => menuMusic.set(false);
-  }, []);
-
   const loaded = park.coins !== null;
   const shown = CHARACTERS[viewing]!;
   const unlocked = ownsSkin(park.owned, shown.id);
@@ -202,6 +321,14 @@ export function StartScreen() {
         </PixelButton>
 
         <WeeklyTop variant="menu" className="mt-2" />
+        {me.status === "in" ? (
+          <p className="text-center text-xs text-muted-foreground">
+            {me.name ? `Hola, ${me.name}. ` : ""}Tu progreso se guarda en tu cuenta de Google.{" "}
+            <button type="button" onClick={() => void account.signOut()} className="underline">
+              Salir
+            </button>
+          </p>
+        ) : null}
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
     </div>

@@ -4,6 +4,7 @@ import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAIN
 import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { QUEST_REWARDS } from "@/lib/quests/rewards";
 import { simplifyStroke } from "@/lib/legacy/simplify";
+import { scoreLine } from "@/lib/skate/line";
 import {
   BOARD_PRICE,
   DEFAULT_BOARD,
@@ -129,6 +130,9 @@ export function rankedAs(op: { name?: unknown; char?: unknown }): { name: string
 /** A combo's points as the server counts them (a combo can't be worth more than this, to keep typos out). */
 export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math.max(0, Math.round(Number(points) || 0)));
 
+/** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
+const LINE_CLOCK_SLACK_S = 4;
+
 export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" | "quest" | "prestigeGrant" }>;
 export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile", "quest", "prestigeGrant"]);
 
@@ -157,6 +161,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.prestige ? { prestige: saved.prestige } : {}),
     ...(saved?.prestigeComps ? { prestigeComps: saved.prestigeComps } : {}),
     ...(saved?.customColor ? { customColor: saved.customColor } : {}),
+    ...(saved?.lineAt ? { lineAt: saved.lineAt } : {}),
   };
   let dirty = !saved || !saved.paint;
   // Items taken out of the shop are refunded.
@@ -168,11 +173,20 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
   }
   switch (op.op) {
     case "combo": {
-      // The server works out the coins (a combo can't be worth more than this, to keep typos out).
-      const points = comboPoints(op.points);
+      // The server counts the line itself (lib/skate/line.ts): the points the game says are only a hint.
+      // A game from before this (no line) earns nothing until it reloads.
+      const now = Date.now();
+      let points = 0;
+      if (op.line !== undefined) {
+        points = comboPoints(scoreLine(op.line).points);
+        // A line can't have lasted longer than the time since the last one the server counted (a little slack for the network).
+        if (profile.lineAt && op.line.s > (now - profile.lineAt) / 1000 + LINE_CLOCK_SLACK_S) throw new Error("combo inválido");
+        profile.lineAt = now;
+      }
+      // What the weekly ranking records (park-db / park-neon read it after this).
+      op.points = points;
       // At most SESSION_COIN_CAP a session. A new session only starts from zero if the last one
       // began a while ago (reloading the page doesn't reset it).
-      const now = Date.now();
       const id = String(op.session ?? "").slice(0, 64) || "sin-sesion";
       let session = profile.session ?? { id, earned: 0, since: now };
       if (session.id !== id) session = now - session.since >= SESSION_MIN_MS ? { id, earned: 0, since: now } : { ...session, id };

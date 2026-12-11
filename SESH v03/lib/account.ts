@@ -1,0 +1,86 @@
+/**
+ * Your account on this device (lib/server/account.ts): logged in with Google
+ * (coins and progress saved), or a guest ("Patinar ya!": you play, nothing is
+ * earned or saved). Without the login set up on the server, everyone plays as
+ * before.
+ */
+export type AccountStatus = "loading" | "in" | "out";
+
+export interface AccountView {
+  status: AccountStatus;
+  /** Is the login set up on the server? */
+  configured: boolean;
+  /** Your first name (logged in). */
+  name: string;
+  /** Playing as a guest this time. */
+  guest: boolean;
+  /** What came back from Google: "error" when it didn't work. */
+  result: string | null;
+}
+
+const PLAYER_KEY = "sesh-player";
+let view: AccountView = { status: "loading", configured: false, name: "", guest: false, result: null };
+const listeners = new Set<() => void>();
+const set = (patch: Partial<AccountView>) => {
+  view = { ...view, ...patch };
+  listeners.forEach((l) => l());
+};
+let loading: Promise<void> | null = null;
+
+export const account = {
+  get: (): AccountView => view,
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  /** Does what you do now earn coins and save? (logged in, or no login on the server) */
+  earns(): boolean {
+    if (view.guest) return false;
+    return !view.configured || view.status === "in";
+  },
+  load(): Promise<void> {
+    if (typeof window === "undefined") return Promise.resolve();
+    loading ??= (async () => {
+      const url = new URL(window.location.href);
+      const result = url.searchParams.get("login");
+      if (result) {
+        url.searchParams.delete("login");
+        window.history.replaceState(null, "", url.toString());
+      }
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        const me = (await res.json()) as { configured: boolean; account: { name: string; player: string } | null };
+        // Logged in on a device that had another id: play as the account's from now on (a reload picks it up everywhere).
+        if (me.account && localStorage.getItem(PLAYER_KEY) !== me.account.player) {
+          localStorage.setItem(PLAYER_KEY, me.account.player);
+          window.location.reload();
+          return;
+        }
+        set({ configured: me.configured, status: me.account ? "in" : "out", name: me.account?.name ?? "", result });
+      } catch {
+        set({ status: "out", result });
+      }
+    })();
+    return loading;
+  },
+  /** Off to Google; the server links this device's progress the first time. */
+  signIn(): void {
+    const device = localStorage.getItem(PLAYER_KEY) ?? "";
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `sesh_device=${encodeURIComponent(device)}; Path=/; Max-Age=600; SameSite=Lax${secure}`;
+    window.location.href = "/api/auth/google";
+  },
+  /** Log out: this device starts over as a new player (your progress stays with your account). */
+  async signOut(): Promise<void> {
+    await fetch("/api/auth/me", { method: "DELETE" }).catch(() => undefined);
+    localStorage.removeItem(PLAYER_KEY);
+    window.location.reload();
+  },
+  playAsGuest(): void {
+    set({ guest: true });
+  },
+  /** Back to the choice on the home screen. */
+  leaveGuest(): void {
+    set({ guest: false });
+  },
+};

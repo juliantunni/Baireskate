@@ -1,5 +1,6 @@
 import { SESSION_SECONDS } from "./constants";
 import type { Stance } from "./input";
+import type { LineReport } from "./line";
 
 /** "graffiti": the game stands still while you paint the park. "watching": spectating, no skater of your own. */
 export type Phase = "intro" | "playing" | "paused" | "over" | "graffiti" | "watching";
@@ -16,7 +17,7 @@ export interface HudSnapshot {
   score: number;
   combo: ComboView | null;
   /** Last banked line; `id` changes so the UI can replay its pop-in. */
-  banked: { points: number; id: number; names: readonly string[]; base: number; multiplier: number } | null;
+  banked: { points: number; id: number; names: readonly string[]; base: number; multiplier: number; line?: LineReport } | null;
   /** The last fall: why, and the points of the combo it lost (0 if there was none). */
   bail: { text: string; id: number; lost?: number } | null;
   bestLine: number;

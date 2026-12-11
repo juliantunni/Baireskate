@@ -1,0 +1,27 @@
+import { DEVICE_COOKIE, STATE_COOKIE, authConfigured, clearDevice, clearState, cookieOf, googleIdentity, sessionCookie } from "@/lib/server/account";
+import { parkStore } from "@/lib/server/park-db";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+/** Back from Google: link the account to a player id and log in, then back to the game. */
+export async function GET(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const back = (result: string, cookies: string[]) => {
+    const headers = new Headers({ location: new URL(`/?login=${result}`, request.url).toString(), "cache-control": "no-store" });
+    for (const c of [...cookies, clearState()]) headers.append("set-cookie", c);
+    return new Response(null, { status: 302, headers });
+  };
+  if (!authConfigured()) return back("off", []);
+  const state = cookieOf(request, STATE_COOKIE);
+  const code = url.searchParams.get("code");
+  if (!code || !state || url.searchParams.get("state") !== state) return back("error", []);
+  try {
+    const { sub, name } = await googleIdentity(request, code);
+    const player = await parkStore.link(sub, cookieOf(request, DEVICE_COOKIE) ?? "");
+    return back("ok", [sessionCookie({ sub, player, name }), clearDevice()]);
+  } catch (error) {
+    console.error("[auth]", error);
+    return back("error", []);
+  }
+}

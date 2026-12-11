@@ -8,6 +8,7 @@
  *   - Profiles: each player's coins (earned with combos, spent on colours and
  *     tools), what they've bought and their best combo.
  */
+import type { LineReport } from "@/lib/skate/line";
 
 /** Paint tools: a marker draws a hard, thin line; a spray can a soft, wider one. */
 export type GraffitiTool = "marker" | "spray";
@@ -151,6 +152,8 @@ export interface PlayerProfile {
   /** Prestige from competitions won (lib/comp/prestige.ts), and the last competitions it was paid for. */
   prestige?: number;
   prestigeComps?: string[];
+  /** When the server last counted one of your lines: the next one can't have lasted longer than the time since. */
+  lineAt?: number;
 }
 
 /** Requests to the park server (POST /api/park). */
@@ -162,7 +165,8 @@ export type ParkOp =
   | { op: "marks"; marks: Omit<WearMark, "seq">[] }
   | { op: "wearBase"; png: string; upto: number; epoch: number }
   | { op: "clearWear" }
-  | { op: "combo"; player: string; points: number; name?: string; char?: string; session?: string }
+  /** `line`: the line itself (lib/skate/line.ts); the server counts the points from it, `points` is only what the game showed. */
+  | { op: "combo"; player: string; points: number; line?: LineReport; name?: string; char?: string; session?: string }
   | { op: "boardSave"; player: string; board: BoardDesign }
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
