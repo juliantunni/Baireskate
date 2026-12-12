@@ -992,6 +992,8 @@ export class SkaterSim {
     s.vertLock = null;
     s.grab = null;
     s.wall = { id: w.id, t: 0, nx: w.nx, ny: w.ny, turn: 0 };
+    // A fresh powerslide allowance on the wall (one held from the ground doesn't use it up).
+    this.slideTurned = 0;
     this.wallFrame(w.nx, w.ny);
     this.events.push({ type: "trick", trick: WALLRIDE });
     return true;
@@ -1020,7 +1022,7 @@ export class SkaterSim {
     // down it, scrubbing speed; as far as on the flat, no more.
     const slideTurn = acceptInput ? controls.slideTurn() : 0;
     const wallSpeed = Math.hypot(s.vx, s.vy, s.vz);
-    s.powerslide = slideTurn !== 0 && wallSpeed > POWERSLIDE_TURN_MIN_SPEED && this.slideTurned < POWERSLIDE_TURN_MAX;
+    s.powerslide = slideTurn !== 0 && wallSpeed > WALL_MIN_SPEED && this.slideTurned < POWERSLIDE_TURN_MAX;
     if (slideTurn === 0) this.slideTurned = 0;
     if (s.powerslide) {
       const a = slideTurn * Math.min(POWERSLIDE_TURN_RATE * dt, POWERSLIDE_TURN_MAX - this.slideTurned);
@@ -1875,6 +1877,7 @@ export class SkaterSim {
   private startShell(id: number, flying: boolean, vz: number): void {
     const s = this.s;
     s.shell = { id, contact: !flying };
+    this.slideTurned = 0;
     s.vz = vz;
     s.groundVz = 0;
     s.vertLock = null;

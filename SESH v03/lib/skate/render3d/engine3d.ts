@@ -903,7 +903,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const rollK = clamp(speed / 200, 0, 1);
       sfx.setSampleLoop("roll", rolling ? (0.25 + 0.75 * rollK) * (isSlow(s.x, s.y) ? 0.35 : 1) * (s.powerslide ? 0.4 : 1) : 0, 0.8 + 0.45 * rollK);
       const grind = s.mode === "grind" ? s.grind : null;
-      const powerslide = s.mode === "ride" && s.powerslide && speed > 10;
+      // (on a wall or a shell the speed that counts is the full one, up and down it too)
+      const slideSpeed = s.wall || s.shell ? Math.hypot(s.vx, s.vy, s.vz) : speed;
+      const powerslide = (s.mode === "ride" || s.wall !== null) && s.powerslide && slideSpeed > 10;
       // The powerslide's scrape, once as it starts (pitch varies each time).
       if (powerslide && !wasPowerslide) sfx.playSample("revert", { gain: 0.7 + 0.5 * clamp(speed / 200, 0, 1) });
       wasPowerslide = powerslide;
