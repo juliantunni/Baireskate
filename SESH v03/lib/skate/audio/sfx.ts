@@ -162,12 +162,27 @@ class SfxEngine {
   private pauseBuffer: Promise<AudioBuffer | null> | null = null;
   private pauseOn = false;
 
+  private reviewOn = false;
+
+  /** Watching a clip you just filmed: the park and the effects go quiet so you hear the clip alone. */
+  setClipReview(on: boolean): void {
+    if (this.reviewOn === on) return;
+    this.reviewOn = on;
+    this.applyDuck(on ? 0.08 : 0.3);
+  }
+
+  private applyDuck(ease: number): void {
+    if (!this.ctx || !this.duck) return;
+    const level = this.reviewOn ? 0 : this.pauseOn ? PAUSE_DUCK : 1;
+    this.duck.gain.setTargetAtTime(level, this.ctx.currentTime, ease);
+  }
+
   setPauseMusic(on: boolean): void {
     this.pauseOn = on;
     const ctx = this.ctx;
     if (!ctx || !this.out || !this.duck) return;
     const t = ctx.currentTime;
-    this.duck.gain.setTargetAtTime(on ? PAUSE_DUCK : 1, t, on ? 0.15 : 0.3);
+    this.applyDuck(on ? 0.15 : 0.3);
     if (!this.pauseGain) {
       this.pauseGain = ctx.createGain();
       this.pauseGain.gain.value = 0;

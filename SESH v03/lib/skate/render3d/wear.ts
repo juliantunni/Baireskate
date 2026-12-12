@@ -21,8 +21,8 @@ const TILE_PAD = 8;
 /** Uploads to the GPU at most this often. */
 const UPLOAD_S = 0.2;
 
-/** Dirt from rolling: a faint band under the board, a little darker on every pass. */
-const DIRT = { step: 5, w: 3.2, a: 0.022 };
+/** Dirt from rolling: a faint band under the board (passes over it don't darken it further). */
+const DIRT = { step: 5, w: 3.2, a: 0.05 };
 /** Powerslide rubber: one thin line per truck (wheels about 0.6 units wide; the trucks sit 3 either side of the middle). */
 const SKID = { step: 1, w: 0.6, a: 0.16, truck: 3 };
 /** Foot brake: the shoe's scuff, beside the board. */
@@ -40,6 +40,14 @@ const INK: Record<WearKind, string> = {
   scuff: "64,58,52",
   clean: "255,255,255",
 };
+
+/** A mark's colour once laid on clean (white) concrete: ink at its strength over white. */
+function toneOf(kind: WearKind, a: number): string {
+  const ink = INK[kind].split(",").map(Number);
+  const k = Math.max(0, Math.min(1, a));
+  const c = ink.map((v) => Math.round(255 * (1 - k) + v * k));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
 
 interface Tile {
   x0: number;
@@ -220,7 +228,14 @@ export class WearLayer {
       ctx.save();
       ctx.setTransform(WEAR_PX, 0, 0, WEAR_PX, -t.x0 * WEAR_PX, -t.y0 * WEAR_PX);
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = `rgba(${INK[m.kind]},${m.a})`;
+      if (m.kind === "clean") ctx.strokeStyle = `rgba(${INK.clean},${m.a})`;
+      else {
+        // The mark's own tone (its ink over clean concrete), drawn "darken": going over the same line
+        // again leaves it as it was instead of piling up darker and darker (riding back and forth in a
+        // bowl left a black band); only a darker mark shows over a lighter one.
+        ctx.globalCompositeOperation = "darken";
+        ctx.strokeStyle = toneOf(m.kind, m.a);
+      }
       ctx.lineWidth = m.w;
       // Butt ends: pieces drawn one after another don't stack darker dots where they meet.
       ctx.lineCap = "butt";

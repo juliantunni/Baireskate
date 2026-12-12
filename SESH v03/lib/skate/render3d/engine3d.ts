@@ -870,7 +870,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     duelCommands();
     const watching = phase === "watching";
-    if (phase !== "paused" && phase !== "graffiti" && !watching) {
+    // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.
+    const clipKind = clips.get().kind;
+    const reviewing = clipKind !== "idle" && clipKind !== "recording";
+    sfx.setClipReview(reviewing);
+    if (reviewing) {
+      sfx.silenceLoops();
+      // (taps on the editor don't queue up pushes or tricks for later)
+      while (controls.takeKick());
+      controls.clearTricks();
+    }
+    if (phase !== "paused" && phase !== "graffiti" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
         sim.step(STEP, playing && !npc.talking && !comp.frozen);
