@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { diagEnabled, diagFlag, diagStatus } from "../diag";
 import { attachPlayfieldInput } from "../playfield-input";
-import { airWhir, sfx, type SampleName } from "../audio/sfx";
+import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
 import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
@@ -609,9 +609,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       case "foot":
         overlay.label(event.on ? "A pie" : "A la tabla", s.x, s.y, s.z);
         break;
-      case "kick":
-        if (s.mode === "ride" && !s.onFoot) sfx.playSample("push");
-        break;
       case "hop":
         break;
       default:
@@ -944,11 +941,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
     if (playing) {
       const speed = horizontalSpeed(s);
-      const rolling = s.mode === "ride" && !s.onFoot && speed > 8;
+      const rolling = s.mode === "ride" && !s.onFoot && speed > 2;
       if ((hud.getSnapshot().onFoot ?? false) !== s.onFoot) hud.update({ onFoot: s.onFoot });
       // Recorded wheels: louder and higher with speed; softer while powersliding (the revert carries it).
-      const rollK = clamp(speed / 200, 0, 1);
-      sfx.setSampleLoop("roll", rolling ? (0.25 + 0.75 * rollK) * (isSlow(s.x, s.y) ? 0.35 : 1) * (s.powerslide ? 0.4 : 1) : 0, 0.8 + 0.45 * rollK);
+      // (no separate push sound: a kick's speed-up comes through the wheels, a little louder while it pushes)
+      sfx.setSampleLoop("roll", rolling ? rollLevel(speed) * (s.kickLeft > 0 ? 1.15 : 1) * (isSlow(s.x, s.y) ? 0.35 : 1) * (s.powerslide ? 0.4 : 1) : 0, rollRate(speed));
       const grind = s.mode === "grind" ? s.grind : null;
       // (on a wall or a shell the speed that counts is the full one, up and down it too)
       const slideSpeed = s.wall || s.shell ? Math.hypot(s.vx, s.vy, s.vz) : speed;

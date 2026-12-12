@@ -5,11 +5,10 @@
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "push" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut";
+export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
-  push: { files: ["push_1", "push_2"], gain: 0.55, jitter: 0.05 },
   bail: { files: ["bail_tabla_1", "bail_tabla_2"], gain: 1, jitter: 0.05 },
   grindIn: { files: ["grind_metal_in_1", "grind_metal_in_2"], gain: 0.85, jitter: 0.05 },
   // Concrete edges (gradas, the deep end's pool coping).
@@ -48,6 +47,18 @@ export function airWhir(speed: number): { rate: number; gain: number } | null {
   return { rate: 0.65 + 0.4 * k, gain: 0.45 + 0.55 * k };
 }
 const AIR_MIN_SPEED = 25;
+
+/**
+ * The rolling wheels by speed: from silent at a standstill, fading in over the first few metres a
+ * second (so a quick push and stop barely sounds, and stopping fades straight out), deeper when slow.
+ */
+export function rollLevel(speed: number): number {
+  const fadeIn = Math.min(1, Math.max(0, (speed - 2) / 45));
+  return fadeIn * fadeIn * (3 - 2 * fadeIn) * (0.3 + 0.7 * Math.min(1, speed / 200));
+}
+export function rollRate(speed: number): number {
+  return 0.7 + 0.55 * Math.min(1, speed / 200);
+}
 /** Other players' sounds: full level within this distance (units; 15 = 1 m). */
 const SPATIAL_REF = 45;
 /** All the recorded effects together (they're normalised to full scale; this sets them in the mix). */
