@@ -1,4 +1,4 @@
-import { airWhir, sfx, type SampleLoopName } from "./sfx";
+import { airWhir, rollLevel, rollRate, sfx, type SampleLoopName } from "./sfx";
 
 /**
  * Other players' sounds, heard from where they are in the park: each nearby
@@ -81,11 +81,11 @@ class RemoteAudio {
     v.last = p;
     const onBoard = !p.walking;
     const rollK = Math.min(1, p.speed / 200);
-    const rolling = onBoard && !p.airborne && !p.bailing && p.grind === 0 && p.speed > 8;
+    const rolling = onBoard && !p.airborne && !p.bailing && p.grind === 0 && p.speed > 2;
     const grindLevel = 0.6 + Math.min(0.5, p.speed / 400);
     const grindRate = 0.85 + 0.3 * Math.min(1, p.speed / 300);
     const levels: Record<SkateLoop, [number, number]> = {
-      roll: [rolling ? (0.25 + 0.75 * rollK) * (p.powerslide ? 0.4 : 1) : 0, 0.8 + 0.45 * rollK],
+      roll: [rolling ? rollLevel(p.speed) * (p.powerslide ? 0.4 : 1) : 0, rollRate(p.speed)],
       grindMetal: [p.grind === 1 ? grindLevel : 0, grindRate],
       grindConcrete: [p.grind === 2 ? grindLevel : 0, grindRate],
       slide: [p.grind === 3 ? grindLevel : 0, grindRate],
@@ -126,7 +126,6 @@ class RemoteAudio {
       this.endAir(v);
       play("bail");
     } else if (!p.bailing && was.bailing) this.endAir(v);
-    if (p.pushing && !was.pushing && !p.airborne) play("push");
   }
 
   private endAir(v: Voice): void {
