@@ -8,7 +8,8 @@
  *      $env:PAST_DATABASE_URL="<connection string of the new branch>"
  *      npx tsx scripts/restore-graffiti.mts          (only shows what it would bring back)
  *      npx tsx scripts/restore-graffiti.mts --go     (brings them back)
- *    Optional: --author=<player tag> to bring back only one player's.
+ *    Optional: --author=<player tag> to bring back only one player's; --from-rev=<N> only what was erased
+ *    at park revision N or later (the listing shows each erase: a "clean what you see" is one big batch).
  * 3. Delete the branch in Neon afterwards.
  *
  * What comes back: the strokes on the past branch that are gone now AND are listed as erased now (so
@@ -29,13 +30,14 @@ if (now === past) {
 }
 const go = process.argv.includes("--go");
 const author = process.argv.find((a) => a.startsWith("--author="))?.slice("--author=".length);
+const fromRev = Number(process.argv.find((a) => a.startsWith("--from-rev="))?.slice("--from-rev=".length) ?? 0);
 
 const cur = new pg.Client({ connectionString: now });
 const old = new pg.Client({ connectionString: past });
 await cur.connect();
 await old.connect();
 try {
-  const erased = new Set((await cur.query<{ id: string }>("select id from park_erased")).rows.map((r) => r.id));
+  const erasedRev = new Map((await cur.query<{ id: string; rev: string }>("select id, rev from park_erased")).rows.map((r) => [r.id, Number(r.rev)]));
   const alive = new Set((await cur.query<{ id: string }>("select id from park_strokes")).rows.map((r) => r.id));
   const before = (
     await old.query<{ id: string; author: string; at: string; data: unknown }>(
@@ -43,7 +45,19 @@ try {
       author ? [author] : [],
     )
   ).rows;
-  const back = before.filter((r) => erased.has(r.id) && !alive.has(r.id));
+  const gone = before.filter((r) => erasedRev.has(r.id) && !alive.has(r.id));
+  // Each erase (one revision): how many strokes, whose.
+  const batches = new Map<number, { n: number; authors: Set<string> }>();
+  for (const r of gone) {
+    const rev = erasedRev.get(r.id)!;
+    const b = batches.get(rev) ?? { n: 0, authors: new Set<string>() };
+    b.n++;
+    b.authors.add(r.author || "(sin autor)");
+    batches.set(rev, b);
+  }
+  console.log("Borrados por revisión:");
+  for (const [rev, b] of [...batches].sort((a, b) => a[0] - b[0])) console.log(`  rev ${rev}: ${b.n} trazos (${[...b.authors].join(", ")})`);
+  const back = gone.filter((r) => erasedRev.get(r.id)! >= fromRev);
   const byAuthor = new Map<string, number>();
   for (const r of back) byAuthor.set(r.author || "(sin autor)", (byAuthor.get(r.author || "(sin autor)") ?? 0) + 1);
   console.log(`En la rama del pasado: ${before.length} trazos. Borrados desde entonces: ${back.length}.`);
