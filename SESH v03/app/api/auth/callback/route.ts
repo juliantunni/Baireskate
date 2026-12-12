@@ -1,3 +1,4 @@
+import { mergeMetrics } from "@/lib/server/metrics";
 import { DEVICE_COOKIE, STATE_COOKIE, authConfigured, clearDevice, clearState, cookieOf, googleIdentity, sessionCookie } from "@/lib/server/account";
 import { parkStore } from "@/lib/server/park-db";
 
@@ -18,7 +19,10 @@ export async function GET(request: Request): Promise<Response> {
   if (!code || !state || url.searchParams.get("state") !== state) return back("error", []);
   try {
     const { sub, name } = await googleIdentity(request, code);
-    const player = await parkStore.link(sub, cookieOf(request, DEVICE_COOKIE) ?? "");
+    const device = cookieOf(request, DEVICE_COOKIE) ?? "";
+    const player = await parkStore.link(sub, device);
+    // This device's visits so far count as the account's (one player, not two).
+    await mergeMetrics(device, player).catch(() => undefined);
     return back("ok", [sessionCookie({ sub, player, name }), clearDevice()]);
   } catch (error) {
     console.error("[auth]", error);

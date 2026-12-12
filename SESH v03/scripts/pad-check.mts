@@ -75,3 +75,4 @@ check("remap push to B", gamepad.get().settings.buttons.push === 1 && gamepad.ge
 pad.connected = false; step();
 check("disconnect", !gamepad.get().connected);
 console.log(ok ? "all passed" : "FAILED");
+if (!ok) process.exit(1);
