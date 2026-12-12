@@ -102,50 +102,6 @@ export function ClipEditor() {
 
 /** Shortest clip the brackets leave (seconds). */
 const MIN_CLIP_S = 0.5;
-/** How many frames the timeline shows. */
-const STRIP_FRAMES = 10;
-
-/**
- * Little frames along the clip for the timeline, taken by seeking a second
- * copy of the video. Empty until they're ready (or if the browser can't).
- */
-function useFilmstrip(url: string, duration: number): string[] {
-  const [frames, setFrames] = useState<string[]>([]);
-  useEffect(() => {
-    let dead = false;
-    setFrames([]);
-    const v = document.createElement("video");
-    v.muted = true;
-    v.playsInline = true;
-    v.preload = "auto";
-    v.src = url;
-    const canvas = document.createElement("canvas");
-    const out: string[] = [];
-    const grab = () => {
-      if (dead) return;
-      const ctx = canvas.getContext("2d");
-      if (!ctx || !v.videoWidth) return;
-      canvas.height = 112;
-      canvas.width = Math.round((112 * v.videoWidth) / v.videoHeight);
-      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-      out.push(canvas.toDataURL("image/jpeg", 0.6));
-      setFrames([...out]);
-      if (out.length < STRIP_FRAMES) v.currentTime = ((out.length + 0.5) / STRIP_FRAMES) * duration;
-    };
-    v.onseeked = grab;
-    v.onloadeddata = () => {
-      v.currentTime = (0.5 / STRIP_FRAMES) * duration;
-    };
-    return () => {
-      dead = true;
-      v.onseeked = v.onloadeddata = null;
-      v.removeAttribute("src");
-      v.load();
-    };
-  }, [url, duration]);
-  return frames;
-}
-
 const mmssFine = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
@@ -254,7 +210,6 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
 
   const pct = (t: number) => `${(t / Math.max(0.01, duration)) * 100}%`;
   const trimmed = from > 0.05 || to < duration - 0.05;
-  const strip = useFilmstrip(state.url, duration);
   const ticks = Array.from({ length: 7 }, (_, i) => (duration * i) / 6);
   const shown = drag === "in" ? from : drag === "out" ? to : time;
 
@@ -324,7 +279,7 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
             )}
           </div>
         )}
-        {/* The timeline: frames of the clip; the kept stretch framed between its brackets, the rest dimmed; the line is where you are. */}
+        {/* The timeline: the kept stretch in colour framed between its brackets, the rest grey; the line is where you are. */}
         <div
           ref={bar}
           onPointerDown={start("scrub")}
@@ -343,13 +298,11 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
             if (event.key === "ArrowRight") seek(Math.min(to, time + 0.2));
           }}
         >
-          <div className="absolute inset-0 flex overflow-hidden rounded-xl bg-white/15">
-            {strip.map((src, i) => (
-              <img key={i} src={src} alt="" draggable={false} className="h-full min-w-0 flex-1 object-cover" />
-            ))}
-          </div>
-          <div className="pointer-events-none absolute inset-y-0 left-0 rounded-l-xl bg-black/60" style={{ width: pct(from) }} />
-          <div className="pointer-events-none absolute inset-y-0 right-0 rounded-r-xl bg-black/60" style={{ width: pct(duration - to) }} />
+          <div className="absolute inset-0 rounded-xl bg-white/20" />
+          <div
+            className="pointer-events-none absolute inset-y-0 rounded-xl bg-primary/70"
+            style={{ left: pct(from), width: pct(to - from) }}
+          />
           <div
             className={cn("pointer-events-none absolute inset-y-0 rounded-xl border-[3px]", trimmed ? "border-primary" : "border-white")}
             style={{ left: pct(from), width: pct(to - from) }}
