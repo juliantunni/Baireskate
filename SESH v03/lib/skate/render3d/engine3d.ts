@@ -658,7 +658,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   const updateSkater = () => {
     const s = sim.s;
-    const pose = boardPose(s);
+    const pose = boardPose(s, prefs.goofy());
     const stall = stallKind(s);
     const bailing = s.mode === "bail";
     if (bailing && !wasBailing) bailStarted = elapsed;
@@ -881,6 +881,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       while (controls.takeKick());
       controls.clearTricks();
     }
+    sim.goofy = prefs.goofy();
     if (phase !== "paused" && phase !== "graffiti" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {

@@ -230,7 +230,7 @@ export function stallKind(s: Skater): StallKind | null {
 }
 
 /** Board yaw/roll for the renderer, including the trick rotations in progress. */
-export function boardPose(s: Skater): { yaw: number; roll: number; lift: number; pitch: number; along: number } {
+export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number; lift: number; pitch: number; along: number } {
   let yaw = s.heading + s.turnLag;
   /** Board (and rider) moved along the heading: a tail stall sits forward of its tail. */
   let along = 0;
@@ -263,8 +263,10 @@ export function boardPose(s: Skater): { yaw: number; roll: number; lift: number;
   if (s.trick) {
     const p = clamp(s.trick.t / s.trick.def.duration, 0, 1);
     const eased = p < 1 ? 1 - (1 - p) * (1 - p) : 1;
-    roll = s.trick.def.roll * TAU * eased;
-    yaw += s.trick.def.yaw * TAU * eased;
+    // The tricks' turns are a goofy rider's; a regular one does them mirrored (a kickflip rolls the other way).
+    const side = goofy ? 1 : -1;
+    roll = s.trick.def.roll * TAU * eased * side;
+    yaw += s.trick.def.yaw * TAU * eased * side;
     lift = Math.max(lift, Math.sin(Math.min(1, p) * Math.PI) * 4);
   }
   return { yaw, roll, lift, pitch, along };
@@ -357,6 +359,13 @@ const WALK_MAX_SLOPE = 0.9;
 const WALK_STEP_DOWN = 2.5;
 
 export class SkaterSim {
+  /** The rider stands goofy (set by the game from the player's choice): spins are named from that. */
+  goofy = false;
+  /** A spin that turns the positive way (airSpin > 0, clockwise seen from above) is BS for a regular rider, FS for a goofy one. */
+  private spinBS(positive: boolean): boolean {
+    return positive !== this.goofy;
+  }
+
   readonly s: Skater = createSkater();
   private events: SkateEvent[] = [];
   private time = 0;
@@ -1402,7 +1411,7 @@ export class SkaterSim {
       // Every transition air comes back around 180; spinning more makes it a 360, 540...
       const degrees = 180 + Math.abs((s.airSpin * 180) / Math.PI);
       const match = SPIN_POINTS.find(([min]) => degrees >= min) ?? [0, "180", 200];
-      spin = match[1] === "180" ? { name: "Air", points: 220 } : { name: `${s.airSpin >= 0 ? "BS" : "FS"} ${match[1]}`, points: match[2] + 120 };
+      spin = match[1] === "180" ? { name: "Air", points: 220 } : { name: `${this.spinBS(s.airSpin >= 0) ? "BS" : "FS"} ${match[1]}`, points: match[2] + 120 };
     } else if (travelSpeed > 30) {
       const travel = Math.atan2(s.vy, s.vx);
       const off = Math.abs(angleDiff(s.heading, travel));
@@ -1417,7 +1426,7 @@ export class SkaterSim {
     if (!s.vert) {
       const degrees = Math.abs((s.airSpin * 180) / Math.PI);
       const match = SPIN_POINTS.find(([min]) => degrees >= min);
-      if (match) spin = { name: `${s.airSpin > 0 ? "BS" : "FS"} ${match[1]}`, points: match[2] };
+      if (match) spin = { name: `${this.spinBS(s.airSpin > 0) ? "BS" : "FS"} ${match[1]}`, points: match[2] };
     }
     // Slow landings: rolling tail first is fakie, whatever you took off as.
     if (!s.vert && travelSpeed <= 30 && travelSpeed > 1) s.fakie = Math.cos(angleDiff(s.heading, Math.atan2(s.vy, s.vx))) < 0;
@@ -2049,7 +2058,7 @@ export class SkaterSim {
       shell.contact = true;
       s.mode = "ride";
       s.trick = null;
-      const spin = Math.abs((s.airSpin * 180) / Math.PI) >= 150 ? { name: `${s.airSpin > 0 ? "BS" : "FS"} 180`, points: 200 } : null;
+      const spin = Math.abs((s.airSpin * 180) / Math.PI) >= 150 ? { name: `${this.spinBS(s.airSpin > 0) ? "BS" : "FS"} 180`, points: 200 } : null;
       this.events.push({ type: "land", hard: hit > 170, spin: this.landSpin(spin) });
     } else if (hit < 0 && shell.contact) {
       shell.contact = false;
