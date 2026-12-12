@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2, Video, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2, X } from "lucide-react";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
 import { VhsFilter, vhsSupported } from "@/lib/skate/vhs";
 import { cn } from "@/lib/utils";
@@ -38,32 +38,28 @@ export function ClipButton({ className, onPick }: { className: string; onPick: (
 
 /**
  * While recording, under the ☰ on the right: a little camera with a blinking
- * red dot (and the time), and below it a round stop button.
+ * red light, and below it a round stop button.
  */
 export function ClipRecording() {
   const state = useClip();
   if (state.kind !== "recording") return null;
   return (
-    <div className="flex flex-col items-center gap-2">
-      <span
-        role="status"
-        aria-label={`Grabando: ${Math.floor(state.elapsed)} de ${CLIP_MAX_S} segundos`}
-        className="relative flex flex-col items-center gap-0.5 rounded-lg border-[3px] border-ink bg-card px-1.5 py-1 text-card-foreground shadow-[2px_2px_0_0_var(--ink)]"
-      >
-        <Video className="size-5" aria-hidden="true" />
-        <span className="absolute -right-1 -top-1 size-3 animate-[rec-blink_1s_steps(1)_infinite] rounded-full border-2 border-ink bg-[#e8322e]" aria-hidden="true" />
-        <span className="font-display text-[10px] leading-none tabular-nums" aria-hidden="true">
-          {mmss(state.elapsed)}
-        </span>
+    <div className="flex flex-col items-center gap-1.5">
+      <span role="status" aria-label={`Grabando: ${Math.floor(state.elapsed)} de ${CLIP_MAX_S} segundos`} title={`Grabando ${mmss(state.elapsed)}`}>
+        <svg viewBox="0 0 40 24" className="h-7 w-11 drop-shadow-[1px_1px_0_var(--ink)]" aria-hidden="true">
+          <path d="M2 6.5 L12 10 V15 L2 18.5 Z" fill="#3a3b4a" stroke="var(--ink)" strokeWidth="2.5" strokeLinejoin="round" />
+          <rect x="12" y="2" width="26" height="20" rx="4" fill="#3a3b4a" stroke="var(--ink)" strokeWidth="2.5" />
+          <rect x="16" y="6" width="4" height="4" fill="#e8322e" className="animate-[rec-blink_1s_steps(1)_infinite]" />
+        </svg>
       </span>
       <button
         type="button"
         onClick={() => clips.stop()}
-        className="pointer-events-auto flex size-11 items-center justify-center rounded-full border-[3px] border-ink bg-card shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+        className="pointer-events-auto flex size-10 items-center justify-center rounded-full border-[3px] border-ink bg-[#f6f4ea] active:scale-95"
         aria-label="Terminar el clip"
         title="Terminar el clip"
       >
-        <Square className="size-4 fill-[#e8322e] text-[#e8322e]" aria-hidden="true" />
+        <span className="size-4 bg-ink" aria-hidden="true" />
       </button>
     </div>
   );
@@ -106,6 +102,50 @@ export function ClipEditor() {
 
 /** Shortest clip the brackets leave (seconds). */
 const MIN_CLIP_S = 0.5;
+/** How many frames the timeline shows. */
+const STRIP_FRAMES = 10;
+
+/**
+ * Little frames along the clip for the timeline, taken by seeking a second
+ * copy of the video. Empty until they're ready (or if the browser can't).
+ */
+function useFilmstrip(url: string, duration: number): string[] {
+  const [frames, setFrames] = useState<string[]>([]);
+  useEffect(() => {
+    let dead = false;
+    setFrames([]);
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.src = url;
+    const canvas = document.createElement("canvas");
+    const out: string[] = [];
+    const grab = () => {
+      if (dead) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx || !v.videoWidth) return;
+      canvas.height = 112;
+      canvas.width = Math.round((112 * v.videoWidth) / v.videoHeight);
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      out.push(canvas.toDataURL("image/jpeg", 0.6));
+      setFrames([...out]);
+      if (out.length < STRIP_FRAMES) v.currentTime = ((out.length + 0.5) / STRIP_FRAMES) * duration;
+    };
+    v.onseeked = grab;
+    v.onloadeddata = () => {
+      v.currentTime = (0.5 / STRIP_FRAMES) * duration;
+    };
+    return () => {
+      dead = true;
+      v.onseeked = v.onloadeddata = null;
+      v.removeAttribute("src");
+      v.load();
+    };
+  }, [url, duration]);
+  return frames;
+}
+
 const mmssFine = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
@@ -213,6 +253,9 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
   const end = () => setDrag(null);
 
   const pct = (t: number) => `${(t / Math.max(0.01, duration)) * 100}%`;
+  const trimmed = from > 0.05 || to < duration - 0.05;
+  const strip = useFilmstrip(state.url, duration);
+  const ticks = Array.from({ length: 7 }, (_, i) => (duration * i) / 6);
   const shown = drag === "in" ? from : drag === "out" ? to : time;
 
   return (
@@ -249,35 +292,46 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
       </div>
 
       <div className="flex flex-col gap-3 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-        <div className="flex items-center justify-between">
-          <button type="button" onClick={toggle} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label={playing ? "Pausa" : "Reproducir"}>
-            {playing ? <Pause className="size-6 fill-current" aria-hidden="true" /> : <Play className="size-6 fill-current" aria-hidden="true" />}
-          </button>
-          <span className="rounded-full bg-white/10 px-3 py-1 text-sm tabular-nums">
-            {mmssFine(Math.max(0, shown - (drag === "in" || drag === "out" ? 0 : from)))} / {mmssFine(drag === "in" || drag === "out" ? duration : to - from)}
-          </span>
-          {canVhs ? (
-            <button
-              type="button"
-              aria-pressed={vhs}
-              onClick={() => setVhs((v) => !v)}
-              className={cn("rounded-full border-2 px-3 py-1 font-display text-xs uppercase", vhs ? "border-primary bg-primary text-primary-foreground" : "border-white/40 text-white")}
-            >
-              VHS
+        {drag ? (
+          // While dragging: the clip's seconds, and a chip at the moment you're on.
+          <div className="relative flex h-10 items-center justify-between px-1 text-xs tabular-nums text-white/60" aria-hidden="true">
+            {ticks.map((t, i) =>
+              i % 3 === 0 ? <span key={i}>{mmss(t)}</span> : <span key={i} className="size-1 rounded-full bg-white/40" />,
+            )}
+            <span className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary px-2 py-1 text-xs text-primary-foreground" style={{ left: pct(shown) }}>
+              {mmss(shown)}
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={toggle} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label={playing ? "Pausa" : "Reproducir"}>
+              {playing ? <Pause className="size-6 fill-current" aria-hidden="true" /> : <Play className="size-6 fill-current" aria-hidden="true" />}
             </button>
-          ) : (
-            <span className="w-10" />
-          )}
-        </div>
-
-        {/* The timeline: the kept stretch in colour between its brackets, the rest grey; the line is where you are. */}
+            <span className="rounded-full bg-white/10 px-3 py-1 text-sm tabular-nums">
+              {mmssFine(Math.max(0, shown - (drag === "in" || drag === "out" ? 0 : from)))} / {mmssFine(drag === "in" || drag === "out" ? duration : to - from)}
+            </span>
+            {canVhs ? (
+              <button
+                type="button"
+                aria-pressed={vhs}
+                onClick={() => setVhs((v) => !v)}
+                className={cn("rounded-full border-2 px-3 py-1 font-display text-xs uppercase", vhs ? "border-primary bg-primary text-primary-foreground" : "border-white/40 text-white")}
+              >
+                VHS
+              </button>
+            ) : (
+              <span className="w-10" />
+            )}
+          </div>
+        )}
+        {/* The timeline: frames of the clip; the kept stretch framed between its brackets, the rest dimmed; the line is where you are. */}
         <div
           ref={bar}
           onPointerDown={start("scrub")}
           onPointerMove={onMove}
           onPointerUp={end}
           onPointerCancel={end}
-          className="relative h-14 touch-none select-none rounded-xl bg-white/15"
+          className="relative h-14 touch-none select-none"
           role="slider"
           aria-label="Momento del clip"
           aria-valuemin={0}
@@ -289,7 +343,17 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
             if (event.key === "ArrowRight") seek(Math.min(to, time + 0.2));
           }}
         >
-          <div className="absolute inset-y-0 rounded-xl border-y-[3px] border-primary bg-primary/70" style={{ left: pct(from), width: `calc(${pct(to - from)})` }} />
+          <div className="absolute inset-0 flex overflow-hidden rounded-xl bg-white/15">
+            {strip.map((src, i) => (
+              <img key={i} src={src} alt="" draggable={false} className="h-full min-w-0 flex-1 object-cover" />
+            ))}
+          </div>
+          <div className="pointer-events-none absolute inset-y-0 left-0 rounded-l-xl bg-black/60" style={{ width: pct(from) }} />
+          <div className="pointer-events-none absolute inset-y-0 right-0 rounded-r-xl bg-black/60" style={{ width: pct(duration - to) }} />
+          <div
+            className={cn("pointer-events-none absolute inset-y-0 rounded-xl border-[3px]", trimmed ? "border-primary" : "border-white")}
+            style={{ left: pct(from), width: pct(to - from) }}
+          />
           <button
             type="button"
             onPointerDown={start("in")}
@@ -297,10 +361,10 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
             onPointerUp={end}
             onPointerCancel={end}
             aria-label={`Inicio del clip: ${from.toFixed(1)} s`}
-            className="absolute inset-y-0 flex w-7 -translate-x-0 touch-none items-center justify-center rounded-l-xl bg-primary text-primary-foreground"
-            style={{ left: `calc(${pct(from)})` }}
+            className={cn("absolute inset-y-0 flex w-6 touch-none items-center justify-center rounded-l-xl", trimmed ? "bg-primary text-primary-foreground" : "bg-white text-black")}
+            style={{ left: pct(from) }}
           >
-            <ChevronLeft className="size-5" aria-hidden="true" />
+            <ChevronLeft className="size-5" strokeWidth={3} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -309,17 +373,12 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
             onPointerUp={end}
             onPointerCancel={end}
             aria-label={`Fin del clip: ${to.toFixed(1)} s`}
-            className="absolute inset-y-0 flex w-7 -translate-x-full touch-none items-center justify-center rounded-r-xl bg-primary text-primary-foreground"
-            style={{ left: `calc(${pct(to)})` }}
+            className={cn("absolute inset-y-0 flex w-6 -translate-x-full touch-none items-center justify-center rounded-r-xl", trimmed ? "bg-primary text-primary-foreground" : "bg-white text-black")}
+            style={{ left: pct(to) }}
           >
-            <ChevronRight className="size-5" aria-hidden="true" />
+            <ChevronRight className="size-5" strokeWidth={3} aria-hidden="true" />
           </button>
           <div className="pointer-events-none absolute -inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.6)]" style={{ left: pct(Math.min(to, Math.max(from, time))) }} />
-          {drag === "in" || drag === "out" ? (
-            <span className="pointer-events-none absolute -top-8 -translate-x-1/2 rounded-full bg-primary px-2 py-0.5 text-xs tabular-nums text-primary-foreground" style={{ left: pct(drag === "in" ? from : to) }}>
-              {mmssFine(drag === "in" ? from : to)}
-            </span>
-          ) : null}
         </div>
         {state.note ? (
           <p className="text-sm text-[#ff8a80]" role="alert">

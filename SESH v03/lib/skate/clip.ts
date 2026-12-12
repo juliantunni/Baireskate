@@ -365,18 +365,31 @@ function loadLogo(): Promise<HTMLImageElement | null> {
 
 /** The logo as a sticker, bottom right: white inside its pill so it reads over any picture. */
 function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, w: number, h: number): void {
-  const lw = Math.round(Math.min(w, h) * 0.4);
+  const lw = Math.round(w * 0.24);
   const lh = Math.round(lw * (208.88 / 623.04));
-  const m = Math.round(Math.min(w, h) * 0.035);
-  const x = w - lw - m;
-  const y = h - lh - m;
+  const m = Math.round(w * 0.04);
   ctx.save();
-  ctx.globalAlpha = 0.92;
-  ctx.fillStyle = "#fff";
-  roundRect(ctx, x + lw * 0.02, y + lh * 0.04, lw * 0.88, lh * 0.92, (lh * 0.92) / 2);
-  ctx.fill();
-  ctx.drawImage(logo, x, y, lw, lh);
+  ctx.globalAlpha = 0.32;
+  ctx.drawImage(whiteLogo(logo, lw, lh), m, h - lh - m);
   ctx.restore();
+}
+
+let whiteCache: HTMLCanvasElement | null = null;
+/** The logo as a plain white silhouette at this size (made once per size). */
+function whiteLogo(logo: HTMLImageElement, w: number, h: number): HTMLCanvasElement {
+  if (whiteCache?.width === w && whiteCache.height === h) return whiteCache;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  if (g) {
+    g.drawImage(logo, 0, 0, w, h);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, w, h);
+  }
+  whiteCache = c;
+  return c;
 }
 
 /**
