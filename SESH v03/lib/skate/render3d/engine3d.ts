@@ -721,6 +721,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       rig.root.quaternion.copy(shellQuat);
       rig.root.position.set(s.x + f.ux * lift, s.z + f.uz * lift, s.y + f.uy * lift);
       board.quaternion.copy(shellQuat);
+      // Powersliding round the wall: the board goes sideways.
+      if (s.powerslide) board.rotateY(Math.PI / 2);
       board.rotateX(pose.roll);
       const up = 1.3 * BOARD_SCALE + pose.lift;
       board.position.set(s.x + f.ux * up, s.z + f.uz * up, s.y + f.uy * up);

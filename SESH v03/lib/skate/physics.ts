@@ -547,10 +547,13 @@ export class SkaterSim {
     // (down-left / down-right) at speed: a sharp powerslide turn that way.
     s.braking = acceptInput && !s.manual && controls.braking() && speed > 2;
     const slideTurn = acceptInput && !s.manual ? controls.slideTurn() : 0;
-    if (!s.braking && slideTurn !== 0 && speed > POWERSLIDE_TURN_MIN_SPEED) s.braking = true;
+    // Up a bowl's wall (the deep end, any transition) most of the speed is up or down it, not
+    // across the ground: what counts for a powerslide is the speed along the surface.
+    const slideSpeed = Math.hypot(speed, s.groundVz);
+    if (!s.braking && slideTurn !== 0 && slideSpeed > POWERSLIDE_TURN_MIN_SPEED) s.braking = true;
     if (!s.braking) s.powerslide = false;
-    else if (speed > (slideTurn !== 0 ? POWERSLIDE_TURN_MIN_SPEED : PHYS.powerslideMinSpeed)) s.powerslide = true;
-    else if (speed < 30) s.powerslide = false;
+    else if (slideSpeed > (slideTurn !== 0 ? POWERSLIDE_TURN_MIN_SPEED : PHYS.powerslideMinSpeed)) s.powerslide = true;
+    else if (slideSpeed < 30) s.powerslide = false;
     const sliding = s.powerslide && slideTurn !== 0 && this.slideTurned < POWERSLIDE_TURN_MAX;
     if (!(s.powerslide && slideTurn !== 0)) this.slideTurned = 0;
 
@@ -1013,6 +1016,22 @@ export class SkaterSim {
     const n = s.vx * w.nx + s.vy * w.ny;
     s.vx -= w.nx * n;
     s.vy -= w.ny * n;
+    // Powerslide turn on the wall (back and to one side): the line swings round on the wall, up or
+    // down it, scrubbing speed; as far as on the flat, no more.
+    const slideTurn = acceptInput ? controls.slideTurn() : 0;
+    const wallSpeed = Math.hypot(s.vx, s.vy, s.vz);
+    s.powerslide = slideTurn !== 0 && wallSpeed > POWERSLIDE_TURN_MIN_SPEED && this.slideTurned < POWERSLIDE_TURN_MAX;
+    if (slideTurn === 0) this.slideTurned = 0;
+    if (s.powerslide) {
+      const a = slideTurn * Math.min(POWERSLIDE_TURN_RATE * dt, POWERSLIDE_TURN_MAX - this.slideTurned);
+      this.slideTurned += Math.abs(a);
+      // (the wall's normal points out of it, toward you: turning about it keeps you on the wall)
+      this.turnAbout(w.nx, w.ny, 0, a);
+      const slow = Math.max(0, 1 - (PHYS.powerslideDecel * POWERSLIDE_TURN_DECEL * dt) / wallSpeed);
+      s.vx *= slow;
+      s.vy *= slow;
+      s.vz *= slow;
+    }
     s.vz -= PHYS.airGravity * WALL_GRAVITY * dt;
     s.x += s.vx * dt;
     s.y += s.vy * dt;
@@ -1047,6 +1066,7 @@ export class SkaterSim {
 
   private leaveWall(w: { nx: number; ny: number } | null, push: number): void {
     const s = this.s;
+    s.powerslide = false;
     this.wallLeftAt = this.time;
     s.wall = null;
     s.frame = null;
@@ -1908,7 +1928,21 @@ export class SkaterSim {
     s.pushing = false;
     if (shell.contact) {
       const steer = acceptInput ? controls.steer() : 0;
-      if (steer !== 0 && speed > 1) {
+      // Powerslide turn (back and to one side, at speed): the board goes sideways and the line
+      // swings round the wall's normal, hard, scrubbing speed; as far as on the flat, no more.
+      const slideTurn = acceptInput ? controls.slideTurn() : 0;
+      const sliding = slideTurn !== 0 && speed > POWERSLIDE_TURN_MIN_SPEED && this.slideTurned < POWERSLIDE_TURN_MAX;
+      if (slideTurn === 0) this.slideTurned = 0;
+      s.powerslide = sliding;
+      if (sliding) {
+        const a = slideTurn * Math.min(POWERSLIDE_TURN_RATE * dt, POWERSLIDE_TURN_MAX - this.slideTurned);
+        this.slideTurned += Math.abs(a);
+        this.turnAbout(ux, uy, uz, a);
+        const slow = Math.max(0, 1 - (PHYS.powerslideDecel * POWERSLIDE_TURN_DECEL * dt) / speed);
+        s.vx *= slow;
+        s.vy *= slow;
+        s.vz *= slow;
+      } else if (steer !== 0 && speed > 1) {
         // Carve: turn the velocity about the wall's normal.
         const a = steer * PHYS.turnRateFast * 0.8 * dt;
         const cos = Math.cos(a);
@@ -1954,6 +1988,7 @@ export class SkaterSim {
         this.backToOllie();
       }
     } else {
+      s.powerslide = false;
       s.airTime += dt;
       const steer = acceptInput ? controls.steer() : 0;
       if (steer !== 0) {
@@ -2068,6 +2103,19 @@ export class SkaterSim {
   // --- Collision ------------------------------------------------------------
 
   /** Moves on the floor plane; blocked axes bounce softly. Returns the impact speed. */
+  /** Turns the velocity by `a` about the unit axis (ux, uy, uz) (a wall's normal: the velocity runs along the wall). */
+  private turnAbout(ux: number, uy: number, uz: number, a: number): void {
+    const s = this.s;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const cx = uy * s.vz - uz * s.vy;
+    const cy = uz * s.vx - ux * s.vz;
+    const cz = ux * s.vy - uy * s.vx;
+    s.vx = s.vx * cos + cx * sin;
+    s.vy = s.vy * cos + cy * sin;
+    s.vz = s.vz * cos + cz * sin;
+  }
+
   private moveXY(dt: number): number {
     const s = this.s;
     const nx = s.x + s.vx * dt;
