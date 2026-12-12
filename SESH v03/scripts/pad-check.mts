@@ -40,24 +40,19 @@ check("down-up flick", controls.takeTrick() === "ollie");
 // Up-left: kickflip.
 pad.axes[2] = -0.75; pad.axes[3] = -0.75; step(2); pad.axes[2] = 0; pad.axes[3] = 0; step();
 check("up-left = kickflip", controls.takeTrick() === "kickflip");
-// A: Space.
-events.length = 0; pad.buttons[0]!.pressed = true; step(3); pad.buttons[0]!.pressed = false; step();
-check("A sends Space once", events.filter((e) => e === "keydown:Space").length === 1 && events.includes("keyup:Space"));
-check("A = ollie", controls.takeTrick() === "ollie");
-// X: a push.
-pad.buttons[2]!.pressed = true; step(); pad.buttons[2]!.pressed = false; step();
-check("X pushes", controls.takeKick());
-// RB held: grind.
-pad.buttons[5]!.pressed = true; step();
-check("RB holds grind", controls.grindHeld());
-pad.buttons[5]!.pressed = false; step();
-check("RB let go", !controls.grindHeld());
-// LT (analog) held: manual, leaning with the left stick.
-pad.buttons[6]!.value = 0.8; pad.axes[1] = -0.8; step();
-const m = controls.manual();
-check("LT manual + lean", m !== null && !m.nose && m.lean > 0.3);
-pad.buttons[6]!.value = 0; pad.axes[1] = 0; step();
-check("LT let go", controls.manual() === null);
+// RT (analog): a push.
+pad.buttons[7]!.value = 0.9; step(); pad.buttons[7]!.value = 0; step();
+check("RT pushes", controls.takeKick());
+// B: talk (E); Back: camera (V); LT: recenter (R); R3: the actions menu (M).
+events.length = 0;
+for (const [i, code] of [[1, "KeyE"], [8, "KeyV"], [6, "KeyR"], [11, "KeyM"]] as const) {
+  pad.buttons[i]!.pressed = true; step(); pad.buttons[i]!.pressed = false; step();
+  check(`button ${i} sends ${code}`, events.includes(`keydown:${code}`) && events.includes(`keyup:${code}`));
+}
+// A and RB do nothing in the game any more (tricks and grinds are the right stick's).
+events.length = 0;
+pad.buttons[0]!.pressed = true; pad.buttons[5]!.pressed = true; step(); pad.buttons[0]!.pressed = false; pad.buttons[5]!.pressed = false; step();
+check("A / RB send nothing", events.length === 0 && controls.takeTrick() === null && !controls.grindHeld());
 // Right stick held right: a grab.
 pad.axes[2] = 1; step(20);
 check("held right = grab", controls.grab() === "R");
@@ -73,11 +68,10 @@ for (const f of listeners.keydown ?? []) f({ type: "keydown", code: "KeyW", isTr
 step(5);
 check("keyboard takes over", !gamepad.get().active);
 pad.buttons[16]!.pressed = false; step();
-// Remap A to jump → B.
-gamepad.captureButton("jump"); pad.buttons[1]!.pressed = true; step(); pad.buttons[1]!.pressed = false; step();
-check("remap jump to B", gamepad.get().settings.buttons.jump === 1 && gamepad.get().settings.buttons.interact === 0);
-// Unplugged mid-grind: lets go.
-pad.buttons[1]!.pressed = false; pad.buttons[5]!.pressed = true; step();
+// Remap push → B (B's talk swaps to RT).
+gamepad.captureButton("push"); pad.buttons[1]!.pressed = true; step(); pad.buttons[1]!.pressed = false; step();
+check("remap push to B", gamepad.get().settings.buttons.push === 1 && gamepad.get().settings.buttons.interact === 7);
+// Unplugged: gone.
 pad.connected = false; step();
-check("disconnect", !gamepad.get().connected && !controls.grindHeld());
+check("disconnect", !gamepad.get().connected);
 console.log(ok ? "all passed" : "FAILED");

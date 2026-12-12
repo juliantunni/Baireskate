@@ -342,6 +342,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       return;
     }
     if (phase !== "playing") return;
+    // M (Acciones on the pad): the menu round your skater.
+    if (event.code === "KeyM" && !event.repeat) {
+      radialMenu.toggle();
+      return;
+    }
     if (event.repeat && event.code === "Space") {
       event.preventDefault();
       return;

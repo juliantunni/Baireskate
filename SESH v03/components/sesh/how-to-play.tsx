@@ -78,9 +78,9 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     body: (
       <ul className="flex flex-col gap-3">
         <Row input="Sticks">Los mismos gestos que en el celu: el izquierdo gira, frena, sale por el borde; el derecho hace trucos, manuals, grabs y grinds.</Row>
-        <Row input="A · X · B">Ollie · empujar · hablar.</Row>
-        <Row input="LB · RB · LT · RT">Grab · grind · manual · nose manual.</Row>
-        <Row input="Back · Start · R3">Cámara · pausa · centrar cámara.</Row>
+        <Row input="RT · B">Empujar · hablar.</Row>
+        <Row input="Back · LT">Cambiar cámara · centrar cámara.</Row>
+        <Row input="Start · R3">Pausa · acciones (el menú del personaje).</Row>
         <Row input="Ajustes">Tocá el cartel Joystick (abajo) o Pausa → Joystick para cambiar botones, ejes y la zona muerta.</Row>
       </ul>
     ),

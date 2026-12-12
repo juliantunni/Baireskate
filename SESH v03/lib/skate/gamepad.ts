@@ -8,7 +8,7 @@
  *   touch stick (flicks for tricks, held for manuals, grabs and grinds).
  * - Buttons send the keyboard's codes (Space for a jump, Escape for pause…) as
  *   key events, so every screen that answers the keyboard answers the pad.
- *   Holds (grind, manual, grab) use their own codes (input.ts: PadGrind…).
+ *   Tricks, grabs, grinds and manuals are the right stick's, not buttons.
  * - Outside the game (menus, pause, results) the D-pad or the left stick moves
  *   between buttons, A presses, B goes back.
  * - Dead zones, which axis is which, inverting and swapping the sticks, and
@@ -18,33 +18,26 @@ import { clamp } from "./math";
 import { controls } from "./input";
 import { hud } from "./hud-store";
 
-export type PadAction = "jump" | "push" | "interact" | "grab" | "grind" | "manual" | "noseManual" | "camera" | "recenter" | "pause";
+export type PadAction = "push" | "interact" | "camera" | "recenter" | "pause" | "menu";
 
+/** The buttons (the sticks do the rest: moving with the left one, tricks, grabs, grinds and manuals with the right). */
 export const PAD_ACTIONS: readonly { id: PadAction; name: string }[] = [
-  { id: "jump", name: "Saltar (ollie)" },
   { id: "push", name: "Empujar" },
   { id: "interact", name: "Hablar / interactuar" },
-  { id: "grind", name: "Grind / slide" },
-  { id: "grab", name: "Grab" },
-  { id: "manual", name: "Manual" },
-  { id: "noseManual", name: "Nose manual" },
   { id: "camera", name: "Cambiar cámara" },
   { id: "recenter", name: "Centrar cámara" },
   { id: "pause", name: "Pausa" },
+  { id: "menu", name: "Acciones" },
 ];
 
 /** The key code each action sends (input.ts and the engine answer them). */
 const ACTION_CODE: Record<PadAction, { code: string; key: string }> = {
-  jump: { code: "Space", key: " " },
   push: { code: "PadKick", key: "" },
   interact: { code: "KeyE", key: "e" },
-  grab: { code: "PadGrab", key: "" },
-  grind: { code: "PadGrind", key: "" },
-  manual: { code: "PadManual", key: "" },
-  noseManual: { code: "PadNoseManual", key: "" },
   camera: { code: "KeyV", key: "v" },
   recenter: { code: "KeyR", key: "r" },
   pause: { code: "Escape", key: "Escape" },
+  menu: { code: "KeyM", key: "m" },
 };
 
 /** Button names on a standard (Xbox-style) layout. */
@@ -69,7 +62,7 @@ export const DEFAULT_PAD: PadSettings = {
   invertLeftY: false,
   invertRightY: false,
   swapSticks: false,
-  buttons: { jump: 0, interact: 1, push: 2, grab: 4, grind: 5, manual: 6, noseManual: 7, camera: 8, pause: 9, recenter: 11 },
+  buttons: { push: 7, interact: 1, camera: 8, recenter: 6, pause: 9, menu: 11 },
 };
 
 const KEY = "sesh-gamepad";
@@ -354,7 +347,7 @@ class Gamepads {
 
     if (phase === "watching") {
       // A / RB: next player; pause: back to the menu.
-      if (justDown(st.buttons.jump) || justDown(st.buttons.grind)) key("keydown", "Tab", "Tab");
+      if (justDown(0) || justDown(5)) key("keydown", "Tab", "Tab");
       if (justDown(st.buttons.pause) || justDown(1)) key("keydown", "Escape", "Escape");
       return;
     }

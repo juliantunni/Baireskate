@@ -84,8 +84,16 @@ export function GamepadSettings({ onClose }: { onClose: () => void }) {
 
         <section className="flex flex-col gap-2">
           <h3 className="font-display text-xs uppercase">Botones</h3>
-          <p className="text-xs leading-snug text-muted-foreground">Tocá un botón de la lista y después apretá el del joystick. Stick izq.: moverse, girar, frenar, salir de las transiciones. Stick der.: trucos, manuals, grabs y grinds, como en el celu.</p>
+          <p className="text-xs leading-snug text-muted-foreground">Tocá un botón de la lista y después apretá el del joystick.</p>
           <ul className="flex flex-col gap-1.5">
+            <li className="flex items-center justify-between gap-2 text-sm">
+              <span>Movimiento</span>
+              <span className="font-display text-xs uppercase">Stick izq.</span>
+            </li>
+            <li className="flex items-center justify-between gap-2 text-sm">
+              <span>Trucos</span>
+              <span className="font-display text-xs uppercase">Stick der.</span>
+            </li>
             {PAD_ACTIONS.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-2 text-sm">
                 <span>{a.name}</span>
