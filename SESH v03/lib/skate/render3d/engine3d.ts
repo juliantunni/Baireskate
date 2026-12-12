@@ -509,6 +509,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     airOnInvert = false;
   };
   let wasPowerslide = false;
+  // The grind in progress is on concrete (gradas, the deep end's pool coping): its own in, loop and out.
+  let concreteGrind = false;
+  const onConcrete = (line: { id: string; pool?: boolean }) => line.pool === true || line.id.startsWith("gradas");
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
@@ -548,8 +551,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         break;
       case "grindStart":
         endAir();
+        concreteGrind = s.grind ? onConcrete(s.grind.line) : false;
         if (event.style === "slide") hit("slideIn");
-        else hit("grindIn", event.kind === "ledge" ? { rate: 0.85 } : undefined);
+        else hit(concreteGrind ? "concreteIn" : "grindIn");
         // An invert: upside down on the coping, the wheels spin in the air.
         if (event.style === "stall" && /invert/i.test(event.name)) {
           stopAir = sfx.playSample("air");
@@ -558,6 +562,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         showNames();
         pendingNames.push({ text: event.name, color: WARN });
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
+        break;
+      case "grindEnd":
+        if (concreteGrind) hit("concreteOut");
+        concreteGrind = false;
         break;
       case "bail":
         // Not done: nothing to show.
@@ -900,16 +908,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const grinding = grind && grind.style !== "slide" && grind.style !== "stall";
       const grindLevel = grind ? 0.6 + clamp(grind.speed / 400, 0, 0.5) : 0;
       const grindRate = grind ? 0.85 + 0.3 * clamp(grind.speed / 300, 0, 1) : 1;
-      // Bars and copings ring like metal; ledges (cajón, hubbas, gradas) like their edge.
-      sfx.setSampleLoop("grindMetal", grinding && grind.line.kind !== "ledge" ? grindLevel : 0, grindRate);
-      sfx.setSampleLoop("grindLedge", grinding && grind.line.kind === "ledge" ? grindLevel : 0, grindRate);
+      // Bars, copings and the metal-edged cajón and hubbas ring like metal; gradas and the deep end's rim are concrete.
+      const concrete = grind ? onConcrete(grind.line) : false;
+      sfx.setSampleLoop("grindMetal", grinding && !concrete ? grindLevel : 0, grindRate);
+      sfx.setSampleLoop("grindConcrete", grinding && concrete ? grindLevel : 0, grindRate);
       sfx.setSampleLoop("slide", grind && grind.style === "slide" ? grindLevel : 0, grindRate);
-      // Only big airs: well over the ground (a flat ollie tops out ~18 units up, a stair set or a launch
-      // goes far past that) or straight up off a transition. The wheels' whir, quietly. An invert keeps
-      // its own (grindStart).
-      const overGround = s.mode === "air" ? s.z - heightAt(s.x, s.y) : 0;
-      const bigAir = s.mode === "air" && (overGround > 32 || (s.vert && overGround > 12));
-      if (bigAir && !stopAir) stopAir = sfx.playSample("air");
+      // The wheels' whir, quietly, from the moment the board leaves the ground. An invert keeps its own (grindStart).
+      if (s.mode === "air" && !stopAir) stopAir = sfx.playSample("air");
       else if (stopAir && !airOnInvert && s.mode !== "air") endAir();
       else if (airOnInvert && s.mode !== "grind") endAir();
       if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
