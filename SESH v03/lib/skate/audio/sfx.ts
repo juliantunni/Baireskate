@@ -160,7 +160,12 @@ const DEDUPE_MS = 45;
 
 class SfxEngine {
   private ctx: AudioContext | null = null;
+  /** Effects at their level; feeds the mix. */
   private master: GainNode | null = null;
+  /** Effects + ambience, before the mute: what a clip records, so clips keep their sound with the game muted. */
+  private mix: GainNode | null = null;
+  /** The mute: mix -> speakers. */
+  private out: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private lastPlayed = new Map<SfxName, number>();
   private listeners = new Set<() => void>();
@@ -178,9 +183,14 @@ class SfxEngine {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return;
       this.ctx = new Ctor();
+      this.out = this.ctx.createGain();
+      this.out.gain.value = this.muted ? 0 : 1;
+      this.out.connect(this.ctx.destination);
+      this.mix = this.ctx.createGain();
+      this.mix.connect(this.out);
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : MASTER_GAIN;
-      this.master.connect(this.ctx.destination);
+      this.master.gain.value = MASTER_GAIN;
+      this.master.connect(this.mix);
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
   }
@@ -188,8 +198,7 @@ class SfxEngine {
   setMuted(muted: boolean): void {
     this.muted = muted;
     window.localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
-    if (this.master) this.master.gain.value = muted ? 0 : MASTER_GAIN;
-    this.applyAmbient();
+    if (this.out) this.out.gain.value = muted ? 0 : 1;
     this.listeners.forEach((listener) => listener());
   }
 
@@ -203,11 +212,10 @@ class SfxEngine {
   recordingStream(): MediaStream | null {
     this.unlock();
     const ctx = this.ctx;
-    if (!ctx || !this.master || typeof ctx.createMediaStreamDestination !== "function") return null;
+    if (!ctx || !this.mix || typeof ctx.createMediaStreamDestination !== "function") return null;
     if (!this.tap) {
       this.tap = ctx.createMediaStreamDestination();
-      this.master.connect(this.tap);
-      this.ambientGain?.connect(this.tap);
+      this.mix.connect(this.tap);
     }
     return this.tap.stream;
   }
@@ -215,8 +223,7 @@ class SfxEngine {
   stopRecordingStream(): void {
     if (!this.tap) return;
     try {
-      this.master?.disconnect(this.tap);
-      this.ambientGain?.disconnect(this.tap);
+      this.mix?.disconnect(this.tap);
     } catch {
       // Already apart.
     }
@@ -228,7 +235,8 @@ class SfxEngine {
   play(name: SfxName, delayMs = 0): void {
     const ctx = this.ctx;
     const master = this.master;
-    if (!ctx || !master || this.muted || ctx.state !== "running") return;
+    // Muted still plays (into the mix, not the speakers) so a clip recorded muted has its sound.
+    if (!ctx || !master || ctx.state !== "running") return;
     const nowMs = performance.now() + delayMs;
     if (nowMs - (this.lastPlayed.get(name) ?? Number.NEGATIVE_INFINITY) < DEDUPE_MS) return;
     this.lastPlayed.set(name, nowMs);
@@ -249,11 +257,11 @@ class SfxEngine {
   setAmbient(on: boolean): void {
     this.ambientOn = on;
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || !this.mix) return;
     if (!this.ambientGain) {
       this.ambientGain = ctx.createGain();
       this.ambientGain.gain.value = 0;
-      this.ambientGain.connect(ctx.destination);
+      this.ambientGain.connect(this.mix);
     }
     if (on && !this.ambientSource && !this.ambientLoading) {
       this.ambientLoading = true;
@@ -281,7 +289,7 @@ class SfxEngine {
     const ctx = this.ctx;
     const gain = this.ambientGain;
     if (!ctx || !gain) return;
-    const level = this.ambientOn && !this.muted ? AMBIENT_GAIN : 0;
+    const level = this.ambientOn ? AMBIENT_GAIN : 0;
     gain.gain.setTargetAtTime(level, ctx.currentTime, 0.6);
   }
 

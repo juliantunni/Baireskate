@@ -232,14 +232,21 @@ class Clips {
     // Even the whole clip is played through once: that's where the SESH logo (and the VHS look) go on.
     const mime = pickMime() ?? s.mime;
     const source = s;
+    // The sound's audio graph, made here, still inside the tap on "listo": made later (after the
+    // awaits) the browser leaves it suspended and the clip comes out silent.
+    const ac = newAudioContext();
+    void ac?.resume().catch(() => undefined);
     this.set({ kind: "trimming", progress: 0 });
     try {
-      const blob = await playable(await this.replay(source.url, from, to, mime, vhs, await loadLogo()));
+      const blob = await playable(await this.replay(source.url, from, to, mime, vhs, await loadLogo(), ac));
       // The recording as it came stays, to trim it again from scratch (not the logo'd, filtered copy).
       const original = { blob: source.blob, url: source.url, duration: source.duration, mime: source.mime };
       this.set({ kind: "ready", blob, url: URL.createObjectURL(blob), mime, name: name.replace(/\.\w+$/, `.${extOf(mime)}`), duration: to - from, original });
     } catch {
       this.set({ ...source, note: "No se pudo recortar: probá de nuevo, o seguí con el clip entero." });
+    } finally {
+      // Browsers allow only a few open at once.
+      void ac?.close().catch(() => undefined);
     }
   }
 
@@ -291,7 +298,7 @@ class Clips {
     recorder.start(500);
   }
 
-  private replay(url: string, from: number, to: number, mime: string, vhs: boolean, logo: HTMLImageElement | null): Promise<Blob> {
+  private replay(url: string, from: number, to: number, mime: string, vhs: boolean, logo: HTMLImageElement | null, ac: AudioContext | null): Promise<Blob> {
     return new Promise((resolve, reject) => {
       const video = document.createElement("video");
       video.src = url;
@@ -319,7 +326,8 @@ class Clips {
         const tracks = [...canvas.captureStream(30).getVideoTracks()];
         // The clip's sound, through an audio graph (a muted element would give silence).
         try {
-          const ac = new AudioContext();
+          if (!ac) throw new Error("no audio");
+          if (ac.state === "suspended") void ac.resume().catch(() => undefined);
           const src = ac.createMediaElementSource(video);
           const dest = ac.createMediaStreamDestination();
           src.connect(dest);
@@ -348,6 +356,15 @@ class Clips {
       };
       video.onerror = () => reject(new Error("video"));
     });
+  }
+}
+
+function newAudioContext(): AudioContext | null {
+  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  try {
+    return Ctor ? new Ctor() : null;
+  } catch {
+    return null;
   }
 }
 
