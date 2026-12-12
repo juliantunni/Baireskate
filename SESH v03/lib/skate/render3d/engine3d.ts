@@ -503,10 +503,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Wheels spinning free (big airs and inverts): its stop, while it plays.
   let stopAir: (() => void) | null = null;
   let airOnInvert = false;
+  // After a fall the board lies wheels up, still spinning.
+  let airOnBail = false;
   const endAir = () => {
     stopAir?.();
     stopAir = null;
     airOnInvert = false;
+    airOnBail = false;
   };
   let wasPowerslide = false;
   // The grind in progress is on concrete (gradas, the deep end's pool coping): its own in, loop and out.
@@ -573,6 +576,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         endAir();
         hit("bail");
+        stopAir = sfx.playSample("air");
+        airOnBail = stopAir !== null;
         post.hit(elapsed);
         camera.shake();
         overlay.dust(s.x, s.y, s.z, 14, 1.5);
@@ -917,7 +922,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       sfx.setSampleLoop("slide", grind && grind.style === "slide" ? grindLevel : 0, grindRate);
       // The wheels' whir, quietly, from the moment the board leaves the ground. An invert keeps its own (grindStart).
       if (s.mode === "air" && !stopAir) stopAir = sfx.playSample("air");
-      else if (stopAir && !airOnInvert && s.mode !== "air") endAir();
+      else if (airOnBail) {
+        if (s.mode !== "bail") endAir();
+      } else if (stopAir && !airOnInvert && s.mode !== "air") endAir();
       else if (airOnInvert && s.mode !== "grind") endAir();
       if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
       if (grind && grind.style !== "stall" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
