@@ -132,6 +132,14 @@ check("spin + flip, spin + ollie, half and full cabs", () => {
   assert.equal(spinCombo(fakie(TRICKS.kickflip), { name: "FS 180", points: 200 })?.name, "Fakie FS 180 Kickflip");
   assert.equal(spinCombo(TRICKS.nollie_kickflip, { name: "FS 180", points: 200 })?.name, "Nollie FS 180 Kickflip");
   assert.equal(spinCombo(TRICKS.kickflip, { name: "Air", points: 220 }), null);
+  {
+    const shove = airCombo(TRICKS.pop_shuvit, TRICKS.pop_shuvit)!.def;
+    assert.equal(spinCombo(shove, { name: "BS 180", points: 200 })?.name, "Bigspin");
+    const fsShove = airCombo(TRICKS.fs_shuvit, TRICKS.fs_shuvit)!.def;
+    assert.equal(spinCombo(fsShove, { name: "FS 180", points: 200 })?.name, "FS Bigspin");
+    assert.equal(spinCombo(fakie(shove), { name: "BS 180", points: 200 })?.name, "Fakie Bigspin");
+    assert.equal(spinCombo(shove, { name: "FS 180", points: 200 }), null);
+  }
 });
 check("late flicks and doubles", () => {
   assert.equal(airCombo(TRICKS.ollie, TRICKS.pop_shuvit)?.def.name, "Late Shove-it");

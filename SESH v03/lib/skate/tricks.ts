@@ -223,6 +223,11 @@ export const DOUBLES: Readonly<Record<string, string>> = {
   Kickflip: "Double Kickflip",
   Heelflip: "Double Heelflip",
 };
+/** A 360 Shove-it with a 180 of the body the same way round is a Bigspin. */
+export const BIGSPINS: Readonly<Record<string, { spin: string; name: string }>> = {
+  "360 Shove-it": { spin: "BS 180", name: "Bigspin" },
+  "FS 360 Shove-it": { spin: "FS 180", name: "FS Bigspin" },
+};
 /** What a late flick pays over the plain one, and a combination (spin + flip, doubles) over its parts. */
 export const LATE_BONUS = 1.3;
 export const COMBO_BONUS = 1.2;
@@ -251,11 +256,14 @@ export function airCombo(prev: TrickDef, next: TrickDef): { def: TrickDef; repla
  * "BS 360 Heelflip"; with a plain ollie just the spin ("FS 180"); fakie and
  * spun backside, a half cab or a full cab ("Half Cab Kickflip"). Null when the
  * jump's trick doesn't combine (a wallride, an air) or the spin is a plain air.
+ * A 360 Shove-it and a 180 the same way: a Bigspin.
  */
 export function spinCombo(trick: TrickDef, spin: { name: string; points: number }): { name: string; points: number } | null {
   const m = /^(FS|BS) (\d+)$/.exec(spin.name);
   if (!m) return null;
   let { stance, base } = splitStance(trick.name);
+  const big = BIGSPINS[base];
+  if (big && big.spin === spin.name) return { name: `${stance}${big.name}`, points: Math.round((trick.points + spin.points) * COMBO_BONUS) };
   if (!COMBO_BASES.includes(base)) return null;
   let spinName = spin.name;
   if (stance.includes("Fakie ") && m[1] === "BS" && (m[2] === "180" || m[2] === "360")) {

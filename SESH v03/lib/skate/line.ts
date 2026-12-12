@@ -1,4 +1,4 @@
-import { COMBO_BASES, COMBO_BONUS, DOUBLES, GRABS, LATE_BONUS, TRICKS, lateName } from "./tricks";
+import { BIGSPINS, COMBO_BASES, COMBO_BONUS, DOUBLES, GRABS, LATE_BONUS, TRICKS, lateName } from "./tricks";
 
 /**
  * A banked line as the game reports it to the server, and the server's own
@@ -88,6 +88,7 @@ const FAMILIES: ReadonlyMap<string, { max: number; hold?: HoldKind }> = (() => {
       for (const base of COMBO_BASES) if (base !== "Ollie") map.set(`${side} ${deg} ${base}`, { max: Math.ceil((baseMax(base) + points) * COMBO_BONUS) });
     }
   }
+  for (const [shove, big] of Object.entries(BIGSPINS)) map.set(big.name, { max: Math.ceil(((map.get(shove)?.max ?? 0) + 200) * COMBO_BONUS) });
   for (const cab of ["Half Cab", "Full Cab"]) {
     const spin = cab === "Half Cab" ? 200 : 570;
     map.set(cab, { max: spin + ollieMax });
