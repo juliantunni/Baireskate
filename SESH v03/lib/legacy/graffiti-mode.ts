@@ -4,7 +4,14 @@ import { BRUSHES, COLORS } from "./unlocks";
  * Graffiti mode's settings, shared by the panel (React) and the painter (3D):
  * what a drag does (paint, erase or move the camera), the colour and the brush.
  */
-export type GraffitiAction = "paint" | "erase" | "move";
+export type GraffitiAction = "paint" | "erase" | "move" | "report";
+
+/** A graffiti picked to report: whose it is (their public tag), its strokes, and where (park x, y). */
+export interface ReportPick {
+  target: string;
+  ids: string[];
+  spot: { x: number; y: number };
+}
 
 export interface GraffitiSettings {
   action: GraffitiAction;
@@ -17,6 +24,8 @@ type Command = "undo" | "clearView";
 class GraffitiMode {
   private settings: GraffitiSettings = { action: "paint", color: COLORS[0]?.hex ?? "#141418", brush: BRUSHES[0]?.id ?? "marker-fine" };
   private listeners = new Set<() => void>();
+  /** Tapped a graffiti with the report tool: waiting for "yes, report it". */
+  reportPick: ReportPick | null = null;
   private commandListeners = new Set<(command: Command) => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -27,6 +36,11 @@ class GraffitiMode {
 
   set(patch: Partial<GraffitiSettings>): void {
     this.settings = { ...this.settings, ...patch };
+    this.listeners.forEach((l) => l());
+  }
+
+  pickToReport(pick: ReportPick | null): void {
+    this.reportPick = pick;
     this.listeners.forEach((l) => l());
   }
 

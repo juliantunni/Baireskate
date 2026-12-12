@@ -5,7 +5,7 @@ import { prefs } from "../skate/prefs";
 import { colorIdOf, paintOf, strokeInk } from "./paint";
 import { simplifyStroke } from "./simplify";
 import { SESSION_COIN_CAP, coinsFor } from "./unlocks";
-import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
+import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
 /**
  * The game's side of Legacy: keeps the park's graffiti and floor wear in step
@@ -56,6 +56,8 @@ export interface LegacyView {
   customColor: string | null;
   /** Logged in as a moderator (at /admin): the eraser takes anyone's graffiti. */
   admin: boolean;
+  /** Others see your board's drawings (and can look at it closely). */
+  boardPublic: boolean;
 }
 
 function playerId(): string {
@@ -88,7 +90,7 @@ const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -467,7 +469,7 @@ class LegacyClient {
       ...(profile.customColor ? { customColor: profile.customColor } : {}),
       ...(Number.isFinite(profile.prestige) ? { prestige: Math.max(this.view.prestige, Number(profile.prestige)) } : {}),
       // (answers to combos leave the boards out)
-      ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard } : {}),
+      ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard, boardPublic: profile.boardPublic !== false } : {}),
     });
     if (profile.boards?.length) this.cacheBoards();
   }
@@ -508,6 +510,47 @@ class LegacyClient {
     this.set({ activeBoard: id });
     this.cacheBoards();
     return this.boardOp({ op: "boardSelect", player: this.player, id });
+  }
+
+  /** Show your board to the others, or not. */
+  async setBoardPublic(on: boolean): Promise<string | null> {
+    this.set({ boardPublic: on });
+    return this.boardOp({ op: "boardPublic", player: this.player, on });
+  }
+
+  /** Changes whenever the drawings on the board you ride do (the others fetch them again). */
+  artVersion(): string {
+    const b = this.activeBoard();
+    if (!b.top && !b.bottom) return "";
+    if (this.artMemo?.top !== b.top || this.artMemo?.bottom !== b.bottom) {
+      // FNV-1a over both drawings.
+      let h = 0x811c9dc5;
+      for (const s of [b.top ?? "", "|", b.bottom ?? ""]) for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+      this.artMemo = { top: b.top, bottom: b.bottom, v: `${b.id}-${(h >>> 0).toString(36)}` };
+    }
+    return this.artMemo.v;
+  }
+  private artMemo: { top: string | null; bottom: string | null; v: string } | null = null;
+
+  /** Someone's board by their public tag (null: they don't show it, or it couldn't be loaded). */
+  async publicBoard(tag: string): Promise<BoardDesign | null> {
+    try {
+      const res = await fetch(`${API}?board=${encodeURIComponent(tag)}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      return ((await res.json()) as { board?: BoardDesign | null }).board ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Reports a chat line or a graffiti to the moderators; the reason it was refused, or null. */
+  async report(report: ParkReport): Promise<string | null> {
+    try {
+      await post({ op: "report", player: this.player, report });
+      return null;
+    } catch (error) {
+      return error instanceof Refused ? error.message : "No se pudo enviar. Probá de nuevo.";
+    }
   }
 
   async buyBoard(): Promise<string | null> {

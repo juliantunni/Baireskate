@@ -66,8 +66,13 @@ export function createComps(io, timing = {}) {
   const LENGTH = { race: timing.raceMs ?? RACE_MAX_MS, zombie: timing.zombieMs ?? ZOMBIE_MS, combo: timing.comboMs ?? COMBO_MS };
   const TAIL = timing.tailMs ?? RACE_TAIL_MS;
 
-  /** The one competition in the park (there's only ever one at a time). */
-  let comp = null;
+  /**
+   * Competitions going on: at most one open to the whole park at a time, plus
+   * private 1 vs 1 challenges (one player invites another, who has to accept).
+   */
+  const live = new Map();
+  const publicComp = () => [...live.values()].find((c) => !c.private) ?? null;
+  const isOn = (c) => live.get(c.id) === c;
   const results = new Map();
   let lastOpen = new Map();
 
@@ -77,29 +82,45 @@ export function createComps(io, timing = {}) {
     if (p) io.send(p.ws, { t: "comp", ...msg });
   };
   const everyone = (msg) => io.broadcast({ t: "comp", ...msg });
+  /** Who hears about a competition: everyone, or for a private one only its two players. */
+  const audience = (c, msg) => {
+    if (!c.private) return everyone(msg);
+    for (const id of new Set([...c.players, c.to])) tell(id, msg);
+  };
   const chat = (text) => io.broadcast({ t: "chat", system: true, text });
+  const busy = (id, except = null) => [...live.values()].some((c) => c !== except && (c.players.includes(id) || (c.private && c.phase === "lobby" && c.to === id)));
   const roster = (c) => c.players.map((id) => ({ id, name: nameOf(id) }));
   const fresh = (p) => Array.isArray(p?.p) && now() - (p.pAt ?? 0) < FRESH_MS;
 
-  const lobbyMsg = (c) => ({ op: "lobby", id: c.id, mode: c.mode, host: { id: c.host, name: nameOf(c.host) }, players: roster(c), ms: Math.max(0, c.until - now()), min: MIN_PLAYERS, max: MAX_PLAYERS });
+  const lobbyMsg = (c) => ({
+    op: "lobby",
+    id: c.id,
+    mode: c.mode,
+    host: { id: c.host, name: nameOf(c.host) },
+    players: roster(c),
+    ms: Math.max(0, c.until - now()),
+    min: MIN_PLAYERS,
+    max: c.private ? 2 : MAX_PLAYERS,
+    ...(c.private ? { private: true, to: { id: c.to, name: nameOf(c.to) } } : {}),
+  });
 
   const stop = (c) => {
     clearTimeout(c.timer);
     clearTimeout(c.endTimer);
     clearInterval(c.tick);
-    if (comp === c) comp = null;
+    if (isOn(c)) live.delete(c.id);
   };
 
   const cancel = (c, text) => {
     stop(c);
-    everyone({ op: "closed", id: c.id, text });
+    audience(c, { op: "closed", id: c.id, text });
   };
 
   // --- Starting -----------------------------------------------------------------
 
   const start = (c) => {
-    if (comp !== c || c.phase !== "lobby") return;
-    if (c.players.length < MIN_PLAYERS) return cancel(c, `No se sumó nadie a la ${MODES[c.mode].toLowerCase()}.`);
+    if (!isOn(c) || c.phase !== "lobby") return;
+    if (c.players.length < MIN_PLAYERS) return cancel(c, c.private ? `${nameOf(c.to)} no respondió el desafío.` : `No se sumó nadie a la ${MODES[c.mode].toLowerCase()}.`);
     clearTimeout(c.timer);
     c.phase = "countdown";
     c.startAt = now() + COUNTDOWN;
@@ -136,11 +157,13 @@ export function createComps(io, timing = {}) {
     };
     for (const p of io.players.values()) {
       const mine = c.players.includes(p.id);
+      // A private challenge: only its two players see it.
+      if (c.private && !mine) continue;
       io.send(p.ws, { t: "comp", ...base, in: mine, ...(mine && spots.has(p.id) ? { spot: spots.get(p.id) } : {}) });
     }
-    chat(`¡${MODES[c.mode]}! ${c.players.map(nameOf).join(", ")}.`);
+    chat(c.private ? `¡Desafío! ${MODES[c.mode]}: ${c.players.map(nameOf).join(" vs ")}.` : `¡${MODES[c.mode]}! ${c.players.map(nameOf).join(", ")}.`);
     c.timer = setTimeout(() => {
-      if (comp !== c) return;
+      if (!isOn(c)) return;
       c.phase = "live";
       if (c.mode === "zombie") c.tick = setInterval(() => zombieTick(c), TICK_MS);
     }, COUNTDOWN);
@@ -152,7 +175,7 @@ export function createComps(io, timing = {}) {
   const humans = (c) => c.players.filter((id) => !c.zombie.zombies.includes(id));
 
   const zombieTick = (c) => {
-    if (comp !== c || c.phase !== "live") return;
+    if (!isOn(c) || c.phase !== "live") return;
     for (const zid of [...c.zombie.zombies]) {
       const z = io.players.get(zid);
       if (!fresh(z)) continue;
@@ -164,7 +187,7 @@ export function createComps(io, timing = {}) {
         c.zombie.zombies.push(hid);
         c.zombie.order.push(hid);
         c.zombie.turned[zid] = (c.zombie.turned[zid] ?? 0) + 1;
-        everyone({ op: "infected", id: c.id, who: hid, by: zid, zombies: c.zombie.zombies });
+        audience(c, { op: "infected", id: c.id, who: hid, by: zid, zombies: c.zombie.zombies });
         chat(`🧟 ${nameOf(zid)} contagió a ${nameOf(hid)}.`);
       }
     }
@@ -174,7 +197,7 @@ export function createComps(io, timing = {}) {
   // --- Results ------------------------------------------------------------------
 
   const finish = (c) => {
-    if (comp !== c) return;
+    if (!isOn(c)) return;
     stop(c);
     let podium = [];
     let winners = [];
@@ -219,7 +242,7 @@ export function createComps(io, timing = {}) {
     const record = { id: c.id, mode: c.mode, at: now(), points: prestige, awards: byTag, winners: winners.map((id) => io.players.get(id)?.tag).filter(Boolean) };
     results.set(c.id, record);
     for (const [id, r] of results) if (now() - r.at > RESULT_KEEP_MS) results.delete(id);
-    everyone({ op: "result", id: c.id, mode: c.mode, podium: podium.slice(0, 8), winners: winners.map((id) => ({ id, name: nameOf(id) })), prestige, awards, players: c.players });
+    audience(c, { op: "result", id: c.id, mode: c.mode, podium: podium.slice(0, 8), winners: winners.map((id) => ({ id, name: nameOf(id) })), prestige, awards, players: c.players });
     const names = winners.map(nameOf);
     chat(
       names.length === 0
@@ -232,6 +255,8 @@ export function createComps(io, timing = {}) {
 
   const drop = (c, id) => {
     c.players = c.players.filter((p) => p !== id);
+    // A private challenge's lobby: either of the two leaving (or saying no) ends it.
+    if (c.phase === "lobby" && c.private) return cancel(c, id === c.to ? `${nameOf(id)} no aceptó el desafío.` : "Se canceló el desafío.");
     if (c.phase === "lobby") {
       if (c.players.length === 0) return cancel(c, "Se canceló la competencia.");
       if (c.host === id) c.host = c.players[0];
@@ -239,14 +264,14 @@ export function createComps(io, timing = {}) {
       return;
     }
     if (c.players.length === 0) return cancel(c, "Se terminó la competencia: se fueron todos.");
-    everyone({ op: "left", id: c.id, who: id, players: roster(c) });
+    audience(c, { op: "left", id: c.id, who: id, players: roster(c) });
     if (c.mode === "zombie") {
       c.zombie.zombies = c.zombie.zombies.filter((z) => z !== id);
       // The zombies all left: another one at random.
       if (c.zombie.zombies.length === 0) {
         const next = c.players[Math.floor(random() * c.players.length)];
         c.zombie.zombies.push(next);
-        everyone({ op: "infected", id: c.id, who: next, by: null, zombies: c.zombie.zombies });
+        audience(c, { op: "infected", id: c.id, who: next, by: null, zombies: c.zombie.zombies });
       }
       if (humans(c).length === 0) finish(c);
     }
@@ -259,44 +284,70 @@ export function createComps(io, timing = {}) {
     open(me, msg) {
       const mode = String(msg.mode ?? "");
       if (!(mode in MODES)) return;
-      if (comp) return tell(me.id, { op: "error", text: comp.phase === "lobby" ? "Ya hay una competencia armándose: sumate." : "Ya hay una competencia en curso." });
+      // `to`: a private challenge to one player (1 vs 1, they have to accept).
+      const to = msg.to == null ? null : String(msg.to);
+      if (busy(me.id)) return tell(me.id, { op: "error", text: "Ya estás en una competencia." });
       if (io.otherBusy?.(me.id)) return tell(me.id, { op: "error", text: "Terminá el duelo primero." });
+      if (to !== null) {
+        if (to === me.id || !io.players.has(to)) return tell(me.id, { op: "error", text: "Ese jugador ya no está." });
+        if (busy(to) || io.otherBusy?.(to)) return tell(me.id, { op: "error", text: `${nameOf(to)} está en otra competencia.` });
+      } else {
+        const open = publicComp();
+        if (open) return tell(me.id, { op: "error", text: open.phase === "lobby" ? "Ya hay una competencia armándose: sumate." : "Ya hay una competencia en curso." });
+      }
       if (!Array.isArray(me.p)) return;
-      if (now() - (lastOpen.get(me.id) ?? 0) < OPEN_GAP_MS) return;
+      if (now() - (lastOpen.get(me.id) ?? 0) < OPEN_GAP_MS) return tell(me.id, { op: "error", text: "Esperá un toque." });
       lastOpen.set(me.id, now());
-      comp = { id: `c${now().toString(36)}${Math.floor(random() * 1e6).toString(36)}`, mode, host: me.id, phase: "lobby", players: [me.id], until: now() + LOBBY, timer: null, endTimer: null, tick: null };
-      comp.timer = setTimeout(() => start(comp), LOBBY);
-      everyone(lobbyMsg(comp));
+      const c = {
+        id: `c${now().toString(36)}${Math.floor(random() * 1e6).toString(36)}`,
+        mode,
+        host: me.id,
+        phase: "lobby",
+        players: [me.id],
+        until: now() + LOBBY,
+        timer: null,
+        endTimer: null,
+        tick: null,
+        ...(to !== null ? { private: true, to } : {}),
+      };
+      live.set(c.id, c);
+      c.timer = setTimeout(() => start(c), LOBBY);
+      audience(c, lobbyMsg(c));
     },
 
     join(me, msg) {
-      const c = comp;
-      if (!c || c.id !== String(msg.id ?? "") || c.phase !== "lobby" || c.players.includes(me.id)) return;
-      if (c.players.length >= MAX_PLAYERS) return tell(me.id, { op: "error", text: "Ya está completa." });
-      if (io.otherBusy?.(me.id)) return tell(me.id, { op: "error", text: "Terminá el duelo primero." });
+      const c = live.get(String(msg.id ?? ""));
+      if (!c || c.phase !== "lobby" || c.players.includes(me.id)) return;
+      // A private challenge: only who was challenged, and accepting starts it.
+      if (c.private && c.to !== me.id) return;
+      if (c.players.length >= (c.private ? 2 : MAX_PLAYERS)) return tell(me.id, { op: "error", text: "Ya está completa." });
+      if (io.otherBusy?.(me.id) || busy(me.id, c)) return tell(me.id, { op: "error", text: "Terminá el duelo primero." });
       c.players.push(me.id);
+      if (c.private) return start(c);
       everyone(lobbyMsg(c));
     },
 
     /** Whoever called it starts it before the lobby's time is up. */
     go(me, msg) {
-      const c = comp;
-      if (!c || c.id !== String(msg.id ?? "") || c.phase !== "lobby" || c.host !== me.id) return;
+      const c = live.get(String(msg.id ?? ""));
+      if (!c || c.phase !== "lobby" || c.host !== me.id) return;
       if (c.players.length < MIN_PLAYERS) return tell(me.id, { op: "error", text: "Esperá que se sume alguien." });
       start(c);
     },
 
     leave(me, msg) {
-      const c = comp;
-      if (!c || c.id !== String(msg.id ?? "") || !c.players.includes(me.id)) return;
+      const c = live.get(String(msg.id ?? ""));
+      // (who was challenged says no: the challenge ends)
+      if (c?.private && c.phase === "lobby" && c.to === me.id) return drop(c, me.id);
+      if (!c || !c.players.includes(me.id)) return;
       drop(c, me.id);
       tell(me.id, { op: "out", id: c.id });
     },
 
     /** Carrera: "I went through pass number k". */
     ring(me, msg) {
-      const c = comp;
-      if (!c || c.mode !== "race" || c.phase !== "live" || c.id !== String(msg.id ?? "") || !c.players.includes(me.id)) return;
+      const c = live.get(String(msg.id ?? ""));
+      if (!c || c.mode !== "race" || c.phase !== "live" || !c.players.includes(me.id)) return;
       const n = c.race.progress[me.id] ?? 0;
       if (n >= RACE_PASSES || Number(msg.k) !== n) return;
       const ring = ringOfPass(n);
@@ -323,8 +374,8 @@ export function createComps(io, timing = {}) {
 
     /** Batalla de combos: a combo banked. */
     combo(me, msg) {
-      const c = comp;
-      if (!c || c.mode !== "combo" || c.phase === "lobby" || c.id !== String(msg.id ?? "") || !c.players.includes(me.id)) return;
+      const c = live.get(String(msg.id ?? ""));
+      if (!c || c.mode !== "combo" || c.phase === "lobby" || !c.players.includes(me.id)) return;
       const t = now();
       if (t < c.startAt || t > c.endAt + LATE_MS) return tell(me.id, { op: "rejected", id: c.id, text: "fuera de tiempo" });
       if (t - (c.combo.lastCombo[me.id] ?? 0) < MIN_COMBO_GAP_MS) return tell(me.id, { op: "rejected", id: c.id, text: "muy seguido" });
@@ -343,15 +394,15 @@ export function createComps(io, timing = {}) {
     },
     leave(me) {
       lastOpen.delete(me.id);
-      if (comp?.players.includes(me.id)) drop(comp, me.id);
+      for (const c of [...live.values()]) if (c.players.includes(me.id) || (c.private && c.phase === "lobby" && c.to === me.id)) drop(c, me.id);
     },
     /** In a competition (or its lobby): no duels. */
     isBusy(id) {
-      return !!comp && comp.players.includes(id);
+      return busy(id);
     },
     /** What a player who just came in should know: a lobby to join, or who the zombies are. */
     hello(me) {
-      const c = comp;
+      const c = publicComp();
       if (!c) return;
       if (c.phase === "lobby") tell(me.id, lobbyMsg(c));
       else tell(me.id, { op: "start", id: c.id, mode: c.mode, players: roster(c), countdownMs: Math.max(0, c.startAt - now()), durationMs: Math.max(0, c.endAt - Math.max(now(), c.startAt)), in: false, ...(c.zombie ? { zombies: c.zombie.zombies } : {}) });

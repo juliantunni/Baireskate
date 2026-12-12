@@ -5,6 +5,7 @@ import type { GraffitiStroke, ParkSync } from "@/lib/legacy/types";
 import { PARK, VILLA_LURO } from "@/lib/skate/maps/villa-luro";
 import { cn } from "@/lib/utils";
 import { MetricsPanel } from "./metrics-panel";
+import { ReportsPanel } from "./reports-panel";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 
 /**
@@ -334,6 +335,7 @@ export function AdminApp() {
             Salir
           </PixelButton>
         </header>
+        <ReportsPanel onLoggedOut={() => setStatus("login")} erase={erase} />
         <MetricsPanel onLoggedOut={() => setStatus("login")} />
         <p className="text-base leading-snug text-muted-foreground">
           Lo más nuevo primero. Los trazos que una misma persona pintó juntos (en el mismo lugar, con pocos minutos de diferencia) forman una pieza; cada

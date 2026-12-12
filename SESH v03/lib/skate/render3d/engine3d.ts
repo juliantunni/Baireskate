@@ -31,6 +31,7 @@ import { duel } from "../../multiplayer/duel";
 import { RACE_RINGS, ringOfPass, throughRing } from "../../comp/course";
 import { buildRace } from "./race3d";
 import { net } from "../../multiplayer/net";
+import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { NPCS, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
@@ -421,7 +422,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         return true;
       }
     }
-    if (duel.busy || comp.busy) return false;
     let best: { id: string; name: string; d: number } | null = null;
     for (const tag of lastTags) {
       // Anywhere from their feet to their head.
@@ -433,7 +433,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
     }
     if (!best) return false;
-    duel.ask(best.id, best.name);
+    const who = net.players.get(best.id);
+    playerMenu.open({ id: best.id, name: best.name, tag: who?.tag ?? "" });
     return true;
   };
   // (the gesture zone asks too: see tapTargets)
