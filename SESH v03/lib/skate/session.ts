@@ -52,6 +52,7 @@ export const session = {
     }
     controls.releaseAll();
     sfx.silenceLoops();
+    sfx.playSample("graffitiMode");
     hud.update({ phase: "graffiti" });
   },
   closeGraffiti(): void {

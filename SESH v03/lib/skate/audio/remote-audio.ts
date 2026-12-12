@@ -37,7 +37,8 @@ interface Voice {
   stopAir: (() => void) | null;
 }
 
-const LOOPS: SampleLoopName[] = ["roll", "grindMetal", "grindConcrete", "slide"];
+const LOOPS = ["roll", "grindMetal", "grindConcrete", "slide"] as const satisfies readonly SampleLoopName[];
+type SkateLoop = (typeof LOOPS)[number];
 
 class RemoteAudio {
   private voices = new Map<string, Voice>();
@@ -79,7 +80,7 @@ class RemoteAudio {
     const rolling = onBoard && !p.airborne && !p.bailing && p.grind === 0 && p.speed > 8;
     const grindLevel = 0.6 + Math.min(0.5, p.speed / 400);
     const grindRate = 0.85 + 0.3 * Math.min(1, p.speed / 300);
-    const levels: Record<SampleLoopName, [number, number]> = {
+    const levels: Record<SkateLoop, [number, number]> = {
       roll: [rolling ? 0.25 + 0.75 * rollK : 0, 0.8 + 0.45 * rollK],
       grindMetal: [p.grind === 1 ? grindLevel : 0, grindRate],
       grindConcrete: [p.grind === 2 ? grindLevel : 0, grindRate],
@@ -112,7 +113,6 @@ class RemoteAudio {
     if (p.bailing && !was.bailing) {
       this.endAir(v);
       play("bail");
-      v.stopAir = play("air");
     } else if (!p.bailing && was.bailing) this.endAir(v);
     if (p.pushing && !was.pushing && !p.airborne) play("push");
   }

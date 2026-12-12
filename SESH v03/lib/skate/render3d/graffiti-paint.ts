@@ -6,6 +6,7 @@ import { PAINT_BELOW, PAINT_HALF, PAINT_UP, inPaintZone } from "../../legacy/pai
 import type { GraffitiStroke, GraffitiTool } from "../../legacy/types";
 import { MAX_STROKE_POINTS } from "../../legacy/types";
 import { WORLD_H, WORLD_W, terrainAt } from "../world";
+import { sfx } from "../audio/sfx";
 import { NO_INK_LAYER, toonMaterial } from "./toon";
 import type { WearLayer } from "./wear";
 import { fadedSlots, paintHostAt } from "./scenery";
@@ -717,7 +718,13 @@ export class GraffitiPainter {
     from.lastY = y;
   }
 
+  private sprayOff(): void {
+    sfx.setSampleLoop("sprayFine", 0);
+    sfx.setSampleLoop("sprayMid", 0);
+  }
+
   private commit(): void {
+    this.sprayOff();
     const d = this.drawing;
     this.drawing = null;
     if (!d) return;
@@ -741,6 +748,7 @@ export class GraffitiPainter {
   }
 
   private cancel(): void {
+    this.sprayOff();
     this.drawing = null;
     this.erasing = null;
     this.orbiting = null;
@@ -823,9 +831,14 @@ export class GraffitiPainter {
       return;
     }
     const brush = graffitiMode.brush();
-    // An empty can paints nothing (the panel offers a new one).
+    // An empty can paints nothing (the panel offers a new one): just its sputter.
     const left = legacy.paintLeft(color);
-    if (left <= 0) return;
+    if (left <= 0) {
+      sfx.playSample("sprayOut");
+      return;
+    }
+    // The spray hisses while the nozzle's held (markers are silent).
+    if (brush.tool === "spray") sfx.setSampleLoop(brush.width <= 2.5 ? "sprayFine" : "sprayMid", 1);
     const stroke: GraffitiStroke = {
       id: `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       author: legacy.player,
@@ -887,6 +900,10 @@ export class GraffitiPainter {
           // The can runs dry: no more line.
           const step = draw.last ? hit.p.distanceTo(draw.last.p) * draw.stroke.width : 0;
           if (draw.ink + step > draw.left) {
+            if (draw.left >= 0) {
+              this.sprayOff();
+              sfx.playSample("sprayOut");
+            }
             draw.left = -1;
             return;
           }
