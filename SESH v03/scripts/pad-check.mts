@@ -43,9 +43,9 @@ check("up-left = kickflip", controls.takeTrick() === "kickflip");
 // RT (analog): a push.
 pad.buttons[7]!.value = 0.9; step(); pad.buttons[7]!.value = 0; step();
 check("RT pushes", controls.takeKick());
-// B: talk (E); Back: camera (V); LT: recenter (R); R3: the actions menu (M).
+// B: talk (E); LB: camera (V); LT: recenter (R); Back: the actions menu (M).
 events.length = 0;
-for (const [i, code] of [[1, "KeyE"], [8, "KeyV"], [6, "KeyR"], [11, "KeyM"]] as const) {
+for (const [i, code] of [[1, "KeyE"], [4, "KeyV"], [6, "KeyR"], [8, "KeyM"]] as const) {
   pad.buttons[i]!.pressed = true; step(); pad.buttons[i]!.pressed = false; step();
   check(`button ${i} sends ${code}`, events.includes(`keydown:${code}`) && events.includes(`keyup:${code}`));
 }
