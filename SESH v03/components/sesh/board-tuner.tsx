@@ -6,6 +6,7 @@ import { legacy } from "@/lib/legacy/client";
 import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
 import { COLORS } from "@/lib/legacy/unlocks";
 import { cn } from "@/lib/utils";
+import { ColorWheel } from "./color-wheel";
 import { RiderPreview } from "./rider-preview";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { formatPoints } from "./use-hud";
@@ -32,6 +33,7 @@ function outline(ctx: CanvasRenderingContext2D, w: number, h: number): void {
 }
 
 function Swatches({ label, value, onPick }: { label: string; value: string; onPick: (hex: string) => void }) {
+  const [open, setOpen] = useState(false);
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="mb-1 font-display text-[11px] uppercase leading-none text-muted-foreground">{label}</legend>
@@ -48,11 +50,15 @@ function Swatches({ label, value, onPick }: { label: string; value: string; onPi
             style={{ backgroundColor: c.hex }}
           />
         ))}
-        <label className="relative size-6 cursor-pointer overflow-hidden rounded-lg border-2 border-dashed border-ink" title="Otro color">
-          <span className="sr-only">Otro color</span>
-          <input type="color" value={value} onChange={(e) => onPick(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
-          <span aria-hidden="true" className="absolute inset-0" style={{ background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }} />
-        </label>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Otro color"
+          title="Otro color"
+          className="relative size-6 overflow-hidden rounded-lg border-2 border-dashed border-ink"
+          style={{ background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}
+        />
+        {open ? <ColorWheel value={value} title={label} onChange={onPick} onClose={() => setOpen(false)} /> : null}
       </div>
     </fieldset>
   );
@@ -206,6 +212,8 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // The colour wheel on top closes first.
+      if (document.querySelector("[data-color-wheel]")) return;
       event.stopPropagation();
       close.current();
     };
@@ -215,7 +223,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
 
   return (
     <div data-pad-menu className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3">
-      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="tuner-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-4">
+      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="tuner-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
         <div className="flex items-center justify-between gap-2">
           <PanelTitle id="tuner-title">Tablas</PanelTitle>
           <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
