@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { HowToPlay } from "./how-to-play";
 import { RiderPreview } from "./rider-preview";
 import { PixelButton } from "./ui/pixel";
+import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
 import { WeeklyTop } from "./weekly-top";
 
@@ -131,9 +132,27 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         )}
 
         <WeeklyTop variant="menu" className="mt-2" />
+        <LegalNote />
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
     </div>
+  );
+}
+
+/** Under the menu: playing means accepting the terms (and the minimum age). Opens in a new tab so the game isn't lost. */
+function LegalNote() {
+  return (
+    <p className="text-center text-[11px] leading-snug text-muted-foreground">
+      Al jugar aceptás los{" "}
+      <a href="/legal#terminos" target="_blank" rel="noopener" className="underline">
+        Términos
+      </a>{" "}
+      y la{" "}
+      <a href="/legal#privacidad" target="_blank" rel="noopener" className="underline">
+        Política de privacidad
+      </a>
+      . Menores de {MIN_AGE} años, solo con permiso de un adulto.
+    </p>
   );
 }
 
@@ -321,6 +340,7 @@ function FullMenu() {
         </PixelButton>
 
         <WeeklyTop variant="menu" className="mt-2" />
+        <LegalNote />
         {me.status === "in" ? (
           <p className="text-center text-xs text-muted-foreground">
             {me.name ? `Hola, ${me.name}. ` : ""}Tu progreso se guarda en tu cuenta de Google.{" "}
