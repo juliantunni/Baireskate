@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { diagEnabled, diagFlag, diagStatus } from "../diag";
 import { attachPlayfieldInput } from "../playfield-input";
 import { sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
@@ -809,9 +810,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     watchPoint.steer = false;
     return watchPoint;
   };
+  const diag = diagEnabled();
+  let diagFrame = 0;
+  const diagNoPost = diagFlag("nopost");
+  if (diagFlag("nopaint")) painter.group.visible = false;
+  if (diagFlag("noshadow")) renderer.shadowMap.enabled = false;
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
-    const dtMs = Math.min(100, now - last);
+    // (the first frame's timestamp can be a little before `last`: a negative step broke the camera for good)
+    const dtMs = Math.max(0, Math.min(100, now - last));
     last = now;
     elapsed += dtMs / 1000;
     if (session.consumeReset()) resetRun();
@@ -1025,7 +1032,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     });
     showMarkers(elapsed);
     lights.follow(s.x, s.z, s.y);
-    post.render(renderer, scene, camera3, elapsed);
+    if (diag) {
+      renderer.info.autoReset = false;
+      renderer.info.reset();
+    }
+    if (diagNoPost) {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera3);
+    } else post.render(renderer, scene, camera3, elapsed);
+    if (diag && ++diagFrame % 30 === 0) {
+      const c = camera3.position;
+      const r = renderer.info.render;
+      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+      diagStatus(
+        `skater ${s.x.toFixed(1)},${s.y.toFixed(1)},${s.z.toFixed(1)} h${s.heading.toFixed(2)} v${s.vx.toFixed(1)},${s.vy.toFixed(1)} lag${s.turnLag} yaw${camera.yaw.toFixed(2)} dt${dtMs.toFixed(1)} ${s.mode}${s.onFoot ? " foot" : ""} · cam ${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)} fov ${camera3.fov.toFixed(0)} near ${camera3.near} far ${camera3.far} · calls ${r.calls} tris ${r.triangles} · buffer ${size.x}x${size.y} · programs ${renderer.info.programs?.length ?? "?"} · view ${cameraMode.get()}`,
+      );
+    }
 
     while (trail.length > 0 && elapsed - (trail[0]?.t ?? elapsed) > 0.35) trail.shift();
     const grindBalance = s.mode === "grind" && s.grind ? s.grind.balance : null;

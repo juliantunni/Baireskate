@@ -1,4 +1,5 @@
 import { TILE } from "../constants";
+import { diagLog } from "../diag";
 import { WORLD_H as PARK_H, WORLD_W as PARK_W } from "../world";
 import { clamp, wrapAngle } from "../math";
 
@@ -144,7 +145,8 @@ export class Camera {
   }
 
   update(dtMs: number): void {
-    this.lastDtMs = dtMs;
+    if (!Number.isFinite(dtMs)) diagLog(`camera.update dt ${dtMs}`);
+    this.lastDtMs = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 16;
     const now = performance.now();
     if (now < this.shakeUntil) {
       const strength = ((this.shakeUntil - now) / 220) * 3;
@@ -207,6 +209,10 @@ export class Camera {
   }
 
   private setYaw(angle: number): void {
+    if (!Number.isFinite(angle)) {
+      diagLog(`camera yaw ${angle}`);
+      return;
+    }
     this.yaw = wrapAngle(angle);
     this.fx = Math.cos(this.yaw);
     this.fy = Math.sin(this.yaw);
@@ -217,6 +223,16 @@ export class Camera {
 
   /** Eases the focus toward the tracked point (raised a bit toward the view for airs), kept inside the park. */
   follow(worldX: number, worldY: number, height = 0, airborne = false): void {
+    // A bad point (NaN) would stick in the focus for good (every later step eases from it): skip it, and
+    // if the focus itself ever went bad, start again from the next good point.
+    if (!Number.isFinite(worldX) || !Number.isFinite(worldY) || !Number.isFinite(height)) {
+      diagLog(`camera.follow got ${worldX},${worldY},${height}`);
+      return;
+    }
+    if (!Number.isFinite(this.focusX) || !Number.isFinite(this.focusY) || !Number.isFinite(this.focusZ)) {
+      diagLog(`camera focus was ${this.focusX},${this.focusY},${this.focusZ}`);
+      this.hasFocus = false;
+    }
     const kz = 1 - Math.exp((-this.lastDtMs / 1000) * (airborne ? Z_RATE_AIR : Z_RATE_GROUND));
     this.focusZ = this.hasFocus ? this.focusZ + (height - this.focusZ) * kz : height;
     const cx = clamp(worldX + this.fx * this.view.lead, EDGE_INSET, PARK_W - EDGE_INSET);

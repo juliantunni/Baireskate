@@ -11,14 +11,25 @@ export function diagEnabled(): boolean {
   return new URLSearchParams(window.location.search).has("diag");
 }
 
+/** A switch for testing on a device: ?diag&nopost, ?diag&nopaint… (diag only). */
+export function diagFlag(name: string): boolean {
+  return diagEnabled() && new URLSearchParams(window.location.search).has(name);
+}
+
 let box: HTMLPreElement | null = null;
 const lines: string[] = [];
 let info = "";
 let frames = 0;
+let status = "";
+
+/** A line of live state (the engine's, every half second). */
+export function diagStatus(text: string): void {
+  status = text;
+}
 
 function paint(): void {
   if (!box) return;
-  box.textContent = `${info}\nframes ${frames}\n${lines.slice(-30).join("\n")}`;
+  box.textContent = `${info}\nframes ${frames}\n${status}\n${lines.slice(-30).join("\n")}`;
 }
 
 export function diagLog(text: string): void {
