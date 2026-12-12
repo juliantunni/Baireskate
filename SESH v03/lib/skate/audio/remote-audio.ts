@@ -21,6 +21,10 @@ export interface RemoteSound {
   bailing: boolean;
   /** 0 none, 1 grinding metal, 2 grinding concrete, 3 sliding. */
   grind: 0 | 1 | 2 | 3;
+  /** A stall on a coping or edge (axle, tail, nose, rock, invert), and whether that's concrete. */
+  stall: string | null;
+  stallConcrete: boolean;
+  powerslide: boolean;
 }
 
 /** Heard within this far (units; 15 = 1 m); beyond, their voice is let go. */
@@ -81,7 +85,7 @@ class RemoteAudio {
     const grindLevel = 0.6 + Math.min(0.5, p.speed / 400);
     const grindRate = 0.85 + 0.3 * Math.min(1, p.speed / 300);
     const levels: Record<SkateLoop, [number, number]> = {
-      roll: [rolling ? 0.25 + 0.75 * rollK : 0, 0.8 + 0.45 * rollK],
+      roll: [rolling ? (0.25 + 0.75 * rollK) * (p.powerslide ? 0.4 : 1) : 0, 0.8 + 0.45 * rollK],
       grindMetal: [p.grind === 1 ? grindLevel : 0, grindRate],
       grindConcrete: [p.grind === 2 ? grindLevel : 0, grindRate],
       slide: [p.grind === 3 ? grindLevel : 0, grindRate],
@@ -111,6 +115,13 @@ class RemoteAudio {
       this.endAir(v);
       play(p.grind === 3 ? "slideIn" : p.grind === 2 ? "concreteIn" : "grindIn");
     } else if (p.grind === 0 && was.grind === 2) play("concreteOut");
+    // Into a stall: the trucks (or tail) hitting the edge; an invert's wheels spin up top.
+    if (p.stall && !was.stall) {
+      this.endAir(v);
+      play(p.stallConcrete ? "concreteIn" : "grindIn");
+      if (p.stall === "invert") v.stopAir = play("air");
+    } else if (!p.stall && was.stall === "invert") this.endAir(v);
+    if (p.powerslide && !was.powerslide) play("revert", 0.7 + 0.5 * rollK);
     if (p.bailing && !was.bailing) {
       this.endAir(v);
       play("bail");

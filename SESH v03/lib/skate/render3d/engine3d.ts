@@ -1004,7 +1004,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const shown = phase !== "intro" && !watching;
     const sg = sim.s.mode === "grind" ? sim.s.grind : null;
     const grindSound = !sg || sg.style === "stall" ? 0 : sg.style === "slide" ? 3 : onConcrete(sg.line) ? 2 : 1;
-    if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown, grindSound), shown !== wasShown);
+    const sound = { grind: grindSound, powerslide: wasPowerslide, stallConcrete: sg !== null && sg.style === "stall" && onConcrete(sg.line) } as const;
+    if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown, sound), shown !== wasShown);
     wasShown = shown;
     const zombies = comp.zombies;
     const tags = remotes.update(net.players, now, elapsed).map((t) => (zombies.includes(t.id) ? { ...t, color: ZOMBIE_RED } : t));
