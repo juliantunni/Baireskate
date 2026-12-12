@@ -14,36 +14,64 @@ function goofyText(text: string): string {
   return text.replace(/(a|por) la (izquierda|derecha)/g, (_, pre: string, side: string) => `${pre} la ${side === "izquierda" ? "derecha" : "izquierda"}`);
 }
 
-const R = 17;
-const C = 22;
+const R = 24;
+const C = 32;
+/** One loop of the thumb's move: there, a pause, back to the start. */
+const LOOP_S = 1.8;
 
-/** One stick (or the gesture zone), drawn: its ring, and the thumb's path from the centre (an arrow; a dot where it's held; rings for a tap). */
-function StickDrawing({ move }: { move: StickMove }) {
+/**
+ * One stick (or the gesture zone), drawn: its ring, the way to go (a faint track with an arrowhead), and a
+ * thumb that does the move over and over: slides along and lets go, stays put where it's held, or taps.
+ */
+export function StickDrawing({ move, size = "size-16", caption = true }: { move: StickMove; size?: string; caption?: boolean }) {
   const pts = move.path.map(([x, y]) => [C + x * R, C + y * R] as const);
+  const start = pts[0]!;
   const end = pts[pts.length - 1]!;
   const prev = pts[pts.length - 2];
   const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
   // The arrowhead, pointing along the last stretch.
   const angle = prev ? Math.atan2(end[1] - prev[1], end[0] - prev[0]) : 0;
-  const head = (a: number) => `${(end[0] - Math.cos(angle + a) * 6).toFixed(1)} ${(end[1] - Math.sin(angle + a) * 6).toFixed(1)}`;
+  const head = (a: number) => `${(end[0] - Math.cos(angle + a) * 8).toFixed(1)} ${(end[1] - Math.sin(angle + a) * 8).toFixed(1)}`;
+  const moves = pts.length > 1;
   return (
-    <figure className="flex flex-col items-center gap-0.5">
-      <svg viewBox="0 0 44 44" className="size-11" aria-hidden="true">
-        <circle cx={C} cy={C} r={R + 3} className="fill-card stroke-ink" strokeWidth={2} />
-        <circle cx={C} cy={C} r={3} className="fill-ink/40" />
-        {pts.length > 1 ? <path d={d} fill="none" className="stroke-primary" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" /> : null}
-        {prev ? <path d={`M${head(0.5)} L${end[0].toFixed(1)} ${end[1].toFixed(1)} L${head(-0.5)}`} fill="none" className="stroke-primary" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" /> : null}
-        {move.hold ? <circle cx={end[0]} cy={end[1]} r={5} className="fill-accent stroke-ink" strokeWidth={1.5} /> : null}
-        {move.tap ? (
+    <figure className="flex flex-col items-center gap-1">
+      <svg viewBox="0 0 64 64" className={size} aria-hidden="true">
+        <circle cx={C} cy={C} r={R + 5} className="fill-card stroke-ink" strokeWidth={2.5} />
+        <circle cx={C} cy={C} r={R - 6} fill="none" className="stroke-ink/15" strokeWidth={1.5} strokeDasharray="3 3" />
+        {moves ? (
           <>
-            <circle cx={end[0]} cy={end[1]} r={11} fill="none" className="stroke-primary" strokeWidth={2} strokeDasharray="3 3" />
-            <circle cx={end[0]} cy={end[1]} r={5} className="fill-primary stroke-ink" strokeWidth={1.5} />
+            <path d={d} fill="none" className="stroke-primary/35" strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+            <path d={`M${head(0.55)} L${end[0].toFixed(1)} ${end[1].toFixed(1)} L${head(-0.55)}`} fill="none" className="stroke-primary" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
           </>
         ) : null}
+        {move.tap ? (
+          <circle cx={end[0]} cy={end[1]} r={9} fill="none" className="stroke-primary" strokeWidth={2.5}>
+            <animate attributeName="r" values="7;17;17" keyTimes="0;0.6;1" dur={`${LOOP_S * 0.6}s`} repeatCount="indefinite" />
+            <animate attributeName="opacity" values="1;0;0" keyTimes="0;0.6;1" dur={`${LOOP_S * 0.6}s`} repeatCount="indefinite" />
+          </circle>
+        ) : null}
+        {/* The thumb. */}
+        <g>
+          <circle cx={0} cy={0} r={7.5} className={move.hold ? "fill-accent stroke-ink" : "fill-ink/85 stroke-card"} strokeWidth={2} />
+          {moves ? (
+            <animateMotion
+              path={d}
+              dur={`${LOOP_S}s`}
+              repeatCount="indefinite"
+              keyPoints={move.hold ? "0;1;1" : "0;1;1;0"}
+              keyTimes={move.hold ? "0;0.4;1" : "0;0.35;0.7;1"}
+              calcMode="linear"
+            />
+          ) : (
+            <animateMotion path={`M${start[0]} ${start[1]} L${start[0]} ${start[1]}`} dur="1s" repeatCount="indefinite" />
+          )}
+        </g>
       </svg>
-      <figcaption className="font-display text-[10px] uppercase leading-none text-muted-foreground">
-        {move.label ?? ""} · {move.stick === "izq" ? "stick" : "zona der."}
-      </figcaption>
+      {caption ? (
+        <figcaption className="font-display text-[10px] uppercase leading-none text-muted-foreground">
+          {move.label ?? ""} · {move.stick === "izq" ? "izquierda" : "derecha"}
+        </figcaption>
+      ) : null}
     </figure>
   );
 }
