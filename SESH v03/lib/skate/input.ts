@@ -41,6 +41,8 @@ const TAP_CATCH_S = 0.45;
 /** At a coping, a stall or a grind needs the right stick held this long: a quick touch is the start of a flick (an ollie out). */
 const LIP_HOLD_S = 0.16;
 const STANCE_KEY = "KeyQ";
+/** Off the board to walk, or back on it. */
+const FOOT_KEY = "KeyB";
 const SWITCH_KEY = "KeyC";
 
 /** Phone tilt (degrees) that counts as a full balance correction. */
@@ -98,6 +100,7 @@ class Controls {
   private circleLast: number | null = null;
   private circleSweep: Array<{ t: number; d: number }> = [];
   private stanceToggles = 0;
+  private footToggles = 0;
   private kicks = 0;
   private switchToggles = 0;
 
@@ -265,6 +268,17 @@ class Controls {
     if (this.switchToggles <= 0) return false;
     this.switchToggles -= 1;
     return true;
+  }
+
+  takeFootToggle(): boolean {
+    if (this.footToggles <= 0) return false;
+    this.footToggles -= 1;
+    return true;
+  }
+
+  /** The menu's button (or B): off the board to walk, or back on it. */
+  toggleFoot(): void {
+    this.footToggles += 1;
   }
 
   /** The O/N button above the right stick. */
@@ -458,6 +472,11 @@ class Controls {
     }
     if (GRIND_KEYS.has(code)) {
       if (isNew && !this.grindHeld()) this.grindKeyAt = this.clock;
+      this.keys.add(code);
+      return true;
+    }
+    if (code === FOOT_KEY) {
+      if (isNew) this.footToggles += 1;
       this.keys.add(code);
       return true;
     }

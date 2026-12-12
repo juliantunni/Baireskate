@@ -96,6 +96,10 @@ export type SkateEvent =
   | { type: "grabEnd" }
   | { type: "stance"; stance: Stance; switchStance: boolean }
   | { type: "kick" }
+  /** Off the board (walking) or back on it. */
+  | { type: "foot"; on: boolean }
+  /** A jump on foot. */
+  | { type: "hop" }
   | { type: "wallTap" };
 
 export interface Skater {
@@ -151,6 +155,8 @@ export interface Skater {
   frame: { fx: number; fy: number; fz: number; ux: number; uy: number; uz: number } | null;
   /** Wallriding: which wall, for how long, the face you got on (its way out) and how far it has turned from it. */
   wall: { id: string; t: number; nx: number; ny: number; turn: number } | null;
+  /** Off the board, walking with it under the arm (mode stays "ride": nothing to score). */
+  onFoot: boolean;
 }
 
 export function createSkater(): Skater {
@@ -193,6 +199,7 @@ export function createSkater(): Skater {
     ticTac: 0,
     ticTacSide: 0,
     ticTacNose: false,
+    onFoot: false,
   };
 }
 
@@ -329,6 +336,19 @@ const POWERSLIDE_TURN_MIN_SPEED = 70;
 const POWERSLIDE_TURN_RATE = 5.5;
 const POWERSLIDE_TURN_DECEL = 0.35;
 const TRANSITION_CATCH = (70 * Math.PI) / 180;
+/** On foot: top walking speed (stick all the way), backing up is slower; turning rate (rad/s). */
+const WALK_SPEED = 50;
+const WALK_BACK = 0.45;
+const WALK_TURN = 4.2;
+/** How fast walking speed follows the stick on the ground (per second), and in the air. */
+const WALK_GRIP = 10;
+const WALK_AIR_GRIP = 1.5;
+/** A jump on foot (right stick, like an ollie): upward speed. */
+const WALK_JUMP = 58;
+/** Steepest slope you can walk up (rise over run): quarters and bowl walls are too steep. */
+const WALK_MAX_SLOPE = 0.9;
+/** Step down further than this and you fall instead of stepping. */
+const WALK_STEP_DOWN = 2.5;
 
 export class SkaterSim {
   readonly s: Skater = createSkater();
@@ -373,6 +393,18 @@ export class SkaterSim {
     if (!acceptInput) controls.clearTricks();
     s.regrindCooldown = Math.max(0, s.regrindCooldown - dt);
 
+    // Off the board (only rolling on the ground, nothing going on) or back on it.
+    if (acceptInput && controls.takeFootToggle()) {
+      if (s.onFoot) this.boardOn();
+      else if (s.mode === "ride" && !s.shell && !s.manual) this.boardOff();
+    }
+    if (s.onFoot) {
+      this.walk(dt, acceptInput, trick);
+      controls.setMode(s.mode);
+      s.crouch = lerp(s.crouch, 0, 1 - Math.exp(-dt * 14));
+      return;
+    }
+
     if (s.shell && s.mode !== "bail") this.shellStep(dt, acceptInput, trick);
     else switch (s.mode) {
       case "ride":
@@ -395,6 +427,92 @@ export class SkaterSim {
     const crouchTarget =
       s.mode === "air" ? (s.grab ? 0.95 : 0.6) : s.mode === "grind" ? 0.35 : s.manual ? 0.15 : 0;
     s.crouch = lerp(s.crouch, crouchTarget, 1 - Math.exp(-dt * 14));
+  }
+
+  // --- On foot ----------------------------------------------------------------
+
+  private boardOff(): void {
+    const s = this.s;
+    s.onFoot = true;
+    s.vx *= 0.3;
+    s.vy *= 0.3;
+    s.vz = 0;
+    s.pushing = s.braking = s.powerslide = s.fakie = false;
+    s.kickLeft = 0;
+    s.ticTac = 0;
+    s.ticTacNose = false;
+    s.turnLag = 0;
+    this.events.push({ type: "foot", on: true });
+  }
+
+  private boardOn(): void {
+    const s = this.s;
+    // In the air you land on it first.
+    if (s.z > heightAt(s.x, s.y) + 0.5) return;
+    s.onFoot = false;
+    s.mode = "ride";
+    s.vz = 0;
+    s.groundVz = 0;
+    this.events.push({ type: "foot", on: false });
+  }
+
+  /**
+   * Walking: the left stick turns you (sideways) and walks you forward or back
+   * (up / down); the right stick jumps, the way it pops an ollie. No tricks, no
+   * grinds: nothing scores on foot. Steps and box tops are fine, steep ramps aren't.
+   */
+  private walk(dt: number, acceptInput: boolean, trick: TrickId | null): void {
+    const s = this.s;
+    const m = acceptInput ? controls.moveVector() : { x: 0, y: 0 };
+    // (no pushing on foot: a kick now doesn't wait for the board)
+    if (acceptInput) controls.takeKick();
+    const ground0 = heightAt(s.x, s.y);
+    const grounded = s.z <= ground0 + 0.05 && s.vz <= 0;
+
+    const turn = Math.abs(m.x) > 0.15 ? m.x : 0;
+    s.heading = wrapAngle(s.heading + turn * WALK_TURN * dt);
+    const ahead = -m.y;
+    const want = Math.abs(ahead) < 0.15 ? 0 : ahead > 0 ? ahead * WALK_SPEED : ahead * WALK_SPEED * WALK_BACK;
+    const k = 1 - Math.exp(-dt * (grounded ? WALK_GRIP : WALK_AIR_GRIP));
+    s.vx = lerp(s.vx, Math.cos(s.heading) * want, k);
+    s.vy = lerp(s.vy, Math.sin(s.heading) * want, k);
+
+    if (grounded && trick) {
+      s.vz = WALK_JUMP;
+      s.z = ground0 + 0.06;
+      this.events.push({ type: "hop" });
+    }
+
+    // Too steep ahead (a quarter's face, a bowl wall): you don't walk up it.
+    const nx = s.x + s.vx * dt;
+    const ny = s.y + s.vy * dt;
+    const run = Math.hypot(nx - s.x, ny - s.y);
+    if (run > 1e-4 && s.z <= ground0 + 0.5) {
+      const g = slopeAt(nx, ny);
+      const climb = (g.x * (nx - s.x) + g.y * (ny - s.y)) / run;
+      if (climb > WALK_MAX_SLOPE) {
+        s.vx = 0;
+        s.vy = 0;
+      }
+    }
+    const before = { x: s.x, y: s.y };
+    this.moveXY(dt);
+    s.pushClock += Math.hypot(s.x - before.x, s.y - before.y);
+
+    const ground = heightAt(s.x, s.y);
+    const airborne = s.vz > 0 || s.z > ground + (grounded ? WALK_STEP_DOWN : 0.05);
+    if (airborne) {
+      s.vz -= PHYS.airGravity * dt;
+      s.z += s.vz * dt;
+      if (s.z <= ground) {
+        s.z = ground;
+        s.vz = 0;
+      }
+    } else {
+      s.z = ground;
+      s.vz = 0;
+    }
+    s.groundVz = 0;
   }
 
   // --- Riding ---------------------------------------------------------------

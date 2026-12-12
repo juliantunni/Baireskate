@@ -406,6 +406,8 @@ export interface SkaterPoseInput {
   ticTac: boolean;
   /** Holding a stall: each one has its own body position. */
   stall: "axle" | "tail" | "nose" | "rock" | "invert" | null;
+  /** Off the board, walking (pushClock is then the distance walked). */
+  walking?: boolean;
   time: number;
 }
 
@@ -414,7 +416,16 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
   const { root, body, frontLeg, backLeg, frontArm, backArm, tail, head } = rig;
   root.position.set(p.x, p.z + deck + p.lift, p.y);
   root.rotation.set(0, -p.heading, 0);
-  root.scale.set(scale, scale, p.switchStance ? -scale : scale);
+  root.scale.set(scale, scale, p.switchStance && !p.walking ? -scale : scale);
+  // (walking turns the body round to face ahead and brings the feet together: put back for riding)
+  body.rotation.y = 0;
+  frontLeg.position.x = 1.9;
+  backLeg.position.x = -1.9;
+  frontLeg.rotation.x = backLeg.rotation.x = frontArm.rotation.x = backArm.rotation.x = 0;
+  if (p.walking) {
+    walkPose(rig, p);
+    return;
+  }
 
   // Crouch: the body sinks and the knees bend.
   const crouch = p.grabbing ? 1 : p.crouch;
@@ -486,4 +497,39 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
     body.rotation.x = t * 1.5;
     body.position.y = -t * 3;
   }
+}
+
+/** Distance walked per stride (in park units, both feet). */
+const STRIDE = 14;
+
+/** On foot: facing ahead, legs and arms swinging with the stride, a little bob; tucked up in a jump. */
+function walkPose(rig: SkaterRig, p: SkaterPoseInput): void {
+  const { body, frontLeg, backLeg, frontArm, backArm, tail, head } = rig;
+  // Chest (local +z) round to face ahead (+x), the head with it.
+  body.rotation.set(0, Math.PI / 2, 0);
+  head.rotation.set(0, -Math.PI / 2, 0);
+  const amp = Math.min(1, p.speed / 35);
+  const phase = (p.pushClock / STRIDE) * Math.PI * 2;
+  const swing = Math.sin(phase) * 0.75 * amp;
+  body.position.set(0, p.airborne ? -0.4 : Math.abs(Math.cos(phase)) * 0.35 * amp, 0);
+  for (const leg of [frontLeg, backLeg]) {
+    leg.position.z = 0.2;
+    leg.rotation.z = 0;
+    leg.scale.y = 1;
+  }
+  frontLeg.position.x = 0.95;
+  backLeg.position.x = -0.95;
+  if (p.airborne) {
+    frontLeg.rotation.x = -0.5;
+    backLeg.rotation.x = 0.3;
+  } else {
+    frontLeg.rotation.x = -swing;
+    backLeg.rotation.x = swing;
+  }
+  // Arms: down at the sides (the front one holds the board), swinging against the legs.
+  frontArm.rotation.z = 0.25;
+  backArm.rotation.z = p.airborne ? -1.2 : -0.3;
+  frontArm.rotation.x = p.airborne ? 0 : swing * 0.3;
+  backArm.rotation.x = p.airborne ? 0 : -swing * 0.8;
+  tail.rotation.x = 0.15 + Math.sin(p.time * 3) * 0.06 + swing * 0.08;
 }

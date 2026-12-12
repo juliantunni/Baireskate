@@ -33,6 +33,8 @@ export interface HudSnapshot {
   manualing: boolean;
   /** O/N button state and switch stance, shown on the button. */
   stance: Stance;
+  /** Off the board, walking. */
+  onFoot?: boolean;
   switchStance: boolean;
 }
 

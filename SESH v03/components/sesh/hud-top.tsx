@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Maximize, Menu, MessageCircle, Minimize, Settings, SprayCan, SwitchCamera, Volume2, VolumeX, X } from "lucide-react";
+import { Footprints, Maximize, Menu, MessageCircle, Minimize, Settings, SprayCan, SwitchCamera, Volume2, VolumeX, X } from "lucide-react";
 import { account } from "@/lib/account";
 import { quests } from "@/lib/quests/tracker";
 import type { QuestHighlight } from "@/lib/quests/types";
@@ -19,6 +19,7 @@ import { chatPanel } from "./chat-box";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { SESSION_COIN_CAP } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
+import { controls } from "@/lib/skate/input";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
 /** The cameras, as the button names them. */
@@ -167,7 +168,7 @@ const ARC_R = 78;
  */
 export function RadialMenu() {
   const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
-  const { phase } = useHud();
+  const { phase, onFoot } = useHud();
   const live = useSyncExternalStore(net.subscribe, net.get, net.get);
   const ref = useRef<HTMLDivElement>(null);
   const pending = usePendingHighlights();
@@ -229,6 +230,24 @@ export function RadialMenu() {
         </button>
       ),
     },
+    // Off the board to walk (the right stick jumps), or back on it.
+    {
+      key: "foot",
+      node: (
+        <button
+          type="button"
+          className={ROUND_BUTTON}
+          onClick={() => {
+            radialMenu.set(false);
+            controls.toggleFoot();
+          }}
+          aria-label={onFoot ? "Subirse a la tabla" : "Bajarse de la tabla y caminar"}
+          title={onFoot ? "Subirse a la tabla (B)" : "Caminar (B)"}
+        >
+          {onFoot ? <BoardIcon /> : <Footprints className="size-5" aria-hidden="true" />}
+        </button>
+      ),
+    },
     // Record a clip (it's yours: nothing is uploaded).
     { key: "clip", node: <ClipButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
     ...(online ? [{ key: "comp", node: <CompButton className={ROUND_BUTTON} /> }] : []),
@@ -275,5 +294,16 @@ export function RadialMenu() {
         );
       })}
     </div>
+  );
+}
+
+/** A little skateboard, side on (lucide has none). */
+function BoardIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 10.5c1 1.5 2 2 3.5 2h13c1.5 0 2.5-.5 3.5-2" />
+      <circle cx="7" cy="16.5" r="1.8" />
+      <circle cx="17" cy="16.5" r="1.8" />
+    </svg>
   );
 }

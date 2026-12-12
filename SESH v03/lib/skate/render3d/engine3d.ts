@@ -61,6 +61,10 @@ const SKATER_SCALE = 1;
 const SKATER_HEIGHT = 12.5;
 /** Board size relative to its full 12-unit (80 cm) length. */
 const BOARD_SCALE = 0.85;
+/** On foot: the rider's feet on the ground, and where the carried board sits (beside the hip, out to the side). */
+const WALK_STANDOFF = 0.4;
+const CARRY_SIDE = 3.1;
+const CARRY_HEIGHT = 4.6;
 
 /**
  * The 3D engine, toon version (v03): same game (physics, input, score, HUD,
@@ -539,6 +543,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       case "wallTap":
         sfx.play("hit");
         break;
+      case "foot":
+        sfx.play("select");
+        overlay.label(event.on ? "A pie" : "A la tabla", s.x, s.y, s.z);
+        break;
+      case "hop":
+        sfx.play("swing");
+        break;
       default:
         break;
     }
@@ -619,10 +630,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         stall,
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
+        walking: s.onFoot,
         time: elapsed,
       };
+    if (s.onFoot) {
+      // On foot: standing on the ground, the board under the arm.
+      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
+    }
     lastPose = input;
-    poseSkater(rig, input, (BOARD_STANDOFF - 1.2) * BOARD_SCALE, SKATER_SCALE);
+    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF : (BOARD_STANDOFF - 1.2) * BOARD_SCALE, SKATER_SCALE);
 
     const ax = Math.cos(s.heading) * pose.along;
     const ay = Math.sin(s.heading) * pose.along;
@@ -636,8 +652,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       board.rotation.set(Math.PI, -s.heading, 0);
       board.position.y = s.z + 1;
     }
+    if (s.onFoot) {
+      // Carried at the side on its edge, nose a little down, swaying with the stride.
+      const side = CARRY_SIDE * SKATER_SCALE;
+      board.position.set(s.x + Math.sin(s.heading) * side, s.z + CARRY_HEIGHT * SKATER_SCALE, s.y - Math.cos(s.heading) * side);
+      board.rotation.set(0, -s.heading, 0);
+      board.rotateX(Math.PI / 2);
+      board.rotateZ(-0.25 + Math.sin((s.pushClock / 14) * Math.PI * 2) * 0.05);
+    }
     // On a slope: tilt rider and board about where the wheels touch, so they stand square to it.
-    if (s.mode === "ride" && !bailing && !s.frame) {
+    if (s.mode === "ride" && !bailing && !s.frame && !s.onFoot) {
       const g = slopeAt(s.x, s.y);
       surfaceUp.set(-g.x, 1, -g.y).normalize();
       tiltTarget.setFromUnitVectors(UP, surfaceUp);
@@ -834,7 +858,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
     if (playing) {
       const speed = horizontalSpeed(s);
-      const rolling = s.mode === "ride" && speed > 8;
+      const rolling = s.mode === "ride" && !s.onFoot && speed > 8;
+      if ((hud.getSnapshot().onFoot ?? false) !== s.onFoot) hud.update({ onFoot: s.onFoot });
       sfx.setLoop("roll", rolling && !s.powerslide ? clamp(speed / 220, 0, 1) * (isSlow(s.x, s.y) ? 0.25 : 0.75) : 0);
       const grind = s.mode === "grind" ? s.grind : null;
       const powerslide = s.mode === "ride" && s.powerslide && speed > 10;

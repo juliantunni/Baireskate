@@ -15,7 +15,7 @@ import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from ".
  */
 
 const STALLS: SkaterPoseInput["stall"][] = [null, "axle", "tail", "nose", "rock", "invert"];
-const FLAG = { pushing: 1, grabbing: 2, airborne: 4, switchStance: 8, ticTac: 16, visible: 32 } as const;
+const FLAG = { pushing: 1, grabbing: 2, airborne: 4, switchStance: 8, ticTac: 16, visible: 32, walking: 64 } as const;
 /** Shown this far in the past, so there's nearly always a state on each side. */
 const DELAY_MS = 130;
 /** Further apart than this between two states: a teleport, no gliding across the park. */
@@ -36,6 +36,7 @@ export function encodeState(root: THREE.Object3D, board: THREE.Object3D, pose: P
     (pose.airborne ? FLAG.airborne : 0) |
     (pose.switchStance ? FLAG.switchStance : 0) |
     (pose.ticTac ? FLAG.ticTac : 0) |
+    (pose.walking ? FLAG.walking : 0) |
     (visible ? FLAG.visible : 0);
   const { position: rp, quaternion: rq } = root;
   const { position: bp, quaternion: bq } = board;
@@ -142,6 +143,7 @@ export class RemoteSkaters {
           grabbing: (flags & FLAG.grabbing) !== 0,
           airborne: (flags & FLAG.airborne) !== 0,
           ticTac: (flags & FLAG.ticTac) !== 0,
+          walking: (flags & FLAG.walking) !== 0,
           stall: STALLS[near[18] ?? 0] ?? null,
           lift: lerp(19),
           speed: lerp(20),
