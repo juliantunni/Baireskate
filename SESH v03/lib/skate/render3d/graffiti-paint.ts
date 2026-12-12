@@ -369,6 +369,7 @@ export class GraffitiPainter {
     this.unsubscribe.push(
       graffitiMode.onCommand((command) => {
         if (command === "undo") this.undo();
+        else if (command === "askClear") graffitiMode.askClear(this.inBox().length);
         else this.clearView();
       }),
     );
@@ -500,6 +501,7 @@ export class GraffitiPainter {
   exit(): void {
     this.active = false;
     this.zone.visible = false;
+    graffitiMode.askClear(null);
     this.flying.clear();
     this.cancel();
     this.pointers.clear();
@@ -828,16 +830,20 @@ export class GraffitiPainter {
     if (id) legacy.erase([id]);
   }
 
-  /** Erases the graffiti in view (on screen and fairly near). */
-  private clearView(): void {
+  /**
+   * Your graffiti in the box round you (the frame you paint in) and on screen: what "clean" erases.
+   * A moderator (no box) gets what's in view and fairly near.
+   */
+  private inBox(): string[] {
     const cam = this.opts.camera;
     const v = new THREE.Vector3();
     const ids: string[] = [];
     const near = Math.max(80, this.dist * 2.2);
     for (const s of this.strokes) {
+      if (!legacy.erasable(s)) continue;
       for (let i = 0; i < s.pts.length; i += 6) {
         v.set(s.pts[i] ?? 0, s.pts[i + 1] ?? 0, s.pts[i + 2] ?? 0);
-        if (v.distanceTo(cam.position) > near) continue;
+        if (this.free ? v.distanceTo(cam.position) > near : !inPaintZone(v, this.base)) continue;
         v.project(cam);
         if (Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && v.z < 1) {
           ids.push(s.id);
@@ -845,7 +851,14 @@ export class GraffitiPainter {
         }
       }
     }
-    legacy.erase(ids);
+    return ids;
+  }
+
+  /** Erases them (after the panel's "yes"). */
+  private clearView(): void {
+    graffitiMode.askClear(null);
+    const ids = this.inBox();
+    if (ids.length) legacy.erase(ids);
   }
 
   // --- Input ------------------------------------------------------------------

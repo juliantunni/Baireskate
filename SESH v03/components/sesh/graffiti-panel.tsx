@@ -22,6 +22,48 @@ const ACTIONS: { id: GraffitiAction; label: string; Icon: typeof Brush }[] = [
   { id: "report", label: "Reportar un graffiti (tocalo)", Icon: Flag },
 ];
 
+/** "Clean the box": how many it would erase, and a yes / no (it can't be undone). */
+function ClearCard() {
+  useSyncExternalStore(graffitiMode.subscribe, graffitiMode.get, graffitiMode.get);
+  const count = graffitiMode.clearAsk;
+  if (count === null) return null;
+  const close = () => graffitiMode.askClear(null);
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Limpiar el recuadro"
+      className="pointer-events-auto absolute left-1/2 top-1/2 z-10 flex w-[min(18rem,80vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-2 rounded-lg border-[3px] border-ink bg-card p-3 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]"
+    >
+      {count === 0 ? (
+        <>
+          <p className="text-sm leading-snug">No hay graffitis tuyos dentro del recuadro.</p>
+          <button type="button" className="self-end font-display text-[11px] uppercase underline" onClick={close}>
+            Ok
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm leading-snug">
+            ¿Borrar {count === 1 ? "1 trazo tuyo" : `${count} trazos tuyos`} dentro del recuadro? <b>No se puede deshacer.</b>
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="flex-1 rounded-lg border-[3px] border-ink bg-primary py-1.5 font-display text-[12px] uppercase text-primary-foreground"
+              onClick={() => graffitiMode.command("clearView")}
+            >
+              Borrar
+            </button>
+            <button type="button" autoFocus className="flex-1 rounded-lg border-[3px] border-ink bg-card py-1.5 font-display text-[12px] uppercase" onClick={close}>
+              Cancelar
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The report tool: tap someone's graffiti, then confirm. */
 function ReportCard() {
   const settings = useSyncExternalStore(graffitiMode.subscribe, graffitiMode.get, graffitiMode.get);
@@ -170,6 +212,7 @@ export function GraffitiPanel() {
       </div>
 
       <ReportCard />
+      <ClearCard />
       <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-end gap-2">
         <button type="button" className={cn(TOOL, "bg-accent text-accent-foreground")} onClick={() => session.closeGraffiti()} aria-label="Listo, volver a patinar" title="Listo (G)">
           <Check className="size-5" aria-hidden="true" />
@@ -193,9 +236,9 @@ export function GraffitiPanel() {
         <button
           type="button"
           className={cn(TOOL, "bg-card text-card-foreground")}
-          onClick={() => graffitiMode.command("clearView")}
-          aria-label="Borrar los graffitis que se ven en pantalla"
-          title="Limpiar lo que se ve"
+          onClick={() => graffitiMode.command("askClear")}
+          aria-label="Borrar tus graffitis dentro del recuadro"
+          title="Limpiar el recuadro"
         >
           <ScanEye className="size-5" aria-hidden="true" />
         </button>

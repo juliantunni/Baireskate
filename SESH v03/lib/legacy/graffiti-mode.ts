@@ -19,13 +19,15 @@ export interface GraffitiSettings {
   brush: string;
 }
 
-type Command = "undo" | "clearView";
+type Command = "undo" | "askClear" | "clearView";
 
 class GraffitiMode {
   private settings: GraffitiSettings = { action: "paint", color: COLORS[0]?.hex ?? "#141418", brush: BRUSHES[0]?.id ?? "marker-fine" };
   private listeners = new Set<() => void>();
   /** Tapped a graffiti with the report tool: waiting for "yes, report it". */
   reportPick: ReportPick | null = null;
+  /** "Clean the box" asked: how many of your graffiti it would erase, waiting for "yes" (null: not asked). */
+  clearAsk: number | null = null;
   private commandListeners = new Set<(command: Command) => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -44,11 +46,16 @@ class GraffitiMode {
     this.listeners.forEach((l) => l());
   }
 
+  askClear(count: number | null): void {
+    this.clearAsk = count;
+    this.listeners.forEach((l) => l());
+  }
+
   brush(): (typeof BRUSHES)[number] {
     return BRUSHES.find((b) => b.id === this.settings.brush) ?? BRUSHES[0]!;
   }
 
-  /** Buttons in the panel: undo the last stroke, clean what's in view. */
+  /** Buttons in the panel: undo the last stroke, ask to clean the box (counts first), clean it. */
   command(command: Command): void {
     this.commandListeners.forEach((l) => l(command));
   }
