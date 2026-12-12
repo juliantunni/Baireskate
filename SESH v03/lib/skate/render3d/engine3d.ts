@@ -854,7 +854,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (w.steer) camera.steer(w.vx, w.vy, w.air, false);
       camera.follow(w.x + w.vx * LOOK_AHEAD_S, w.y + w.vy * LOOK_AHEAD_S, w.z, w.air);
     } else {
-      camera.steer(s.vx, s.vy, s.mode === "air", s.mode === "bail" || (s.mode === "air" && s.vert));
+      // Riding fakie the board faces back: the way you roll is the other end.
+      const facing = s.fakie ? s.heading + Math.PI : s.heading;
+      camera.steer(s.vx, s.vy, s.mode === "air", s.mode === "bail" || (s.mode === "air" && s.vert), s.mode === "ride" || s.mode === "grind" ? facing : undefined);
       // Down in the deep end the high view stays up at about deck height and looks down into it
       // (sinking with you it would end up behind the highway's pillars).
       const camZ = inDeep ? Math.max(s.z, DEEP_CAM_FLOOR) : s.z;

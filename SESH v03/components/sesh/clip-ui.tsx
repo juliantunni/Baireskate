@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Download, Play, Scissors, Share2, Square, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2, X } from "lucide-react";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
+import { VhsFilter, vhsSupported } from "@/lib/skate/vhs";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/metrics";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -54,20 +55,21 @@ export function ClipRecording() {
 }
 
 /**
- * The clip once recorded: watch it, trim it (start and end), then download it,
- * share it or throw it away. Nothing is uploaded or kept.
+ * The clip once recorded: watch it, trim it (drag the brackets at the ends of
+ * the timeline, scrub along it to see a moment), the VHS look if you want it,
+ * then download it, share it or throw it away. Nothing is uploaded or kept.
  */
 export function ClipEditor() {
   const state = useClip();
   if (state.kind === "idle" || state.kind === "recording") return null;
+  if (state.kind === "editing") return <Trim state={state} />;
   return (
-    <div data-pad-menu className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-ink/70 p-3">
-      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="clip-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col gap-3 overflow-y-auto p-4">
+    <div data-pad-menu className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-ink/80 p-3">
+      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="clip-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col gap-3 overflow-y-auto p-4">
         <PanelTitle id="clip-title">Tu clip</PanelTitle>
-        {state.kind === "editing" ? <Trim state={state} /> : null}
         {state.kind === "trimming" ? (
           <div className="flex flex-col gap-2" role="status">
-            <p className="text-sm">Recortando… se reproduce una vez para cortarlo.</p>
+            <p className="text-sm">Preparando el clip… se reproduce una vez para cortarlo.</p>
             <div className="h-3 overflow-hidden rounded-full border-2 border-ink">
               <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(state.progress * 100)}%` }} />
             </div>
@@ -87,90 +89,230 @@ export function ClipEditor() {
   );
 }
 
+/** Shortest clip the brackets leave (seconds). */
+const MIN_CLIP_S = 0.5;
+const mmssFine = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
 function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
   const video = useRef<HTMLVideoElement>(null);
+  const screen = useRef<HTMLCanvasElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const filter = useRef<VhsFilter | null>(null);
+  const duration = state.duration;
   const [from, setFrom] = useState(0);
-  const [to, setTo] = useState(state.duration);
+  const [to, setTo] = useState(duration);
+  const [time, setTime] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [vhs, setVhs] = useState(false);
+  /** What's being dragged on the timeline: a bracket, or the playhead (scrubbing). */
+  const [drag, setDrag] = useState<"in" | "out" | "scrub" | null>(null);
+  const range = useRef({ from: 0, to: duration });
+  range.current = { from, to };
+  const canVhs = useState(() => vhsSupported())[0];
+
   useEffect(() => {
     setFrom(0);
     setTo(state.duration);
   }, [state.url, state.duration]);
 
-  // Plays round the chosen stretch.
+  // Plays round the chosen stretch; the VHS look is drawn over each frame while it's on.
   useEffect(() => {
     const v = video.current;
     if (!v) return;
-    const loop = () => {
-      if (v.currentTime >= to - 0.03 || v.currentTime < from - 0.3) v.currentTime = from;
+    let raf = 0;
+    const frame = () => {
+      const { from: a, to: b } = range.current;
+      if (!v.paused && (v.currentTime >= b - 0.03 || v.currentTime < a - 0.05)) v.currentTime = a;
+      setTime(v.currentTime);
+      if (vhs && screen.current && v.readyState >= 2) {
+        try {
+          filter.current ??= new VhsFilter();
+          const out = filter.current.render(v, v.currentTime - a);
+          const c = screen.current;
+          if (c.width !== out.width || c.height !== out.height) {
+            c.width = out.width;
+            c.height = out.height;
+          }
+          c.getContext("2d")?.drawImage(out, 0, 0);
+        } catch {
+          setVhs(false);
+        }
+      }
+      raf = requestAnimationFrame(frame);
     };
-    v.addEventListener("timeupdate", loop);
-    return () => v.removeEventListener("timeupdate", loop);
-  }, [from, to]);
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [vhs]);
 
   const seek = (t: number) => {
-    if (video.current) video.current.currentTime = t;
+    const v = video.current;
+    if (!v) return;
+    v.currentTime = t;
+    setTime(t);
   };
-  const step = 0.1;
+  const toggle = () => {
+    const v = video.current;
+    if (!v) return;
+    if (v.paused) {
+      if (v.currentTime >= to - 0.05 || v.currentTime < from) v.currentTime = from;
+      void v.play();
+      setPlaying(true);
+    } else {
+      v.pause();
+      setPlaying(false);
+    }
+  };
+
+  /** Seconds at this point of the timeline. */
+  const timeAt = (clientX: number) => {
+    const r = bar.current?.getBoundingClientRect();
+    if (!r) return 0;
+    return Math.min(duration, Math.max(0, ((clientX - r.left) / r.width) * duration));
+  };
+  const move = (kind: "in" | "out" | "scrub", clientX: number) => {
+    const t = timeAt(clientX);
+    if (kind === "in") {
+      const v = Math.min(t, to - MIN_CLIP_S);
+      setFrom(Math.max(0, v));
+      seek(Math.max(0, v));
+    } else if (kind === "out") {
+      const v = Math.max(t, from + MIN_CLIP_S);
+      setTo(Math.min(duration, v));
+      seek(Math.min(duration, v));
+    } else {
+      seek(Math.min(to, Math.max(from, t)));
+    }
+  };
+  const start = (kind: "in" | "out" | "scrub") => (event: React.PointerEvent) => {
+    event.stopPropagation();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    // Scrubbing or trimming, the picture stands still on that moment.
+    video.current?.pause();
+    setPlaying(false);
+    setDrag(kind);
+    move(kind, event.clientX);
+  };
+  const onMove = (event: React.PointerEvent) => {
+    if (drag) move(drag, event.clientX);
+  };
+  const end = () => setDrag(null);
+
+  const pct = (t: number) => `${(t / Math.max(0.01, duration)) * 100}%`;
+  const shown = drag === "in" ? from : drag === "out" ? to : time;
+
   return (
-    <div className="flex flex-col gap-3">
-      <video ref={video} src={state.url} controls playsInline autoPlay loop className="aspect-video w-full rounded-lg border-[3px] border-ink bg-ink object-contain" />
-      <div className="flex flex-col gap-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="flex justify-between">
-            <span>Inicio</span>
-            <span className="font-display tabular-nums">{from.toFixed(1)} s</span>
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={state.duration}
-            step={step}
-            value={from}
-            onChange={(e) => {
-              const v = Math.min(Number(e.target.value), to - 0.5);
-              setFrom(Math.max(0, v));
-              seek(Math.max(0, v));
-            }}
-            className="accent-[var(--primary)]"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="flex justify-between">
-            <span>Fin</span>
-            <span className="font-display tabular-nums">{to.toFixed(1)} s</span>
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={state.duration}
-            step={step}
-            value={to}
-            onChange={(e) => {
-              const v = Math.max(Number(e.target.value), from + 0.5);
-              setTo(Math.min(state.duration, v));
-              seek(Math.max(from, Math.min(state.duration, v) - 1));
-            }}
-            className="accent-[var(--primary)]"
-          />
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Queda de {(to - from).toFixed(1)} s. El clip no se sube a ningún lado: al terminar lo bajás o lo compartís.
-        </p>
-        {state.note ? (
-          <p className="text-sm text-destructive" role="alert">
-            {state.note}
-          </p>
-        ) : null}
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <PixelButton tone="paper" onClick={() => clips.discard()} className="flex-row gap-2">
-          <Trash2 className="size-4" aria-hidden="true" />
-          Descartar
-        </PixelButton>
-        <PixelButton autoFocus onClick={() => void clips.trim(from, to)} className="flex-row gap-2">
+    <div data-pad-menu role="dialog" aria-modal="true" aria-label="Editar tu clip" className="pointer-events-auto fixed inset-0 z-40 flex flex-col bg-black text-white">
+      <div className="flex items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+        <button type="button" onClick={() => clips.discard()} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Descartar el clip">
+          <X className="size-6" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          autoFocus
+          onClick={() => void clips.trim(from, to, vhs)}
+          className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 font-display text-sm uppercase text-primary-foreground"
+        >
           <Scissors className="size-4" aria-hidden="true" />
           Listo
-        </PixelButton>
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 px-3">
+        <div className="relative size-full">
+          <video
+            ref={video}
+            src={state.url}
+            playsInline
+            autoPlay
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onClick={toggle}
+            className={cn("absolute inset-0 size-full rounded-xl bg-black object-contain", vhs && "invisible")}
+          />
+          {vhs ? <canvas ref={screen} onClick={toggle} className="absolute inset-0 size-full object-contain" /> : null}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+        <div className="flex items-center justify-between">
+          <button type="button" onClick={toggle} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label={playing ? "Pausa" : "Reproducir"}>
+            {playing ? <Pause className="size-6 fill-current" aria-hidden="true" /> : <Play className="size-6 fill-current" aria-hidden="true" />}
+          </button>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-sm tabular-nums">
+            {mmssFine(Math.max(0, shown - (drag === "in" || drag === "out" ? 0 : from)))} / {mmssFine(drag === "in" || drag === "out" ? duration : to - from)}
+          </span>
+          {canVhs ? (
+            <button
+              type="button"
+              aria-pressed={vhs}
+              onClick={() => setVhs((v) => !v)}
+              className={cn("rounded-full border-2 px-3 py-1 font-display text-xs uppercase", vhs ? "border-primary bg-primary text-primary-foreground" : "border-white/40 text-white")}
+            >
+              VHS
+            </button>
+          ) : (
+            <span className="w-10" />
+          )}
+        </div>
+
+        {/* The timeline: the kept stretch in colour between its brackets, the rest grey; the line is where you are. */}
+        <div
+          ref={bar}
+          onPointerDown={start("scrub")}
+          onPointerMove={onMove}
+          onPointerUp={end}
+          onPointerCancel={end}
+          className="relative h-14 touch-none select-none rounded-xl bg-white/15"
+          role="slider"
+          aria-label="Momento del clip"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration * 10) / 10}
+          aria-valuenow={Math.round(time * 10) / 10}
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft") seek(Math.max(from, time - 0.2));
+            if (event.key === "ArrowRight") seek(Math.min(to, time + 0.2));
+          }}
+        >
+          <div className="absolute inset-y-0 rounded-xl border-y-[3px] border-primary bg-primary/70" style={{ left: pct(from), width: `calc(${pct(to - from)})` }} />
+          <button
+            type="button"
+            onPointerDown={start("in")}
+            onPointerMove={onMove}
+            onPointerUp={end}
+            onPointerCancel={end}
+            aria-label={`Inicio del clip: ${from.toFixed(1)} s`}
+            className="absolute inset-y-0 flex w-7 -translate-x-0 touch-none items-center justify-center rounded-l-xl bg-primary text-primary-foreground"
+            style={{ left: `calc(${pct(from)})` }}
+          >
+            <ChevronLeft className="size-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onPointerDown={start("out")}
+            onPointerMove={onMove}
+            onPointerUp={end}
+            onPointerCancel={end}
+            aria-label={`Fin del clip: ${to.toFixed(1)} s`}
+            className="absolute inset-y-0 flex w-7 -translate-x-full touch-none items-center justify-center rounded-r-xl bg-primary text-primary-foreground"
+            style={{ left: `calc(${pct(to)})` }}
+          >
+            <ChevronRight className="size-5" aria-hidden="true" />
+          </button>
+          <div className="pointer-events-none absolute -inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.6)]" style={{ left: pct(Math.min(to, Math.max(from, time))) }} />
+          {drag === "in" || drag === "out" ? (
+            <span className="pointer-events-none absolute -top-8 -translate-x-1/2 rounded-full bg-primary px-2 py-0.5 text-xs tabular-nums text-primary-foreground" style={{ left: pct(drag === "in" ? from : to) }}>
+              {mmssFine(drag === "in" ? from : to)}
+            </span>
+          ) : null}
+        </div>
+        {state.note ? (
+          <p className="text-sm text-[#ff8a80]" role="alert">
+            {state.note}
+          </p>
+        ) : (
+          <p className="text-xs text-white/60">Arrastrá los extremos para recortar. El clip no se sube a ningún lado.</p>
+        )}
       </div>
     </div>
   );
@@ -191,7 +333,7 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
   };
   return (
     <div className="flex flex-col gap-3">
-      <video src={state.url} controls playsInline className="aspect-video w-full rounded-lg border-[3px] border-ink bg-ink object-contain" />
+      <video src={state.url} controls playsInline className="max-h-[60dvh] w-full rounded-lg border-[3px] border-ink bg-ink object-contain" />
       <div className={cn("grid gap-2", canShare ? "grid-cols-2" : "grid-cols-1")}>
         <a
           href={state.url}

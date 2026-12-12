@@ -38,6 +38,8 @@ const NOSE_MANUAL_KEYS = new Set(["KeyX", "PadNoseManual"]);
 const PAD_KICK = "PadKick";
 /** A tap on the ground still catches a rail or coping you reach this soon after. */
 const TAP_CATCH_S = 0.45;
+/** At a coping, a stall or a grind needs the right stick held this long: a quick touch is the start of a flick (an ollie out). */
+const LIP_HOLD_S = 0.16;
 const STANCE_KEY = "KeyQ";
 const SWITCH_KEY = "KeyC";
 
@@ -50,6 +52,9 @@ const STEER_DEAD = 0.18;
 const EXIT_START = 0.5;
 /** Back past this brakes: foot brake when slow, powerslide when fast. */
 const BRAKE_START = 0.55;
+/** Back and to a side at least this much (a diagonal): a powerslide turn. */
+const SLIDE_BACK = 0.35;
+const SLIDE_SIDE = 0.4;
 /** Circling the stick: this much sweep (radians) inside the window toggles switch. */
 const CIRCLE_SWEEP = Math.PI * 1.75;
 const CIRCLE_WINDOW_S = 1.1;
@@ -115,6 +120,8 @@ class Controls {
    */
   private latched = false;
   private tapAt = -1;
+  /** The tap holding a grind was made in the air (one made on the ground doesn't lock you onto a coping). */
+  private tapInAir = false;
   private mode: SkaterMode = "ride";
 
   // Keyboard
@@ -204,6 +211,7 @@ class Controls {
     if (this.mode === "ride") this.kick();
     this.latched = true;
     this.tapAt = this.clock;
+    this.tapInAir = this.mode === "air";
   }
 
   /** The simulation says what the skater is doing after each step (for the tap's grind). */
@@ -233,7 +241,15 @@ class Controls {
     return -this.move().y >= EXIT_START;
   }
 
-  /** Left stick held back (or S). */
+  /** Left stick back and to one side (down-left / down-right): -1 or 1, else 0. A powerslide turn that way at speed. */
+  slideTurn(): number {
+    if (this.keyManual()) return 0;
+    const m = this.move();
+    if (m.y < SLIDE_BACK || Math.abs(m.x) < SLIDE_SIDE) return 0;
+    return Math.sign(m.x);
+  }
+
+    /** Left stick held back (or S). */
   braking(): boolean {
     if (this.keyManual()) return false;
     return this.move().y >= BRAKE_START;
@@ -396,6 +412,19 @@ class Controls {
   /** Right stick (or Shift) is being held down right now, or a tap is holding a grind for you. */
   grindHeld(): boolean {
     return this.rightDown || this.latched || [...GRIND_KEYS].some((k) => this.keys.has(k));
+  }
+
+  /**
+   * Locking onto a coping (stall or grind at a quarter's or bowl's lip): only
+   * held on purpose, like a grind or a manual. Grind key held, a tap made in
+   * the air, or the right stick held still (or in one direction) a moment; a
+   * touch that's starting a flick doesn't count, so you can ollie out at the lip.
+   */
+  lipLockHeld(): boolean {
+    if ([...GRIND_KEYS].some((k) => this.keys.has(k))) return true;
+    if (this.latched && this.tapInAir) return true;
+    if (!this.rightDown || this.clock - this.rightPressAt < LIP_HOLD_S) return false;
+    return this.rightToken === null || this.clock - this.rightTokenSince >= LIP_HOLD_S;
   }
 
   /** Pressed recently enough to catch an obstacle you're touching now (or a tap holding one for you). */

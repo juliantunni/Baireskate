@@ -925,6 +925,15 @@ export function isSlow(x: number, y: number): boolean {
  * clear their top; ramps can only be entered from their low edge unless you
  * are above the surface. Rails block at ankle height.
  */
+/** Is the ground just outside this box, toward (x, y), level with its top? (a ramp running up to it) */
+function flushSide(o: { x0: number; y0: number; x1: number; y1: number; h: number }, x: number, y: number): boolean {
+  const px = clamp(x, o.x0, o.x1);
+  const py = clamp(y, o.y0, o.y1);
+  const d = Math.hypot(x - px, y - py);
+  if (d < 1e-6) return false;
+  return heightAt(px + ((x - px) / d) * 0.6, py + ((y - py) / d) * 0.6) >= o.h - 1.5;
+}
+
 export function isBlocked(fx: number, fy: number, x: number, y: number, z: number, radius = 3): boolean {
   if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return true;
   for (const o of obstaclesNear(x, y)) {
@@ -938,8 +947,11 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
     // column slip into it and get thrown up onto its top.)
     if (from < 0 || to >= from - 1e-6) continue;
     if (o.kind === "box") {
-      if (z < o.h - 3) return true;
-      continue;
+      if (z >= o.h - 3) continue;
+      // A box whose side is met flush by the top of a ramp (a quarter with a deck behind it):
+      // that side is the ramp's lip, not a wall. Only climbing into the box itself from below blocks.
+      if (to >= 0 && flushSide(o, x, y)) continue;
+      return true;
     }
     // A ramp sitting on something can't be climbed into from below its base.
     if (z < (o.onFloor ? terrainAt(x, y) : o.base) - 3) return true;

@@ -13,8 +13,9 @@ import { clamp, wrapAngle } from "../math";
  * swinging round quickly behind you, seen through a fisheye).
  */
 export const CAMERA_VIEWS = {
-  alta: { pitch: (46 * Math.PI) / 180, fov: (42 * Math.PI) / 180, distance: 250, lead: 26, yawGround: 1.1, yawAir: 0.35 },
-  seguir: { pitch: (16 * Math.PI) / 180, fov: (62 * Math.PI) / 180, distance: 112, lead: 30, yawGround: 2.6, yawAir: 0.9 },
+  alta: { pitch: (46 * Math.PI) / 180, fov: (42 * Math.PI) / 180, distance: 250, lead: 26, yawGround: 1.1, yawAir: 0.35, facing: 0 },
+  // The chase cam swings round quickly, and follows the way the board faces too (turning on the spot).
+  seguir: { pitch: (16 * Math.PI) / 180, fov: (62 * Math.PI) / 180, distance: 112, lead: 30, yawGround: 4.2, yawAir: 0.9, facing: 1 },
 } as const;
 /** How strong each chase view's fisheye is (the high view has none). */
 export const FISHEYE = { alta: 0.08, seguir: 0.32 } as const;
@@ -55,7 +56,7 @@ export class Camera {
   private viewW = 1;
   private viewH = 1;
   private focal = 1;
-  private view: { pitch: number; fov: number; distance: number; lead: number; yawGround: number; yawAir: number } = CAMERA_VIEWS.alta;
+  private view: { pitch: number; fov: number; distance: number; lead: number; yawGround: number; yawAir: number; facing: number } = CAMERA_VIEWS.alta;
   private fovYRad: number = CAMERA_VIEWS.alta.fov;
   private sin = Math.sin(CAMERA_VIEWS.alta.pitch);
   private cos = Math.cos(CAMERA_VIEWS.alta.pitch);
@@ -102,6 +103,7 @@ export class Camera {
       lead: mix(a.lead, b.lead),
       yawGround: mix(a.yawGround, b.yawGround),
       yawAir: mix(a.yawAir, b.yawAir),
+      facing: mix(a.facing, b.facing),
     };
     this.sin = Math.sin(this.view.pitch);
     this.cos = Math.cos(this.view.pitch);
@@ -167,7 +169,7 @@ export class Camera {
    * Swings the camera toward the direction of travel. Slow speeds barely turn
    * it; in the air it lags so spins and airs don't whip the view around.
    */
-  steer(vx: number, vy: number, airborne: boolean, hold: boolean): void {
+  steer(vx: number, vy: number, airborne: boolean, hold: boolean, facing?: number): void {
     if (this.recenterYaw !== null) {
       const diff = wrapAngle(this.recenterYaw - this.yaw);
       if (Math.abs(diff) < 0.01) {
@@ -180,7 +182,18 @@ export class Camera {
       }
     }
     const speed = Math.hypot(vx, vy);
-    if (hold || speed < YAW_MIN_SPEED) return;
+    if (hold) return;
+    // The chase cam (facing > 0): slow or standing, it goes behind the way the board faces, so turning on
+    // the spot turns the view too; rolling, behind where you're going, and sooner than the high view.
+    if (facing !== undefined && this.view.facing > 0 && !airborne && speed < YAW_FULL_SPEED) {
+      const moving = speed >= YAW_MIN_SPEED ? Math.atan2(vy, vx) : facing;
+      const blend = clamp((speed - YAW_MIN_SPEED) / (YAW_FULL_SPEED - YAW_MIN_SPEED), 0, 1);
+      const target = facing + wrapAngle(moving - facing) * blend;
+      const k = 1 - Math.exp((-this.lastDtMs / 1000) * this.view.yawGround * this.view.facing);
+      this.setYaw(this.yaw + wrapAngle(target - this.yaw) * k);
+      return;
+    }
+    if (speed < YAW_MIN_SPEED) return;
     const target = Math.atan2(vy, vx);
     const weight = clamp((speed - YAW_MIN_SPEED) / (YAW_FULL_SPEED - YAW_MIN_SPEED), 0, 1);
     const rate = (airborne ? this.view.yawAir : this.view.yawGround) * weight;

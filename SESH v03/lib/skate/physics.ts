@@ -319,6 +319,16 @@ const COPING_GRAVITY = 0.15;
 const BOWL_CARVE = 0.8;
 /** Share of the vertical speed kept flying off a cradle's edge. */
 const CRADLE_EXIT = 0.6;
+/** Fly out (forward held at a lip): from this speed up the wall; how much of the climb becomes height; and how much carries out over the deck. */
+const FLY_OUT_MIN_SPEED = 45;
+const FLY_OUT_LIFT = 0.9;
+const FLY_OUT_CARRY = 0.5;
+/** Landing into a transition within this angle of straight down it lines you up with it. */
+/** Powerslide turn (left stick back and to a side): from this speed, how fast it turns (rad/s) and how much of the powerslide's braking it has. */
+const POWERSLIDE_TURN_MIN_SPEED = 70;
+const POWERSLIDE_TURN_RATE = 5.5;
+const POWERSLIDE_TURN_DECEL = 0.35;
+const TRANSITION_CATCH = (70 * Math.PI) / 180;
 
 export class SkaterSim {
   readonly s: Skater = createSkater();
@@ -417,11 +427,15 @@ export class SkaterSim {
       }
     }
 
-    // Brake: left stick held back. Slow = foot brake, fast = powerslide.
+    // Brake: left stick held back. Slow = foot brake, fast = powerslide. Back and to one side
+    // (down-left / down-right) at speed: a sharp powerslide turn that way.
     s.braking = acceptInput && !s.manual && controls.braking() && speed > 2;
+    const slideTurn = acceptInput && !s.manual ? controls.slideTurn() : 0;
+    if (!s.braking && slideTurn !== 0 && speed > POWERSLIDE_TURN_MIN_SPEED) s.braking = true;
     if (!s.braking) s.powerslide = false;
-    else if (speed > PHYS.powerslideMinSpeed) s.powerslide = true;
+    else if (speed > (slideTurn !== 0 ? POWERSLIDE_TURN_MIN_SPEED : PHYS.powerslideMinSpeed)) s.powerslide = true;
     else if (speed < 30) s.powerslide = false;
+    const sliding = s.powerslide && slideTurn !== 0;
 
     // Left stick: sideways turns the board (carving never adds speed), forward pushes.
     const steer = acceptInput ? controls.steer() : 0;
@@ -476,6 +490,15 @@ export class SkaterSim {
       s.vy = s.vy * cos + cy * sin;
       // The board turns with it (riding fakie it stays the other way round).
       s.heading = wrapAngle(s.heading + angleDiff(before, Math.atan2(s.vy, s.vx)));
+    } else if (sliding) {
+      // Powerslide turn: the board swings sideways and the whole line turns hard, scrubbing speed.
+      const turn = slideTurn * POWERSLIDE_TURN_RATE * dt;
+      s.heading = wrapAngle(s.heading + turn);
+      const cos = Math.cos(turn);
+      const sin = Math.sin(turn);
+      const vx = s.vx * cos - s.vy * sin;
+      s.vy = s.vx * sin + s.vy * cos;
+      s.vx = vx;
     } else if (steer !== 0) {
       const rate = lerp(PHYS.turnRateSlow, PHYS.turnRateFast, clamp(speed / PHYS.pushTopSpeed, 0, 1)) * (s.powerslide ? 0.35 : 1);
       const turn = steer * rate * dt;
@@ -518,7 +541,7 @@ export class SkaterSim {
     const hy = Math.sin(s.heading);
     let forward = s.vx * hx + s.vy * hy;
     let lateral = -s.vx * hy + s.vy * hx;
-    const brake = s.braking ? (s.powerslide ? PHYS.powerslideDecel : PHYS.footBrakeDecel) : 0;
+    const brake = s.braking ? (s.powerslide ? PHYS.powerslideDecel * (sliding ? POWERSLIDE_TURN_DECEL : 1) : PHYS.footBrakeDecel) : 0;
     // Smooth transitions barely scrub speed, so a bowl keeps flowing like in THPS / Skate.
     const transition = onTransition(s.x, s.y);
     const roll = isSlow(s.x, s.y) ? PHYS.grassFriction : transition ? PHYS.rollFriction * 0.25 : PHYS.rollFriction;
@@ -635,11 +658,11 @@ export class SkaterSim {
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
       if (proj.t <= 0 || proj.t >= 1) continue;
       const uphill = s.vx * up.x + s.vy * up.y;
-      if (acceptInput && controls.exitIntent()) return false;
+      if (acceptInput && controls.exitIntent()) return this.flyOut(up, uphill, lineHeight(line, proj.t * line.length), line.id);
       // Back just inside the coping.
       s.x -= up.x * (after + 0.5);
       s.y -= up.y * (after + 0.5);
-      if (uphill < 30 && !(acceptInput && controls.grindHeld())) return this.peakAtLip(up);
+      if (uphill < 30 && !(acceptInput && controls.lipLockHeld())) return this.peakAtLip(up);
       return this.atLip(line, up, uphill, null, acceptInput);
     }
     const bowl = bowlAt(prevX, prevY);
@@ -650,10 +673,10 @@ export class SkaterSim {
       if (r >= bowl.rim - 0.5) {
         const out = { x: dx / r, y: dy / r };
         const uphill = s.vx * out.x + s.vy * out.y;
-        if (acceptInput && controls.exitIntent()) return false;
+        if (acceptInput && controls.exitIntent()) return this.flyOut(out, uphill, Math.max(s.z, heightAt(s.x, s.y)), null);
         s.x = bowl.cx + out.x * (bowl.rim - 1);
         s.y = bowl.cy + out.y * (bowl.rim - 1);
-        if (uphill < 30 && !(acceptInput && controls.grindHeld())) return this.peakAtLip(out);
+        if (uphill < 30 && !(acceptInput && controls.lipLockHeld())) return this.peakAtLip(out);
         let line: GrindLine | null = null;
         let best = Infinity;
         for (const l of GRIND_LINES) {
@@ -687,7 +710,10 @@ export class SkaterSim {
       const c = lobeDistance(best, s.x, s.y);
       const out = { x: (s.x - c.cx) / (c.d || 1), y: (s.y - c.cy) / (c.d || 1) };
       const uphill = s.vx * out.x + s.vy * out.y;
-      if (acceptInput && controls.exitIntent()) return false;
+      if (acceptInput && controls.exitIntent()) {
+        if (vertLobe) s.groundVz = Math.max(s.groundVz, Math.max(0, uphill) * VERT_LAUNCH_SLOPE);
+        return this.flyOut(out, uphill, Math.max(s.z, heightAt(s.x, s.y)), null);
+      }
       // Up a vert wall the ground's climb rate means nothing (it's near vertical): launch from the speed instead,
       // the way a transition as steep as the others' lips would.
       if (vertLobe) s.groundVz = Math.max(0, uphill) * VERT_LAUNCH_SLOPE;
@@ -695,7 +721,7 @@ export class SkaterSim {
       const back = best.vert ? 0.25 : 1;
       s.x = c.cx + out.x * (best.r - back);
       s.y = c.cy + out.y * (best.r - back);
-      const stallIntent = acceptInput && controls.grindHeld();
+      const stallIntent = acceptInput && controls.lipLockHeld();
       if (uphill < 30 && !stallIntent) return this.peakAtLip(out);
       let line: GrindLine | null = null;
       let near = Infinity;
@@ -724,6 +750,34 @@ export class SkaterSim {
     return false;
   }
 
+  /**
+   * Left stick held forward at the lip: fly out over it (THPS / Skate). The
+   * climb becomes height, as a straight-up air would, and part of the speed up
+   * the wall carries you out over the deck, so the faster you hit it the more
+   * air and the further out you go, with time for a trick. Slow, you just roll
+   * over onto the deck as before. Landing into another bowl lines you up with it (land).
+   */
+  private flyOut(out: { x: number; y: number }, uphill: number, lipZ: number, lineId: string | null): boolean {
+    const s = this.s;
+    if (uphill < FLY_OUT_MIN_SPEED) return false;
+    const vz = clamp(Math.max(s.groundVz, uphill) * 0.95 * PHYS.launchScale * FLY_OUT_LIFT, 0, PHYS.maxLaunch);
+    // Over the lip the board's speed up the wall mostly turns upward: a share of it carries on outward.
+    s.vx -= out.x * uphill * (1 - FLY_OUT_CARRY);
+    s.vy -= out.y * uphill * (1 - FLY_OUT_CARRY);
+    s.z = lipZ;
+    this.enterAir(vz);
+    // Facing where you fly (riding fakie, the other way round).
+    const going = Math.atan2(s.vy, s.vx);
+    s.heading = s.fakie ? wrapAngle(going + Math.PI) : going;
+    s.turnLag = 0;
+    if (lineId) {
+      s.lastLineId = lineId;
+      s.regrindCooldown = 0.35;
+    }
+    this.events.push({ type: "pop", nose: false });
+    return true;
+  }
+
   /** Barely made it to the coping: stop there and roll back in instead of creeping over the lip. */
   private peakAtLip(out: { x: number; y: number }): boolean {
     const s = this.s;
@@ -741,7 +795,7 @@ export class SkaterSim {
     const s = this.s;
     const along = s.vx * line.dx + s.vy * line.dy;
     if (line.wall) return this.wallRide(line, out, uphill);
-    if (acceptInput && controls.grindHeld()) {
+    if (acceptInput && controls.lipLockHeld()) {
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
       // Within ~15 degrees of square to the coping is a stall; any more angle grinds along it.
       if (Math.abs(along) >= Math.max(20, uphill * 0.27)) {
@@ -1150,7 +1204,30 @@ export class SkaterSim {
       this.bail(`¡No terminaste el ${s.trick.def.name}!`);
       return;
     }
-    if (fall < -PHYS.bailFall) {
+    // Coming down into a transition (another bowl's wall, a bank) facing down it: line up with it,
+    // as in THPS / Skate. The board turns to run down the wall and a big drop is absorbed by it.
+    let intoTransition = false;
+    if (!s.vert) {
+      const slope = slopeAt(s.x, s.y);
+      const steep = Math.hypot(slope.x, slope.y);
+      if (steep > 0.25) {
+        const down = Math.atan2(-slope.y, -slope.x);
+        const going = Math.atan2(s.vy, s.vx);
+        const off = angleDiff(down, going);
+        if (Math.abs(off) < TRANSITION_CATCH && Math.hypot(s.vx, s.vy) > 1) {
+          intoTransition = true;
+          // Most of the way round to straight down the wall; the speed comes along.
+          const turn = -off * 0.75;
+          const cos = Math.cos(turn);
+          const sin = Math.sin(turn);
+          const vx = s.vx * cos - s.vy * sin;
+          s.vy = s.vx * sin + s.vy * cos;
+          s.vx = vx;
+          s.heading = wrapAngle(s.heading + turn);
+        }
+      }
+    }
+    if (fall < -PHYS.bailFall * (intoTransition ? 1.7 : 1)) {
       this.bail("¡Caída muy alta!");
       return;
     }
@@ -1236,6 +1313,8 @@ export class SkaterSim {
     const near: { line: GrindLine; along: number; d: number }[] = [];
     for (const line of GRIND_LINES) {
       if (line.wall || (line.id === s.lastLineId && s.regrindCooldown > 0)) continue;
+      // A coping needs the stick held on purpose (a quick touch there is an ollie out: see lipLockHeld).
+      if (line.kind === "coping" && !controls.lipLockHeld()) continue;
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
       const lineZ = lineHeight(line, proj.t * line.length);
       if (s.z < lineZ - 3 || s.z > lineZ + 9) continue;
@@ -1261,11 +1340,15 @@ export class SkaterSim {
   private tryRollOn(): boolean {
     const s = this.s;
     const hs = Math.hypot(s.vx, s.vy);
+    // Climbing a ramp to its top (whatever edge is up there, a coping or a ledge): only a held stick locks on.
+    if (s.groundVz > 20 && !controls.lipLockHeld()) return false;
     let best: GrindLine | null = null;
     let bestD = Infinity;
     let bestAlong = 0;
     for (const line of GRIND_LINES) {
       if (line.wall || (line.id === s.lastLineId && s.regrindCooldown > 0)) continue;
+      // A coping needs the stick held on purpose (a quick touch there is an ollie out: see lipLockHeld).
+      if (line.kind === "coping" && !controls.lipLockHeld()) continue;
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
       if (proj.distance > PHYS.grindSnap) continue;
       const along = proj.t * line.length;
@@ -1300,6 +1383,8 @@ export class SkaterSim {
     const s = this.s;
     for (const line of GRIND_LINES) {
       if (line.wall || (line.id === s.lastLineId && s.regrindCooldown > 0)) continue;
+      // A coping needs the stick held on purpose (a quick touch there is an ollie out: see lipLockHeld).
+      if (line.kind === "coping" && !controls.lipLockHeld()) continue;
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
       const along = proj.t * line.length;
       if (along < (line.prev ? 0 : 1) || line.length - along < (line.next ? 0 : 1)) continue;

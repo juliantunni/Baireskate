@@ -1,3 +1,4 @@
+import { VhsFilter } from "./vhs";
 import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
 import { defragmentMp4, isFragmentedMp4 } from "./mp4-defrag";
@@ -224,12 +225,12 @@ class Clips {
    * Keeps only from..to (seconds): the clip is played through once over that
    * stretch and recorded again (browsers can't cut a recording without it).
    */
-  async trim(from: number, to: number): Promise<void> {
+  async trim(from: number, to: number, vhs = false): Promise<void> {
     const s = this.state;
     if (s.kind !== "editing") return;
     const name = `sesh-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${extOf(s.mime)}`;
     // The whole clip: nothing to do.
-    if (from <= 0.05 && to >= s.duration - 0.05) {
+    if (!vhs && from <= 0.05 && to >= s.duration - 0.05) {
       const blob = await playable(s.blob);
       const url = blob === s.blob ? s.url : URL.createObjectURL(blob);
       if (url !== s.url) URL.revokeObjectURL(s.url);
@@ -240,7 +241,7 @@ class Clips {
     const source = s;
     this.set({ kind: "trimming", progress: 0 });
     try {
-      const blob = await playable(await this.replay(source.url, from, to, mime));
+      const blob = await playable(await this.replay(source.url, from, to, mime, vhs));
       URL.revokeObjectURL(source.url);
       this.set({ kind: "ready", blob, url: URL.createObjectURL(blob), mime, name: name.replace(/\.\w+$/, `.${extOf(mime)}`), duration: to - from });
     } catch {
@@ -290,7 +291,7 @@ class Clips {
     recorder.start(500);
   }
 
-  private replay(url: string, from: number, to: number, mime: string): Promise<Blob> {
+  private replay(url: string, from: number, to: number, mime: string, vhs: boolean): Promise<Blob> {
     return new Promise((resolve, reject) => {
       const video = document.createElement("video");
       video.src = url;
@@ -299,6 +300,15 @@ class Clips {
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d")!;
       let raf = 0;
+      // The VHS look (vhs.ts), drawn over each frame as it's recorded.
+      let filter: VhsFilter | null = null;
+      if (vhs) {
+        try {
+          filter = new VhsFilter();
+        } catch {
+          filter = null;
+        }
+      }
       video.onloadedmetadata = () => {
         canvas.width = video.videoWidth || 1280;
         canvas.height = video.videoHeight || 720;
@@ -319,7 +329,7 @@ class Clips {
         }
         this.record(new MediaStream(tracks), mime, (blob) => resolve(blob));
         const draw = () => {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          ctx.drawImage(filter ? filter.render(video, video.currentTime - from) : video, 0, 0, canvas.width, canvas.height);
           this.set({ kind: "trimming", progress: Math.min(1, (video.currentTime - from) / Math.max(0.1, to - from)) });
           if (video.currentTime >= to || video.ended) {
             video.pause();
