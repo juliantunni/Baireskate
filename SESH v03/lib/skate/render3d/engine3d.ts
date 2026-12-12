@@ -394,6 +394,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       radialMenu.toggle();
       return true;
     }
+    // Your menu is open: a tap anywhere else just closes it (no push, no talk).
+    if (radialMenu.get()) {
+      radialMenu.set(false);
+      return true;
+    }
     // The one you're next to: their bubble (drawn just over their head, up to ~110 px wide and 40
     // tall) or their body. Generous: small ones (the pigeon) are hard to hit otherwise.
     const near = npc.get().near;

@@ -35,7 +35,13 @@ export function PauseMenu() {
   };
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-ink/60 p-4">
+    <div
+      className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-ink/60 p-4"
+      // A tap outside the menu goes back to the game.
+      onClick={(event) => {
+        if (event.target === event.currentTarget) session.resume();
+      }}
+    >
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="flex w-full max-w-xs flex-col gap-4 p-5">
         <PanelTitle id="pause-title" className="text-center">
           {confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : "Pausa"}
