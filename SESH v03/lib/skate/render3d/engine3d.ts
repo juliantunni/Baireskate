@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { attachPlayfieldInput } from "../playfield-input";
-import { sfx } from "../audio/sfx";
+import { sfx, type SampleName, type SfxName } from "../audio/sfx";
 import { SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
@@ -497,13 +497,24 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     pendingNames.forEach((n, i) => overlay.label(n.text, s.x, s.y, s.z, n.color, i * 7));
     pendingNames = [];
   };
+  /** The recorded sound when it's loaded, the chip one until then. */
+  const hit = (sample: SampleName, chip: SfxName, opts?: { gain?: number; rate?: number }) => {
+    if (!sfx.playSample(sample, opts)) sfx.play(chip);
+  };
+  // Wheels spinning in the air (big airs, drops, inverts): its stop, while it plays.
+  let stopAir: (() => void) | null = null;
+  const endAir = () => {
+    stopAir?.();
+    stopAir = null;
+  };
+  let wasPowerslide = false;
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
     const s = sim.s;
     switch (event.type) {
       case "pop":
-        sfx.play("pop");
+        hit("pop", "pop");
         overlay.dust(s.x, s.y, s.z, 5, 0.7);
         // Popping out of a manual or off a grind: that one's done.
         showNames();
@@ -513,7 +524,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         pendingNames.push({ text: event.trick.name, color: PAPER });
         break;
       case "land":
-        sfx.play("land");
+        endAir();
+        hit("land", "land", event.hard ? { gain: 1.3, rate: 0.88 } : undefined);
         overlay.dust(s.x, s.y, s.z, event.hard ? 12 : 7, event.hard ? 1.4 : 1);
         if (event.spin) pendingNames.push({ text: event.spin.name, color: WARN });
         // Landed: the tricks of that jump are done.
@@ -536,7 +548,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         pendingNames.push({ text: event.name, color: WARN });
         break;
       case "grindStart":
-        sfx.play("grindIn");
+        endAir();
+        if (event.style === "slide") hit("slideIn", "grindIn");
+        else hit("grindIn", "grindIn", event.kind === "ledge" ? { rate: 0.85 } : undefined);
         showNames();
         pendingNames.push({ text: event.name, color: WARN });
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
@@ -545,7 +559,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         // Not done: nothing to show.
         pendingNames = [];
         wear.scrape(s.x, s.y, s.vx, s.vy, 1);
-        sfx.play("bail");
+        endAir();
+        hit("bail", "bail");
         post.hit(elapsed);
         camera.shake();
         overlay.dust(s.x, s.y, s.z, 14, 1.5);
@@ -556,6 +571,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       case "foot":
         sfx.play("select");
         overlay.label(event.on ? "A pie" : "A la tabla", s.x, s.y, s.z);
+        break;
+      case "kick":
+        if (s.mode === "ride" && !s.onFoot) sfx.playSample("push");
         break;
       case "hop":
         sfx.play("swing");
@@ -870,11 +888,24 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const speed = horizontalSpeed(s);
       const rolling = s.mode === "ride" && !s.onFoot && speed > 8;
       if ((hud.getSnapshot().onFoot ?? false) !== s.onFoot) hud.update({ onFoot: s.onFoot });
-      sfx.setLoop("roll", rolling && !s.powerslide ? clamp(speed / 220, 0, 1) * (isSlow(s.x, s.y) ? 0.25 : 0.75) : 0);
+      // Recorded wheels: louder and higher with speed; softer while powersliding (the revert carries it).
+      const rollK = clamp(speed / 200, 0, 1);
+      sfx.setSampleLoop("roll", rolling ? (0.25 + 0.75 * rollK) * (isSlow(s.x, s.y) ? 0.35 : 1) * (s.powerslide ? 0.4 : 1) : 0, 0.8 + 0.45 * rollK);
       const grind = s.mode === "grind" ? s.grind : null;
       const powerslide = s.mode === "ride" && s.powerslide && speed > 10;
-      sfx.setLoop("grind", grind && grind.style !== "slide" && grind.style !== "stall" ? 0.45 + clamp(grind.speed / 400, 0, 0.5) : 0);
-      sfx.setLoop("slide", grind && grind.style === "slide" ? 0.5 + clamp(grind.speed / 400, 0, 0.5) : powerslide ? 0.3 + clamp(speed / 400, 0, 0.4) : 0);
+      // The powerslide's scrape, once as it starts (pitch varies each time).
+      if (powerslide && !wasPowerslide) sfx.playSample("revert", { gain: 0.7 + 0.5 * clamp(speed / 200, 0, 1) });
+      wasPowerslide = powerslide;
+      const grinding = grind && grind.style !== "slide" && grind.style !== "stall";
+      const grindLevel = grind ? 0.6 + clamp(grind.speed / 400, 0, 0.5) : 0;
+      const grindRate = grind ? 0.85 + 0.3 * clamp(grind.speed / 300, 0, 1) : 1;
+      // Bars and copings ring like metal; ledges (cajón, hubbas, gradas) like their edge.
+      sfx.setSampleLoop("grindMetal", grinding && grind.line.kind !== "ledge" ? grindLevel : 0, grindRate);
+      sfx.setSampleLoop("grindLedge", grinding && grind.line.kind === "ledge" ? grindLevel : 0, grindRate);
+      sfx.setSampleLoop("slide", grind && grind.style === "slide" ? grindLevel : 0, grindRate);
+      // Longer than a flat ollie (~0.25 s) in the air: the wheels' whir.
+      if (s.mode === "air" && s.airTime > 0.3 && !stopAir) stopAir = sfx.playSample("air", { gain: 0.6 + 0.4 * clamp(speed / 200, 0, 1) });
+      else if (s.mode !== "air" && stopAir) endAir();
       if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
       if (grind && grind.style !== "stall" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), grind.style === "slide" ? 1 : 2);
@@ -998,6 +1029,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       playfield.detach();
       document.removeEventListener("visibilitychange", onVisibility);
       sfx.silenceLoops();
+      endAir();
       scene.traverse((object: THREE.Object3D) => {
         const mesh = object as THREE.Mesh;
         mesh.geometry?.dispose?.();
