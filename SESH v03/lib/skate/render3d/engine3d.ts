@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { diagEnabled, diagFlag, diagStatus } from "../diag";
+import { diagEnabled, diagFlag, diagLog, diagStatus } from "../diag";
+import { simplifyFloor } from "./simplify";
 import { attachPlayfieldInput } from "../playfield-input";
 import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
@@ -83,7 +84,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // (PCFSoftShadowMap is gone in three r18x; PCF with the light's radius is what it fell back to anyway.)
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const canvas = renderer.domElement;
   Object.assign(canvas.style, { display: "block", width: "100%", height: "100%", touchAction: "none" });
   canvas.setAttribute("role", "img");
@@ -97,6 +99,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   scene.background = new THREE.Color(ATMOSPHERE.background);
   scene.fog = new THREE.Fog(ATMOSPHERE.fog, ATMOSPHERE.near, ATMOSPHERE.far);
   const ground = buildGround();
+  // The floor's flat stretches don't need its fine grid (it was most of the triangles drawn).
+  if (!diagFlag("nosimplify")) {
+    const { before, after } = await simplifyFloor(ground);
+    if (diagEnabled()) diagLog(`floor ${before} -> ${after} tris`);
+  }
   const obstacles = buildObstacles();
   const bars = buildBars();
   const scenery = buildScenery();
@@ -248,7 +255,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const camera = new Camera();
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   camera3.layers.enable(NO_INK_LAYER);
-  const post = new ToonPost();
+  const post = new ToonPost({ fxaa: !diagFlag("nofxaa") });
   let viewW = 1;
   let viewH = 1;
   const resize = () => {
@@ -820,6 +827,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     return watchPoint;
   };
   const diag = diagEnabled();
+  // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3 } });
   let diagFrame = 0;
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;

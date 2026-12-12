@@ -23,7 +23,7 @@ const PALETTES: readonly { fill: [string, string]; line: string; shadow: string;
 const WORDS = ["SESH", "LURO", "SK8", "BSAS", "OLLIE", "VLR", "KROM", "ZETA", "FUNK", "TINTA", "RUEDA", "GRIND", "NOVA", "PIBE", "OESTE", "BOWL", "ZONA", "TRUKO"];
 const TAGS = ["sesh", "luro", "k-ro", "zeta", "nvx", "tnt", "rk", "mno", "bsas", "jx", "kao", "dpl"];
 
-/** Concrete: a light grey with blotches and hairline cracks. */
+/** Concrete: a flat light grey with a few hairline cracks. */
 export function paintConcrete(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, rand: () => number, base = "#c7c5c0"): void {
   ctx.save();
   ctx.fillStyle = base;
@@ -31,14 +31,8 @@ export function paintConcrete(ctx: CanvasRenderingContext2D, x: number, y: numbe
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
+  // Plain concrete: no blotches (they read as a pattern of circles); only a few hairline cracks.
   const blots = Math.round((w * h) / 900);
-  for (let i = 0; i < blots; i++) {
-    ctx.globalAlpha = 0.04 + rand() * 0.06;
-    ctx.fillStyle = rand() < 0.6 ? "#8f8c86" : "#e6e4df";
-    ctx.beginPath();
-    ctx.arc(x + rand() * w, y + rand() * h, 2 + rand() * Math.min(w, h) * 0.08, 0, Math.PI * 2);
-    ctx.fill();
-  }
   ctx.globalAlpha = 0.18;
   ctx.strokeStyle = "#7d7a74";
   ctx.lineWidth = 0.8;

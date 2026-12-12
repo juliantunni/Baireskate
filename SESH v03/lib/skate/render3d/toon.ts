@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 
 /**
  * Toon look (cel shading), after the Shopify BFCM skate game: flat warm
@@ -204,8 +205,27 @@ export class ToonPost {
   private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material: THREE.ShaderMaterial;
   private hitAt = -10;
+  /** Antialiasing (FXAA) over the inked picture: the renderer has no MSAA, so lines and rails came out jagged. */
+  private readonly inked: THREE.WebGLRenderTarget | null;
+  private readonly fxaaMaterial: THREE.ShaderMaterial | null;
+  private readonly fxaaScene = new THREE.Scene();
 
-  constructor() {
+  constructor(options: { fxaa?: boolean } = {}) {
+    if (options.fxaa ?? true) {
+      this.inked = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      this.fxaaMaterial = new THREE.ShaderMaterial({
+        vertexShader: FXAAShader.vertexShader,
+        fragmentShader: FXAAShader.fragmentShader,
+        uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
+        depthTest: false,
+        depthWrite: false,
+      });
+      (this.fxaaMaterial.uniforms.tDiffuse as THREE.IUniform).value = this.inked.texture;
+      this.fxaaScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fxaaMaterial));
+    } else {
+      this.inked = null;
+      this.fxaaMaterial = null;
+    }
     const depth = new THREE.DepthTexture(1, 1);
     this.color = new THREE.WebGLRenderTarget(1, 1, { depthTexture: depth, samples: 0 });
     this.normal = new THREE.WebGLRenderTarget(1, 1);
@@ -235,6 +255,8 @@ export class ToonPost {
     const h = Math.max(1, Math.round(height * pixelRatio));
     this.color.setSize(w, h);
     this.normal.setSize(w, h);
+    this.inked?.setSize(w, h);
+    (this.fxaaMaterial?.uniforms.resolution?.value as THREE.Vector2 | undefined)?.set(1 / w, 1 / h);
     (this.material.uniforms.uTexel?.value as THREE.Vector2).set(1 / w, 1 / h);
     if (this.material.uniforms.uAspect) this.material.uniforms.uAspect.value = w / h;
   }
@@ -276,8 +298,15 @@ export class ToonPost {
     scene.background = background;
     scene.fog = fog;
 
-    renderer.setRenderTarget(null);
-    renderer.render(this.quadScene, this.quadCamera);
+    if (this.inked) {
+      renderer.setRenderTarget(this.inked);
+      renderer.render(this.quadScene, this.quadCamera);
+      renderer.setRenderTarget(null);
+      renderer.render(this.fxaaScene, this.quadCamera);
+    } else {
+      renderer.setRenderTarget(null);
+      renderer.render(this.quadScene, this.quadCamera);
+    }
   }
 
   dispose(): void {
@@ -285,5 +314,7 @@ export class ToonPost {
     this.normal.dispose();
     this.material.dispose();
     this.normalMaterial.dispose();
+    this.inked?.dispose();
+    this.fxaaMaterial?.dispose();
   }
 }

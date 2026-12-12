@@ -45,23 +45,6 @@ function groundTexture(): THREE.CanvasTexture {
   const sx = canvas.width / WORLD_W;
   const sy = canvas.height / WORLD_H;
   paintConcrete(ctx, 0, 0, canvas.width, canvas.height, rand, "#f2f1ee");
-  // Expansion joints on the deck.
-  ctx.save();
-  ctx.strokeStyle = "rgba(90,88,84,0.22)";
-  ctx.lineWidth = 1;
-  for (let x = 0; x < WORLD_W; x += 60) {
-    ctx.beginPath();
-    ctx.moveTo(x * sx, 0);
-    ctx.lineTo(x * sx, canvas.height);
-    ctx.stroke();
-  }
-  for (let y = 0; y < WORLD_H; y += 60) {
-    ctx.beginPath();
-    ctx.moveTo(0, y * sy);
-    ctx.lineTo(canvas.width, y * sy);
-    ctx.stroke();
-  }
-  ctx.restore();
   // Pieces on the pool walls.
   for (const o of GRAFFITI ? OBSTACLES : []) {
     if (o.kind !== "pool") continue;
