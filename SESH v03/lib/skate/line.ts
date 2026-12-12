@@ -1,4 +1,4 @@
-import { GRABS, TRICKS } from "./tricks";
+import { COMBO_BASES, COMBO_BONUS, DOUBLES, GRABS, LATE_BONUS, TRICKS, lateName } from "./tricks";
 
 /**
  * A banked line as the game reports it to the server, and the server's own
@@ -71,6 +71,27 @@ const FAMILIES: ReadonlyMap<string, { max: number; hold?: HoldKind }> = (() => {
   for (const [deg, points] of [["180", 200], ["360", 570], ["540", 1020], ["720", 1720], ["900", 2720]] as const) {
     map.set(`FS ${deg}`, { max: points });
     map.set(`BS ${deg}`, { max: points });
+  }
+  // Combined tricks (tricks.ts airCombo / spinCombo): each pays at most its parts with the bonus.
+  const baseMax = (base: string) => map.get(base)?.max ?? 0;
+  const ollieMax = Math.max(baseMax("Ollie"), TRICKS.nollie.points);
+  for (const base of COMBO_BASES) {
+    if (base === "Ollie") continue;
+    map.set(trickFamily(lateName(base)), { max: Math.ceil(baseMax(base) * LATE_BONUS) });
+    const double = DOUBLES[base];
+    if (double) map.set(double, { max: Math.ceil(baseMax(base) * 2 * COMBO_BONUS) });
+  }
+  for (const [deg, points] of [["180", 200], ["360", 570], ["540", 1020], ["720", 1720], ["900", 2720]] as const) {
+    for (const side of ["FS", "BS"]) {
+      // Ollie and spin: the spin's name, paying both.
+      map.set(`${side} ${deg}`, { max: points + ollieMax });
+      for (const base of COMBO_BASES) if (base !== "Ollie") map.set(`${side} ${deg} ${base}`, { max: Math.ceil((baseMax(base) + points) * COMBO_BONUS) });
+    }
+  }
+  for (const cab of ["Half Cab", "Full Cab"]) {
+    const spin = cab === "Half Cab" ? 200 : 570;
+    map.set(cab, { max: spin + ollieMax });
+    for (const base of COMBO_BASES) if (base !== "Ollie") map.set(`${cab} ${base}`, { max: Math.ceil((baseMax(base) + spin) * COMBO_BONUS) });
   }
   for (const side of ["FS", "BS"]) for (const g of GRIND_NAMES) map.set(`${side} ${g}`, { max: HOLD_ENTRY_MAX.grind, hold: "grind" });
   for (const s of STALL_NAMES) map.set(s, { max: HOLD_ENTRY_MAX.stall, hold: "stall" });

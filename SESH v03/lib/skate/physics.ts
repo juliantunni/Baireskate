@@ -2,7 +2,7 @@ import { PHYS } from "./constants";
 import { prefs } from "./prefs";
 import { controls, type BoardEnd, type Stance } from "./input";
 import { TAU, angleDiff, clamp, lerp, projectOnSegment, wrapAngle } from "./math";
-import { GRABS, POP_ONLY, TRICKS, inNollieStance, type TrickDef, type TrickId } from "./tricks";
+import { GRABS, POP_ONLY, TRICKS, airCombo, inNollieStance, spinCombo, type TrickDef, type TrickId } from "./tricks";
 import {
   GRIND_LINES,
   lineHeight,
@@ -85,8 +85,10 @@ const WALL_MAX_TURN = 0.35;
 
 export type SkateEvent =
   | { type: "pop"; nose: boolean }
-  | { type: "trick"; trick: TrickDef }
-  | { type: "land"; hard: boolean; spin: { name: string; points: number } | null }
+  /** `replaces`: it takes the place of the jump's last trick (a 360 Shove-it out of two shuvits). */
+  | { type: "trick"; trick: TrickDef; replaces?: boolean }
+  /** `spin.replaces`: the spin and the jump's one trick land as one ("FS 180 Kickflip"): it takes that trick's place. */
+  | { type: "land"; hard: boolean; spin: { name: string; points: number; replaces?: boolean } | null }
   | { type: "grindStart"; name: string; style: GrindStyle; kind: GrindLine["kind"] }
   | { type: "grindEnd" }
   | { type: "bail"; reason: string }
@@ -360,6 +362,8 @@ export class SkaterSim {
   private wallLeftAt = -10;
   /** How far the powerslide turn in progress has swung you (radians). */
   private slideTurned = 0;
+  /** The tricks of the jump in progress (to name combinations: late, doubles, a spin with a flip). */
+  private jump: TrickDef[] = [];
 
   /** Events since the last call (pops, landings, grinds, bails). */
   drain(): SkateEvent[] {
@@ -992,6 +996,7 @@ export class SkaterSim {
     s.vertLock = null;
     s.grab = null;
     s.wall = { id: w.id, t: 0, nx: w.nx, ny: w.ny, turn: 0 };
+    this.jump = [];
     // A fresh powerslide allowance on the wall (one held from the ground doesn't use it up).
     this.slideTurned = 0;
     this.wallFrame(w.nx, w.ny);
@@ -1146,6 +1151,7 @@ export class SkaterSim {
       boardOffset: 0,
     };
     controls.calibrateBalance();
+    this.jump = [];
     this.events.push({ type: "grindStart", name, style: "stall", kind: line.kind });
   }
 
@@ -1209,7 +1215,8 @@ export class SkaterSim {
     }
     s.trick = { def, t: 0 };
     this.events.push({ type: "pop", nose: def.nose });
-    this.events.push({ type: "trick", trick: def });
+    this.jump = [];
+    this.trickEvent(def);
     this.backToOllie();
   }
 
@@ -1273,7 +1280,7 @@ export class SkaterSim {
     if (trickId && !s.grab && !POP_ONLY.has(trickId) && flipDone) {
       const def = this.stanced(TRICKS[trickId]);
       s.trick = { def, t: 0 };
-      this.events.push({ type: "trick", trick: def });
+      this.airTrick(def);
     }
 
     if (acceptInput) controls.takeKick();
@@ -1437,7 +1444,7 @@ export class SkaterSim {
     s.vert = false;
     s.vertLock = null;
     s.groundVz = 0;
-    this.events.push({ type: "land", hard: fall < -170, spin });
+    this.events.push({ type: "land", hard: fall < -170, spin: this.landSpin(spin) });
     // Landing with the right stick all the way down (or up, or a manual key held) catches a manual, to keep the combo going.
     const caught = this.acceptInput ? controls.manualOnLanding() : null;
     if (caught) this.startManual(caught === "nose");
@@ -1601,6 +1608,7 @@ export class SkaterSim {
         boardOffset,
       };
       controls.calibrateBalance();
+      this.jump = [];
       this.events.push({ type: "grindStart", name, style, kind: line.kind });
       return true;
     }
@@ -1622,10 +1630,11 @@ export class SkaterSim {
       if (trickId) {
         this.dropIn(PHYS.ollieSpeed * 0.9);
         this.events.push({ type: "pop", nose: false });
+        this.jump = [];
         if (!POP_ONLY.has(trickId)) {
           const def = this.stanced(TRICKS[trickId]);
           s.trick = { def, t: 0 };
-          this.events.push({ type: "trick", trick: def });
+          this.trickEvent(def);
         }
         return;
       }
@@ -1684,10 +1693,11 @@ export class SkaterSim {
       s.vy += line.dx * g.dir * steer * 45;
       this.exitGrind(PHYS.ollieSpeed * 0.82);
       this.events.push({ type: "pop", nose: false });
+      this.jump = [];
       if (!POP_ONLY.has(trickId)) {
         const def = this.stanced(TRICKS[trickId]);
         s.trick = { def, t: 0 };
-        this.events.push({ type: "trick", trick: def });
+        this.trickEvent(def);
       }
       return;
     }
@@ -1755,6 +1765,7 @@ export class SkaterSim {
 
   private bail(reason: string): void {
     const s = this.s;
+    this.jump = [];
     if (s.wall) {
       s.wall = null;
       s.frame = null;
@@ -1987,7 +1998,8 @@ export class SkaterSim {
         s.airSpin = 0;
         s.trick = { def, t: 0 };
         this.events.push({ type: "pop", nose: def.nose });
-        this.events.push({ type: "trick", trick: def });
+        this.jump = [];
+        this.trickEvent(def);
         this.backToOllie();
       }
     } else {
@@ -2003,7 +2015,7 @@ export class SkaterSim {
       if (trickId && !POP_ONLY.has(trickId) && flipDone) {
         const def = this.stanced(TRICKS[trickId]);
         s.trick = { def, t: 0 };
-        this.events.push({ type: "trick", trick: def });
+        this.airTrick(def);
       }
       if (acceptInput) controls.takeKick();
     }
@@ -2035,7 +2047,7 @@ export class SkaterSim {
       s.mode = "ride";
       s.trick = null;
       const spin = Math.abs((s.airSpin * 180) / Math.PI) >= 150 ? { name: `${s.airSpin > 0 ? "FS" : "BS"} 180`, points: 200 } : null;
-      this.events.push({ type: "land", hard: hit > 170, spin });
+      this.events.push({ type: "land", hard: hit > 170, spin: this.landSpin(spin) });
     } else if (hit < 0 && shell.contact) {
       shell.contact = false;
       s.mode = "air";
@@ -2106,6 +2118,30 @@ export class SkaterSim {
   // --- Collision ------------------------------------------------------------
 
   /** Moves on the floor plane; blocked axes bounce softly. Returns the impact speed. */
+  /** A trick of the jump in progress. */
+  private trickEvent(def: TrickDef): void {
+    this.jump.push(def);
+    this.events.push({ type: "trick", trick: def });
+  }
+
+  /** A flick already in the air: on its own, late after an ollie, or one with the flick before it (tricks.ts airCombo). */
+  private airTrick(def: TrickDef): void {
+    const prev = this.jump.at(-1);
+    const combo = prev ? airCombo(prev, def) : null;
+    if (combo?.replaces) {
+      this.jump[this.jump.length - 1] = combo.def;
+      this.events.push({ type: "trick", trick: combo.def, replaces: true });
+    } else this.trickEvent(combo?.def ?? def);
+  }
+
+  /** Landing: a spin with the jump's one trick is one trick (tricks.ts spinCombo). The jump is over. */
+  private landSpin(spin: { name: string; points: number } | null): { name: string; points: number; replaces?: boolean } | null {
+    const only = this.jump.length === 1 ? this.jump[0] : undefined;
+    this.jump = [];
+    const combined = spin && only ? spinCombo(only, spin) : null;
+    return combined ? { ...combined, replaces: true } : spin;
+  }
+
   /** Turns the velocity by `a` about the unit axis (ux, uy, uz) (a wall's normal: the velocity runs along the wall). */
   private turnAbout(ux: number, uy: number, uz: number, a: number): void {
     const s = this.s;

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { hud } from "../lib/skate/hud-store";
 import { ComboTracker } from "../lib/skate/score";
 import { scoreLine, type LineReport } from "../lib/skate/line";
-import { TRICKS, inNollieStance, type TrickDef } from "../lib/skate/tricks";
+import { TRICKS, airCombo, inNollieStance, spinCombo, type TrickDef } from "../lib/skate/tricks";
 import { applyProfileOp } from "../lib/server/park-rules";
 import type { SkateEvent } from "../lib/skate/physics";
 
@@ -119,6 +119,74 @@ check("two long lines a second apart: the second is refused", () => {
   const long = good();
   long.s = 60;
   assert.throws(() => applyProfileOp(first, op(long)));
+});
+
+console.log("Combined tricks");
+const fakie = (d: TrickDef): TrickDef => ({ ...d, name: `Fakie ${d.name}`, points: Math.round(d.points * 1.15) });
+check("spin + flip, spin + ollie, half and full cabs", () => {
+  assert.equal(spinCombo(TRICKS.kickflip, { name: "FS 180", points: 200 })?.name, "FS 180 Kickflip");
+  assert.equal(spinCombo(TRICKS.ollie, { name: "BS 360", points: 450 })?.name, "BS 360");
+  assert.equal(spinCombo(fakie(TRICKS.ollie), { name: "BS 180", points: 200 })?.name, "Half Cab");
+  assert.equal(spinCombo(fakie(TRICKS.kickflip), { name: "BS 180", points: 200 })?.name, "Half Cab Kickflip");
+  assert.equal(spinCombo(fakie(TRICKS.heelflip), { name: "BS 360", points: 450 })?.name, "Full Cab Heelflip");
+  assert.equal(spinCombo(fakie(TRICKS.kickflip), { name: "FS 180", points: 200 })?.name, "Fakie FS 180 Kickflip");
+  assert.equal(spinCombo(TRICKS.nollie_kickflip, { name: "FS 180", points: 200 })?.name, "Nollie FS 180 Kickflip");
+  assert.equal(spinCombo(TRICKS.kickflip, { name: "Air", points: 220 }), null);
+});
+check("late flicks and doubles", () => {
+  assert.equal(airCombo(TRICKS.ollie, TRICKS.pop_shuvit)?.def.name, "Late Shove-it");
+  assert.equal(airCombo(TRICKS.ollie, TRICKS.kickflip)?.def.name, "Late Kickflip");
+  assert.equal(airCombo(TRICKS.nollie, TRICKS.fs_shuvit)?.def.name, "Late FS Shove-it");
+  const shove = airCombo(TRICKS.pop_shuvit, TRICKS.pop_shuvit);
+  assert.equal(shove?.def.name, "360 Shove-it");
+  assert.equal(shove?.replaces, true);
+  assert.equal(airCombo(TRICKS.kickflip, TRICKS.kickflip)?.def.name, "Double Kickflip");
+  assert.equal(airCombo(TRICKS.kickflip, TRICKS.heelflip), null);
+});
+check("the tracker merges them and the server takes them", () => {
+  const c = new ComboTracker();
+  c.reset();
+  // Kickflip landed FS 180: one piece.
+  c.handle(trick(TRICKS.kickflip));
+  ride(c, 0.4, "air");
+  const fs = spinCombo(TRICKS.kickflip, { name: "FS 180", points: 200 })!;
+  c.handle(land({ ...fs, replaces: true } as never));
+  ride(c, 0.3);
+  // Two shuvits in one air: one 360 Shove-it. Then a Half Cab Kickflip.
+  c.handle(trick(TRICKS.pop_shuvit));
+  ride(c, 0.4, "air");
+  const s360 = airCombo(TRICKS.pop_shuvit, TRICKS.pop_shuvit)!;
+  c.handle({ type: "trick", trick: s360.def, replaces: true });
+  ride(c, 0.3, "air");
+  c.handle(land());
+  ride(c, 0.3);
+  const hc = fakie(TRICKS.kickflip);
+  c.handle(trick(hc, "", hc.points));
+  ride(c, 0.4, "air");
+  c.handle(land({ ...spinCombo(hc, { name: "BS 180", points: 200 })!, replaces: true } as never));
+  ride(c, 1.5);
+  const b = hud.getSnapshot().banked!;
+  assert.deepEqual(b.line!.pieces.map((p) => p.n), ["FS 180 Kickflip", "360 Shove-it", "Half Cab Kickflip"]);
+  const server = scoreLine(JSON.parse(JSON.stringify(b.line)));
+  assert.ok(Math.abs(server.points - b.points) <= server.multiplier, `server ${server.points} vs game ${b.points}`);
+  assert.equal(server.multiplier, 3);
+});
+
+check("every combination at its real points (all stances, the biggest spins) is accepted", () => {
+  const bases = Object.values(TRICKS).flatMap((d) => [d, inNollieStance(d), fakie(d), fakie(inNollieStance(d))]);
+  for (const d of bases) {
+    for (const [deg, pts] of [["180", 200], ["360", 570], ["900", 2720]] as const) {
+      for (const side of ["FS", "BS"]) {
+        const c = spinCombo(d, { name: `${side} ${deg}`, points: pts });
+        if (c) assert.doesNotThrow(() => scoreLine({ pieces: [{ n: c.name, p: c.points }], s: 1 }), `${c.name} ${c.points}`);
+      }
+    }
+    for (const e of Object.values(TRICKS)) {
+      const a = airCombo(d, { ...e, name: d.name.replace(/[^ ]+$/, "") + e.name });
+      const b = airCombo(d, e);
+      for (const c of [a, b]) if (c) assert.doesNotThrow(() => scoreLine({ pieces: [{ n: c.def.name, p: c.def.points }], s: 1 }), `${c.def.name} ${c.def.points}`);
+    }
+  }
 });
 
 if (failures) {

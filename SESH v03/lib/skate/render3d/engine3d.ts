@@ -491,11 +491,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
    * next (a grind, a manual, a pop off it). Until then they wait here; a bail drops them.
    */
   let pendingNames: { text: string; color: string }[] = [];
+  /** Where the jump's last flick waits in pendingNames (-1: none, or already shown). */
+  let lastFlickLabel = -1;
   let rollingFor = 0;
   const showNames = () => {
     const s = sim.s;
     pendingNames.forEach((n, i) => overlay.label(n.text, s.x, s.y, s.z, n.color, i * 7));
     pendingNames = [];
+    lastFlickLabel = -1;
   };
   const hit = (sample: SampleName, opts?: { gain?: number; rate?: number }) => {
     sfx.playSample(sample, opts);
@@ -527,13 +530,21 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         showNames();
         break;
       case "trick":
+        // A combination takes the place of the jump's last flick (two shuvits: one 360 Shove-it).
+        if (event.replaces && lastFlickLabel >= 0 && lastFlickLabel < pendingNames.length) pendingNames.splice(lastFlickLabel, 1);
+        lastFlickLabel = pendingNames.length;
         pendingNames.push({ text: event.trick.name, color: PAPER });
         break;
       case "land":
         endAir();
         hit("land", event.hard ? { gain: 1.3, rate: 0.88 } : undefined);
         overlay.dust(s.x, s.y, s.z, event.hard ? 12 : 7, event.hard ? 1.4 : 1);
-        if (event.spin) pendingNames.push({ text: event.spin.name, color: WARN });
+        if (event.spin) {
+          // Spun with the jump's one flick: one name ("FS 180 Kickflip") in place of the flick's.
+          if (event.spin.replaces && lastFlickLabel >= 0 && lastFlickLabel < pendingNames.length) pendingNames.splice(lastFlickLabel, 1);
+          pendingNames.push({ text: event.spin.name, color: WARN });
+        }
+        lastFlickLabel = -1;
         // Landed: the tricks of that jump are done.
         showNames();
         if (event.hard) {
@@ -573,6 +584,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       case "bail":
         // Not done: nothing to show.
         pendingNames = [];
+        lastFlickLabel = -1;
         wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         endAir();
         hit("bail");

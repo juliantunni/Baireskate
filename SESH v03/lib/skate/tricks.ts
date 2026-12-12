@@ -196,3 +196,73 @@ export const GRABS: Readonly<Record<Token, string>> = {
   DL: "Stalefish",
   DR: "Benihana",
 };
+
+// --- Combined tricks -------------------------------------------------------------
+
+/** "Fakie Nollie Kickflip" → stance words ("Fakie Nollie ") and the trick ("Kickflip"); a plain nollie is an ollie off the nose. */
+export function splitStance(name: string): { stance: string; base: string } {
+  const m = /^((?:Switch |Fakie |Nollie )*)(.*)$/.exec(name);
+  let stance = m?.[1] ?? "";
+  let base = m?.[2] ?? name;
+  if (base === "Nollie") {
+    base = "Ollie";
+    stance += "Nollie ";
+  }
+  return { stance, base };
+}
+
+/** The tricks a spin, a late flick or a second flick can combine with (not wallrides, airs…). */
+export const COMBO_BASES: readonly string[] = [...new Set(Object.values(TRICKS).map((d) => splitStance(d.name).base))];
+
+/** A late flick's name (popped as an ollie, flicked once already up). */
+const LATE_NAMES: Readonly<Record<string, string>> = { "Pop Shuvit": "Shove-it", "FS Pop Shuvit": "FS Shove-it" };
+/** The same flick twice in one air. */
+export const DOUBLES: Readonly<Record<string, string>> = {
+  "Pop Shuvit": "360 Shove-it",
+  "FS Pop Shuvit": "FS 360 Shove-it",
+  Kickflip: "Double Kickflip",
+  Heelflip: "Double Heelflip",
+};
+/** What a late flick pays over the plain one, and a combination (spin + flip, doubles) over its parts. */
+export const LATE_BONUS = 1.3;
+export const COMBO_BONUS = 1.2;
+
+export const lateName = (base: string) => `Late ${LATE_NAMES[base] ?? base}`;
+
+/**
+ * A second flick in the same air: after a plain ollie it's a late one (Late
+ * Shove-it, Late Kickflip); the same flick again makes one trick of the two
+ * (360 Shove-it, Double Kickflip) that takes the first one's place. Else null.
+ */
+export function airCombo(prev: TrickDef, next: TrickDef): { def: TrickDef; replaces: boolean } | null {
+  const p = splitStance(prev.name);
+  const n = splitStance(next.name);
+  if (!COMBO_BASES.includes(n.base) || n.base === "Ollie") return null;
+  if (p.base === "Ollie") return { def: { ...next, name: `${n.stance}${lateName(n.base)}`, points: Math.round(next.points * LATE_BONUS) }, replaces: false };
+  const double = DOUBLES[n.base];
+  if (double && p.base === n.base) {
+    return { def: { ...next, name: `${p.stance}${double}`, points: Math.round((prev.points + next.points) * COMBO_BONUS) }, replaces: true };
+  }
+  return null;
+}
+
+/**
+ * A spin landed with the one flick of its jump, as one trick: "FS 180 Kickflip",
+ * "BS 360 Heelflip"; with a plain ollie just the spin ("FS 180"); fakie and
+ * spun backside, a half cab or a full cab ("Half Cab Kickflip"). Null when the
+ * jump's trick doesn't combine (a wallride, an air) or the spin is a plain air.
+ */
+export function spinCombo(trick: TrickDef, spin: { name: string; points: number }): { name: string; points: number } | null {
+  const m = /^(FS|BS) (\d+)$/.exec(spin.name);
+  if (!m) return null;
+  let { stance, base } = splitStance(trick.name);
+  if (!COMBO_BASES.includes(base)) return null;
+  let spinName = spin.name;
+  if (stance.includes("Fakie ") && m[1] === "BS" && (m[2] === "180" || m[2] === "360")) {
+    stance = stance.replace("Fakie ", "");
+    spinName = m[2] === "180" ? "Half Cab" : "Full Cab";
+  }
+  const name = base === "Ollie" ? `${stance}${spinName}` : `${stance}${spinName} ${base}`;
+  const points = base === "Ollie" ? trick.points + spin.points : Math.round((trick.points + spin.points) * COMBO_BONUS);
+  return { name, points };
+}

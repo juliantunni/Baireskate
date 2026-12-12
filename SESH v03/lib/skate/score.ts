@@ -60,6 +60,7 @@ export class ComboTracker {
 
   reset(): void {
     this.entries = [];
+    this.lastTrick = -1;
     this.holding = null;
     this.grab = null;
     this.graceLeft = 0;
@@ -72,9 +73,13 @@ export class ComboTracker {
   handle(event: SkateEvent): void {
     switch (event.type) {
       case "trick":
+        // A combination (two shuvits making a 360 Shove-it) takes the place of the jump's last trick.
+        if (event.replaces) this.dropLastTrick();
         this.add(this.entry(event.trick.name, event.trick.points));
+        this.lastTrick = this.entries.length - 1;
         break;
       case "grindStart": {
+        this.lastTrick = -1;
         const entry = this.entry(event.name, GRIND_ENTRY_POINTS[event.style]);
         this.holding = { entry, perSecond: (event.style === "stall" ? STALL_POINTS_PER_S : GRIND_POINTS_PER_S) * entry.weight };
         this.add(entry);
@@ -106,7 +111,12 @@ export class ComboTracker {
         this.grab = null;
         break;
       case "land":
-        if (event.spin) this.add(this.entry(event.spin.name, event.spin.points));
+        if (event.spin) {
+          // Spun with the jump's one flick: they're one trick ("FS 180 Kickflip").
+          if (event.spin.replaces) this.dropLastTrick();
+          this.add(this.entry(event.spin.name, event.spin.points));
+        }
+        this.lastTrick = -1;
         this.landed += this.entries.length > 0 ? 1 : 0;
         this.graceLeft = LINE_GRACE_S;
         break;
@@ -115,6 +125,7 @@ export class ComboTracker {
         const { base, multiplier } = this.totals();
         const lost = this.entries.length ? Math.round(base * multiplier) : 0;
         this.entries = [];
+    this.lastTrick = -1;
         this.holding = null;
         this.grab = null;
         this.graceLeft = 0;
@@ -145,6 +156,7 @@ export class ComboTracker {
   /** A fresh start (a duel's bell): whatever line is in progress is dropped, not banked. */
   discard(): void {
     this.entries = [];
+    this.lastTrick = -1;
     this.holding = null;
     this.grab = null;
     this.graceLeft = 0;
@@ -157,6 +169,14 @@ export class ComboTracker {
       this.holding = null;
       this.bank();
     }
+  }
+
+  /** Where the last flick of this jump is in the line (-1: none). */
+  private lastTrick = -1;
+
+  private dropLastTrick(): void {
+    if (this.lastTrick >= 0 && this.lastTrick < this.entries.length) this.entries.splice(this.lastTrick, 1);
+    this.lastTrick = -1;
   }
 
   /** A new piece of the line: half as much for each time it's already in it; only new tricks raise the multiplier. */
@@ -199,6 +219,7 @@ export class ComboTracker {
     this.bestLine = Math.max(this.bestLine, points);
     this.bankId += 1;
     this.entries = [];
+    this.lastTrick = -1;
     this.holding = null;
     this.grab = null;
     hud.update({
