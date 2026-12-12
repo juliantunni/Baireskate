@@ -32,6 +32,8 @@ const SAMPLE_LOOPS: Record<SampleLoopName, { file: string; period: number; gain:
   slide: { file: "slide_loop", period: 6.3, gain: 0.9 },
 };
 const SAMPLE_DIR = "/audio/skate/";
+/** Other players' sounds: full level within this distance (units; 15 = 1 m). */
+const SPATIAL_REF = 45;
 /** All the recorded effects together (they're normalised to full scale; this sets them in the mix). */
 const SAMPLE_BUS_GAIN = 1;
 
@@ -255,9 +257,9 @@ class SfxEngine {
    * Plays one take of a recorded sound. gain and rate scale it (rate 1 = as recorded). Returns a stop
    * function (fades it out), or null if it didn't play.
    */
-  playSample(name: SampleName, opts: { gain?: number; rate?: number } = {}): (() => void) | null {
+  playSample(name: SampleName, opts: { gain?: number; rate?: number } = {}, out?: AudioNode): (() => void) | null {
     const ctx = this.ctx;
-    const master = this.master;
+    const master = out ?? this.master;
     if (!ctx || !master || ctx.state !== "running") return null;
     const spec = SAMPLES[name];
     const ready = spec.files.map((f, i) => [i, this.buffers.get(f)] as const).filter(([, b]) => b);
@@ -284,6 +286,75 @@ class SfxEngine {
         // Already stopped.
       }
     };
+  }
+
+  /** A loop's source and gain on `out` (stopped and dropped with `stopLoop`). */
+  makeLoop(name: SampleLoopName, out: AudioNode): { gain: GainNode; source: AudioBufferSourceNode } | null {
+    const ctx = this.ctx;
+    const spec = SAMPLE_LOOPS[name];
+    const buffer = this.buffers.get(spec.file);
+    if (!ctx || !buffer) return null;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = spec.period * 0.5;
+    source.loopEnd = Math.min(buffer.duration, spec.period * 1.5);
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain).connect(out);
+    // From a random spot, so two loops started together don't line up.
+    source.start(0, source.loopStart + Math.random() * spec.period * 0.9);
+    return { gain, source };
+  }
+
+  /** Sets a loop made with makeLoop: level (0 silences it) and playback rate. */
+  driveLoop(name: SampleLoopName, loop: { gain: GainNode; source: AudioBufferSourceNode }, level: number, rate = 1): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    loop.gain.gain.setTargetAtTime(Math.max(0, Math.min(1.5, level)) * SAMPLE_LOOPS[name].gain * SAMPLE_BUS_GAIN, t, 0.05);
+    loop.source.playbackRate.setTargetAtTime(Math.max(0.5, Math.min(2, rate)), t, 0.1);
+  }
+
+  // --- 3D: other players' sounds, placed in the park ---------------------------------------------
+
+  /** A panner into the effects bus, for one sound source in the park (three.js coordinates). */
+  spatialOut(): PannerNode | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || ctx.state !== "running") return null;
+    const panner = ctx.createPanner();
+    panner.panningModel = "equalpower";
+    panner.distanceModel = "inverse";
+    // 15 units = 1 m: full level within ~3 m, half at ~7 m, faint across the park.
+    panner.refDistance = SPATIAL_REF;
+    panner.rolloffFactor = 1.3;
+    panner.maxDistance = 2000;
+    panner.connect(this.master);
+    return panner;
+  }
+
+  /** Where you hear from (your skater) and which way is forward (the camera's view), in three.js coordinates. */
+  setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
+    const ctx = this.ctx;
+    // (the first frames can have no camera yet)
+    if (!ctx || ![x, y, z, fx, fy, fz].every(Number.isFinite)) return;
+    const l = ctx.listener;
+    if (l.positionX) {
+      const t = ctx.currentTime;
+      l.positionX.setValueAtTime(x, t);
+      l.positionY.setValueAtTime(y, t);
+      l.positionZ.setValueAtTime(z, t);
+      l.forwardX.setValueAtTime(fx, t);
+      l.forwardY.setValueAtTime(fy, t);
+      l.forwardZ.setValueAtTime(fz, t);
+      l.upX.setValueAtTime(0, t);
+      l.upY.setValueAtTime(1, t);
+      l.upZ.setValueAtTime(0, t);
+    } else {
+      // Older Safari.
+      (l as unknown as { setPosition(x: number, y: number, z: number): void }).setPosition(x, y, z);
+      (l as unknown as { setOrientation(a: number, b: number, c: number, d: number, e: number, f: number): void }).setOrientation(fx, fy, fz, 0, 1, 0);
+    }
   }
 
   private sampleLoops = new Map<SampleLoopName, { gain: GainNode; source: AudioBufferSourceNode }>();

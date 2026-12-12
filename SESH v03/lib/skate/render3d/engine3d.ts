@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { attachPlayfieldInput } from "../playfield-input";
 import { sfx, type SampleName } from "../audio/sfx";
+import { remoteAudio } from "../audio/remote-audio";
 import { SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
@@ -515,6 +516,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     airOnBail = false;
   };
   let wasPowerslide = false;
+  const listenDir = new THREE.Vector3();
   // The grind in progress is on concrete (gradas, the deep end's pool coping): its own in, loop and out.
   let concreteGrind = false;
   const onConcrete = (line: { id: string; pool?: boolean }) => line.pool === true || line.id.startsWith("gradas");
@@ -980,11 +982,23 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     board.visible = !watching;
     // You, for the others (hidden on the start screen and while watching); then them.
     const shown = phase !== "intro" && !watching;
-    if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown), shown !== wasShown);
+    const sg = sim.s.mode === "grind" ? sim.s.grind : null;
+    const grindSound = !sg || sg.style === "stall" ? 0 : sg.style === "slide" ? 3 : onConcrete(sg.line) ? 2 : 1;
+    if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown, grindSound), shown !== wasShown);
     wasShown = shown;
     const zombies = comp.zombies;
     const tags = remotes.update(net.players, now, elapsed).map((t) => (zombies.includes(t.id) ? { ...t, color: ZOMBIE_RED } : t));
     lastTags = tags;
+    // The others' sounds, heard from your skater (or the camera's focus, watching) facing the way the camera looks.
+    {
+      const f = camera.focusPoint();
+      const lx = watching ? f.x : sim.s.x;
+      const ly = watching ? f.y : sim.s.y;
+      const lz = watching ? f.z : sim.s.z;
+      camera3.getWorldDirection(listenDir);
+      sfx.setListener(lx, lz, ly, listenDir.x, listenDir.y, listenDir.z);
+      remoteAudio.update(remotes.sounds, { x: lx, y: lz, z: ly });
+    }
     spectate.setRiders(tags.map((t) => ({ id: t.id, name: t.name })));
     {
       const v = comp.get();
@@ -1064,6 +1078,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       document.removeEventListener("visibilitychange", onVisibility);
       sfx.silenceLoops();
       endAir();
+      remoteAudio.clear();
       scene.traverse((object: THREE.Object3D) => {
         const mesh = object as THREE.Mesh;
         mesh.geometry?.dispose?.();

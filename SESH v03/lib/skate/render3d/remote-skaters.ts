@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DEFAULT_BOARD } from "../../legacy/types";
 import type { RemotePlayer } from "../../multiplayer/net";
+import type { RemoteSound } from "../audio/remote-audio";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
 
@@ -16,6 +17,9 @@ import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from ".
 
 const STALLS: SkaterPoseInput["stall"][] = [null, "axle", "tail", "nose", "rock", "invert"];
 const FLAG = { pushing: 1, grabbing: 2, airborne: 4, switchStance: 8, ticTac: 16, visible: 32, walking: 64 } as const;
+/** What the board is grinding, for the others' sound (two bits; older clients send 0). */
+const GRIND_SHIFT = 7;
+const GRIND_MASK = 3 << GRIND_SHIFT;
 /** Shown this far in the past, so there's nearly always a state on each side. */
 const DELAY_MS = 130;
 /** Further apart than this between two states: a teleport, no gliding across the park. */
@@ -29,8 +33,9 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** Your state for the others: rider and board transforms, then the pose. */
-export function encodeState(root: THREE.Object3D, board: THREE.Object3D, pose: PoseState, visible: boolean): number[] {
+export function encodeState(root: THREE.Object3D, board: THREE.Object3D, pose: PoseState, visible: boolean, grind: RemoteSound["grind"] = 0): number[] {
   const flags =
+    (grind << GRIND_SHIFT) |
     (pose.pushing ? FLAG.pushing : 0) |
     (pose.grabbing ? FLAG.grabbing : 0) |
     (pose.airborne ? FLAG.airborne : 0) |
@@ -70,6 +75,8 @@ const qb = new THREE.Quaternion();
 
 export class RemoteSkaters {
   private readonly remotes = new Map<string, Remote>();
+  /** This frame's sound state of everyone shown (see remote-audio). */
+  readonly sounds: RemoteSound[] = [];
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -96,6 +103,7 @@ export class RemoteSkaters {
   update(players: ReadonlyMap<string, RemotePlayer>, now: number, time: number): RemoteTag[] {
     for (const id of this.remotes.keys()) if (!players.has(id)) this.remove(id);
     const tags: RemoteTag[] = [];
+    this.sounds.length = 0;
     const wall = Date.now();
     for (const player of players.values()) {
       let r = this.remotes.get(player.id);
@@ -165,6 +173,19 @@ export class RemoteSkaters {
 
       // World (x, y, h) is three (x, h, y).
       const root = r.rig.root.position;
+      const bp = r.board.group.position;
+      this.sounds.push({
+        id: player.id,
+        x: bp.x,
+        y: bp.y,
+        z: bp.z,
+        speed: lerp(20),
+        airborne: (flags & FLAG.airborne) !== 0,
+        walking: (flags & FLAG.walking) !== 0,
+        pushing: (flags & FLAG.pushing) !== 0,
+        bailing: bail >= 0,
+        grind: ((flags & GRIND_MASK) >> GRIND_SHIFT) as RemoteSound["grind"],
+      });
       tags.push({
         id: player.id,
         x: root.x,
