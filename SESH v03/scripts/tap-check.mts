@@ -55,3 +55,4 @@ check("and the grind lasts without holding anything", held > 30);
   check("a tap while grinding lets go", frames === 15 && after !== "grind");
 }
 console.log(ok ? "all passed" : "FAILED");
+if (!ok) process.exit(1);

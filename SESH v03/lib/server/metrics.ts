@@ -78,6 +78,14 @@ export async function recordEvent(e: { player: string; kind: MetricKind; data: R
   return true;
 }
 
+/** A device's id logged into an account with another id: its events become the account's. */
+export async function mergeMetrics(from: string, to: string): Promise<void> {
+  const db = getDb();
+  if (!db || !from || !to || from === to || !/^[\w-]{4,64}$/.test(from)) return;
+  await ensure(db);
+  await db.execute(sql`update metrics_events set player = ${to} where player = ${from}`);
+}
+
 export interface MetricsDay {
   day: string;
   /** Anyone who opened the game. */

@@ -18,6 +18,18 @@ function inBlock(x: number, y: number, z: number): string | null {
   }
   return null;
 }
+/** From where the sim is now: does turning away (either side) and pushing get you 30+ away? (restores the sim after) */
+function escapes(): boolean {
+  const save = { ...sim.s };
+  let out = false;
+  for (const sx of [-1, 1]) {
+    Object.assign(sim.s, save); controls.releaseAll();
+    for (let k = 0; k < 240; k++) { controls.setStick(sx, k < 60 ? 0 : -1); if (k % 30 === 0) controls.kick(); sim.step(dt, true); sim.drain(); }
+    if (Math.hypot(sim.s.x - save.x, sim.s.y - save.y) > 30) out = true;
+  }
+  Object.assign(sim.s, save); controls.releaseAll();
+  return out;
+}
 let bad = 0, total = 0;
 for (const r of hubbas) {
   const len = Math.hypot(r.bx - r.ax, r.by - r.ay);
@@ -47,7 +59,9 @@ for (const r of hubbas) {
           // after: push for 1s more and see if we moved at all
           for (let k = 0; k < 120; k++) { if (k % 30 === 0) controls.kick(); sim.step(dt, true); sim.drain(); }
           const moved = Math.hypot(sim.s.x - lx, sim.s.y - ly);
-          const stuck = sim.s.mode === "ride" && Math.hypot(sim.s.vx, sim.s.vy) < 2;
+          // Pushing face first into a hubba's side with no steering stops you (as it should): it's only
+          // stuck if steering away doesn't get you out either (one way or the other, within 2 s).
+          const stuck = sim.s.mode === "ride" && Math.hypot(sim.s.vx, sim.s.vy) < 2 && !escapes();
           if (worst || (stuck && moved < 30)) {
             bad++;
             if (bad <= 60) console.log(r.id, `t=${t.toFixed(2)} s=${s} ang=${ang} v=${speed} vz=${vz0} st=${steer}`, worst ? `INSIDE ${worst}` : "", stuck ? `STUCK at ${sim.s.x.toFixed(1)},${sim.s.y.toFixed(1)} z=${sim.s.z.toFixed(1)} h=${heightAt(sim.s.x, sim.s.y).toFixed(1)}` : "", `moved ${moved.toFixed(0)}`);
@@ -58,3 +72,4 @@ for (const r of hubbas) {
   }
 }
 console.log("bad", bad, "of", total);
+if (bad > 0) process.exit(1);
