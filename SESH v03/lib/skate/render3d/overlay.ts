@@ -70,11 +70,11 @@ function wrap(text: string): string[] {
   return lines;
 }
 const METER_W = 46;
-/** The speedometer beside the skater: a quarter pipe's profile that fills up from its flat to its top. */
+/** The speedometer beside the skater: a little ladder whose rungs light up, green to red. */
 const SPEED_LEVELS = [GREEN, "#a8d020", WARN, "#f88838", RED] as const;
-const SPEED_SAMPLES = 36;
-const SPEED_H = 46;
-const SPEED_R = 22;
+const SPEED_H = 24;
+const SPEED_W = 10;
+const SPEED_TOP_W = 5;
 
 /**
  * Everything drawn in screen space over the 3D view, on a plain 2D canvas:
@@ -223,11 +223,10 @@ export class Overlay2D {
     const head = project(skater.x, skater.y, skater.z + skater.headHeight);
     if (head && skater.balance !== null) this.meter(ctx, head.x, head.y - 12, skater.balance);
     this.speedShown = lerp(this.speedShown, skater.speed ?? 0, 1 - Math.exp(-dt * 10));
-    this.speedAge += dt;
     // (stopped: out of the way)
     if (skater.speed != null && this.speedShown > 0.03) {
       const mid = project(skater.x, skater.y, skater.z + skater.headHeight * 0.5);
-      if (mid) this.speedometer(ctx, mid.x + 18 + mid.scale * 4, mid.y + SPEED_H / 2, this.speedShown);
+      if (mid) this.speedometer(ctx, mid.x + 8 + mid.scale * 6, mid.y + SPEED_H / 2, this.speedShown);
     }
     if (head && skater.chat) this.bubble(ctx, head.x, head.y - (skater.balance !== null ? 22 : 8), skater.chat);
     ctx.textAlign = "start";
@@ -311,73 +310,41 @@ export class Overlay2D {
   }
 
   private speedShown = 0;
-  private speedAge = 0;
 
   /**
-   * Speed beside the skater: a quarter pipe's profile (its flat, the curve, the vert) filling up through
-   * five levels, green to red, with the deck's edge beside it. Full (top push speed or more): it flashes, MAX.
+   * Speed beside the skater, small and quiet: a little ladder (a slanted side, a straight side) whose
+   * five rungs light up from the bottom, green to red. All five, the top one red: you're at top speed.
    */
   private speedometer(ctx: CanvasRenderingContext2D, left: number, bottom: number, speed: number): void {
-    const x0 = Math.round(left);
+    const right = Math.round(left) + SPEED_W;
     const y0 = Math.round(bottom);
-    const vert = x0 + SPEED_R;
-    // The path: flat bit, quarter circle up to vertical, straight up to the top.
-    const pts: { x: number; y: number }[] = [];
-    const arcEnd = Math.round(SPEED_SAMPLES * 0.6);
-    for (let i = 0; i <= SPEED_SAMPLES; i++) {
-      if (i <= arcEnd) {
-        const a = (i / arcEnd) * (Math.PI / 2);
-        pts.push({ x: vert - SPEED_R * Math.cos(a), y: y0 - SPEED_R * Math.sin(a) });
-      } else {
-        const u = (i - arcEnd) / (SPEED_SAMPLES - arcEnd);
-        pts.push({ x: vert, y: y0 - SPEED_R - u * (SPEED_H - SPEED_R) });
-      }
-    }
-    const line = (from: number, to: number) => {
-      ctx.beginPath();
-      ctx.moveTo(pts[from]!.x, pts[from]!.y);
-      for (let i = from + 1; i <= to; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
-      ctx.stroke();
+    const top = y0 - SPEED_H;
+    // The slanted side: wide at the foot, narrow at the top, bowing out a little.
+    const sideX = (y: number) => {
+      const t = (y0 - y) / SPEED_H;
+      return right - SPEED_W + (SPEED_W - SPEED_TOP_W) * t * t;
     };
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    // Track: ink outline, paper inside.
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 9;
-    line(0, SPEED_SAMPLES);
-    ctx.strokeStyle = PAPER;
-    ctx.lineWidth = 5;
-    line(0, SPEED_SAMPLES);
-    // Fill, level by level.
-    const full = speed >= 0.97;
-    const flash = full && Math.floor(this.speedAge * 8) % 2 === 0;
-    const filled = Math.round(clamp(speed, 0, 1) * SPEED_SAMPLES);
-    const per = SPEED_SAMPLES / SPEED_LEVELS.length;
-    ctx.lineWidth = 5;
+    ctx.globalAlpha = 0.85;
+    const lit = Math.min(SPEED_LEVELS.length, Math.floor(clamp(speed, 0, 1.2) * SPEED_LEVELS.length + 0.03));
     for (let l = 0; l < SPEED_LEVELS.length; l++) {
-      const from = Math.round(l * per);
-      const to = Math.min(filled, Math.round((l + 1) * per));
-      if (to <= from) break;
-      ctx.strokeStyle = full ? (flash ? PAPER : RED) : SPEED_LEVELS[l]!;
-      line(from, to);
+      const y = Math.round(y0 - ((l + 0.5) / SPEED_LEVELS.length) * SPEED_H) - 1;
+      const x = Math.round(sideX(y)) + 2;
+      ctx.fillStyle = l < lit ? SPEED_LEVELS[l]! : "rgba(248,248,240,0.35)";
+      ctx.fillRect(x, y, right - x - 1, 3);
     }
-    // The deck's edge beside it, with a notch per level.
-    const ex = vert + 8;
-    ctx.fillStyle = INK;
-    ctx.fillRect(ex, y0 - SPEED_H - 1, 3, SPEED_H + 2);
-    for (let l = 1; l < SPEED_LEVELS.length; l++) {
-      const p = pts[Math.round(l * per)]!;
-      ctx.fillRect(ex - 3, Math.round(p.y) - 1, 4, 2);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(right, y0);
+    ctx.lineTo(right, top);
+    ctx.moveTo(sideX(y0), y0);
+    for (let i = 1; i <= 8; i++) {
+      const y = y0 - (i / 8) * SPEED_H;
+      ctx.lineTo(sideX(y), y);
     }
-    if (full) {
-      ctx.font = `italic 900 11px ${this.displayFamily}`;
-      ctx.textAlign = "center";
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = INK;
-      ctx.strokeText("MAX", vert + 1, y0 - SPEED_H - 6);
-      ctx.fillStyle = flash ? WARN : RED;
-      ctx.fillText("MAX", vert + 1, y0 - SPEED_H - 6);
-    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   private meter(ctx: CanvasRenderingContext2D, centerX: number, y: number, balance: number): void {
