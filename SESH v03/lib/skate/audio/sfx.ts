@@ -1,191 +1,45 @@
 /**
- * Tiny 16-bit style sound synth on WebAudio: square/triangle voices with
- * pitch sweeps plus filtered noise, like an SNES/GBA sound chip. Nothing is
- * loaded from the network; every effect is a few scheduled oscillators.
+ * The game's sound on WebAudio: Julián's recordings at the park (public/audio/skate), played as
+ * one-shots (random take, pitch nudged) and loops that follow the simulation, over the park ambience.
  */
-
-export type SfxName =
-  | "select"
-  | "cancel"
-  | "error"
-  | "cast"
-  | "swing"
-  | "shoot"
-  | "hit"
-  | "hurt"
-  | "immune"
-  | "slash"
-  | "arrow"
-  | "fire"
-  | "ice"
-  | "thunder"
-  | "holy"
-  | "earth"
-  | "poison"
-  | "heal"
-  | "buff"
-  | "dash"
-  | "mud"
-  | "kill"
-  | "death"
-  | "pickup"
-  | "item"
-  | "slimePop"
-  | "beep"
-  | "go"
-  | "fanfare"
-  | "menu"
-  | "pop"
-  | "flip"
-  | "land"
-  | "grindIn"
-  | "bail";
-
-export type LoopName = "roll" | "grind" | "slide";
-
-type Wave = OscillatorType;
-
-interface Tone {
-  wave: Wave;
-  from: number;
-  to?: number;
-  duration: number;
-  delay?: number;
-  gain?: number;
-}
-
-interface Noise {
-  duration: number;
-  delay?: number;
-  gain?: number;
-  filter: BiquadFilterType;
-  from: number;
-  to?: number;
-}
-
-type Recipe = { tones?: Tone[]; noise?: Noise[] };
-
-const arp = (wave: Wave, notes: number[], step: number, duration: number, gain = 0.5): Tone[] =>
-  notes.map((from, i) => ({ wave, from, duration, delay: i * step, gain }));
-
-const RECIPES: Record<SfxName, Recipe> = {
-  select: { tones: [{ wave: "square", from: 880, to: 1320, duration: 0.05, gain: 0.35 }] },
-  cancel: { tones: [{ wave: "square", from: 660, to: 330, duration: 0.08, gain: 0.35 }] },
-  error: { tones: [{ wave: "square", from: 150, duration: 0.07, gain: 0.4 }, { wave: "square", from: 150, duration: 0.07, delay: 0.1, gain: 0.4 }] },
-  cast: { tones: arp("triangle", [440, 554, 659, 880], 0.04, 0.06, 0.4) },
-  swing: {
-    tones: [{ wave: "square", from: 260, to: 120, duration: 0.07, gain: 0.25 }],
-    noise: [{ duration: 0.07, filter: "highpass", from: 2500, to: 5000, gain: 0.35 }],
-  },
-  shoot: { tones: [{ wave: "square", from: 1400, to: 500, duration: 0.07, gain: 0.25 }] },
-  hit: {
-    tones: [{ wave: "square", from: 200, to: 70, duration: 0.06, gain: 0.3 }],
-    noise: [{ duration: 0.05, filter: "lowpass", from: 2200, gain: 0.35 }],
-  },
-  hurt: {
-    tones: [{ wave: "square", from: 140, to: 55, duration: 0.14, gain: 0.45 }],
-    noise: [{ duration: 0.08, filter: "lowpass", from: 1400, gain: 0.4 }],
-  },
-  immune: { tones: [{ wave: "triangle", from: 1568, duration: 0.05, gain: 0.4 }, { wave: "triangle", from: 2093, duration: 0.08, delay: 0.05, gain: 0.35 }] },
-  slash: {
-    tones: [{ wave: "square", from: 520, to: 180, duration: 0.09, gain: 0.3 }],
-    noise: [{ duration: 0.1, filter: "highpass", from: 1800, to: 6000, gain: 0.4 }],
-  },
-  arrow: { tones: [{ wave: "square", from: 1600, to: 400, duration: 0.09, gain: 0.25 }, { wave: "triangle", from: 900, to: 300, duration: 0.06, delay: 0.05, gain: 0.25 }] },
-  fire: {
-    tones: [{ wave: "square", from: 110, to: 45, duration: 0.35, gain: 0.35 }],
-    noise: [{ duration: 0.45, filter: "lowpass", from: 1800, to: 180, gain: 0.55 }],
-  },
-  ice: { tones: arp("triangle", [2093, 1760, 2349, 1976, 2637], 0.035, 0.07, 0.3), noise: [{ duration: 0.3, filter: "highpass", from: 5000, gain: 0.18 }] },
-  thunder: {
-    tones: [
-      { wave: "square", from: 1200, to: 200, duration: 0.05, gain: 0.3 },
-      { wave: "square", from: 1000, to: 150, duration: 0.05, delay: 0.06, gain: 0.3 },
-      { wave: "square", from: 1400, to: 100, duration: 0.07, delay: 0.12, gain: 0.3 },
-    ],
-    noise: [{ duration: 0.25, filter: "bandpass", from: 3000, to: 800, gain: 0.45 }],
-  },
-  holy: { tones: arp("triangle", [784, 988, 1175, 1568], 0.05, 0.18, 0.35) },
-  earth: {
-    tones: [{ wave: "square", from: 90, to: 40, duration: 0.25, gain: 0.4 }],
-    noise: [{ duration: 0.25, filter: "lowpass", from: 600, to: 150, gain: 0.5 }],
-  },
-  poison: { tones: [{ wave: "square", from: 180, to: 140, duration: 0.18, gain: 0.25 }], noise: [{ duration: 0.2, filter: "bandpass", from: 900, gain: 0.3 }] },
-  heal: { tones: arp("triangle", [523, 659, 784, 1046], 0.06, 0.12, 0.4) },
-  buff: { tones: arp("square", [392, 523, 659, 784], 0.045, 0.06, 0.25) },
-  dash: { noise: [{ duration: 0.18, filter: "bandpass", from: 600, to: 3200, gain: 0.45 }] },
-  mud: { tones: [{ wave: "square", from: 120, to: 80, duration: 0.12, gain: 0.3 }, { wave: "square", from: 100, to: 70, duration: 0.12, delay: 0.12, gain: 0.25 }] },
-  kill: { tones: arp("square", [659, 523, 392, 262], 0.07, 0.08, 0.35) },
-  death: { tones: arp("square", [523, 466, 392, 330, 262, 196], 0.09, 0.12, 0.35) },
-  pickup: { tones: [{ wave: "square", from: 988, duration: 0.06, gain: 0.3 }, { wave: "square", from: 1319, duration: 0.14, delay: 0.06, gain: 0.3 }] },
-  item: { tones: arp("triangle", [659, 880, 1175], 0.05, 0.08, 0.4) },
-  slimePop: { tones: [{ wave: "square", from: 280, to: 900, duration: 0.09, gain: 0.3 }, { wave: "triangle", from: 600, to: 1200, duration: 0.08, delay: 0.07, gain: 0.25 }] },
-  beep: { tones: [{ wave: "square", from: 660, duration: 0.1, gain: 0.35 }] },
-  go: { tones: [{ wave: "square", from: 1320, duration: 0.28, gain: 0.35 }] },
-  fanfare: { tones: arp("square", [523, 659, 784, 1046, 784, 1046], 0.1, 0.12, 0.3) },
-  menu: { tones: [{ wave: "triangle", from: 587, duration: 0.05, gain: 0.35 }, { wave: "triangle", from: 880, duration: 0.07, delay: 0.05, gain: 0.35 }] },
-  pop: {
-    tones: [{ wave: "square", from: 220, to: 90, duration: 0.05, gain: 0.4 }],
-    noise: [{ duration: 0.04, filter: "bandpass", from: 2400, gain: 0.55 }],
-  },
-  flip: { noise: [{ duration: 0.12, filter: "bandpass", from: 1800, to: 4200, gain: 0.2 }] },
-  land: {
-    tones: [{ wave: "square", from: 110, to: 50, duration: 0.08, gain: 0.45 }],
-    noise: [{ duration: 0.07, filter: "lowpass", from: 1600, gain: 0.5 }],
-  },
-  grindIn: {
-    tones: [{ wave: "square", from: 1900, to: 1400, duration: 0.05, gain: 0.18 }],
-    noise: [{ duration: 0.06, filter: "highpass", from: 3500, gain: 0.4 }],
-  },
-  bail: {
-    tones: arp("square", [330, 262, 196, 131], 0.06, 0.08, 0.35),
-    noise: [{ duration: 0.25, filter: "lowpass", from: 1200, to: 300, gain: 0.5 }],
-  },
-};
-
-/** Continuous textures (wheels on bricks, truck on metal); their volume follows the simulation every frame. */
-const LOOPS: Record<LoopName, { filter: BiquadFilterType; frequency: number; q: number }> = {
-  roll: { filter: "lowpass", frequency: 520, q: 0.7 },
-  grind: { filter: "bandpass", frequency: 3200, q: 2.5 },
-  slide: { filter: "bandpass", frequency: 1300, q: 1.4 },
-};
-
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "push" | "bail" | "grindIn" | "slideIn" | "revert" | "air";
+export type SampleName = "pop" | "land" | "push" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
   push: { files: ["push_1", "push_2"], gain: 0.55, jitter: 0.05 },
   bail: { files: ["bail_tabla_1", "bail_tabla_2"], gain: 1, jitter: 0.05 },
   grindIn: { files: ["grind_metal_in_1", "grind_metal_in_2"], gain: 0.85, jitter: 0.05 },
+  // Concrete edges (gradas, the deep end's pool coping).
+  concreteIn: { files: ["grind_gradas_in"], gain: 0.85, jitter: 0.07 },
+  concreteOut: { files: ["grind_gradas_out"], gain: 0.8, jitter: 0.07 },
   slideIn: { files: ["slide_in"], gain: 0.8, jitter: 0.08 },
   // One take, so a wide random pitch keeps it from sounding the same every slide.
   revert: { files: ["revert_1"], gain: 0.8, jitter: 0.16 },
   // Wheels spinning free in the air (it winds down by itself; cut on landing).
-  air: { files: ["ruedas_aire_1"], gain: 0.9, jitter: 0.04 },
+  // At the level it was recorded (the file is normalised): a small detail, not an effect.
+  air: { files: ["ruedas_aire_1"], gain: 0.072, jitter: 0.04 },
 };
 
 /** Recorded loops; each file holds the loop twice, and plays from the middle of the first copy to the middle of the second (seamless whatever the decoder's padding). */
-export type SampleLoopName = "roll" | "grindMetal" | "grindLedge" | "slide";
+export type SampleLoopName = "roll" | "grindMetal" | "grindConcrete" | "slide";
 const SAMPLE_LOOPS: Record<SampleLoopName, { file: string; period: number; gain: number }> = {
-  roll: { file: "roll_1", period: 4.6, gain: 0.9 },
+  roll: { file: "roll_1", period: 4.6, gain: 0.72 },
   grindMetal: { file: "grind_metal_loop", period: 4.2, gain: 0.9 },
-  grindLedge: { file: "grind_gradas_1", period: 5.4, gain: 0.8 },
+  grindConcrete: { file: "grind_gradas_1", period: 5.4, gain: 0.8 },
   slide: { file: "slide_loop", period: 6.3, gain: 0.9 },
 };
 const SAMPLE_DIR = "/audio/skate/";
-/** Samples sit louder than the chip voices (they're normalised to full scale); this trims them to the same mix. */
-const SAMPLE_BUS_GAIN = 1.6;
+/** All the recorded effects together (they're normalised to full scale; this sets them in the mix). */
+const SAMPLE_BUS_GAIN = 1;
 
 const MUTE_KEY = "sesh:sfx-muted";
 const AMBIENT_URL = "/audio/ambient.mp3";
 /** Low on purpose: the park murmur sits under the board and trick sounds. */
 const AMBIENT_GAIN = 0.5;
 const MASTER_GAIN = 0.22;
-/** The same effect fired twice within this window plays once (multi-hit spam, AoE hitting 5 people). */
-const DEDUPE_MS = 45;
 
 class SfxEngine {
   private ctx: AudioContext | null = null;
@@ -195,8 +49,6 @@ class SfxEngine {
   private mix: GainNode | null = null;
   /** The mute: mix -> speakers. */
   private out: GainNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
-  private lastPlayed = new Map<SfxName, number>();
   private listeners = new Set<() => void>();
   muted = false;
 
@@ -261,21 +113,6 @@ class SfxEngine {
   }
 
   isMuted = (): boolean => this.muted;
-
-  play(name: SfxName, delayMs = 0): void {
-    const ctx = this.ctx;
-    const master = this.master;
-    // Muted still plays (into the mix, not the speakers) so a clip recorded muted has its sound.
-    if (!ctx || !master || ctx.state !== "running") return;
-    const nowMs = performance.now() + delayMs;
-    if (nowMs - (this.lastPlayed.get(name) ?? Number.NEGATIVE_INFINITY) < DEDUPE_MS) return;
-    this.lastPlayed.set(name, nowMs);
-
-    const start = ctx.currentTime + delayMs / 1000;
-    const recipe = RECIPES[name];
-    recipe.tones?.forEach((tone) => this.tone(ctx, master, tone, start));
-    recipe.noise?.forEach((noise) => this.noise(ctx, master, noise, start));
-  }
 
   // Ambient park recording: a quiet bed under the effects, on its own gain so the sfx stay on top.
   private ambientGain: GainNode | null = null;
@@ -415,83 +252,8 @@ class SfxEngine {
     loop.source.playbackRate.setTargetAtTime(Math.max(0.5, Math.min(2, rate)), t, 0.1);
   }
 
-  private loops = new Map<LoopName, GainNode>();
-
-  /** Sets a looping texture's volume (0 silences it); the loop is created lazily on first use. */
-  setLoop(name: LoopName, level: number): void {
-    const ctx = this.ctx;
-    const master = this.master;
-    if (!ctx || !master || ctx.state !== "running") return;
-    let gain = this.loops.get(name);
-    if (!gain) {
-      const source = ctx.createBufferSource();
-      source.buffer = this.getNoiseBuffer(ctx);
-      source.loop = true;
-      const spec = LOOPS[name];
-      const filter = ctx.createBiquadFilter();
-      filter.type = spec.filter;
-      filter.frequency.value = spec.frequency;
-      filter.Q.value = spec.q;
-      gain = ctx.createGain();
-      gain.gain.value = 0;
-      source.connect(filter).connect(gain).connect(master);
-      source.start();
-      this.loops.set(name, gain);
-    }
-    gain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.5, ctx.currentTime, 0.04);
-  }
-
   silenceLoops(): void {
-    this.loops.forEach((_, name) => this.setLoop(name, 0));
     this.sampleLoops.forEach((_, name) => this.setSampleLoop(name, 0));
-  }
-
-  private tone(ctx: AudioContext, out: AudioNode, tone: Tone, start: number): void {
-    const t0 = start + (tone.delay ?? 0);
-    const t1 = t0 + tone.duration;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = tone.wave;
-    osc.frequency.setValueAtTime(tone.from, t0);
-    if (tone.to !== undefined) osc.frequency.exponentialRampToValueAtTime(Math.max(20, tone.to), t1);
-    // Hard attack, quick linear release: the chiptune envelope.
-    gain.gain.setValueAtTime(tone.gain ?? 0.5, t0);
-    gain.gain.linearRampToValueAtTime(0, t1);
-    osc.connect(gain).connect(out);
-    osc.start(t0);
-    osc.stop(t1 + 0.01);
-  }
-
-  private noise(ctx: AudioContext, out: AudioNode, noise: Noise, start: number): void {
-    const t0 = start + (noise.delay ?? 0);
-    const t1 = t0 + noise.duration;
-    const source = ctx.createBufferSource();
-    source.buffer = this.getNoiseBuffer(ctx);
-    const filter = ctx.createBiquadFilter();
-    filter.type = noise.filter;
-    filter.frequency.setValueAtTime(noise.from, t0);
-    if (noise.to !== undefined) filter.frequency.exponentialRampToValueAtTime(Math.max(20, noise.to), t1);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(noise.gain ?? 0.5, t0);
-    gain.gain.linearRampToValueAtTime(0, t1);
-    source.connect(filter).connect(gain).connect(out);
-    source.start(t0);
-    source.stop(t1 + 0.01);
-  }
-
-  /** Stepped (sample-and-hold) noise sounds crunchier and more "chip" than white noise. */
-  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    if (this.noiseBuffer) return this.noiseBuffer;
-    const length = ctx.sampleRate;
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    let value = 0;
-    for (let i = 0; i < length; i++) {
-      if (i % 4 === 0) value = Math.random() * 2 - 1;
-      data[i] = value;
-    }
-    this.noiseBuffer = buffer;
-    return buffer;
   }
 }
 
