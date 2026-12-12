@@ -94,8 +94,53 @@ function alphaTexture(tool: GraffitiTool): THREE.CanvasTexture {
   return texture;
 }
 
+/**
+ * Boxes (world, three space) where paint isn't drawn: the columns that are see-through right now
+ * (scenery.ts fadedColumnBoxes), so a faded column doesn't show the graffiti on it hanging in the air.
+ * Shared by both paint materials; `count` says how many slots are in use.
+ */
+const HIDE_SLOTS = 4;
+const hideUniforms = {
+  uHideMin: { value: Array.from({ length: HIDE_SLOTS }, () => new THREE.Vector3()) },
+  uHideMax: { value: Array.from({ length: HIDE_SLOTS }, () => new THREE.Vector3()) },
+  uHideCount: { value: 0 },
+};
+
+/** Sets where paint is hidden this frame (at most HIDE_SLOTS boxes). */
+export function hidePaintIn(boxes: readonly THREE.Box3[]): void {
+  const n = Math.min(HIDE_SLOTS, boxes.length);
+  for (let i = 0; i < n; i++) {
+    hideUniforms.uHideMin.value[i]!.copy(boxes[i]!.min);
+    hideUniforms.uHideMax.value[i]!.copy(boxes[i]!.max);
+  }
+  hideUniforms.uHideCount.value = n;
+}
+
 function paintMaterial(tool: GraffitiTool): THREE.MeshToonMaterial {
   const material = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, hideUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vPaintWorld;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvPaintWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vPaintWorld;
+uniform vec3 uHideMin[${HIDE_SLOTS}];
+uniform vec3 uHideMax[${HIDE_SLOTS}];
+uniform int uHideCount;`,
+      )
+      .replace(
+        "void main() {",
+        `void main() {
+  for (int i = 0; i < ${HIDE_SLOTS}; i++) {
+    if (i >= uHideCount) break;
+    if (all(greaterThanEqual(vPaintWorld, uHideMin[i])) && all(lessThanEqual(vPaintWorld, uHideMax[i]))) discard;
+  }`,
+      );
+  };
   material.alphaMap = alphaTexture(tool);
   material.depthWrite = false;
   material.polygonOffset = true;

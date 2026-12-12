@@ -877,8 +877,9 @@ export function buildObstacles(): THREE.Group {
   solidMesh.receiveShadow = true;
   g.add(solidMesh);
   if (columns.length > 0) {
-    // Same look, faint: the rider shows through.
-    const glass = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: graffitiAtlas(), transparent: true, opacity: 0.3 });
+    // Same tint, faint, and plain (no painted pieces: graffiti on a see-through column looked
+    // like it hung in the air): the rider shows through.
+    const glass = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.3 });
     glass.depthWrite = false;
     for (const own of columns) {
       const cg = new THREE.BufferGeometry();
@@ -1438,6 +1439,29 @@ function fadeable(mesh: THREE.Mesh, glass?: THREE.Material): THREE.Mesh {
  * feet, middle and head; each fadeable mesh any of them passes through goes
  * see-through, so the rider's whole silhouette always shows.
  */
+/** Most see-through columns whose paint is hidden at once (graffiti-paint.ts has as many slots). */
+export const PAINT_HIDE_MAX = 4;
+const fadedBox = new Map<THREE.Mesh, THREE.Box3>();
+/**
+ * World boxes of the columns see-through right now: paint on them (players' graffiti) is hidden
+ * there, so it doesn't float over the faded column (graffiti-paint.ts).
+ */
+export function fadedColumnBoxes(): THREE.Box3[] {
+  const out: THREE.Box3[] = [];
+  for (const mesh of shellGlass) {
+    if (!glassOf.has(mesh)) continue;
+    let box = fadedBox.get(mesh);
+    if (!box) {
+      mesh.geometry.computeBoundingBox();
+      box = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld).expandByScalar(0.6);
+      fadedBox.set(mesh, box);
+    }
+    out.push(box);
+    if (out.length >= PAINT_HIDE_MAX) break;
+  }
+  return out;
+}
+
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
   const now = performance.now();
   // Across the view, level with the ground.
