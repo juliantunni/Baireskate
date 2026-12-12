@@ -210,6 +210,8 @@ export function horizontalSpeed(s: Skater): number {
   return Math.hypot(s.vx, s.vy);
 }
 
+/** How far off a ledge or rail you step when you let go of a stall on it (clear of a hubba's side). */
+const EDGE_STEP = 5;
 /** Nobody holds a stall forever: past this you drop back in even with perfect balance. */
 const STALL_MAX_S = 12;
 
@@ -1189,6 +1191,13 @@ export class SkaterSim {
   /** Back down into the transition from a stall: facing down the wall with a little speed. */
   private dropIn(vz: number): void {
     const s = this.s;
+    const held = s.grind?.line;
+    // Off a ledge (a hubba's edge) or a rail, letting go: step down off its side, onto the floor beside it.
+    // (Dropping "back in" there left you on the edge itself, half inside the hubba: stuck.)
+    if (vz <= 0 && held && held.kind !== "coping") {
+      this.stepOffEdge(held);
+      return;
+    }
     const out = s.grind?.line.out ?? { x: -Math.cos(s.heading), y: -Math.sin(s.heading) };
     const bowlId = s.grind?.line.bowlId;
     s.grind = null;
@@ -1211,6 +1220,36 @@ export class SkaterSim {
     s.z = heightAt(s.x, s.y);
     s.vx = -out.x * 50;
     s.vy = -out.y * 50;
+    s.groundVz = 0;
+  }
+
+  /** Letting go of a stall on a ledge or rail: off its lower side (away from a hubba's top), rolling a little. */
+  private stepOffEdge(line: GrindLine): void {
+    const s = this.s;
+    s.grind = null;
+    this.events.push({ type: "grindEnd" });
+    s.regrindCooldown = PHYS.regrindCooldown;
+    const nx = -line.dy;
+    const ny = line.dx;
+    const z = s.z;
+    // The side that's lower (the floor, not the hubba's top), and clear to stand on.
+    const sides = [1, -1]
+      .map((k) => ({ x: nx * k, y: ny * k, h: heightAt(s.x + nx * k * EDGE_STEP, s.y + ny * k * EDGE_STEP) }))
+      .sort((a, b) => a.h - b.h);
+    const side = sides.find((o) => !isBlocked(s.x, s.y, s.x + o.x * EDGE_STEP, s.y + o.y * EDGE_STEP, Math.max(o.h, z))) ?? sides[0]!;
+    s.x += side.x * EDGE_STEP;
+    s.y += side.y * EDGE_STEP;
+    s.heading = Math.atan2(side.y, side.x);
+    s.vx = side.x * 35;
+    s.vy = side.y * 35;
+    // Higher than the floor there: a short drop (landing as usual).
+    if (side.h < z - 0.5) {
+      s.z = z;
+      this.enterAir(0);
+      return;
+    }
+    s.mode = "ride";
+    s.z = side.h;
     s.groundVz = 0;
   }
 
