@@ -96,7 +96,7 @@ export class RemoteSkaters {
 
   private build(player: RemotePlayer): Remote {
     const rig = buildSkater(player.char);
-    const board = buildBoardModel({ ...DEFAULT_BOARD, ...player.board, top: null, bottom: null });
+    const board = buildBoardModel({ ...DEFAULT_BOARD, ...player.board, top: player.drawings?.top ?? null, bottom: player.drawings?.bottom ?? null });
     board.group.scale.setScalar(this.opts.boardScale);
     this.scene.add(rig.root, board.group);
     return { rig, board, lookRev: player.lookRev };

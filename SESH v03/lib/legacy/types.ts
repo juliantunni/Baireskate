@@ -154,6 +154,24 @@ export interface PlayerProfile {
   prestigeComps?: string[];
   /** When the server last counted one of your lines: the next one can't have lasted longer than the time since. */
   lineAt?: number;
+  /** Others see the drawings on the board you ride (and can look at it closely). Missing: yes. */
+  boardPublic?: boolean;
+  /** Your public tag (see authorTag), kept so your public board can be found by it. */
+  tag?: string;
+}
+
+/** What someone reports to the moderators: a chat line or a graffiti. */
+export interface ParkReport {
+  kind: "chat" | "graffiti";
+  /** The public tag of who said or painted it. */
+  target: string;
+  /** Their name as shown, for the moderators. */
+  name?: string;
+  /** The chat line, or the graffiti's stroke ids (comma-separated). */
+  text?: string;
+  ids?: string[];
+  /** Where (graffiti): park x, y. */
+  spot?: { x: number; y: number };
 }
 
 /** Requests to the park server (POST /api/park). */
@@ -170,6 +188,8 @@ export type ParkOp =
   | { op: "boardSave"; player: string; board: BoardDesign }
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
+  | { op: "boardPublic"; player: string; on: boolean }
+  | { op: "report"; player: string; report: ParkReport }
   /** `hex`: for your own colour's can, the colour (changing it is free while the can is full). */
   | { op: "buy"; player: string; item: string; hex?: string }
   | { op: "profile"; player: string }

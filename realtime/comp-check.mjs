@@ -295,6 +295,34 @@ await check("someone arriving during a lobby is told about it; levels go round",
   d.ws.close();
 });
 
+console.log("Desafío 1 vs 1");
+await check("a private challenge goes only to who's challenged; accepting starts it for the two", async () => {
+  await wait(1500);
+  for (const p of [a, b, c3]) p.drop(() => true);
+  a.send({ t: "comp", op: "open", mode: "combo", to: c3.id });
+  const lb = await c3.next(comp("lobby"));
+  assert.equal(lb.private, true);
+  assert.equal(lb.to.id, c3.id);
+  assert.equal(lb.max, 2);
+  b.send({ t: "comp", op: "join", id: lb.id });
+  c3.send({ t: "comp", op: "join", id: lb.id });
+  const sa = await a.next(comp("start"));
+  assert.equal(sa.in, true);
+  await c3.next(comp("start"));
+  await wait(200);
+  assert.ok(!b.inbox.some((m) => m.t === "comp" && (m.op === "lobby" || m.op === "start")), "others don't see it");
+  const res = await a.next(comp("result"), 4000);
+  assert.deepEqual(res.players.sort(), [a.id, c3.id].sort());
+});
+await check("saying no ends the challenge and tells who sent it", async () => {
+  b.drop(() => true);
+  b.send({ t: "comp", op: "open", mode: "race", to: c3.id });
+  const lb = await c3.next(comp("lobby"));
+  c3.send({ t: "comp", op: "leave", id: lb.id });
+  const closed = await b.next(comp("closed"));
+  assert.match(closed.text, /no aceptó/);
+});
+
 server.kill();
 console.log(fails ? `${fails} failed` : "all passed");
 process.exit(fails ? 1 : 0);

@@ -2,10 +2,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { PARK_SHIFT, shiftMark, shiftStroke } from "./park-shift";
 import path from "node:path";
 import { getDb } from "@/lib/db";
-import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type ParkOp, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, authorTag, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -33,7 +33,23 @@ export interface ParkStore {
   link(sub: string, device: string): Promise<string>;
   /** Moderation (the admin page, lib/server/admin.ts): erases these strokes whoever painted them. */
   moderate(ids: string[]): Promise<{ rev: number; erased: number }>;
+  /** The board someone rides, by their public tag, if they show it. */
+  publicBoard(tag: string): Promise<BoardDesign | null>;
+  /** A report for the moderators (`by`: who sent it, their private id). */
+  report(by: string, report: ParkReport): Promise<void>;
+  /** Reports waiting, newest first (moderators). */
+  reports(): Promise<StoredReport[]>;
+  /** Done with these reports (moderators). */
+  dismissReports(ids: number[]): Promise<void>;
 }
+
+export interface StoredReport extends ParkReport {
+  id: number;
+  at: number;
+  /** The reporter's public tag. */
+  by: string;
+}
+
 
 interface Saved {
   rev: number;
@@ -45,6 +61,7 @@ interface Saved {
   accounts?: Record<string, { player: string; at: number }>;
   /** How far the park's contents have been moved in (v04's bigger park: PARK_SHIFT). */
   shifted?: number;
+  reports?: StoredReport[];
 }
 
 const EMPTY: Saved = { rev: 1, strokes: [], wear: { upto: 0, marks: [], epoch: 1, nextSeq: 1 }, profiles: {}, weekly: { week: "", entries: {} }, shifted: PARK_SHIFT };
@@ -136,6 +153,35 @@ class FileParkStore implements ParkStore {
       .slice(0, WEEKLY_TOP)
       .map(([player, e]) => ({ tag: authorTag(player), name: e.name, char: e.char, best: e.best }));
     return { week, endsAt, top };
+  }
+
+  async publicBoard(tag: string): Promise<BoardDesign | null> {
+    const s = await this.load();
+    return publicBoardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
+  }
+
+  report(by: string, report: ParkReport): Promise<void> {
+    return this.serial(async () => {
+      const s = await this.load();
+      const list = s.reports ?? [];
+      const id = (list.at(-1)?.id ?? 0) + 1;
+      s.reports = [...list, { ...report, id, at: Date.now(), by: authorTag(by) }].slice(-MAX_REPORTS);
+      this.scheduleSave();
+    });
+  }
+
+  async reports(): Promise<StoredReport[]> {
+    const s = await this.load();
+    return [...(s.reports ?? [])].reverse();
+  }
+
+  dismissReports(ids: number[]): Promise<void> {
+    return this.serial(async () => {
+      const s = await this.load();
+      const gone = new Set(ids);
+      s.reports = (s.reports ?? []).filter((r) => !gone.has(r.id));
+      this.scheduleSave();
+    });
   }
 
   moderate(ids: string[]): Promise<{ rev: number; erased: number }> {

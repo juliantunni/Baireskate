@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Brush, Check, Coins, Eraser, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
+import { Brush, Check, Coins, Eraser, Flag, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { graffitiMode, type GraffitiAction } from "@/lib/legacy/graffiti-mode";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR } from "@/lib/legacy/paint";
@@ -19,7 +19,61 @@ const ACTIONS: { id: GraffitiAction; label: string; Icon: typeof Brush }[] = [
   { id: "paint", label: "Pintar", Icon: Brush },
   { id: "erase", label: "Borrar (también limpia la mugre del piso)", Icon: Eraser },
   { id: "move", label: "Mover la cámara", Icon: Move },
+  { id: "report", label: "Reportar un graffiti (tocalo)", Icon: Flag },
 ];
+
+/** The report tool: tap someone's graffiti, then confirm. */
+function ReportCard() {
+  const settings = useSyncExternalStore(graffitiMode.subscribe, graffitiMode.get, graffitiMode.get);
+  const [sent, setSent] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const pick = graffitiMode.reportPick;
+  useEffect(() => {
+    if (settings.action !== "report") {
+      graffitiMode.pickToReport(null);
+      setSent(null);
+    }
+  }, [settings.action]);
+  if (settings.action !== "report") return null;
+  return (
+    <div className="pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] flex w-[min(18rem,60vw)] -translate-x-1/2 flex-col gap-2 rounded-lg border-[3px] border-ink bg-card p-2.5 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
+      {sent ? (
+        <>
+          <p className="text-sm leading-snug">{sent}</p>
+          <button type="button" className="self-end font-display text-[11px] uppercase underline" onClick={() => setSent(null)}>
+            Ok
+          </button>
+        </>
+      ) : pick ? (
+        <>
+          <p className="text-sm leading-snug">¿Reportar este graffiti a los moderadores?</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={sending}
+              className="flex-1 rounded-lg border-[3px] border-ink bg-primary py-1.5 font-display text-[12px] uppercase text-primary-foreground disabled:opacity-50"
+              onClick={() => {
+                setSending(true);
+                void legacy.report({ kind: "graffiti", target: pick.target, ids: pick.ids, spot: pick.spot }).then((why) => {
+                  setSending(false);
+                  graffitiMode.pickToReport(null);
+                  setSent(why ?? "Gracias, lo vamos a revisar.");
+                });
+              }}
+            >
+              Reportar
+            </button>
+            <button type="button" className="flex-1 rounded-lg border-[3px] border-ink bg-card py-1.5 font-display text-[12px] uppercase" onClick={() => graffitiMode.pickToReport(null)}>
+              No
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="text-sm leading-snug">Tocá el graffiti que querés reportar (de otro jugador).</p>
+      )}
+    </div>
+  );
+}
 
 type ShopItem = { id: string; name: string; price: number; pick: () => void; hex?: string };
 
@@ -115,6 +169,7 @@ export function GraffitiPanel() {
         ) : null}
       </div>
 
+      <ReportCard />
       <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-end gap-2">
         <button type="button" className={cn(TOOL, "bg-accent text-accent-foreground")} onClick={() => session.closeGraffiti()} aria-label="Listo, volver a patinar" title="Listo (G)">
           <Check className="size-5" aria-hidden="true" />

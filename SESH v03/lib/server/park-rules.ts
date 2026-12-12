@@ -11,8 +11,10 @@ import {
   MAX_BOARD_ART,
   MAX_BOARDS,
   MAX_STROKE_POINTS,
+  type BoardDesign,
   type GraffitiStroke,
   type ParkOp,
+  type ParkReport,
   type PlayerProfile,
   type WearMark,
 } from "@/lib/legacy/types";
@@ -133,8 +135,35 @@ export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math
 /** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
 const LINE_CLOCK_SLACK_S = 4;
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "profile" | "quest" | "prestigeGrant" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "profile", "quest", "prestigeGrant"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "prestigeGrant" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "prestigeGrant"]);
+
+/** Someone's board as others may see it: the one they ride, if they show it. */
+export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): BoardDesign | null {
+  if (!profile || profile.boardPublic === false || !profile.boards?.length) return null;
+  return profile.boards.find((b) => b.id === profile.activeBoard) ?? profile.boards[0] ?? null;
+}
+
+const REPORT_TEXT = 200;
+/** Reports kept at most (the oldest go). */
+export const MAX_REPORTS = 500;
+/** A report, cleaned (throws when it makes no sense). */
+export function cleanReport(r: Partial<ParkReport> | undefined): ParkReport {
+  const kind = r?.kind === "chat" || r?.kind === "graffiti" ? r.kind : null;
+  const target = String(r?.target ?? "");
+  if (!kind || !/^[0-9a-f]{16}$/.test(target)) throw new Error("reporte inválido");
+  const ids = Array.isArray(r?.ids) ? r.ids.map(String).filter((id) => ID.test(id)).slice(0, 50) : undefined;
+  const spot = r?.spot && Number.isFinite(r.spot.x) && Number.isFinite(r.spot.y) ? { x: Math.round(r.spot.x), y: Math.round(r.spot.y) } : undefined;
+  if (kind === "graffiti" && !ids?.length) throw new Error("reporte inválido");
+  return {
+    kind,
+    target,
+    ...(r?.name ? { name: String(r.name).slice(0, 24) } : {}),
+    ...(r?.text ? { text: String(r.text).replace(/\s+/g, " ").slice(0, REPORT_TEXT) } : {}),
+    ...(ids?.length ? { ids } : {}),
+    ...(spot ? { spot } : {}),
+  };
+}
 
 export interface ProfileResult {
   profile: PlayerProfile;
@@ -162,8 +191,11 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.prestigeComps ? { prestigeComps: saved.prestigeComps } : {}),
     ...(saved?.customColor ? { customColor: saved.customColor } : {}),
     ...(saved?.lineAt ? { lineAt: saved.lineAt } : {}),
+    ...(saved?.boardPublic === false ? { boardPublic: false } : {}),
+    tag: authorTag(op.player),
   };
-  let dirty = !saved || !saved.paint;
+  // (profiles from before tags get theirs the first time they're loaded)
+  let dirty = !saved || !saved.paint || saved.tag !== profile.tag;
   // Items taken out of the shop are refunded.
   for (const [item, price] of Object.entries(RETIRED)) {
     if (!profile.owned.includes(item)) continue;
@@ -233,6 +265,11 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       while (profile.boards.some((b) => b.id === `b-${n}`)) n += 1;
       profile.boards = [...profile.boards, { ...DEFAULT_BOARD, id: `b-${n}`, name: `Tabla ${n}` }];
       profile.activeBoard = `b-${n}`;
+      return { profile, reply: { profile }, dirty: true };
+    }
+    case "boardPublic": {
+      if (op.on) delete profile.boardPublic;
+      else profile.boardPublic = false;
       return { profile, reply: { profile }, dirty: true };
     }
     case "boardSelect": {

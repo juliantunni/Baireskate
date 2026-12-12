@@ -39,10 +39,23 @@ export interface PodiumEntry {
 
 export type CompView =
   | { phase: "idle" }
-  /** Choosing a mode. */
-  | { phase: "pick" }
+  /** Choosing a mode (`to`: a 1 vs 1 challenge to that player). */
+  | { phase: "pick"; to?: CompPlayer }
   /** One is being put together: you're in it (`joined`) or invited to it. */
-  | { phase: "lobby"; id: string; mode: CompMode; host: CompPlayer; players: CompPlayer[]; until: number; joined: boolean; mine: boolean; min: number; max: number }
+  | {
+      phase: "lobby";
+      id: string;
+      mode: CompMode;
+      host: CompPlayer;
+      players: CompPlayer[];
+      until: number;
+      joined: boolean;
+      mine: boolean;
+      min: number;
+      max: number;
+      /** A 1 vs 1 challenge: only `to` can accept it. */
+      to?: CompPlayer;
+    }
   /** You said no to it: nothing on screen until it's over. */
   | { phase: "ignored"; id: string }
   | {
@@ -158,11 +171,17 @@ class Comp {
 
   // --- What the player does ---------------------------------------------------
 
-  pick(): void {
-    if (this.view.phase === "idle" || this.view.phase === "result") this.set({ phase: "pick" });
+  /** Choose a mode for a competition with everyone, or (`to`) a 1 vs 1 challenge. */
+  pick(to?: CompPlayer): void {
+    const v = this.view;
+    if (v.phase === "idle" || v.phase === "result" || v.phase === "pick" || v.phase === "ignored" || ((v.phase === "countdown" || v.phase === "live") && !v.in)) {
+      this.set(to ? { phase: "pick", to } : { phase: "pick" });
+    }
   }
   open(mode: CompMode): void {
-    this.send({ op: "open", mode });
+    const v = this.view;
+    const to = v.phase === "pick" ? v.to : undefined;
+    this.send(to ? { op: "open", mode, to: to.id } : { op: "open", mode });
     this.set({ phase: "idle" });
   }
   join(): void {
@@ -178,7 +197,11 @@ class Comp {
     const v = this.view;
     if (v.phase === "pick") return this.set({ phase: "idle" });
     if (v.phase === "result") return this.set({ phase: "idle" });
-    if (v.phase === "lobby" && !v.joined) return this.set({ phase: "ignored", id: v.id });
+    if (v.phase === "lobby" && !v.joined) {
+      // (a challenge: who sent it hears the no)
+      if (v.to) this.send({ op: "leave", id: v.id });
+      return this.set({ phase: "ignored", id: v.id });
+    }
     if ((v.phase === "lobby" || v.phase === "countdown" || v.phase === "live") && "id" in v) {
       this.send({ op: "leave", id: v.id });
       this.set({ phase: "ignored", id: v.id });
@@ -201,6 +224,8 @@ class Comp {
     const me = this.selfId();
     const players = Array.isArray(msg.players) ? (msg.players as CompPlayer[]).map((p) => ({ id: String(p.id), name: String(p.name ?? "Skater") })) : [];
     const mode = (["race", "zombie", "combo"] as const).find((m) => m === msg.mode) ?? "race";
+    // In one: news of another (a competition for the rest of the park) can wait.
+    if (this.busy && "id" in v && id && id !== v.id && msg.op !== "error") return;
     switch (msg.op) {
       case "lobby": {
         // On the start screen or watching: not for you.
@@ -220,6 +245,9 @@ class Comp {
           mine: String(host?.id ?? "") === me,
           min: Number(msg.min ?? 2),
           max: Number(msg.max ?? 8),
+          ...(msg.private === true && msg.to && typeof msg.to === "object"
+            ? { to: { id: String((msg.to as CompPlayer).id), name: String((msg.to as CompPlayer).name ?? "Skater") } }
+            : {}),
         });
         return;
       }

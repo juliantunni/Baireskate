@@ -1,8 +1,11 @@
+import { account } from "../account";
 import { legacy } from "../legacy/client";
 import type { GraffitiStroke } from "../legacy/types";
 import { hud } from "../skate/hud-store";
 import { levelOf } from "../comp/prestige";
+import { blocked } from "./block";
 import { comp } from "./comp";
+import { dm } from "./dm";
 import { duel } from "./duel";
 import { CHARACTERS, prefs, type CharacterId } from "../skate/prefs";
 
@@ -24,6 +27,10 @@ export interface RemoteLook {
   board: { deck: string; grip: string; wheels: string };
   /** Level from prestige (for show). */
   lvl: number;
+  /** They show their board (its drawings, and a close look). Unknown with an older live server. */
+  pub?: boolean;
+  /** Changes whenever the drawings on their board do. */
+  art?: string;
 }
 
 export interface RemotePlayer extends RemoteLook {
@@ -40,10 +47,14 @@ export interface RemotePlayer extends RemoteLook {
   chat: { text: string; until: number } | null;
   /** Bumped when their look changes (the renderer rebuilds them). */
   lookRev: number;
+  /** The drawings on their board, once loaded (only if they show it). */
+  drawings: { top: string | null; bottom: string | null } | null;
 }
 
 export interface ChatLine {
   key: number;
+  /** Who said it (their public tag; empty for you and the park). */
+  tag: string;
   name: string;
   text: string;
   self: boolean;
@@ -87,7 +98,10 @@ export interface NetView {
 export const CHAT_BUBBLE_MS = 8000;
 const SEND_MS = 80;
 const MAX_SAMPLES = 30;
-const LOG_LINES = 6;
+/** Wait before fetching someone's board drawings (see loadDrawings). */
+const DRAWINGS_WAIT_MS = 2500;
+/** Lines kept for the chat's history. */
+const LOG_LINES = 150;
 
 function serverUrl(): string | null {
   const configured = process.env.NEXT_PUBLIC_SESH_SERVER_URL;
@@ -105,6 +119,8 @@ class Net {
   /** Where you are now (three.js x and z of the park), for voice chat's distances. */
   selfPos: { x: number; z: number; shown: boolean } | null = null;
   voiceHooks: VoiceHooks | null = null;
+  /** What the live server can do (an older one: private messages and 1 vs 1 challenges aren't there). */
+  features: readonly string[] = [];
   private selfId = "";
   private ws: WebSocket | null = null;
   private view: NetView = { status: "off", count: 0, log: [], roster: [] };
@@ -145,6 +161,8 @@ class Net {
       best = now;
     });
     duel.attach((msg) => this.send(msg));
+    dm.attach((msg) => this.send({ t: "dm", ...msg }));
+    dm.tagOf = (id) => this.players.get(id)?.tag ?? "";
     comp.attach((msg) => this.send(msg), () => this.selfId);
     prefs.subscribe(() => this.sendLook());
     legacy.subscribe(() => this.sendLook());
@@ -177,13 +195,23 @@ class Net {
     this.voiceHooks?.drop();
     duel.reset();
     comp.reset();
+    dm.reset();
     ws?.close();
     if (this.view.status !== "off") this.set({ status: "connecting", count: 0, roster: [] });
   }
 
   private look(): RemoteLook {
     const board = legacy.activeBoard();
-    return { name: prefs.get().name, char: prefs.get().character, board: { deck: board.deck, grip: board.grip, wheels: board.wheels }, lvl: levelOf(legacy.get().prestige) };
+    // (a guest's boards aren't saved on the server: nothing to show)
+    const pub = legacy.get().boardPublic && account.earns();
+    return {
+      name: prefs.get().name,
+      char: prefs.get().character,
+      board: { deck: board.deck, grip: board.grip, wheels: board.wheels },
+      lvl: levelOf(legacy.get().prestige),
+      pub,
+      art: pub ? legacy.artVersion() : "",
+    };
   }
 
   private connect(): void {
@@ -222,6 +250,7 @@ class Net {
       this.voiceHooks?.drop();
       duel.reset();
       comp.reset();
+      dm.reset();
       if (this.view.status !== "full") this.set({ status: "connecting", count: 0, roster: [] });
       this.scheduleRetry();
     };
@@ -254,15 +283,57 @@ class Net {
     if (!id || id === this.selfId) return;
     const prev = this.players.get(id);
     const p = Array.isArray(data.p) ? (data.p as number[]) : null;
+    const look = this.readLook(data);
     this.players.set(id, {
       id,
       tag: typeof data.tag === "string" ? data.tag.slice(0, 32) : (prev?.tag ?? ""),
       best: Number.isFinite(data.best) ? Number(data.best) : (prev?.best ?? 0),
       voice: typeof data.voice === "boolean" ? data.voice : (prev?.voice ?? false),
-      ...this.readLook(data),
+      ...look,
       samples: prev?.samples ?? (p ? [{ at: performance.now(), p }] : []),
       chat: prev?.chat ?? null,
       lookRev: (prev?.lookRev ?? 0) + 1,
+      // (same drawings as before: kept, no need to load them again)
+      drawings: prev?.drawings && look.pub !== false && prev.art === look.art ? prev.drawings : null,
+    });
+    if (!this.players.get(id)!.drawings) this.loadDrawings(id);
+  }
+
+  /** Their board's drawings, by version (several players never share one, but a rejoin does). */
+  private drawingCache = new Map<string, { top: string | null; bottom: string | null }>();
+  private loadDrawings(id: string): void {
+    const player = this.players.get(id);
+    // (an older live server doesn't say: ask anyway, the game's server only answers if they show it)
+    if (!player || !player.tag || player.pub === false || (player.pub === true && !player.art)) return;
+    const key = `${player.tag}:${player.art ?? "?"}`;
+    const cached = this.drawingCache.get(key);
+    if (cached) {
+      player.drawings = cached;
+      return;
+    }
+    // (a little later, and once while they keep drawing: their board reaches the game's server
+    // after the look that announces it)
+    clearTimeout(this.drawingTimers.get(id));
+    this.drawingTimers.set(
+      id,
+      setTimeout(() => {
+        this.drawingTimers.delete(id);
+        this.fetchDrawings(id, key);
+      }, DRAWINGS_WAIT_MS),
+    );
+  }
+  private drawingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private fetchDrawings(id: string, key: string): void {
+    const player = this.players.get(id);
+    if (!player) return;
+    void legacy.publicBoard(player.tag).then((board) => {
+      const now = this.players.get(id);
+      if (!board || !now || `${now.tag}:${now.art ?? "?"}` !== key || (!board.top && !board.bottom)) return;
+      const drawings = { top: board.top, bottom: board.bottom };
+      if (this.drawingCache.size > 40) this.drawingCache.clear();
+      this.drawingCache.set(key, drawings);
+      now.drawings = drawings;
+      now.lookRev += 1;
     });
   }
 
@@ -273,12 +344,14 @@ class Net {
       char: isCharacter(data.char) ? data.char : "ardilla",
       board: { deck: board.deck ?? "#f0662a", grip: board.grip ?? "#34303e", wheels: board.wheels ?? "#f8f0d0" },
       lvl: Math.max(1, Math.floor(Number(data.lvl) || 1)),
+      ...(typeof data.pub === "boolean" ? { pub: data.pub } : {}),
+      ...(typeof data.art === "string" ? { art: data.art.slice(0, 32) } : {}),
     };
   }
 
-  private line(name: string, text: string, self: boolean, system = false): void {
+  private line(name: string, text: string, self: boolean, system = false, tag = ""): void {
     this.lineKey += 1;
-    this.set({ log: [...this.view.log, { key: this.lineKey, name, text, self, system, at: Date.now() }].slice(-LOG_LINES) });
+    this.set({ log: [...this.view.log, { key: this.lineKey, tag, name, text, self, system, at: Date.now() }].slice(-LOG_LINES) });
   }
 
   /** Who's online, for the list (and the count). */
@@ -291,6 +364,7 @@ class Net {
     switch (msg.t) {
       case "welcome": {
         this.selfId = String(msg.id ?? "");
+        this.features = Array.isArray(msg.features) ? msg.features.map(String) : [];
         this.retry = 1000;
         this.players.clear();
         for (const p of (msg.players as Record<string, unknown>[]) ?? []) this.addPlayer(p);
@@ -312,6 +386,7 @@ class Net {
         return;
       case "leave":
         this.players.delete(String(msg.id));
+        dm.gone(String(msg.id));
         this.voiceHooks?.leave(String(msg.id));
         this.refreshRoster();
         return;
@@ -353,17 +428,28 @@ class Net {
           return;
         }
         const player = this.players.get(String(msg.id));
-        if (!player) return;
+        if (!player || blocked.has(player.tag)) return;
         player.chat = { text, until };
-        this.line(player.name, text, false);
+        this.line(player.name, text, false, false, player.tag);
         return;
       }
+      case "dm":
+        dm.receive(msg);
+        return;
       case "duel":
         duel.receive(msg);
         return;
-      case "comp":
+      case "comp": {
+        // A challenge from someone you blocked: turned down without asking you.
+        const to = msg.to as { id?: string } | undefined;
+        const host = msg.host as { id?: string } | undefined;
+        if (msg.op === "lobby" && msg.private === true && to?.id === this.selfId && blocked.has(this.players.get(String(host?.id ?? ""))?.tag)) {
+          this.send({ t: "comp", op: "leave", id: msg.id });
+          return;
+        }
         comp.receive(msg);
         return;
+      }
       case "stroke":
         if (msg.stroke && typeof msg.stroke === "object") legacy.receiveStroke(msg.stroke as GraffitiStroke);
         return;

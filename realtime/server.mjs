@@ -38,8 +38,13 @@ const cleanText = (value, max) =>
     .trim()
     .slice(0, max);
 
+const ART = /^[\w-]{1,32}$/;
 const cleanLook = (msg) => ({
   name: cleanText(msg.name, 16) || "Skater",
+  // The board's drawings: shown to others only when public (`art` changes whenever they do; the
+  // drawings themselves come from the game's server).
+  pub: msg.pub === true,
+  art: ART.test(String(msg.art ?? "")) ? String(msg.art) : "",
   // Level from prestige (only for show).
   lvl: Math.min(999, Math.max(1, Math.floor(Number(msg.lvl) || 1))),
   char: CHARACTERS.has(msg.char) ? msg.char : "ardilla",
@@ -68,7 +73,7 @@ const broadcast = (msg, except) => {
   const data = JSON.stringify(msg);
   for (const p of players.values()) if (p.id !== except) send(p.ws, data);
 };
-const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, lvl: p.lvl, p: p.p, best: p.best, voice: p.voice });
+const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, lvl: p.lvl, pub: p.pub, art: p.art, p: p.p, best: p.best, voice: p.voice });
 
 /** The best skater online: biggest combo; on a tie, who got there first (joined earlier) keeps it. */
 const leader = () => {
@@ -88,6 +93,65 @@ const comps = createComps(
   { players, send, broadcast, otherBusy: (id) => duels.isBusy(id) },
   { lobbyMs: env("COMP_LOBBY_MS"), countdownMs: env("COMP_COUNTDOWN_MS"), raceMs: env("COMP_RACE_MS"), zombieMs: env("COMP_ZOMBIE_MS"), comboMs: env("COMP_COMBO_MS"), tailMs: env("COMP_TAIL_MS") },
 );
+
+/**
+ * Private messages between two players. The first one is a request: it only
+ * reaches the other as "X wants to talk to you" with that line, and nothing
+ * more goes through until they accept. Either can end it (and leaving the park
+ * does too). Nothing is kept.
+ */
+const dmKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+/** Accepted conversations. */
+const dmOpen = new Set();
+/** Requests waiting for an answer: key -> who asked. */
+const dmAsked = new Map();
+function directMessage(me, msg) {
+  const other = players.get(String(msg.to ?? msg.from ?? ""));
+  if (!other || other.id === me.id) return;
+  const key = dmKey(me.id, other.id);
+  switch (msg.op) {
+    case "text": {
+      const text = cleanText(msg.text, CHAT_MAX);
+      const now = Date.now();
+      if (!text || now - me.chatAt < CHAT_GAP_MS) return;
+      me.chatAt = now;
+      if (dmOpen.has(key)) {
+        send(other.ws, { t: "dm", op: "text", from: me.id, name: me.name, text });
+        return;
+      }
+      // Not accepted yet: this line is the request (only one at a time).
+      if (dmAsked.has(key)) return send(me.ws, { t: "dm", op: "pending", to: other.id });
+      dmAsked.set(key, me.id);
+      send(other.ws, { t: "dm", op: "ask", from: me.id, name: me.name, text });
+      return;
+    }
+    case "accept": {
+      if (dmAsked.get(key) !== other.id) return;
+      dmAsked.delete(key);
+      dmOpen.add(key);
+      send(other.ws, { t: "dm", op: "accepted", from: me.id, name: me.name });
+      return;
+    }
+    case "decline":
+    case "close": {
+      const asked = dmAsked.get(key);
+      dmAsked.delete(key);
+      const was = dmOpen.delete(key);
+      if (was || asked === other.id) send(other.ws, { t: "dm", op: msg.op === "decline" && !was ? "declined" : "closed", from: me.id, name: me.name });
+      return;
+    }
+  }
+}
+function dmLeave(me) {
+  for (const key of [...dmOpen, ...dmAsked.keys()]) {
+    const [a, b] = key.split("|");
+    if (a !== me.id && b !== me.id) continue;
+    dmOpen.delete(key);
+    dmAsked.delete(key);
+    const other = players.get(a === me.id ? b : a);
+    if (other) send(other.ws, { t: "dm", op: "closed", from: me.id, name: me.name });
+  }
+}
 
 const http = createServer((req, res) => {
   if (req.url === "/" || req.url === "/health") {
@@ -152,7 +216,8 @@ wss.on("connection", (ws) => {
         budget: 40,
         rtcBudget: RTC_BUDGET,
       };
-      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer) });
+      // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
+      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer), features: ["dm", "challenge", "art"] });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);
@@ -172,7 +237,7 @@ wss.on("connection", (ws) => {
       }
       case "look": {
         Object.assign(me, cleanLook(msg));
-        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board, lvl: me.lvl }, me.id);
+        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board, lvl: me.lvl, pub: me.pub, art: me.art }, me.id);
         return;
       }
       case "chat": {
@@ -219,6 +284,9 @@ wss.on("connection", (ws) => {
         broadcast({ t: "voice", id: me.id, on: me.voice }, me.id);
         return;
       }
+      case "dm":
+        directMessage(me, msg);
+        return;
       case "duel":
         duels.message(me, msg);
         return;
@@ -242,6 +310,7 @@ wss.on("connection", (ws) => {
     clearTimeout(hello);
     if (!me) return;
     duels.leave(me);
+    dmLeave(me);
     players.delete(me.id);
     comps.leave(me);
     broadcast({ t: "leave", id: me.id });

@@ -5,6 +5,7 @@ import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
 import { CompPanel } from "./comp-ui";
+import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
 import { NpcDialog, NpcShop, QuestTracker, SkaterHint } from "./quest-ui";
 import { ClipEditor } from "./clip-ui";
@@ -15,6 +16,7 @@ import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock, RadialMenu } from "./hud-top";
 import { MoveStick } from "./move-stick";
 import { PauseMenu } from "./pause-menu";
+import { BoardViewer, PlayerMenuPanel } from "./player-menu";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
@@ -49,6 +51,7 @@ export function SeshApp() {
           <OnlineBar />
           <QuestTracker />
           <ChatLog />
+          <DmWindow />
         </div>
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">
           <HudButtons />
@@ -58,6 +61,7 @@ export function SeshApp() {
           <WatchPanel />
           <DuelPanel />
           <CompPanel />
+          <PlayerMenuPanel />
           <NpcDialog />
           <ChatInput />
         </div>
@@ -72,6 +76,7 @@ export function SeshApp() {
       {phase === "paused" ? <PauseMenu /> : null}
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
+      <BoardViewer />
       <RadialMenu />
       <ClipEditor />
       <SkaterHint />

@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Crown } from "lucide-react";
+import { ChevronDown, Crown, Flag, Mail, MessagesSquare } from "lucide-react";
 import { controls } from "@/lib/skate/input";
-import { net } from "@/lib/multiplayer/net";
+import { legacy } from "@/lib/legacy/client";
+import { blocked } from "@/lib/multiplayer/block";
+import { dm } from "@/lib/multiplayer/dm";
+import { net, type ChatLine } from "@/lib/multiplayer/net";
 import { cn } from "@/lib/utils";
 import { OnlinePlayers } from "./online-players";
 import { useHud } from "./use-hud";
@@ -35,36 +38,184 @@ export function OnlineBar() {
   return view.status === "off" ? null : <OnlinePlayers />;
 }
 
-/** The last few chat lines (they fade after a while). */
+/** Reports a chat line, after asking. */
+function ReportLine({ line, onDone }: { line: ChatLine; onDone: () => void }) {
+  const [state, setState] = useState<"ask" | "sending" | string>("ask");
+  if (state !== "ask" && state !== "sending") {
+    return (
+      <span className="flex items-center gap-1.5 text-[11px] text-trim">
+        {state}
+        <button type="button" onClick={onDone} className="underline">
+          Ok
+        </button>
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-1.5 text-[11px] text-trim">
+      ¿Reportar este mensaje?
+      <button
+        type="button"
+        disabled={state === "sending"}
+        className="rounded border border-trim px-1.5 font-bold"
+        onClick={() => {
+          setState("sending");
+          void legacy
+            .report({ kind: "chat", target: line.tag, name: line.name, text: line.text })
+            .then((why) => setState(why ?? "Gracias, lo vamos a revisar."));
+        }}
+      >
+        Sí
+      </button>
+      <button type="button" className="underline" onClick={onDone}>
+        No
+      </button>
+    </span>
+  );
+}
+
+/** One chat line (in the history, a player's line can be reported). */
+function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
+  const [reporting, setReporting] = useState(false);
+  if (line.system) {
+    return (
+      <li className="flex items-center gap-1.5 rounded-lg border-2 border-ink bg-accent px-2 py-1 text-xs font-bold leading-snug text-accent-foreground">
+        <Crown className="size-3.5 shrink-0" aria-hidden="true" />
+        {line.text}
+      </li>
+    );
+  }
+  return (
+    <li className="flex flex-col gap-0.5 rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
+      <span className="flex items-start gap-1">
+        <span className="min-w-0 flex-1 break-words">
+          <span className={cn("font-bold", line.self ? "text-accent" : "text-trim")}>{line.name || "Skater"}:</span> {line.text}
+        </span>
+        {reportable && !line.self && line.tag && !reporting ? (
+          <button type="button" onClick={() => setReporting(true)} aria-label={`Reportar el mensaje de ${line.name}`} title="Reportar" className="shrink-0 opacity-60 hover:opacity-100">
+            <Flag className="size-3" aria-hidden="true" />
+          </button>
+        ) : null}
+      </span>
+      {reporting ? <ReportLine line={line} onDone={() => setReporting(false)} /> : null}
+    </li>
+  );
+}
+
+/** The chat tab is open (the history) or minimized; remembered on this device. */
+const TAB_KEY = "sesh-chat-tab";
+
+/**
+ * The park's chat, under who's online. Minimized: a tab, and the newest lines
+ * for a few seconds. Open: the whole conversation (scroll back to follow it),
+ * where a line can be reported. Your private conversations show up as chips.
+ */
 export function ChatLog() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
+  const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
+  const dms = useSyncExternalStore(dm.subscribe, dm.get, dm.get);
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const recent = view.log.filter((line) => now - line.at < LOG_MS);
-  const newest = view.log.at(-1)?.at ?? 0;
+  const list = useRef<HTMLOListElement>(null);
+  const log = view.log.filter((line) => !line.tag || !blockedList.includes(line.tag));
+  const recent = log.filter((line) => now - line.at < LOG_MS).slice(-4);
+  const newest = log.at(-1);
+  const unseen = open ? 0 : log.filter((line) => line.key > seen && !line.self).length;
+
   useEffect(() => {
-    if (Date.now() - newest >= LOG_MS) return;
+    try {
+      setOpen(localStorage.getItem(TAB_KEY) === "open");
+    } catch {
+      // (no storage: minimized)
+    }
+  }, []);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (!next) setSeen(newest?.key ?? 0);
+    try {
+      localStorage.setItem(TAB_KEY, next ? "open" : "min");
+    } catch {
+      // (no storage)
+    }
+  };
+
+  useEffect(() => {
+    if (!newest || Date.now() - newest.at >= LOG_MS) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [newest]);
+  // Open: follow the newest line.
+  useEffect(() => {
+    if (open) {
+      list.current?.scrollTo({ top: list.current.scrollHeight });
+      setSeen(newest?.key ?? 0);
+    }
+  }, [open, newest]);
 
   if (view.status === "off") return null;
+  const chips = dms.chats.filter((c) => dms.minimized || c.id !== dms.active);
+
   return (
     <div className="flex max-w-[min(18rem,60vw)] flex-col items-start gap-1.5">
-      <ol className="flex flex-col items-start gap-1" aria-live="polite" aria-label="Chat del parque">
-        {recent.map((line) =>
-          line.system ? (
-            <li key={line.key} className="flex items-center gap-1.5 rounded-lg border-2 border-ink bg-accent px-2 py-1 text-xs font-bold leading-snug text-accent-foreground">
-              <Crown className="size-3.5 shrink-0" aria-hidden="true" />
-              {line.text}
-            </li>
-          ) : (
-            <li key={line.key} className="rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
-              <span className={cn("font-bold", line.self ? "text-accent" : "text-trim")}>{line.name || "Skater"}:</span> {line.text}
-            </li>
-          ),
-        )}
-      </ol>
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          className="flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-card/90 px-1.5 font-display text-[11px] uppercase leading-none text-card-foreground"
+        >
+          <MessagesSquare className="size-3.5" aria-hidden="true" />
+          Chat
+          {unseen > 0 ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{unseen}</span> : null}
+          <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
+        </button>
+        {open && net.canChat ? (
+          <button
+            type="button"
+            onClick={() => chatPanel.set(true)}
+            className="flex h-6 items-center rounded-lg border-2 border-ink bg-secondary px-1.5 font-display text-[11px] uppercase leading-none text-secondary-foreground"
+          >
+            Escribir
+          </button>
+        ) : null}
+        {chips.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => dm.show(c.id)}
+            className={cn(
+              "flex h-6 max-w-[9rem] items-center gap-1 rounded-lg border-2 border-ink px-1.5 text-[11px] font-bold leading-none",
+              c.state === "asked" || c.unread > 0 ? "bg-accent text-accent-foreground" : "bg-card/90 text-card-foreground",
+            )}
+            title={c.state === "asked" ? `${c.name} quiere hablar con vos` : `Mensajes con ${c.name}`}
+          >
+            <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{c.name}</span>
+            {c.unread > 0 ? <span className="tabular-nums">({c.unread})</span> : null}
+          </button>
+        ))}
+      </div>
+      {open ? (
+        <ol
+          ref={list}
+          className="pointer-events-auto flex max-h-[min(14rem,32dvh)] w-[min(18rem,60vw)] flex-col items-stretch gap-1 overflow-y-auto rounded-lg border-2 border-ink bg-ink/60 p-1"
+          aria-label="Chat del parque"
+        >
+          {log.length === 0 ? <li className="px-1 text-xs text-card/80">Todavía nadie dijo nada.</li> : null}
+          {log.map((line) => (
+            <Line key={line.key} line={line} reportable />
+          ))}
+        </ol>
+      ) : (
+        <ol className="flex flex-col items-start gap-1" aria-live="polite" aria-label="Chat del parque">
+          {recent.map((line) => (
+            <Line key={line.key} line={line} reportable={false} />
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

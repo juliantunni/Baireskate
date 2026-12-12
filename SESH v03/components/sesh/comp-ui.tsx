@@ -69,9 +69,11 @@ export function CompPanel() {
 
   if (view.phase === "pick") {
     return (
-      <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col gap-2 p-3" role="dialog" aria-label="Armar una competencia">
-        <p className="font-display text-sm uppercase leading-none">Competencia</p>
-        <p className="text-sm leading-snug text-muted-foreground">Elegí la modalidad: a los demás les llega la invitación.</p>
+      <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col gap-2 p-3" role="dialog" aria-label={view.to ? `Desafiar a ${view.to.name}` : "Armar una competencia"}>
+        <p className="font-display text-sm uppercase leading-none">{view.to ? `Desafiar a ${view.to.name}` : "Competencia"}</p>
+        <p className="text-sm leading-snug text-muted-foreground">
+          {view.to ? "1 vs 1. Elegí la modalidad: tiene que aceptar para arrancar." : "Elegí la modalidad: a los demás les llega la invitación."}
+        </p>
         <div className="flex flex-col gap-1.5">
           {COMP_MODES.map((m) => (
             <button
@@ -94,6 +96,36 @@ export function CompPanel() {
 
   if (view.phase === "lobby") {
     const left = seconds(view.until - now);
+    if (view.to && view.mine) {
+      return (
+        <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] items-center gap-3 p-2.5" role="status">
+          <p className="flex-1 text-sm leading-snug">
+            Desafiaste a <strong>{view.to.name}</strong>: {modeName(view.mode).toLowerCase()}. Esperando que acepte…{" "}
+            <span className="tabular-nums text-muted-foreground">{left}</span>
+          </p>
+          <PixelButton tone="paper" className="px-2 py-2" onClick={() => comp.leave()}>
+            Cancelar
+          </PixelButton>
+        </GbcPanel>
+      );
+    }
+    if (view.to) {
+      return (
+        <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col items-center gap-2 p-3 text-center" role="alertdialog" aria-label="Te desafiaron">
+          <p className="text-base leading-snug">
+            <strong>{view.host.name}</strong> te desafía: <strong>{modeName(view.mode).toLowerCase()}</strong>, 1 vs 1.
+          </p>
+          <div className="flex gap-2">
+            <PixelButton onClick={() => comp.join()} disabled={duel.busy}>
+              Aceptar ({left})
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => comp.leave()}>
+              No
+            </PixelButton>
+          </div>
+        </GbcPanel>
+      );
+    }
     if (!view.joined) {
       return (
         <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col items-center gap-2 p-3 text-center" role="alertdialog" aria-label="Invitación a una competencia">

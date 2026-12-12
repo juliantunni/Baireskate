@@ -278,6 +278,15 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
             </button>
           ) : null}
         </div>
+        <label className="flex cursor-pointer items-center gap-2 text-sm leading-snug">
+          <input
+            type="checkbox"
+            checked={view.boardPublic}
+            onChange={(e) => void legacy.setBoardPublic(e.target.checked).then((why) => setMessage(why))}
+            className="size-5 shrink-0 cursor-pointer accent-[var(--ink)]"
+          />
+          Mostrar mi tabla al resto (ven tus dibujos mientras patinás)
+        </label>
         {message ? <p className="font-display text-[11px] leading-tight text-primary">{message}</p> : null}
 
         <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">

@@ -755,6 +755,51 @@ export class GraffitiPainter {
     this.redrawLive();
   }
 
+  /** Tapped a graffiti with the report tool: the piece (its painter's strokes around there). */
+  private reportAt(hit: Hit): void {
+    const touched = this.touching(hit, 1.5).filter((s) => !legacy.isMine(s));
+    const top = touched.at(-1);
+    if (!top) {
+      graffitiMode.pickToReport(null);
+      return;
+    }
+    // The rest of that painter's piece: their strokes within a few metres.
+    const near = 45 ** 2;
+    const ids = this.strokes
+      .filter((s) => s.author === top.author && s.pts.length >= 3)
+      .filter((s) => {
+        for (let i = 0; i < s.pts.length; i += 6) {
+          const dx = (s.pts[i] ?? 0) - hit.p.x;
+          const dy = (s.pts[i + 1] ?? 0) - hit.p.y;
+          const dz = (s.pts[i + 2] ?? 0) - hit.p.z;
+          if (dx * dx + dy * dy + dz * dz < near) return true;
+        }
+        return false;
+      })
+      .map((s) => s.id)
+      .slice(-50);
+    graffitiMode.pickToReport({ target: top.author, ids, spot: { x: hit.p.x, y: hit.p.z } });
+  }
+
+  /** The strokes touching a spot (within r, plus their width). */
+  private touching(hit: Hit, r: number): GraffitiStroke[] {
+    const out: GraffitiStroke[] = [];
+    for (const s of this.strokes) {
+      const reach = (r + s.width / 2) ** 2;
+      const touches = pieces(s).some(([a, b]) => {
+        for (let i = a; i < b; i++) {
+          const j = Math.min(i + 1, b - 1);
+          segA.set(s.pts[i * 6]!, s.pts[i * 6 + 1]!, s.pts[i * 6 + 2]!);
+          segB.set(s.pts[j * 6]!, s.pts[j * 6 + 1]!, s.pts[j * 6 + 2]!);
+          if (segLine.set(segA, segB).closestPointToPoint(hit.p, true, segP).distanceToSquared(hit.p) < reach) return true;
+        }
+        return false;
+      });
+      if (touches) out.push(s);
+    }
+    return out;
+  }
+
   /** Erases every stroke touching the spot (and scrubs the floor's wear there). */
   private eraseAt(hit: Hit, prev: Hit | null): void {
     const r = 1.5;
@@ -825,6 +870,10 @@ export class GraffitiPainter {
       return;
     }
     const hit = this.hitAt(event.clientX, event.clientY);
+    if (action === "report") {
+      if (hit) this.reportAt(hit);
+      return;
+    }
     if (action === "erase") {
       this.erasing = { lastX: event.clientX, lastY: event.clientY, last: hit };
       if (hit) this.eraseAt(hit, null);

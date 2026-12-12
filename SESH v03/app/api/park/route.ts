@@ -1,12 +1,16 @@
 import { parkStore } from "@/lib/server/park-db";
-import { authorTag } from "@/lib/server/park-rules";
+import { ID, authorTag, cleanReport } from "@/lib/server/park-rules";
 import type { ParkOp } from "@/lib/legacy/types";
 import { verifyWin } from "@/lib/server/comp-verify";
 import { isAdmin } from "@/lib/server/admin";
 import { accountOf, authConfigured } from "@/lib/server/account";
 
 /** What earns or spends: with the login on, only for a logged-in player and their own id (guests earn nothing). */
-const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "quest", "prestige", "buy", "boardSave", "boardSelect", "boardBuy"]);
+const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "quest", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
+
+/** One report per player every so often (kept in this server's memory). */
+const REPORT_GAP_MS = 8000;
+const lastReport = new Map<string, number>();
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -20,11 +24,14 @@ const failure = (error: unknown, status: number) => {
  * `?since=<rev>&seq=<last wear mark>`: what changed since then (`{ rev }` alone when nothing did).
  * `?wear=1`: the floor's picture with the marks after it.
  * `?top=1`: this week's top 5.
+ * `?board=<tag>`: the board that player rides, if they show it (`{ board: null }` if not).
  */
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
   try {
     if (params.get("wear")) return Response.json(await parkStore.wearBase());
+    const tag = params.get("board");
+    if (tag !== null) return Response.json({ board: await parkStore.publicBoard(tag) }, { headers: { "cache-control": "no-store" } });
     if (params.get("top")) return Response.json(await parkStore.weekly(), { headers: { "cache-control": "no-store" } });
     const since = Math.max(0, Number(params.get("since")) || 0);
     const seq = Math.max(0, Number(params.get("seq")) || 0);
@@ -43,6 +50,17 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "JSON inválido" }, { status: 400 });
   }
   try {
+    if (op.op === "report") {
+      const player = String(op.player ?? "");
+      if (!ID.test(player)) return Response.json({ error: "jugador inválido" }, { status: 400 });
+      const now = Date.now();
+      if (now - (lastReport.get(player) ?? 0) < REPORT_GAP_MS) return Response.json({ error: "Esperá un poco antes de reportar otra vez." }, { status: 400 });
+      const report = cleanReport(op.report);
+      lastReport.set(player, now);
+      if (lastReport.size > 5000) lastReport.clear();
+      await parkStore.report(player, report);
+      return Response.json({ ok: true });
+    }
     // Only this server grants prestige, after checking with the live server who won.
     if (op.op === "prestigeGrant") return Response.json({ error: "no" }, { status: 400 });
     if (authConfigured() && ACCOUNT_OPS.has(op.op)) {

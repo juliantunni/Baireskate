@@ -4,10 +4,10 @@ import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWee
 import { CAN_INK } from "@/lib/legacy/paint";
 import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
-import { MAX_STROKES, WEAR_MAX_MARKS, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
-import type { ApplyResult, ParkStore } from "./park-db";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
+import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, applyProfileOp, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -315,6 +315,46 @@ export class NeonParkStore implements ParkStore {
       default:
         throw new Error("operación desconocida");
     }
+  }
+
+  async publicBoard(tag: string): Promise<BoardDesign | null> {
+    if (!/^[0-9a-f]{16}$/.test(tag)) return null;
+    await this.ensure();
+    const rows = await this.db.select({ data: parkProfiles.data }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
+    return publicBoardOf(rows[0]?.data);
+  }
+
+  private reportsReady: Promise<unknown> | null = null;
+  private reportsTable(): Promise<unknown> {
+    this.reportsReady ??= this.db
+      .execute(
+        sql`create table if not exists park_reports (id serial primary key, at timestamptz not null default now(), by_tag text not null, data jsonb not null)`,
+      )
+      .catch((error: unknown) => {
+        this.reportsReady = null;
+        throw error;
+      });
+    return this.reportsReady;
+  }
+
+  async report(by: string, report: ParkReport): Promise<void> {
+    await this.reportsTable();
+    await this.db.execute(sql`insert into park_reports (by_tag, data) values (${authorTag(by)}, ${JSON.stringify(report)}::jsonb)`);
+    // Only the newest are kept.
+    await this.db.execute(sql`delete from park_reports where id <= (select max(id) from park_reports) - ${MAX_REPORTS}`);
+  }
+
+  async reports(): Promise<StoredReport[]> {
+    await this.reportsTable();
+    const res = await this.db.execute(sql`select id, at, by_tag, data from park_reports order by id desc limit 200`);
+    return res.rows.map((r) => ({ ...(r.data as ParkReport), id: Number(r.id), at: new Date(String(r.at)).getTime(), by: String(r.by_tag) }));
+  }
+
+  async dismissReports(ids: number[]): Promise<void> {
+    const clean = ids.filter((n) => Number.isInteger(n) && n > 0).slice(0, 500);
+    if (!clean.length) return;
+    await this.reportsTable();
+    await this.db.execute(sql`delete from park_reports where id in (${sql.join(clean.map((n) => sql`${n}`), sql`, `)})`);
   }
 
   private accountsReady: Promise<unknown> | null = null;
