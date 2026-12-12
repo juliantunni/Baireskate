@@ -735,6 +735,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Only what stands between the camera and the rider goes see-through.
     riderAt.set(s.x, s.z + 5, s.y);
     updateShellOcclusion(camera3.position, riderAt);
+    painter.syncFade();
     if (s.frame && !bailing) {
       const f = s.frame;
       // World (x, y, h) is three (x, h, y).

@@ -1442,13 +1442,16 @@ function fadeable(mesh: THREE.Mesh, glass?: THREE.Material): THREE.Mesh {
 /**
  * Which fadeable pieces are see-through right now, one texel each (255 = faded), by slot: a piece's
  * slot is its place in shellMeshes + 1 (0 = not on a fadeable piece). Players' paint carries the slot
- * of what it was painted on (paintHostAt), and its shader leaves it out while that piece is faded,
+ * of what it was painted on (paintHostAt), and is left out (graffiti-paint.ts syncFade) while that piece is faded,
  * so no see-through column, cradle, tunnel or crail shows graffiti hanging in the air.
  */
 export const FADE_SLOTS = 2048;
 const fadedData = new Uint8Array(FADE_SLOTS);
-export const fadedTexture = new THREE.DataTexture(fadedData, FADE_SLOTS, 1, THREE.RedFormat, THREE.UnsignedByteType);
-fadedTexture.needsUpdate = true;
+let fadeVersion = 0;
+/** Which slots are faded right now (1) and a counter that changes whenever one does. */
+export function fadedSlots(): { slots: Uint8Array; version: number } {
+  return { slots: fadedData, version: fadeVersion };
+}
 const slotOf = new Map<THREE.Mesh, number>();
 const hostRay = new THREE.Raycaster();
 hostRay.layers.enableAll();
@@ -1516,8 +1519,8 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
     mesh.layers.set(fade ? 1 : 0);
     const slot = slotOf.get(mesh) ?? 0;
     if (slot > 0 && slot < FADE_SLOTS) {
-      fadedData[slot] = fade ? 255 : 0;
-      fadedTexture.needsUpdate = true;
+      fadedData[slot] = fade ? 1 : 0;
+      fadeVersion += 1;
     }
   }
 }

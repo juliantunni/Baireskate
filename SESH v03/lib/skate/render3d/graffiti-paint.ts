@@ -8,7 +8,7 @@ import { MAX_STROKE_POINTS } from "../../legacy/types";
 import { WORLD_H, WORLD_W, terrainAt } from "../world";
 import { NO_INK_LAYER, toonMaterial } from "./toon";
 import type { WearLayer } from "./wear";
-import { fadedTexture, paintHostAt } from "./scenery";
+import { fadedSlots, paintHostAt } from "./scenery";
 
 /**
  * Graffiti (Legacy): paint anywhere in the park. In graffiti mode the game
@@ -119,11 +119,12 @@ function hostsOf(stroke: GraffitiStroke): number[] {
 function paintMaterial(tool: GraffitiTool): THREE.MeshToonMaterial {
   const material = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
-    // Paint on a piece that's see-through right now isn't drawn (it would hang in the air).
-    shader.uniforms.uFaded = { value: fadedTexture };
+    // Paint on a piece that's see-through right now isn't drawn (it would hang in the air). The flag is a
+    // plain vertex attribute set on the CPU (syncFade): no textures read in the vertex shader, which some
+    // phones' GPUs don't handle.
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float host;\nuniform sampler2D uFaded;\nvarying float vHidden;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvHidden = host > 0.5 ? texelFetch(uFaded, ivec2(int(host + 0.5), 0), 0).r : 0.0;");
+      .replace("#include <common>", "#include <common>\nattribute float hidden;\nvarying float vHidden;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvHidden = hidden;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying float vHidden;")
       .replace("void main() {", "void main() {\n  if (vHidden > 0.5) discard;");
@@ -259,6 +260,7 @@ function ribbonGeometry(strokes: readonly GraffitiStroke[], offset = 0): THREE.B
   g.setAttribute("color", new THREE.Float32BufferAttribute(data.colors, 4));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(data.uvs, 2));
   g.setAttribute("host", new THREE.Float32BufferAttribute(data.hosts, 1));
+  g.setAttribute("hidden", new THREE.Float32BufferAttribute(new Float32Array(data.hosts.length), 1));
   g.setIndex(data.indices);
   g.computeBoundingSphere();
   return g;
@@ -450,6 +452,31 @@ export class GraffitiPainter {
       chunk.marker.renderOrder = 2 + i * 0.001;
       chunk.spray.renderOrder = 2 + i * 0.001 + 0.0005;
     });
+  }
+
+  /** Hides the paint on pieces that are see-through right now (call each frame, after the fade check). */
+  syncFade(): void {
+    const { slots, version } = fadedSlots();
+    const meshes = [this.live, ...this.chunks.flatMap((c) => [c.marker, c.spray])];
+    for (const mesh of meshes) {
+      const g = mesh.geometry;
+      if (g.userData.fadeSeen === version) continue;
+      g.userData.fadeSeen = version;
+      const host = g.getAttribute("host") as THREE.BufferAttribute | undefined;
+      const hidden = g.getAttribute("hidden") as THREE.BufferAttribute | undefined;
+      if (!host || !hidden) continue;
+      const h = host.array;
+      const out = hidden.array;
+      let changed = false;
+      for (let i = 0; i < h.length; i++) {
+        const v = slots[h[i]!] ? 1 : 0;
+        if (out[i] !== v) {
+          out[i] = v;
+          changed = true;
+        }
+      }
+      if (changed) hidden.needsUpdate = true;
+    }
   }
 
   // --- Mode -------------------------------------------------------------------
