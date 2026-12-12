@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2, Video, X } from "lucide-react";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
 import { VhsFilter, vhsSupported } from "@/lib/skate/vhs";
 import { cn } from "@/lib/utils";
@@ -36,21 +36,36 @@ export function ClipButton({ className, onPick }: { className: string; onPick: (
   );
 }
 
-/** While recording: REC and the time, top centre (tap to finish early). */
+/**
+ * While recording, under the ☰ on the right: a little camera with a blinking
+ * red dot (and the time), and below it a round stop button.
+ */
 export function ClipRecording() {
   const state = useClip();
   if (state.kind !== "recording") return null;
   return (
-    <button
-      type="button"
-      onClick={() => clips.stop()}
-      className="pointer-events-auto fixed left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border-[3px] border-ink bg-card px-3 py-1 font-display text-sm tabular-nums shadow-[2px_2px_0_0_var(--ink)]"
-      aria-label={`Grabando: ${Math.floor(state.elapsed)} de ${CLIP_MAX_S} segundos. Terminar`}
-    >
-      <span className="size-3 animate-pulse rounded-full bg-[#e8322e]" aria-hidden="true" />
-      REC {mmss(state.elapsed)} / {mmss(CLIP_MAX_S)}
-      <Square className="size-3.5 fill-current" aria-hidden="true" />
-    </button>
+    <div className="flex flex-col items-center gap-2">
+      <span
+        role="status"
+        aria-label={`Grabando: ${Math.floor(state.elapsed)} de ${CLIP_MAX_S} segundos`}
+        className="relative flex flex-col items-center gap-0.5 rounded-lg border-[3px] border-ink bg-card px-1.5 py-1 text-card-foreground shadow-[2px_2px_0_0_var(--ink)]"
+      >
+        <Video className="size-5" aria-hidden="true" />
+        <span className="absolute -right-1 -top-1 size-3 animate-[rec-blink_1s_steps(1)_infinite] rounded-full border-2 border-ink bg-[#e8322e]" aria-hidden="true" />
+        <span className="font-display text-[10px] leading-none tabular-nums" aria-hidden="true">
+          {mmss(state.elapsed)}
+        </span>
+      </span>
+      <button
+        type="button"
+        onClick={() => clips.stop()}
+        className="pointer-events-auto flex size-11 items-center justify-center rounded-full border-[3px] border-ink bg-card shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+        aria-label="Terminar el clip"
+        title="Terminar el clip"
+      >
+        <Square className="size-4 fill-[#e8322e] text-[#e8322e]" aria-hidden="true" />
+      </button>
+    </div>
   );
 }
 

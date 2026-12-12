@@ -9,7 +9,7 @@ import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { usePendingHighlights } from "./quest-ui";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
-import { ClipButton } from "./clip-ui";
+import { ClipButton, ClipRecording } from "./clip-ui";
 import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 
@@ -152,6 +152,7 @@ export function HudButtons() {
           ) : null}
         </div>
       ) : null}
+      <ClipRecording />
     </div>
   );
 }

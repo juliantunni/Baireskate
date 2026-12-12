@@ -25,7 +25,7 @@ export type ClipState =
   /** Trimming it: re-recording the chosen stretch (it plays through once). */
   | { kind: "trimming"; progress: number }
   /** Ready to take away. */
-  | { kind: "ready"; blob: Blob; url: string; mime: string; name: string; duration: number }
+  | { kind: "ready"; blob: Blob; url: string; mime: string; name: string; duration: number; original?: { blob: Blob; url: string; duration: number; mime: string } }
   | { kind: "error"; text: string };
 
 /** The best format this browser records: MP4 where it can (it shares everywhere), else WebM. */
@@ -229,21 +229,15 @@ class Clips {
     const s = this.state;
     if (s.kind !== "editing") return;
     const name = `sesh-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${extOf(s.mime)}`;
-    // The whole clip: nothing to do.
-    if (!vhs && from <= 0.05 && to >= s.duration - 0.05) {
-      const blob = await playable(s.blob);
-      const url = blob === s.blob ? s.url : URL.createObjectURL(blob);
-      if (url !== s.url) URL.revokeObjectURL(s.url);
-      this.set({ kind: "ready", blob, url, mime: s.mime, name, duration: s.duration });
-      return;
-    }
+    // Even the whole clip is played through once: that's where the SESH logo (and the VHS look) go on.
     const mime = pickMime() ?? s.mime;
     const source = s;
     this.set({ kind: "trimming", progress: 0 });
     try {
-      const blob = await playable(await this.replay(source.url, from, to, mime, vhs));
-      URL.revokeObjectURL(source.url);
-      this.set({ kind: "ready", blob, url: URL.createObjectURL(blob), mime, name: name.replace(/\.\w+$/, `.${extOf(mime)}`), duration: to - from });
+      const blob = await playable(await this.replay(source.url, from, to, mime, vhs, await loadLogo()));
+      // The recording as it came stays, to trim it again from scratch (not the logo'd, filtered copy).
+      const original = { blob: source.blob, url: source.url, duration: source.duration, mime: source.mime };
+      this.set({ kind: "ready", blob, url: URL.createObjectURL(blob), mime, name: name.replace(/\.\w+$/, `.${extOf(mime)}`), duration: to - from, original });
     } catch {
       this.set({ ...source, note: "No se pudo recortar: probá de nuevo, o seguí con el clip entero." });
     }
@@ -253,6 +247,11 @@ class Clips {
   edit(): void {
     const s = this.state;
     if (s.kind !== "ready") return;
+    if (s.original) {
+      URL.revokeObjectURL(s.url);
+      this.set({ kind: "editing", ...s.original });
+      return;
+    }
     this.set({ kind: "editing", blob: s.blob, url: s.url, duration: s.duration, mime: s.mime });
   }
 
@@ -265,6 +264,7 @@ class Clips {
       sfx.stopRecordingStream();
     }
     if ("url" in s) URL.revokeObjectURL(s.url);
+    if (s.kind === "ready" && s.original) URL.revokeObjectURL(s.original.url);
     this.recorder = null;
     this.set({ kind: "idle" });
   }
@@ -291,7 +291,7 @@ class Clips {
     recorder.start(500);
   }
 
-  private replay(url: string, from: number, to: number, mime: string, vhs: boolean): Promise<Blob> {
+  private replay(url: string, from: number, to: number, mime: string, vhs: boolean, logo: HTMLImageElement | null): Promise<Blob> {
     return new Promise((resolve, reject) => {
       const video = document.createElement("video");
       video.src = url;
@@ -330,6 +330,7 @@ class Clips {
         this.record(new MediaStream(tracks), mime, (blob) => resolve(blob));
         const draw = () => {
           ctx.drawImage(filter ? filter.render(video, video.currentTime - from) : video, 0, 0, canvas.width, canvas.height);
+          if (logo) stampLogo(ctx, logo, canvas.width, canvas.height);
           this.set({ kind: "trimming", progress: Math.min(1, (video.currentTime - from) / Math.max(0.1, to - from)) });
           if (video.currentTime >= to || video.ended) {
             video.pause();
@@ -348,6 +349,34 @@ class Clips {
       video.onerror = () => reject(new Error("video"));
     });
   }
+}
+
+let logoImage: Promise<HTMLImageElement | null> | null = null;
+/** The SESH logo (public/sesh-logo.svg), loaded once. */
+function loadLogo(): Promise<HTMLImageElement | null> {
+  logoImage ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = "/sesh-logo.svg";
+  });
+  return logoImage;
+}
+
+/** The logo as a sticker, bottom right: white inside its pill so it reads over any picture. */
+function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, w: number, h: number): void {
+  const lw = Math.round(Math.min(w, h) * 0.4);
+  const lh = Math.round(lw * (208.88 / 623.04));
+  const m = Math.round(Math.min(w, h) * 0.035);
+  const x = w - lw - m;
+  const y = h - lh - m;
+  ctx.save();
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = "#fff";
+  roundRect(ctx, x + lw * 0.02, y + lh * 0.04, lw * 0.88, lh * 0.92, (lh * 0.92) / 2);
+  ctx.fill();
+  ctx.drawImage(logo, x, y, lw, lh);
+  ctx.restore();
 }
 
 /**

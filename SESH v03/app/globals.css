@@ -131,6 +131,12 @@
   animation: coin-pop 1.6s ease-out 1 forwards;
 }
 
+/* The REC dot while a clip is recording (clip-ui.tsx). */
+@keyframes rec-blink {
+  0% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
 @keyframes coin-pop {
   0% {
     opacity: 1;
