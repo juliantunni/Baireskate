@@ -9,6 +9,7 @@ import { BRUSHES, COLORS, SESSION_COIN_CAP, owns } from "@/lib/legacy/unlocks";
 import { quests } from "@/lib/quests/tracker";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
+import { ColorWheel } from "./color-wheel";
 import { formatPoints } from "./use-hud";
 
 const TOOL =
@@ -41,6 +42,14 @@ export function GraffitiPanel() {
   const [refusal, setRefusal] = useState<string | null>(null);
   // A stroke the server turned down (an empty can…): say so for a moment.
   const [refused, setRefused] = useState<string | null>(null);
+  // The colour wheel for your own can: the colour picked so far, or null when closed.
+  const [wheel, setWheel] = useState<string | null>(null);
+  const changeCan = (hex: string) => {
+    const pick = () => graffitiMode.set({ color: hex });
+    // Full: free. Otherwise it's a refill in the new colour.
+    if (level(CUSTOM_COLOR) >= 1) void legacy.buy(CUSTOM_COLOR, hex).then((why) => (why ? setRefused(why) : pick()));
+    else ask({ id: CUSTOM_COLOR, name: "Recargar tu lata con este color", price: CAN_PRICE, pick, hex });
+  };
   useEffect(() => {
     if (!view.outOfPaint) return;
     setRefused(view.outOfPaint.text);
@@ -191,24 +200,24 @@ export function GraffitiPanel() {
         ) : null}
         <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-lg border-[3px] border-ink bg-card p-1.5 shadow-[3px_3px_0_0_var(--ink)]" role="radiogroup" aria-label="Color">
           {view.customColor ? (
-            <label
+            <button
+              type="button"
+              onClick={() => setWheel(view.customColor)}
               className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 border-ink bg-[conic-gradient(#e8322e,#ffd23f,#2fbf71,#45c9f0,#7b3fe0,#ff5fb0,#e8322e)]"
               title="Cambiar el color de tu lata (gratis con la lata llena; si no, al recargarla)"
-            >
-              <span className="sr-only">Cambiar el color de tu lata</span>
-              <input
-                type="color"
-                value={view.customColor}
-                onChange={(event) => {
-                  const hex = event.target.value.toLowerCase();
-                  const pick = () => graffitiMode.set({ color: hex });
-                  // Full: free. Otherwise it's a refill in the new colour.
-                  if (level(CUSTOM_COLOR) >= 1) void legacy.buy(CUSTOM_COLOR, hex).then((why) => (why ? setRefused(why) : pick()));
-                  else ask({ id: CUSTOM_COLOR, name: "Recargar tu lata con este color", price: CAN_PRICE, pick, hex });
-                }}
-                className="absolute inset-0 size-full cursor-pointer opacity-0"
-              />
-            </label>
+              aria-label="Cambiar el color de tu lata"
+            />
+          ) : null}
+          {wheel !== null ? (
+            <ColorWheel
+              value={wheel}
+              title="Color de tu lata"
+              onChange={setWheel}
+              onClose={() => {
+                if (wheel.toLowerCase() !== view.customColor?.toLowerCase()) changeCan(wheel.toLowerCase());
+                setWheel(null);
+              }}
+            />
           ) : null}
           {palette.map((c) => {
             const full = level(c.id);

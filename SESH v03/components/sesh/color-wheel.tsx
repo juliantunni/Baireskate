@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 
@@ -102,7 +103,8 @@ export function ColorWheel({ value, title = "Elegí un color", onChange, onClose
   const dot = { left: `${50 + Math.sin(rad) * hsv.s * 50}%`, top: `${50 - Math.cos(rad) * hsv.s * 50}%` };
   const pure = hsvToHex(hsv.h, hsv.s, 1);
 
-  return (
+  // On <body>, so no transformed or clipped ancestor in the HUD can trap it.
+  return createPortal(
     <div data-color-wheel className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <GbcPanel role="dialog" aria-modal="true" aria-label={title} className="flex w-full max-w-xs flex-col gap-3 p-4">
         <div className="flex items-center justify-between gap-2">
@@ -166,6 +168,7 @@ export function ColorWheel({ value, title = "Elegí un color", onChange, onClose
         </div>
         <PixelButton onClick={onClose}>Listo</PixelButton>
       </GbcPanel>
-    </div>
+    </div>,
+    document.body,
   );
 }

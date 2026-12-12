@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Coins, Eraser, Pencil, Plus, Trash2, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
-import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
-import { COLORS } from "@/lib/legacy/unlocks";
+import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, DEFAULT_BOARD, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
 import { cn } from "@/lib/utils";
 import { ColorWheel } from "./color-wheel";
 import { RiderPreview } from "./rider-preview";
@@ -32,15 +31,21 @@ function outline(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   ctx.closePath();
 }
 
-function Swatches({ label, value, onPick }: { label: string; value: string; onPick: (hex: string) => void }) {
+/** Black, white and (for a board part) its stock colour; the wheel does the rest. */
+const BASICS = [
+  { hex: "#141418", name: "Negro" },
+  { hex: "#f4f2ec", name: "Blanco" },
+];
+
+function Swatches({ label, value, stock, onPick }: { label: string; value: string; stock?: string; onPick: (hex: string) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="mb-1 font-display text-[11px] uppercase leading-none text-muted-foreground">{label}</legend>
       <div className="flex flex-wrap gap-1">
-        {COLORS.map((c) => (
+        {[...BASICS, ...(stock ? [{ hex: stock, name: "Original" }] : [])].map((c) => (
           <button
-            key={c.id}
+            key={c.hex}
             type="button"
             aria-label={c.name}
             aria-pressed={value === c.hex}
@@ -74,7 +79,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
   const active = view.boards.find((b) => b.id === view.activeBoard) ?? view.boards[0]!;
   const [draft, setDraft] = useState<BoardDesign>(active);
   const [side, setSide] = useState<Side>("top");
-  const [ink, setInk] = useState<string>(COLORS[1]?.hex ?? "#f4f2ec");
+  const [ink, setInk] = useState<string>("#f4f2ec");
   const [size, setSize] = useState<number>(SIZES[1].px);
   const [erasing, setErasing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -355,9 +360,9 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
 
           <div className="flex flex-col gap-2">
             <RiderPreview character={null} board={draft} className="h-48 rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]" />
-            <Swatches label="Abajo (tabla)" value={draft.deck} onPick={(hex) => save({ ...draft, deck: hex })} />
-            <Swatches label="Lija" value={draft.grip} onPick={(hex) => save({ ...draft, grip: hex })} />
-            <Swatches label="Ruedas" value={draft.wheels} onPick={(hex) => save({ ...draft, wheels: hex })} />
+            <Swatches label="Abajo (tabla)" value={draft.deck} stock={DEFAULT_BOARD.deck} onPick={(hex) => save({ ...draft, deck: hex })} />
+            <Swatches label="Lija" value={draft.grip} stock={DEFAULT_BOARD.grip} onPick={(hex) => save({ ...draft, grip: hex })} />
+            <Swatches label="Ruedas" value={draft.wheels} stock={DEFAULT_BOARD.wheels} onPick={(hex) => save({ ...draft, wheels: hex })} />
           </div>
         </div>
 
