@@ -46,6 +46,11 @@ export const PHYS = {
   pushTopSpeed: 133,
   /** Absolute speed cap, so the mouse stays controllable. */
   maxSpeed: 152,
+  /** Nitro (races): seconds it lasts, how fast it can take you and how hard it pushes; after it, the extra speed fades over nitroFade s. */
+  nitroSeconds: 3,
+  nitroTopSpeed: 215,
+  nitroAccel: 220,
+  nitroFade: 1.2,
   /** Smooth floor tiles: speed holds a good while and bleeds off gently. */
   rollFriction: 10,
   /** Riding down a quarter pipe or bowl wall pulls harder than a flat ramp (pumping). */

@@ -30,17 +30,33 @@ export const RACE_RINGS = [
 ];
 export const RACE_LAPS = 2;
 
-/** Where racers line up, behind the start line, each facing the first ring (heading in radians). */
+/**
+ * Where racers line up: all behind the start line (the course runs through it
+ * from the last ring to the first), two rows of four across it, each facing
+ * the first ring (heading in radians).
+ */
+const LINE = RACE_RINGS[0];
+const FROM = RACE_RINGS[RACE_RINGS.length - 1];
+const TO = RACE_RINGS[1];
+const along = (() => {
+  const dx = TO.x - FROM.x;
+  const dy = TO.y - FROM.y;
+  const len = Math.hypot(dx, dy);
+  return { x: dx / len, y: dy / len };
+})();
+const across = { x: -along.y, y: along.x };
 export const RACE_GRID = [
-  { x: 1293, y: 200 },
-  { x: 1293, y: 250 },
-  { x: 1293, y: 225 },
-  { x: 1293, y: 175 },
-  { x: 1293, y: 275 },
-  { x: 1308, y: 190 },
-  { x: 1308, y: 260 },
-  { x: 1308, y: 225 },
-].map((p) => ({ ...p, heading: Math.atan2(RACE_RINGS[1].y - p.y, RACE_RINGS[1].x - p.x) }));
+  [22, -12],
+  [22, 12],
+  [22, -34],
+  [22, 34],
+  [44, -12],
+  [44, 12],
+  [44, -34],
+  [44, 34],
+]
+  .map(([back, side]) => ({ x: Math.round(LINE.x - along.x * back + across.x * side), y: Math.round(LINE.y - along.y * back + across.y * side) }))
+  .map((p) => ({ ...p, heading: Math.atan2(TO.y - p.y, TO.x - p.x) }));
 
 /** Mancha zombi: where the zombie starts (the entrance) and where everyone else does (open deck all round). */
 export const ZOMBIE_START = { x: 1262, y: 225, heading: Math.PI };

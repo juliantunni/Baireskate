@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
-import { CompPanel } from "./comp-ui";
+import { CompPanel, NitroButton } from "./comp-ui";
 import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
 import { NpcDialog, NpcShop, QuestTracker, SkaterHint } from "./quest-ui";
@@ -67,6 +67,9 @@ export function SeshApp() {
         </div>
 
         {pad || watching ? null : <GestureZone active={playing} />}
+        <div className="absolute bottom-[42%] right-3">
+          <NitroButton />
+        </div>
         <div className={pad ? "hidden" : "absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]"}>
           <MoveStick active={playing || watching} />
         </div>

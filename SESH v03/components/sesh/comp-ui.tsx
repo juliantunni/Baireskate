@@ -311,3 +311,33 @@ export function CompPanel() {
     </p>
   ) : null;
 }
+
+/**
+ * Carrera: the nitro bar (combos fill it, the better the more) and, full, the
+ * Nitro button (also N, or Y on a joystick): a few seconds faster than you can push.
+ */
+export function NitroButton() {
+  useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
+  const { phase } = useHud();
+  if (phase !== "playing" || !comp.racing) return null;
+  const full = comp.nitro >= 1;
+  return (
+    <button
+      type="button"
+      disabled={!full}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        comp.fireNitro();
+      }}
+      aria-label={full ? "Nitro (N)" : `Nitro: ${Math.round(comp.nitro * 100)}%. Hacé trucos para cargarlo`}
+      title={full ? "Nitro (N)" : "Hacé trucos y combos para cargar el nitro"}
+      className={cn(
+        "pointer-events-auto relative flex h-28 w-14 flex-col items-center justify-end overflow-hidden rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]",
+        full && "animate-pulse",
+      )}
+    >
+      <span aria-hidden="true" className={cn("absolute inset-x-0 bottom-0 transition-[height]", full ? "bg-accent" : "bg-secondary")} style={{ height: `${Math.round(comp.nitro * 100)}%` }} />
+      <span className="relative mb-1.5 font-display text-[11px] uppercase leading-none">Nitro</span>
+    </button>
+  );
+}

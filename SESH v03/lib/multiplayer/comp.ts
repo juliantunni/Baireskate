@@ -13,8 +13,8 @@ import { hud } from "../skate/hud-store";
 
 export type CompMode = "race" | "zombie" | "combo";
 export const COMP_MODES: readonly { id: CompMode; name: string; blurb: string }[] = [
-  { id: "race", name: "Carrera", blurb: "Dos vueltas al park pasando por los aros. Los altos, con ollie." },
-  { id: "zombie", name: "Mancha zombi", blurb: "40 segundos. El zombi contagia pasando cerca. Los que sigan humanos ganan 5 por zombi; cada zombi, 5 por humano que contagió." },
+  { id: "race", name: "Carrera", blurb: "Dos vueltas al park pasando por los aros (los altos, con ollie). Los trucos cargan el nitro. Termina cuando se completa el podio." },
+  { id: "zombie", name: "Mancha zombi", blurb: "40 segundos. El zombi contagia pasando cerca. Los que sigan humanos ganan 5 por zombi; cada zombi, 5 por humano que contagió. De a 2, la mancha se pasa: el que la tiene al final no gana nada." },
   { id: "combo", name: "Batalla de combos", blurb: "Como el duelo, entre todos: 30 segundos, gana el que más puntos hace." },
 ];
 export const modeName = (mode: CompMode): string => COMP_MODES.find((m) => m.id === mode)?.name ?? "Competencia";
@@ -84,7 +84,12 @@ export interface CompCommands {
   discard: boolean;
   /** Combo battle over: bank the line if it's clean. */
   finish: boolean;
+  /** Carrera: fire the nitro now. */
+  nitro: boolean;
 }
+
+/** How much a combo fills the nitro bar (0..1): a lone ollie a little, a good line all of it. */
+export const nitroFill = (points: number): number => Math.min(1, Math.sqrt(Math.max(0, points)) / 50);
 
 const RESULT_MS = 9000;
 const NOTE_MS = 3500;
@@ -100,7 +105,9 @@ class Comp {
   /** Carrera: your passes, as you make them (the server confirms). */
   passes = 0;
   note: { text: string; until: number } | null = null;
-  readonly commands: CompCommands = { teleport: null, discard: false, finish: false };
+  readonly commands: CompCommands = { teleport: null, discard: false, finish: false, nitro: false };
+  /** Carrera: the nitro bar (0..1); full, the Nitro button fires it. */
+  nitro = 0;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -134,6 +141,11 @@ class Comp {
       if (!banked || banked.id === this.lastBank) return;
       this.lastBank = banked.id;
       const v = this.view;
+      // Carrera: every combo fills the nitro bar (the better the combo, the more).
+      if (this.racing && banked.points > 0) {
+        this.nitro = Math.min(1, this.nitro + nitroFill(banked.points));
+        this.listeners.forEach((l) => l());
+      }
       if (v.phase === "live" && v.mode === "combo" && v.in && Date.now() <= v.endsAt + LATE_MS && banked.points > 0) {
         this.send({ op: "combo", id: v.id, names: banked.names, base: banked.base, multiplier: banked.multiplier });
       }
@@ -154,6 +166,19 @@ class Comp {
     const v = this.view;
     return v.phase === "countdown" && v.in;
   }
+  /** Racing right now (in it, live, not over the line yet). */
+  get racing(): boolean {
+    const v = this.view;
+    return v.phase === "live" && v.mode === "race" && v.in && !v.finished.includes(this.selfId());
+  }
+  /** Fires the nitro (only with the bar full, racing). */
+  fireNitro(): void {
+    if (!this.racing || this.nitro < 1) return;
+    this.nitro = 0;
+    this.commands.nitro = true;
+    this.listeners.forEach((l) => l());
+  }
+
   /** Carrera, racing: the pass you're going for (null otherwise). */
   get racePass(): number | null {
     const v = this.view;
@@ -267,6 +292,7 @@ class Comp {
         if (!inIt && v.phase === "ignored" && v.id === id && mode !== "zombie") return;
         this.clearTimers();
         this.passes = 0;
+        this.nitro = 0;
         const startsAt = Date.now() + Number(msg.countdownMs ?? 4000);
         const endsAt = startsAt + Number(msg.durationMs ?? 30_000);
         const spot = msg.spot as { x?: number; y?: number; heading?: number | null } | undefined;
@@ -319,7 +345,9 @@ class Comp {
         if ((v.phase === "live" || v.phase === "countdown") && v.id === id) {
           const zombies = Array.isArray(msg.zombies) ? msg.zombies.map(String) : v.zombies;
           this.set({ ...v, zombies });
-          if (msg.who === me) this.say("¡Te contagiaron! Ahora sos zombi: atrapá a los demás.");
+          if (msg.duo === true && msg.by === me) this.say("¡Pasaste la mancha! Escapate.");
+          else if (msg.duo === true && msg.who === me) this.say("¡Te pasaron la mancha! Pasásela antes de que termine.");
+          else if (msg.who === me) this.say("¡Te contagiaron! Ahora sos zombi: atrapá a los demás.");
         }
         return;
       case "scores":

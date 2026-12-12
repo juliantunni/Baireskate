@@ -166,7 +166,7 @@ const ride = async (p, from, to) => {
     p.send({ t: "comp", op: "ring", id: raceId, k: n });
   }
 };
-await check("two laps: the first over the line wins, the rest get a little time", async () => {
+await check("two laps, two racers: the first over the line wins and it ends there", async () => {
   a.drop(() => true);
   b.drop(() => true);
   b.at(ringOf(0).x, ringOf(0).y);
@@ -235,7 +235,7 @@ await check("the zombie gets someone within a metre; further off is safe", async
   const rec = await fetch(`http://127.0.0.1:${PORT}/comp/${zid}`).then((x) => x.json());
   assert.deepEqual(Object.values(rec.awards).sort(), [10, 5].sort());
 });
-await check("if the zombies get everyone, the first zombie wins", async () => {
+await check("with only two it's tag: the zombie passes it on; whoever has it at the bell gets nothing", async () => {
   await wait(5200);
   for (const p of [a, b, c3]) p.drop(() => true);
   c3.send({ t: "comp", op: "open", mode: "zombie" });
@@ -248,10 +248,21 @@ await check("if the zombies get everyone, the first zombie wins", async () => {
     a.at(300, 300);
     c3.at(305, 300);
   }, 100);
+  const passed = await a.next((m) => comp("infected")(m) && m.duo === true, 3000);
+  assert.equal(passed.by, z);
+  assert.deepEqual(passed.zombies, [passed.who]);
   const res = await a.next(comp("result"), 3000);
   clearInterval(keep);
+  // (not tagged straight back: the first zombie ends human)
   assert.deepEqual(res.winners.map((w) => w.id), [z]);
-  assert.equal(res.awards[z], 5);
+  assert.equal(res.awards[z], 10);
+  assert.equal(res.awards[passed.who], undefined);
+});
+await check("race podium and prestige scale with the field", async () => {
+  const { raceFinishers, racePrestige } = await import("./comp.mjs");
+  assert.deepEqual([2, 3, 4, 8].map(raceFinishers), [1, 2, 3, 3]);
+  assert.deepEqual([1, 2, 3].map((p) => racePrestige(p, 2)), [10, 5, 3]);
+  assert.deepEqual([1, 2, 3, 4].map((p) => racePrestige(p, 6)), [18, 9, 5, 0]);
 });
 
 console.log("Batalla de combos");

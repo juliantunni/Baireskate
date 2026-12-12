@@ -367,6 +367,9 @@ export class SkaterSim {
   }
 
   readonly s: Skater = createSkater();
+  /** Nitro (races): seconds left of it, and the extra top speed it leaves behind (fades away after). */
+  nitro = 0;
+  private nitroCap = 0;
   private events: SkateEvent[] = [];
   private time = 0;
   /** When you last came off a wall (no hopping straight back on). */
@@ -387,6 +390,8 @@ export class SkaterSim {
     Object.assign(this.s, createSkater());
     this.events = [];
     this.slideTurned = 0;
+    this.nitro = 0;
+    this.nitroCap = 0;
   }
 
   /** Whether the player's input counts this step (land() needs it to catch a manual). */
@@ -705,10 +710,24 @@ export class SkaterSim {
     s.vx -= PHYS.gravity * slope.x * k * dt * pump;
     s.vy -= PHYS.gravity * slope.y * k * dt * pump;
 
+    // Nitro: a strong push forward, past the usual top speed (rolling, not in a manual or braking).
+    if (this.nitro > 0) {
+      this.nitro = Math.max(0, this.nitro - dt);
+      this.nitroCap = PHYS.nitroTopSpeed - PHYS.maxSpeed;
+      if (!s.braking) {
+        const ahead = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+        const gain = Math.min(PHYS.nitroAccel * dt, Math.max(0, PHYS.nitroTopSpeed - Math.max(0, ahead)));
+        s.vx += Math.cos(s.heading) * gain;
+        s.vy += Math.sin(s.heading) * gain;
+      }
+    } else if (this.nitroCap > 0) {
+      this.nitroCap = Math.max(0, this.nitroCap - ((PHYS.nitroTopSpeed - PHYS.maxSpeed) / PHYS.nitroFade) * dt);
+    }
     speed = Math.hypot(s.vx, s.vy);
-    if (speed > PHYS.maxSpeed) {
-      s.vx *= PHYS.maxSpeed / speed;
-      s.vy *= PHYS.maxSpeed / speed;
+    const cap = PHYS.maxSpeed + this.nitroCap;
+    if (speed > cap) {
+      s.vx *= cap / speed;
+      s.vy *= cap / speed;
     }
     if (s.pushing) s.pushClock += dt;
 

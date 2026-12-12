@@ -3,7 +3,7 @@ import { diagEnabled, diagFlag, diagStatus } from "../diag";
 import { attachPlayfieldInput } from "../playfield-input";
 import { airWhir, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
-import { SESSION_SECONDS, SKATER_NAME } from "../constants";
+import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
 import { hud } from "../hud-store";
@@ -312,6 +312,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       npc.interact();
       return;
     }
+    if (event.code === "KeyN" && !event.repeat && phase === "playing") {
+      comp.fireNitro();
+      return;
+    }
     if (event.code === "KeyR" && phase === "playing") {
       camera.recenter(sim.s.heading);
       return;
@@ -452,6 +456,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   /** Duel and competition commands: go to the start (or the challenger), drop the line at the bell, bank it at the end. */
   const duelCommands = () => {
     for (const c of [duel.commands, comp.commands] as { teleport: { x: number; y: number; heading?: number | null } | null; discard: boolean; finish: boolean }[]) runCommands(c);
+    if (comp.commands.nitro) {
+      comp.commands.nitro = false;
+      sim.nitro = PHYS.nitroSeconds;
+    }
+    // (out of the race, no nitro left running)
+    if (sim.nitro > 0 && !comp.racing) sim.nitro = 0;
   };
   const runCommands = (c: { teleport: { x: number; y: number; heading?: number | null } | null; discard: boolean; finish: boolean }) => {
     if (c.teleport || c.discard) {

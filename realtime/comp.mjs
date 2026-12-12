@@ -2,13 +2,20 @@
  * Group competitions: someone picks a mode, everyone else in the park gets an
  * invitation to join, a countdown, then:
  *
- *   race    Carrera: everyone lines up at the entrance and races two laps of
- *           rings round the park, in order (some up in the air: ollie). First
- *           over the line wins; second and third are shown too.
+ *   race    Carrera: everyone lines up behind the start line and races two
+ *           laps of rings round the park, in order (some up in the air: ollie).
+ *           It ends when the podium is complete: the top 3 (with 4 or more
+ *           racers) or all but one (3 racers: 2; 2 racers: the winner). Prestige
+ *           by place, more the more racers there were.
+ *           (The nitro is the game's: combos fill it; the server only checks
+ *           nobody goes faster than MAX_SPEED.)
  *   zombie  Mancha zombi: 40 seconds; one player at random is a zombie and
  *           turns whoever it gets within a metre of. Whoever is still human at
  *           the end wins, with ZOMBIE_PTS of prestige for every zombie still
  *           in it; every zombie gets ZOMBIE_PTS for each human it turned itself.
+ *           With only two it's plain tag: the zombie passes it on (and can't be
+ *           tagged straight back); whoever is the zombie at the bell gets
+ *           nothing, the other PRESTIGE_WIN.
  *   combo   Batalla de combos: the duel, for everyone: 30 seconds, the most
  *           points wins.
  *
@@ -36,6 +43,15 @@ export const MAX_PLAYERS = 8;
 export const PRESTIGE_WIN = 10;
 /** Mancha zombi: a survivor's prestige for each zombie left in the game, a zombie's for each human it turned. */
 export const ZOMBIE_PTS = 5;
+/** Mancha of two: after passing it on, this long before it can come straight back. */
+export const TAG_BACK_MS = 2000;
+/** Carrera: how many have to cross the line for it to end. */
+export const raceFinishers = (racers) => (racers > 3 ? 3 : Math.max(1, racers - 1));
+/** Carrera: prestige for a place (1-based) among `racers`: the winner's grows with the field, then half, then a quarter. */
+export function racePrestige(place, racers) {
+  const top = PRESTIGE_WIN + 2 * Math.max(0, racers - 2);
+  return place === 1 ? top : place === 2 ? Math.round(top / 2) : place === 3 ? Math.round(top / 4) : 0;
+}
 /** A zombie gets you within this distance (15 units = 1 m). */
 export const TAG_DIST = 15;
 /** A ring pass counts only if the player's last known position is this close to it. */
@@ -64,7 +80,6 @@ export function createComps(io, timing = {}) {
   const LOBBY = timing.lobbyMs ?? LOBBY_MS;
   const COUNTDOWN = timing.countdownMs ?? COUNTDOWN_MS;
   const LENGTH = { race: timing.raceMs ?? RACE_MAX_MS, zombie: timing.zombieMs ?? ZOMBIE_MS, combo: timing.comboMs ?? COMBO_MS };
-  const TAIL = timing.tailMs ?? RACE_TAIL_MS;
 
   /**
    * Competitions going on: at most one open to the whole park at a time, plus
@@ -127,7 +142,7 @@ export function createComps(io, timing = {}) {
     c.endAt = c.startAt + LENGTH[c.mode];
     const spots = new Map();
     if (c.mode === "race") {
-      c.race = { progress: {}, lastPass: {}, finished: [] };
+      c.race = { progress: {}, lastPass: {}, finished: [], racers: c.players.length };
       c.players.forEach((id, i) => {
         c.race.progress[id] = 0;
         c.race.lastPass[id] = c.startAt;
@@ -135,7 +150,7 @@ export function createComps(io, timing = {}) {
       });
     } else if (c.mode === "zombie") {
       const first = c.players[Math.floor(random() * c.players.length)];
-      c.zombie = { first, zombies: [first], order: [], turned: {} };
+      c.zombie = { first, zombies: [first], order: [], turned: {}, duo: c.players.length === 2, tagAt: 0 };
       const starts = [...HUMAN_STARTS].sort(() => random() - 0.5);
       let k = 0;
       for (const id of c.players) spots.set(id, id === first ? ZOMBIE_START : starts[k++ % starts.length]);
@@ -172,10 +187,31 @@ export function createComps(io, timing = {}) {
 
   // --- Mancha zombi -------------------------------------------------------------
 
+  /** Carrera: enough racers over the line (fewer needed if some left), or everyone still in it is. */
+  const raceOver = (c) => {
+    const done = c.race.finished.length;
+    if (done === 0) return false;
+    return done >= Math.min(raceFinishers(c.race.racers), raceFinishers(c.players.length)) || c.players.every((id) => c.race.finished.some((f) => f.id === id));
+  };
   const humans = (c) => c.players.filter((id) => !c.zombie.zombies.includes(id));
 
   const zombieTick = (c) => {
     if (!isOn(c) || c.phase !== "live") return;
+    // Two of them: tag. The zombie passes it on (not straight back).
+    if (c.zombie.duo) {
+      const zid = c.zombie.zombies[0];
+      const hid = humans(c)[0];
+      const z = io.players.get(zid);
+      const h = io.players.get(hid);
+      if (!zid || !hid || !fresh(z) || !fresh(h) || now() - c.zombie.tagAt < TAG_BACK_MS) return;
+      if (Math.hypot(z.p[0] - h.p[0], z.p[1] - h.p[1], z.p[2] - h.p[2]) >= TAG_DIST) return;
+      c.zombie.zombies = [hid];
+      c.zombie.tagAt = now();
+      c.zombie.turned[zid] = (c.zombie.turned[zid] ?? 0) + 1;
+      audience(c, { op: "infected", id: c.id, who: hid, by: zid, zombies: c.zombie.zombies, duo: true });
+      chat(`🧟 ${nameOf(zid)} le pasó la mancha a ${nameOf(hid)}.`);
+      return;
+    }
     for (const zid of [...c.zombie.zombies]) {
       const z = io.players.get(zid);
       if (!fresh(z)) continue;
@@ -217,7 +253,7 @@ export function createComps(io, timing = {}) {
       const alive = humans(c);
       // Nobody left human: the zombie (or zombies) who turned the most.
       const most = Math.max(0, ...c.zombie.zombies.map((id) => c.zombie.turned[id] ?? 0));
-      winners = alive.length > 0 ? alive : c.zombie.zombies.filter((id) => most > 0 && (c.zombie.turned[id] ?? 0) === most);
+      winners = c.zombie.duo ? alive : alive.length > 0 ? alive : c.zombie.zombies.filter((id) => most > 0 && (c.zombie.turned[id] ?? 0) === most);
       podium = c.players.map((id) => ({ id, name: nameOf(id), zombie: c.zombie.zombies.includes(id), first: id === c.zombie.first, turned: c.zombie.turned[id] ?? 0 }));
     } else {
       const scores = c.combo.scores;
@@ -228,7 +264,12 @@ export function createComps(io, timing = {}) {
     // Prestige for each player: the winners' in a race or battle; in mancha zombi, the survivors' for each
     // zombie left and each zombie's for each human it turned (each on their own, not as a team).
     const awards = {};
-    if (c.mode === "zombie") {
+    if (c.mode === "zombie" && c.zombie.duo) {
+      // Tag: the one who isn't the zombie at the bell; the zombie, nothing.
+      for (const id of humans(c)) awards[id] = PRESTIGE_WIN;
+    } else if (c.mode === "race") {
+      for (const p of podium) if (p.done) awards[p.id] = racePrestige(p.place, c.race.racers);
+    } else if (c.mode === "zombie") {
       const alive = humans(c);
       for (const id of alive) awards[id] = ZOMBIE_PTS * c.zombie.zombies.length;
       for (const id of c.zombie.zombies) if (c.zombie.turned[id]) awards[id] = ZOMBIE_PTS * c.zombie.turned[id];
@@ -275,7 +316,7 @@ export function createComps(io, timing = {}) {
       }
       if (humans(c).length === 0) finish(c);
     }
-    if (c.mode === "race" && c.race.finished.length > 0 && c.players.every((p) => c.race.finished.some((f) => f.id === p))) finish(c);
+    if (c.mode === "race" && raceOver(c)) finish(c);
   };
 
   // --- Messages -----------------------------------------------------------------
@@ -362,14 +403,11 @@ export function createComps(io, timing = {}) {
         const place = c.race.finished.push({ id: me.id, ms: t - c.startAt });
         const secs = (t - c.startAt) / 1000;
         chat(`🏁 ${nameOf(me.id)} llegó ${place}º (${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}).`);
-        // The winner's in: a little more time for the rest, then it's over.
-        if (place === 1) {
-          clearTimeout(c.endTimer);
-          c.endTimer = setTimeout(() => finish(c), TAIL);
-        }
+
       }
       for (const id of c.players) tell(id, { op: "progress", id: c.id, progress: c.race.progress, finished: c.race.finished.map((f) => f.id) });
-      if (c.players.every((id) => c.race.finished.some((f) => f.id === id))) finish(c);
+      // The podium's complete (or everyone's in): over.
+      if (raceOver(c)) finish(c);
     },
 
     /** Batalla de combos: a combo banked. */
