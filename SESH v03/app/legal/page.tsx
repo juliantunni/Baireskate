@@ -75,7 +75,7 @@ export default function LegalPage() {
               </li>
               <li>
                 <strong>Lo que publicás en el park:</strong> el nombre que elegís, tus graffitis (con tu id de jugador como autor)
-                y tu mejor combo de la semana en el ranking.
+                tu mejor combo de la semana en el ranking y, si elegís mostrarla, tu tabla.
               </li>
               <li>
                 <strong>Métricas de uso:</strong> eventos anónimos (entraste, patinaste, hiciste una quest, grabaste o compartiste
@@ -92,7 +92,8 @@ export default function LegalPage() {
           <Item title="Lo que no guardamos">
             <ul>
               <li>
-                <strong>El chat</strong> se reparte en vivo a los que están en el park y no se guarda.
+                <strong>El chat y los mensajes privados</strong> se reparten en vivo y no se guardan en nuestros servidores. La
+                única excepción: si alguien reporta un mensaje, ese mensaje queda guardado para que lo revise un moderador.
               </li>
               <li>
                 <strong>Los clips</strong> se graban y quedan en tu dispositivo. No los subimos a ningún lado; si los compartís,
@@ -118,6 +119,11 @@ export default function LegalPage() {
               <li>Hacer funcionar el juego: guardar tu progreso, mostrarte a los demás y armar el ranking.</li>
               <li>Saber cuánta gente juega y vuelve, para mejorar el juego.</li>
               <li>Moderar: borrar contenido que rompe los términos y frenar trampas.</li>
+              <li>
+                Revisar reportes: cuando reportás un mensaje o un graffiti, guardamos qué reportaste (el texto o los trazos, el
+                nombre y el id del jugador reportado) y un código que te identifica como quien reportó. Se guardan los últimos
+                500 reportes; los que ya se revisaron se borran.
+              </li>
             </ul>
             <p>No vendemos tus datos, no mostramos publicidad y no los usamos para perfilarte.</p>
           </Item>
@@ -135,6 +141,10 @@ export default function LegalPage() {
               Usamos solo cookies necesarias: una para mantener tu sesión de Google iniciada (dura hasta 180 días) y otras de un
               solo uso durante el login. No usamos cookies de publicidad ni de seguimiento.
             </p>
+          </Item>
+
+          <Item title="Bloqueos">
+            <p>Si bloqueás a alguien, la lista de bloqueados se guarda solo en tu navegador.</p>
           </Item>
 
           <Item title="Cuánto tiempo">
@@ -187,14 +197,15 @@ export default function LegalPage() {
             <ul>
               <li>Insultar, acosar, amenazar o discriminar a otros jugadores.</li>
               <li>Publicar contenido sexual, violento, de odio o ilegal (en el chat, en graffitis, en tablas o en tu nombre).</li>
-              <li>Compartir datos personales tuyos o de otros (teléfono, dirección, redes) por el chat.</li>
+              <li>Compartir datos personales tuyos o de otros (teléfono, dirección, redes) por el chat o los mensajes privados.</li>
               <li>Hacerse pasar por otra persona.</li>
               <li>Hacer trampa, usar bugs a propósito, bots o modificar el juego o sus pedidos al servidor.</li>
               <li>Hacer spam o publicidad.</li>
             </ul>
             <p>
-              Podemos borrar contenido y suspender o bloquear jugadores que rompan estas reglas, sin aviso previo. Para reportar a
-              alguien o algo, escribí a {contact} con el nombre del jugador y lo que pasó.
+              Podemos borrar contenido y suspender o bloquear jugadores que rompan estas reglas, sin aviso previo. Para reportar un
+              mensaje o un graffiti usá el botón de reportar del juego; para cualquier otra cosa escribí a {contact}. Si alguien te
+              molesta, podés bloquearlo desde su menú.
             </p>
           </Item>
 
