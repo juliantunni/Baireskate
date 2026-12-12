@@ -2,9 +2,9 @@
  * The VHS look for clips (clip-ui.tsx previews it, clip.ts records it): the
  * tape only (the lens is the game camera's own, already in the clip): colours
  * bleeding sideways, a little tape blur, faint scanlines, light noise, a
- * wobbling tracking band, and the camcorder's
- * PLAY mark and date. Drawn with WebGL into its own canvas, then the text on
- * a 2D canvas on top (`canvas` is the one to show or record).
+ * wobbling tracking band, and the camcorder's date (the day it was recorded)
+ * and counter. The text is drawn onto the frame first, so the tape spoils it
+ * too; then it all goes through WebGL (`canvas` is the one to show or record).
  */
 const VERT = `
 attribute vec2 p;
@@ -35,9 +35,9 @@ void main() {
   // Colour bleeds to the right and the picture is soft (tape blur along each line).
   vec2 px = vec2(1.0 / size.x, 0.0);
   vec3 c = vec3(0.0);
-  c.r = texture2D(tex, q + px * 1.5).r * 0.7 + texture2D(tex, q + px * 3.0).r * 0.3;
+  c.r = texture2D(tex, q + px * 2.5).r * 0.7 + texture2D(tex, q + px * 4.5).r * 0.3;
   c.g = texture2D(tex, q).g * 0.8 + texture2D(tex, q + px * 1.0).g * 0.2;
-  c.b = texture2D(tex, q - px * 1.5).b * 0.7 + texture2D(tex, q - px * 0.5).b * 0.3;
+  c.b = texture2D(tex, q - px * 2.5).b * 0.7 + texture2D(tex, q - px * 1.0).b * 0.3;
   // Washed out and a bit warm, blacks lifted.
   float l = dot(c, vec3(0.299, 0.587, 0.114));
   c = mix(vec3(l), c, 0.9);
@@ -50,9 +50,10 @@ void main() {
 }`;
 
 export class VhsFilter {
-  /** What to show or record: the filtered picture with the camcorder text on top. */
+  /** What to show or record: the filtered picture (camcorder text included). */
   readonly canvas: HTMLCanvasElement;
-  private readonly glCanvas: HTMLCanvasElement;
+  /** The frame with the text on it, before the filter. */
+  private readonly frame: HTMLCanvasElement;
   private readonly gl: WebGLRenderingContext;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly timeLoc: WebGLUniformLocation | null;
@@ -60,11 +61,11 @@ export class VhsFilter {
   private readonly texture: WebGLTexture | null;
   private readonly date: string;
 
-  constructor() {
+  constructor(recorded: Date = new Date()) {
     this.canvas = document.createElement("canvas");
-    this.glCanvas = document.createElement("canvas");
-    const gl = this.glCanvas.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false });
-    const ctx = this.canvas.getContext("2d");
+    this.frame = document.createElement("canvas");
+    const gl = this.canvas.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false });
+    const ctx = this.frame.getContext("2d");
     if (!gl || !ctx) throw new Error("vhs: sin WebGL");
     this.gl = gl;
     this.ctx = ctx;
@@ -95,9 +96,8 @@ export class VhsFilter {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     this.timeLoc = gl.getUniformLocation(program, "time");
     this.sizeLoc = gl.getUniformLocation(program, "size");
-    const now = new Date();
     const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
-    this.date = `${months[now.getMonth()]} ${String(now.getDate()).padStart(2, "0")} 1997`;
+    this.date = `${months[recorded.getMonth()]} ${String(recorded.getDate()).padStart(2, "0")} ${recorded.getFullYear()}`;
   }
 
   /** Draws this frame of `video` (at `t` seconds into the clip, for the timestamp) through the filter. */
@@ -106,21 +106,12 @@ export class VhsFilter {
     const h = video.videoHeight || 720;
     const { gl, ctx } = this;
     if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = this.glCanvas.width = w;
-      this.canvas.height = this.glCanvas.height = h;
+      this.canvas.width = this.frame.width = w;
+      this.canvas.height = this.frame.height = h;
       gl.viewport(0, 0, w, h);
     }
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    try {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
-    } catch {
-      // (no frame yet)
-    }
-    gl.uniform1f(this.timeLoc, t + performance.now() / 1000);
-    gl.uniform2f(this.sizeLoc, w, h);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    ctx.drawImage(this.glCanvas, 0, 0);
-    // The camcorder's on-screen text, slightly blurred and shadowed.
+    // The frame with the camcorder's text on it, so the filter spoils both.
+    ctx.drawImage(video, 0, 0, w, h);
     const u = Math.min(w, h) / 20;
     ctx.save();
     ctx.font = `bold ${Math.round(u * 1.1)}px "VT323", "Courier New", monospace`;
@@ -129,14 +120,17 @@ export class VhsFilter {
     ctx.shadowOffsetX = u * 0.08;
     ctx.shadowOffsetY = u * 0.08;
     ctx.shadowBlur = u * 0.12;
-    ctx.textBaseline = "top";
-    ctx.fillText("PLAY ▶", u * 2.2, u * 1.8);
     const secs = Math.max(0, Math.floor(t));
     ctx.textAlign = "right";
     ctx.textBaseline = "bottom";
-    ctx.fillText(`${this.date}`, w - u * 2.2, h - u * 3.2);
+    ctx.fillText(this.date, w - u * 2.2, h - u * 3.2);
     ctx.fillText(`0:00:${String(secs % 60).padStart(2, "0")}`, w - u * 2.2, h - u * 1.9);
     ctx.restore();
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, this.frame);
+    gl.uniform1f(this.timeLoc, t + performance.now() / 1000);
+    gl.uniform2f(this.sizeLoc, w, h);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return this.canvas;
   }
 }

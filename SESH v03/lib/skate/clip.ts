@@ -62,6 +62,9 @@ class Clips {
     return typeof window !== "undefined" && pickMime() !== null && typeof HTMLCanvasElement.prototype.captureStream === "function";
   }
 
+  /** When the clip being edited was recorded (wall clock, ms): the VHS date. */
+  recordedAt = Date.now();
+
   get recording(): boolean {
     return this.state.kind === "recording";
   }
@@ -92,6 +95,7 @@ class Clips {
       this.set({ kind: "editing", blob, url, duration, mime });
     });
     const startedAt = performance.now();
+    this.recordedAt = Date.now();
     this.set({ kind: "recording", startedAt, elapsed: 0 });
     this.timer = setInterval(() => {
       const elapsed = (performance.now() - startedAt) / 1000;
@@ -304,7 +308,7 @@ class Clips {
       let filter: VhsFilter | null = null;
       if (vhs) {
         try {
-          filter = new VhsFilter();
+          filter = new VhsFilter(new Date(this.recordedAt));
         } catch {
           filter = null;
         }

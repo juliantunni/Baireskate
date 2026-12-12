@@ -137,7 +137,7 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
       setTime(v.currentTime);
       if (vhs && screen.current && v.readyState >= 2) {
         try {
-          filter.current ??= new VhsFilter();
+          filter.current ??= new VhsFilter(new Date(clips.recordedAt));
           const out = filter.current.render(v, v.currentTime - a);
           const c = screen.current;
           if (c.width !== out.width || c.height !== out.height) {
