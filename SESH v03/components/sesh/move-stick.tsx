@@ -13,7 +13,7 @@ const DEAD_ZONE = 0.18;
 /**
  * Left stick: sideways steers (and spins in the air), back brakes
  * (powerslide when fast), forward held at a quarter pipe or bowl lip rides out
- * over it. Spin it around once to switch your stance. Pushing is the kick
+ * over it. Pushing is the kick
  * button above it.
  */
 export function MoveStick({ active }: { active: boolean }) {
@@ -75,7 +75,7 @@ export function MoveStick({ active }: { active: boolean }) {
         className="relative size-16 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
-      <span className="sr-only">Stick izquierdo: a los lados gira, atrás frena, adelante sale de una transición; giralo en círculo para cambiar a switch</span>
+      <span className="sr-only">Stick izquierdo: a los lados gira, atrás frena, adelante sale de una transición</span>
     </div>
   );
 }

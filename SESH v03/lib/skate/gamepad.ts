@@ -4,7 +4,7 @@
  * and you can switch mid-session.
  *
  * - Left stick: the same as the left touch stick (turn, brake, ride out of a
- *   transition, spin it round for switch). Right stick: the same as the right
+ *   transition). Right stick: the same as the right
  *   touch stick (flicks for tricks, held for manuals, grabs and grinds).
  * - Buttons send the keyboard's codes (Space for a jump, Escape for pause…) as
  *   key events, so every screen that answers the keyboard answers the pad.
@@ -18,18 +18,16 @@ import { clamp } from "./math";
 import { controls } from "./input";
 import { hud } from "./hud-store";
 
-export type PadAction = "jump" | "push" | "interact" | "stance" | "grab" | "grind" | "manual" | "noseManual" | "switch" | "camera" | "recenter" | "pause";
+export type PadAction = "jump" | "push" | "interact" | "grab" | "grind" | "manual" | "noseManual" | "camera" | "recenter" | "pause";
 
 export const PAD_ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: "jump", name: "Saltar (ollie)" },
   { id: "push", name: "Empujar" },
   { id: "interact", name: "Hablar / interactuar" },
-  { id: "stance", name: "Ollie / nollie" },
   { id: "grind", name: "Grind / slide" },
   { id: "grab", name: "Grab" },
   { id: "manual", name: "Manual" },
   { id: "noseManual", name: "Nose manual" },
-  { id: "switch", name: "Switch" },
   { id: "camera", name: "Cambiar cámara" },
   { id: "recenter", name: "Centrar cámara" },
   { id: "pause", name: "Pausa" },
@@ -40,12 +38,10 @@ const ACTION_CODE: Record<PadAction, { code: string; key: string }> = {
   jump: { code: "Space", key: " " },
   push: { code: "PadKick", key: "" },
   interact: { code: "KeyE", key: "e" },
-  stance: { code: "KeyQ", key: "q" },
   grab: { code: "PadGrab", key: "" },
   grind: { code: "PadGrind", key: "" },
   manual: { code: "PadManual", key: "" },
   noseManual: { code: "PadNoseManual", key: "" },
-  switch: { code: "KeyC", key: "c" },
   camera: { code: "KeyV", key: "v" },
   recenter: { code: "KeyR", key: "r" },
   pause: { code: "Escape", key: "Escape" },
@@ -73,7 +69,7 @@ export const DEFAULT_PAD: PadSettings = {
   invertLeftY: false,
   invertRightY: false,
   swapSticks: false,
-  buttons: { jump: 0, interact: 1, push: 2, stance: 3, grab: 4, grind: 5, manual: 6, noseManual: 7, camera: 8, pause: 9, recenter: 11, switch: 13 },
+  buttons: { jump: 0, interact: 1, push: 2, grab: 4, grind: 5, manual: 6, noseManual: 7, camera: 8, pause: 9, recenter: 11 },
 };
 
 const KEY = "sesh-gamepad";

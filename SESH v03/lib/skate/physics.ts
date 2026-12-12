@@ -335,6 +335,8 @@ const FLY_OUT_CARRY = 0.5;
 const POWERSLIDE_TURN_MIN_SPEED = 70;
 const POWERSLIDE_TURN_RATE = 5.5;
 const POWERSLIDE_TURN_DECEL = 0.35;
+/** Most a single powerslide turn can swing you round (let go and slide again for more). */
+const POWERSLIDE_TURN_MAX = (65 * Math.PI) / 180;
 const TRANSITION_CATCH = (70 * Math.PI) / 180;
 /** On foot: top walking speed (stick all the way), backing up is slower; turning rate (rad/s). */
 const WALK_SPEED = 50;
@@ -356,6 +358,8 @@ export class SkaterSim {
   private time = 0;
   /** When you last came off a wall (no hopping straight back on). */
   private wallLeftAt = -10;
+  /** How far the powerslide turn in progress has swung you (radians). */
+  private slideTurned = 0;
 
   /** Events since the last call (pops, landings, grinds, bails). */
   drain(): SkateEvent[] {
@@ -367,6 +371,7 @@ export class SkaterSim {
   reset(): void {
     Object.assign(this.s, createSkater());
     this.events = [];
+    this.slideTurned = 0;
   }
 
   /** Whether the player's input counts this step (land() needs it to catch a manual). */
@@ -383,13 +388,6 @@ export class SkaterSim {
       s.turnLag = Math.abs(s.turnLag) <= step ? 0 : s.turnLag - Math.sign(s.turnLag) * step;
     }
     const trick = acceptInput ? controls.takeTrick() : null;
-    if (acceptInput) {
-      const toggledStance = controls.takeStanceToggle();
-      const toggledSwitch = controls.takeSwitchToggle();
-      if (toggledStance) s.stance = s.stance === "ollie" ? "nollie" : "ollie";
-      if (toggledSwitch) s.switchStance = !s.switchStance;
-      if (toggledStance || toggledSwitch) this.events.push({ type: "stance", stance: s.stance, switchStance: s.switchStance });
-    }
     if (!acceptInput) controls.clearTricks();
     s.regrindCooldown = Math.max(0, s.regrindCooldown - dt);
 
@@ -553,7 +551,8 @@ export class SkaterSim {
     if (!s.braking) s.powerslide = false;
     else if (speed > (slideTurn !== 0 ? POWERSLIDE_TURN_MIN_SPEED : PHYS.powerslideMinSpeed)) s.powerslide = true;
     else if (speed < 30) s.powerslide = false;
-    const sliding = s.powerslide && slideTurn !== 0;
+    const sliding = s.powerslide && slideTurn !== 0 && this.slideTurned < POWERSLIDE_TURN_MAX;
+    if (!(s.powerslide && slideTurn !== 0)) this.slideTurned = 0;
 
     // Left stick: sideways turns the board (carving never adds speed), forward pushes.
     const steer = acceptInput ? controls.steer() : 0;
@@ -610,7 +609,8 @@ export class SkaterSim {
       s.heading = wrapAngle(s.heading + angleDiff(before, Math.atan2(s.vy, s.vx)));
     } else if (sliding) {
       // Powerslide turn: the board swings sideways and the whole line turns hard, scrubbing speed.
-      const turn = slideTurn * POWERSLIDE_TURN_RATE * dt;
+      const turn = slideTurn * Math.min(POWERSLIDE_TURN_RATE * dt, POWERSLIDE_TURN_MAX - this.slideTurned);
+      this.slideTurned += Math.abs(turn);
       s.heading = wrapAngle(s.heading + turn);
       const cos = Math.cos(turn);
       const sin = Math.sin(turn);

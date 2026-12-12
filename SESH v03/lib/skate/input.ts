@@ -40,10 +40,8 @@ const PAD_KICK = "PadKick";
 const TAP_CATCH_S = 0.45;
 /** At a coping, a stall or a grind needs the right stick held this long: a quick touch is the start of a flick (an ollie out). */
 const LIP_HOLD_S = 0.16;
-const STANCE_KEY = "KeyQ";
 /** Off the board to walk, or back on it. */
 const FOOT_KEY = "KeyB";
-const SWITCH_KEY = "KeyC";
 
 /** Phone tilt (degrees) that counts as a full balance correction. */
 const GYRO_FULL_TILT = 22;
@@ -57,10 +55,6 @@ const BRAKE_START = 0.55;
 /** Back and to a side at least this much (a diagonal): a powerslide turn. */
 const SLIDE_BACK = 0.35;
 const SLIDE_SIDE = 0.4;
-/** Circling the stick: this much sweep (radians) inside the window toggles switch. */
-const CIRCLE_SWEEP = Math.PI * 1.75;
-const CIRCLE_WINDOW_S = 1.1;
-const CIRCLE_MIN_MAG = 0.6;
 
 // --- Right stick: manual zone, grabs -------------------------------------------------
 /** A little up or down picks the board's end for grinds and stalls (tail / nose). */
@@ -97,12 +91,8 @@ class Controls {
 
   // Left stick
   private stick: Vec2 = { x: 0, y: 0 };
-  private circleLast: number | null = null;
-  private circleSweep: Array<{ t: number; d: number }> = [];
-  private stanceToggles = 0;
   private footToggles = 0;
   private kicks = 0;
-  private switchToggles = 0;
 
   // Right stick
   private rightDown = false;
@@ -144,7 +134,6 @@ class Controls {
   /** Advances gesture timing; called by the simulation at the start of each step. */
   tick(dt: number): void {
     this.clock += dt;
-    this.trackCircle();
     const inZone = this.rightDown && this.inManualZone();
     if (!inZone) this.manualZoneSince = null;
     else if (this.manualZoneSince === null) this.manualZoneSince = this.clock;
@@ -154,25 +143,6 @@ class Controls {
 
   setStick(x: number, y: number): void {
     this.stick = { x, y };
-  }
-
-  /** Spinning the left stick around once flips you to switch. */
-  private trackCircle(): void {
-    const { x, y } = this.stick;
-    if (Math.hypot(x, y) < CIRCLE_MIN_MAG) {
-      this.circleLast = null;
-      this.circleSweep.length = 0;
-      return;
-    }
-    const angle = Math.atan2(y, x);
-    if (this.circleLast !== null) this.circleSweep.push({ t: this.clock, d: wrapAngle(angle - this.circleLast) });
-    this.circleLast = angle;
-    while (this.circleSweep.length > 0 && this.clock - (this.circleSweep[0]?.t ?? 0) > CIRCLE_WINDOW_S) this.circleSweep.shift();
-    const total = this.circleSweep.reduce((sum, s) => sum + s.d, 0);
-    if (Math.abs(total) >= CIRCLE_SWEEP) {
-      this.switchToggles += 1;
-      this.circleSweep.length = 0;
-    }
   }
 
   /** Stick plus keys, length <= 1. Up (negative y) is forward. */
@@ -258,18 +228,6 @@ class Controls {
     return this.move().y >= BRAKE_START;
   }
 
-  takeStanceToggle(): boolean {
-    if (this.stanceToggles <= 0) return false;
-    this.stanceToggles -= 1;
-    return true;
-  }
-
-  takeSwitchToggle(): boolean {
-    if (this.switchToggles <= 0) return false;
-    this.switchToggles -= 1;
-    return true;
-  }
-
   takeFootToggle(): boolean {
     if (this.footToggles <= 0) return false;
     this.footToggles -= 1;
@@ -279,11 +237,6 @@ class Controls {
   /** The menu's button (or B): off the board to walk, or back on it. */
   toggleFoot(): void {
     this.footToggles += 1;
-  }
-
-  /** The O/N button above the right stick. */
-  toggleStance(): void {
-    this.stanceToggles += 1;
   }
 
   // --- Manual (right stick pushed all the way down / up and held, or Z / X) ---
@@ -480,14 +433,6 @@ class Controls {
       this.keys.add(code);
       return true;
     }
-    if (code === STANCE_KEY || code === SWITCH_KEY) {
-      if (isNew) {
-        if (code === STANCE_KEY) this.stanceToggles += 1;
-        else this.switchToggles += 1;
-      }
-      this.keys.add(code);
-      return true;
-    }
     const trick = TRICK_KEYS[code];
     if (trick) {
       this.trickQueue.push(trick);
@@ -505,8 +450,6 @@ class Controls {
     this.keys.clear();
     this.grindKeyAt = -1;
     this.stick = { x: 0, y: 0 };
-    this.circleLast = null;
-    this.circleSweep.length = 0;
     this.rightDown = false;
     this.rightToken = null;
     this.rightPos = { x: 0, y: 0 };

@@ -49,9 +49,6 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
         <Row input="Stick izq. atrás" keys="S">
           Frena. Si vas rápido, powerslide.
         </Row>
-        <Row input="Stick izq. en círculo" keys="C">
-          Cambia a switch.
-        </Row>
       </ul>
     ),
   },
@@ -64,7 +61,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
           Empuja. Clickeá seguido y rápido para tomar velocidad.
         </Row>
         <Row input="Click derecho mantenido + arrastrar">
-          Es el stick izquierdo: a los lados gira, hacia atrás frena, hacia adelante salís por el borde, en círculo cambia a switch.
+          Es el stick izquierdo: a los lados gira, hacia atrás frena, hacia adelante salís por el borde.
         </Row>
         <Row input="Click izquierdo + arrastrar">
           Es la zona derecha: flips, grabs, grinds y manuals, con los mismos gestos.
@@ -80,10 +77,10 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     desktopOnly: true,
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Sticks">Los mismos gestos que en el celu: el izquierdo gira, frena, sale por el borde y en círculo cambia a switch; el derecho hace trucos, manuals, grabs y grinds.</Row>
-        <Row input="A · X · B · Y">Ollie · empujar · hablar · ollie/nollie.</Row>
+        <Row input="Sticks">Los mismos gestos que en el celu: el izquierdo gira, frena, sale por el borde; el derecho hace trucos, manuals, grabs y grinds.</Row>
+        <Row input="A · X · B">Ollie · empujar · hablar.</Row>
         <Row input="LB · RB · LT · RT">Grab · grind · manual · nose manual.</Row>
-        <Row input="Back · Start · R3 · ↓">Cámara · pausa · centrar cámara · switch.</Row>
+        <Row input="Back · Start · R3">Cámara · pausa · centrar cámara.</Row>
         <Row input="Ajustes">Tocá el cartel Joystick (abajo) o Pausa → Joystick para cambiar botones, ejes y la zona muerta.</Row>
       </ul>
     ),
@@ -112,9 +109,6 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
         </Row>
         <Row input="Zona der.: deslizá y mantené hacia un lado" keys="F">
           Grab. Cada dirección es uno distinto.
-        </Row>
-        <Row input="Nollie" keys="Q">
-          Con Q (o Y en el joystick) los trucos salen nollie.
         </Row>
       </ul>
     ),
