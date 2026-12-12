@@ -62,7 +62,7 @@ export const DEFAULT_PAD: PadSettings = {
   invertLeftY: false,
   invertRightY: false,
   swapSticks: false,
-  buttons: { push: 7, interact: 1, camera: 8, recenter: 6, pause: 9, menu: 11 },
+  buttons: { push: 7, interact: 1, camera: 4, recenter: 6, pause: 9, menu: 8 },
 };
 
 const KEY = "sesh-gamepad";
@@ -93,6 +93,11 @@ function loadSettings(): PadSettings {
     const idx = (v: unknown, d: number | null) => (v === null ? null : typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 32 ? v : d);
     const buttons = { ...DEFAULT_PAD.buttons };
     for (const a of PAD_ACTIONS) buttons[a.id] = idx(saved.buttons?.[a.id], DEFAULT_PAD.buttons[a.id]);
+    // The old defaults (camera on Back, actions on R3) move to the new ones (camera on LB, actions on Back).
+    if (saved.buttons?.camera === 8 && saved.buttons?.menu === 11) {
+      buttons.camera = DEFAULT_PAD.buttons.camera;
+      buttons.menu = DEFAULT_PAD.buttons.menu;
+    }
     const axes = { ...DEFAULT_PAD.axes };
     for (const k of Object.keys(axes) as (keyof typeof axes)[]) axes[k] = idx(saved.axes?.[k], DEFAULT_PAD.axes[k]) ?? DEFAULT_PAD.axes[k];
     return {
