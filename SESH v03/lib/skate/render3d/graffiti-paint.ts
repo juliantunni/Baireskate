@@ -8,6 +8,7 @@ import { MAX_STROKE_POINTS } from "../../legacy/types";
 import { WORLD_H, WORLD_W, terrainAt } from "../world";
 import { NO_INK_LAYER, toonMaterial } from "./toon";
 import type { WearLayer } from "./wear";
+import { fadedTexture, paintHostAt } from "./scenery";
 
 /**
  * Graffiti (Legacy): paint anywhere in the park. In graffiti mode the game
@@ -95,51 +96,37 @@ function alphaTexture(tool: GraffitiTool): THREE.CanvasTexture {
 }
 
 /**
- * Boxes (world, three space) where paint isn't drawn: the columns that are see-through right now
- * (scenery.ts fadedColumnBoxes), so a faded column doesn't show the graffiti on it hanging in the air.
- * Shared by both paint materials; `count` says how many slots are in use.
+ * Each paint vertex carries the slot of the fadeable piece it was painted on (scenery.ts
+ * paintHostAt), found once per stroke point and kept here: strokes don't change once painted, and
+ * the one being painted only grows.
  */
-const HIDE_SLOTS = 4;
-const hideUniforms = {
-  uHideMin: { value: Array.from({ length: HIDE_SLOTS }, () => new THREE.Vector3()) },
-  uHideMax: { value: Array.from({ length: HIDE_SLOTS }, () => new THREE.Vector3()) },
-  uHideCount: { value: 0 },
-};
-
-/** Sets where paint is hidden this frame (at most HIDE_SLOTS boxes). */
-export function hidePaintIn(boxes: readonly THREE.Box3[]): void {
-  const n = Math.min(HIDE_SLOTS, boxes.length);
-  for (let i = 0; i < n; i++) {
-    hideUniforms.uHideMin.value[i]!.copy(boxes[i]!.min);
-    hideUniforms.uHideMax.value[i]!.copy(boxes[i]!.max);
+const hostCache = new Map<string, number[]>();
+function hostsOf(stroke: GraffitiStroke): number[] {
+  const n = stroke.pts.length / 6;
+  let hosts = hostCache.get(stroke.id);
+  if (!hosts || hosts.length > n) {
+    hosts = [];
+    hostCache.set(stroke.id, hosts);
   }
-  hideUniforms.uHideCount.value = n;
+  const pts = stroke.pts;
+  for (let i = hosts.length; i < n; i++) {
+    const k = i * 6;
+    hosts.push(paintHostAt(pts[k]!, pts[k + 1]!, pts[k + 2]!, pts[k + 3]!, pts[k + 4]!, pts[k + 5]!));
+  }
+  return hosts;
 }
 
 function paintMaterial(tool: GraffitiTool): THREE.MeshToonMaterial {
   const material = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, hideUniforms);
+    // Paint on a piece that's see-through right now isn't drawn (it would hang in the air).
+    shader.uniforms.uFaded = { value: fadedTexture };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vPaintWorld;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvPaintWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      .replace("#include <common>", "#include <common>\nattribute float host;\nuniform sampler2D uFaded;\nvarying float vHidden;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvHidden = host > 0.5 ? texelFetch(uFaded, ivec2(int(host + 0.5), 0), 0).r : 0.0;");
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-varying vec3 vPaintWorld;
-uniform vec3 uHideMin[${HIDE_SLOTS}];
-uniform vec3 uHideMax[${HIDE_SLOTS}];
-uniform int uHideCount;`,
-      )
-      .replace(
-        "void main() {",
-        `void main() {
-  for (int i = 0; i < ${HIDE_SLOTS}; i++) {
-    if (i >= uHideCount) break;
-    if (all(greaterThanEqual(vPaintWorld, uHideMin[i])) && all(lessThanEqual(vPaintWorld, uHideMax[i]))) discard;
-  }`,
-      );
+      .replace("#include <common>", "#include <common>\nvarying float vHidden;")
+      .replace("void main() {", "void main() {\n  if (vHidden > 0.5) discard;");
   };
   material.alphaMap = alphaTexture(tool);
   material.depthWrite = false;
@@ -154,6 +141,8 @@ interface RibbonData {
   normals: number[];
   colors: number[];
   uvs: number[];
+  /** Slot of the fadeable piece under each vertex (0: none). */
+  hosts: number[];
   indices: number[];
 }
 
@@ -210,6 +199,7 @@ function strokePoints(stroke: GraffitiStroke): { pts: THREE.Vector3[]; normals: 
 function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): void {
   tmpColor.setStyle(stroke.color);
   const { pts, normals } = strokePoints(stroke);
+  const hosts = hostsOf(stroke);
   const half = stroke.width / 2;
   const lift = LIFT + (layer % 40) * 0.004;
   const fadeEnds = stroke.tool === "spray";
@@ -219,11 +209,11 @@ function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): voi
     if (b - a < 1) continue;
     // Rows across the line: the points, plus a rounded end before the first and after the last
     // (only at the stroke's own ends: a piece that starts or stops at an edge stops square there).
-    const rows: { p: THREE.Vector3; nrm: THREE.Vector3; side: THREE.Vector3; left: number; right: number; alpha: number }[] = [];
+    const rows: { p: THREE.Vector3; nrm: THREE.Vector3; side: THREE.Vector3; left: number; right: number; alpha: number; host: number }[] = [];
     for (let i = a; i < b; i++) {
       const left = Math.min(half, stroke.reach?.[i * 2] ?? half);
       const right = Math.min(half, stroke.reach?.[i * 2 + 1] ?? half);
-      rows.push({ p: pts[i]!, nrm: normals[i]!, side: sideAt(pts, normals, i, a, b), left, right, alpha: 1 });
+      rows.push({ p: pts[i]!, nrm: normals[i]!, side: sideAt(pts, normals, i, a, b), left, right, alpha: 1, host: hosts[i] ?? 0 });
     }
     const first = rows[0]!;
     const end = rows[rows.length - 1]!;
@@ -248,6 +238,7 @@ function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): voi
         into.positions.push(lifted.x + row.side.x * w * sign, lifted.y + row.side.y * w * sign, lifted.z + row.side.z * w * sign);
         into.normals.push(row.nrm.x, row.nrm.y, row.nrm.z);
         into.colors.push(tmpColor.r, tmpColor.g, tmpColor.b, row.alpha);
+        into.hosts.push(row.host);
         // Cut, not squeezed: a clipped side ends partway across the paint's profile.
         into.uvs.push(0.5 + (sign * w) / (2 * half), dist / Math.max(1, stroke.width * 3));
       }
@@ -260,13 +251,14 @@ function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): voi
 }
 
 function ribbonGeometry(strokes: readonly GraffitiStroke[], offset = 0): THREE.BufferGeometry {
-  const data: RibbonData = { positions: [], normals: [], colors: [], uvs: [], indices: [] };
+  const data: RibbonData = { positions: [], normals: [], colors: [], uvs: [], hosts: [], indices: [] };
   strokes.forEach((s, i) => addRibbon(data, s, i + offset));
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(data.positions, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(data.normals, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(data.colors, 4));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(data.uvs, 2));
+  g.setAttribute("host", new THREE.Float32BufferAttribute(data.hosts, 1));
   g.setIndex(data.indices);
   g.computeBoundingSphere();
   return g;

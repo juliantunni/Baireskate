@@ -17,12 +17,12 @@ import { clips } from "../clip";
 import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
-import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion, fadedColumnBoxes } from "./scenery";
+import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { buildSkater, poseSkater } from "./skater3d";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 import { WearLayer } from "./wear";
 import { buildBoardModel, type BoardModel } from "./board-model";
-import { GraffitiPainter, hidePaintIn } from "./graffiti-paint";
+import { GraffitiPainter } from "./graffiti-paint";
 import { legacy } from "../../legacy/client";
 import { comp } from "../../multiplayer/comp";
 import { duel } from "../../multiplayer/duel";
@@ -735,7 +735,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Only what stands between the camera and the rider goes see-through.
     riderAt.set(s.x, s.z + 5, s.y);
     updateShellOcclusion(camera3.position, riderAt);
-    hidePaintIn(fadedColumnBoxes());
     if (s.frame && !bailing) {
       const f = s.frame;
       // World (x, y, h) is three (x, h, y).

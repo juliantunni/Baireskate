@@ -1439,27 +1439,52 @@ function fadeable(mesh: THREE.Mesh, glass?: THREE.Material): THREE.Mesh {
  * feet, middle and head; each fadeable mesh any of them passes through goes
  * see-through, so the rider's whole silhouette always shows.
  */
-/** Most see-through columns whose paint is hidden at once (graffiti-paint.ts has as many slots). */
-export const PAINT_HIDE_MAX = 4;
-const fadedBox = new Map<THREE.Mesh, THREE.Box3>();
 /**
- * World boxes of the columns see-through right now: paint on them (players' graffiti) is hidden
- * there, so it doesn't float over the faded column (graffiti-paint.ts).
+ * Which fadeable pieces are see-through right now, one texel each (255 = faded), by slot: a piece's
+ * slot is its place in shellMeshes + 1 (0 = not on a fadeable piece). Players' paint carries the slot
+ * of what it was painted on (paintHostAt), and its shader leaves it out while that piece is faded,
+ * so no see-through column, cradle, tunnel or crail shows graffiti hanging in the air.
  */
-export function fadedColumnBoxes(): THREE.Box3[] {
-  const out: THREE.Box3[] = [];
-  for (const mesh of shellGlass) {
-    if (!glassOf.has(mesh)) continue;
-    let box = fadedBox.get(mesh);
-    if (!box) {
-      mesh.geometry.computeBoundingBox();
-      box = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld).expandByScalar(0.6);
-      fadedBox.set(mesh, box);
-    }
-    out.push(box);
-    if (out.length >= PAINT_HIDE_MAX) break;
+export const FADE_SLOTS = 2048;
+const fadedData = new Uint8Array(FADE_SLOTS);
+export const fadedTexture = new THREE.DataTexture(fadedData, FADE_SLOTS, 1, THREE.RedFormat, THREE.UnsignedByteType);
+fadedTexture.needsUpdate = true;
+const slotOf = new Map<THREE.Mesh, number>();
+const hostRay = new THREE.Raycaster();
+hostRay.layers.enableAll();
+const hostFrom = new THREE.Vector3();
+const hostDir = new THREE.Vector3();
+let hostReady = false;
+
+function refreshRayTargets(): void {
+  if (rayTargetsFor === shellMeshes.length) return;
+  rayTargets = shellMeshes.map((m) => proxyOf.get(m) ?? m);
+  rayTargetsFor = shellMeshes.length;
+  slotOf.clear();
+  shellMeshes.forEach((m, i) => slotOf.set(m, i + 1));
+}
+
+/** Slot of the fadeable piece whose surface is at p (normal n, three space), or 0 if none. */
+export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: number, nz: number): number {
+  if (shellMeshes.length === 0) return 0;
+  refreshRayTargets();
+  if (!hostReady) {
+    let root: THREE.Object3D = shellMeshes[0]!;
+    while (root.parent) root = root.parent;
+    root.updateMatrixWorld(true);
+    hostReady = true;
   }
-  return out;
+  hostDir.set(nx, ny, nz);
+  if (hostDir.lengthSq() < 1e-8) return 0;
+  hostDir.normalize();
+  hostFrom.set(px, py, pz).addScaledVector(hostDir, 1);
+  hostRay.set(hostFrom, hostDir.negate());
+  hostRay.far = 2.2;
+  const hit = hostRay.intersectObjects(rayTargets, false)[0];
+  if (!hit) return 0;
+  const mesh = ownerOf.get(hit.object) ?? (hit.object as THREE.Mesh);
+  const slot = slotOf.get(mesh) ?? 0;
+  return slot < FADE_SLOTS ? slot : 0;
 }
 
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
@@ -1468,10 +1493,7 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
   across.set(rider.z - eye.z, 0, eye.x - rider.x);
   if (across.lengthSq() < 1e-6) across.set(1, 0, 0);
   across.normalize();
-  if (rayTargetsFor !== shellMeshes.length) {
-    rayTargets = shellMeshes.map((m) => proxyOf.get(m) ?? m);
-    rayTargetsFor = shellMeshes.length;
-  }
+  refreshRayTargets();
   for (const side of RIDER_ACROSS) {
     for (const up of RIDER_UP) {
       rayTo.set(rider.x + across.x * side, rider.y + up, rider.z + across.z * side);
@@ -1492,6 +1514,11 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
     else shellGlass.delete(mesh);
     mesh.material = fade ? (glassOf.get(mesh) ?? SHELL_GLASS) : shellOwn.get(mesh)!;
     mesh.layers.set(fade ? 1 : 0);
+    const slot = slotOf.get(mesh) ?? 0;
+    if (slot > 0 && slot < FADE_SLOTS) {
+      fadedData[slot] = fade ? 255 : 0;
+      fadedTexture.needsUpdate = true;
+    }
   }
 }
 
