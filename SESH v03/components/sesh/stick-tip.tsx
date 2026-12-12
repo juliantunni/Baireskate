@@ -1,6 +1,18 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import type { StickMove, Tip } from "@/lib/quests/types";
+import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
+
+/** A goofy rider does the right stick's moves mirrored (the game reads it so): left and right swap. */
+function goofyMove(move: StickMove): StickMove {
+  return move.stick === "der" ? { ...move, path: move.path.map(([x, y]) => [-x, y] as const) } : move;
+}
+
+/** The words of a tip whose right-stick moves go to a side: "a la izquierda" and "a la derecha" swap for goofy. */
+function goofyText(text: string): string {
+  return text.replace(/(a|por) la (izquierda|derecha)/g, (_, pre: string, side: string) => `${pre} la ${side === "izquierda" ? "derecha" : "izquierda"}`);
+}
 
 const R = 17;
 const C = 22;
@@ -37,7 +49,10 @@ function StickDrawing({ move }: { move: StickMove }) {
 }
 
 /** How to do something: the stick moves drawn, and the keys on a keyboard. `text` shows the words too. */
-export function StickTip({ tip, text = false }: { tip: Tip; text?: boolean }) {
+export function StickTip({ tip: given, text = false }: { tip: Tip; text?: boolean }) {
+  const goofy = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS).stance === "goofy";
+  const sideways = (given.moves ?? []).some((m) => m.stick === "der" && m.path.some(([x]) => Math.abs(x) > 0.2));
+  const tip: Tip = goofy ? { ...given, moves: given.moves?.map(goofyMove), text: sideways ? goofyText(given.text) : given.text } : given;
   const moves = tip.moves ?? [];
   const label = moves.map((m) => `${m.label ?? ""} ${m.stick === "izq" ? "con el stick izquierdo" : "en la zona derecha"}${m.tap ? ", un toque" : m.hold ? ", mantenido" : ""}`).join("; ");
   return (
