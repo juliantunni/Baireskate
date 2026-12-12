@@ -1402,7 +1402,7 @@ export class SkaterSim {
       // Every transition air comes back around 180; spinning more makes it a 360, 540...
       const degrees = 180 + Math.abs((s.airSpin * 180) / Math.PI);
       const match = SPIN_POINTS.find(([min]) => degrees >= min) ?? [0, "180", 200];
-      spin = match[1] === "180" ? { name: "Air", points: 220 } : { name: `${s.airSpin >= 0 ? "FS" : "BS"} ${match[1]}`, points: match[2] + 120 };
+      spin = match[1] === "180" ? { name: "Air", points: 220 } : { name: `${s.airSpin >= 0 ? "BS" : "FS"} ${match[1]}`, points: match[2] + 120 };
     } else if (travelSpeed > 30) {
       const travel = Math.atan2(s.vy, s.vx);
       const off = Math.abs(angleDiff(s.heading, travel));
@@ -1417,7 +1417,7 @@ export class SkaterSim {
     if (!s.vert) {
       const degrees = Math.abs((s.airSpin * 180) / Math.PI);
       const match = SPIN_POINTS.find(([min]) => degrees >= min);
-      if (match) spin = { name: `${s.airSpin > 0 ? "FS" : "BS"} ${match[1]}`, points: match[2] };
+      if (match) spin = { name: `${s.airSpin > 0 ? "BS" : "FS"} ${match[1]}`, points: match[2] };
     }
     // Slow landings: rolling tail first is fakie, whatever you took off as.
     if (!s.vert && travelSpeed <= 30 && travelSpeed > 1) s.fakie = Math.cos(angleDiff(s.heading, Math.atan2(s.vy, s.vx))) < 0;
@@ -2049,7 +2049,7 @@ export class SkaterSim {
       shell.contact = true;
       s.mode = "ride";
       s.trick = null;
-      const spin = Math.abs((s.airSpin * 180) / Math.PI) >= 150 ? { name: `${s.airSpin > 0 ? "FS" : "BS"} 180`, points: 200 } : null;
+      const spin = Math.abs((s.airSpin * 180) / Math.PI) >= 150 ? { name: `${s.airSpin > 0 ? "BS" : "FS"} 180`, points: 200 } : null;
       this.events.push({ type: "land", hard: hit > 170, spin: this.landSpin(spin) });
     } else if (hit < 0 && shell.contact) {
       shell.contact = false;
