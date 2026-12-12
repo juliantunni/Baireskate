@@ -44,7 +44,8 @@ function groundTexture(): THREE.CanvasTexture {
   const rand = mulberry32(0x6e0d);
   const sx = canvas.width / WORLD_W;
   const sy = canvas.height / WORLD_H;
-  paintConcrete(ctx, 0, 0, canvas.width, canvas.height, rand, "#f2f1ee");
+  // The average tone the old blotched texture had (its grey blots darkened #f2f1ee to about this).
+  paintConcrete(ctx, 0, 0, canvas.width, canvas.height, rand, "#d3d1cd");
   // Pieces on the pool walls.
   for (const o of GRAFFITI ? OBSTACLES : []) {
     if (o.kind !== "pool") continue;
@@ -1824,7 +1825,8 @@ function concreteTile(): THREE.CanvasTexture {
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext("2d")!;
-  paintConcrete(ctx, 0, 0, 512, 512, mulberry32(0x6e0e), "#f2f1ee");
+  // The old blotched tile's average tone.
+  paintConcrete(ctx, 0, 0, 512, 512, mulberry32(0x6e0e), "#e9e8e4");
   const t = new THREE.CanvasTexture(canvas);
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
