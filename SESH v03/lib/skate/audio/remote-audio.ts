@@ -1,4 +1,4 @@
-import { sfx, type SampleLoopName } from "./sfx";
+import { airWhir, sfx, type SampleLoopName } from "./sfx";
 
 /**
  * Other players' sounds, heard from where they are in the park: each nearby
@@ -101,7 +101,8 @@ class RemoteAudio {
     if (p.airborne && !was.airborne && p.grind === 0) {
       play("pop");
       this.endAir(v);
-      v.stopAir = play("air");
+      const whir = airWhir(p.speed);
+      if (whir) v.stopAir = sfx.playSample("air", { rate: whir.rate, gain: whir.gain * REMOTE_GAIN }, pn);
     } else if (!p.airborne && was.airborne) {
       this.endAir(v);
       if (!p.bailing && p.grind === 0) play("land");

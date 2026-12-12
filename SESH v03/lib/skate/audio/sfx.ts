@@ -23,7 +23,7 @@ const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: numbe
   revert: { files: ["revert_1"], gain: 0.8, jitter: 0.16 },
   // Wheels spinning free in the air (it winds down by itself; cut on landing).
   // At the level it was recorded (the file is normalised): a small detail, not an effect.
-  air: { files: ["ruedas_aire_1"], gain: 0.072, jitter: 0.04 },
+  air: { files: ["ruedas_aire_1"], gain: 0.058, jitter: 0.04 },
 };
 
 /** Recorded loops; each file holds the loop twice, and plays from the middle of the first copy to the middle of the second (seamless whatever the decoder's padding). */
@@ -38,6 +38,16 @@ const SAMPLE_LOOPS: Record<SampleLoopName, { file: string; period: number; gain:
   sprayMid: { file: "aerosol_mediano_loop", period: 2.25, gain: 0.6 },
 };
 const SAMPLE_DIR = "/audio/skate/";
+/**
+ * The wheels' whir in the air goes with how fast the board was rolling: silent below AIR_MIN_SPEED
+ * (a trick standing still or barely moving), lower and softer when slow. null: no whir.
+ */
+export function airWhir(speed: number): { rate: number; gain: number } | null {
+  if (speed < AIR_MIN_SPEED) return null;
+  const k = Math.min(1, (speed - AIR_MIN_SPEED) / 110);
+  return { rate: 0.65 + 0.4 * k, gain: 0.45 + 0.55 * k };
+}
+const AIR_MIN_SPEED = 25;
 /** Other players' sounds: full level within this distance (units; 15 = 1 m). */
 const SPATIAL_REF = 45;
 /** All the recorded effects together (they're normalised to full scale; this sets them in the mix). */

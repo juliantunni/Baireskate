@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { diagEnabled, diagFlag, diagStatus } from "../diag";
 import { attachPlayfieldInput } from "../playfield-input";
-import { sfx, type SampleName } from "../audio/sfx";
+import { airWhir, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
 import { SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
@@ -508,6 +508,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Wheels spinning free (big airs and inverts): its stop, while it plays.
   let stopAir: (() => void) | null = null;
   let airOnInvert = false;
+  let airChecked = false;
   const endAir = () => {
     stopAir?.();
     stopAir = null;
@@ -949,9 +950,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       sfx.setSampleLoop("grindMetal", grinding && !concrete ? grindLevel : 0, grindRate);
       sfx.setSampleLoop("grindConcrete", grinding && concrete ? grindLevel : 0, grindRate);
       sfx.setSampleLoop("slide", grind && grind.style === "slide" ? grindLevel : 0, grindRate);
-      // The wheels' whir, quietly, from the moment the board leaves the ground. An invert keeps its own (grindStart).
-      if (s.mode === "air" && !stopAir) stopAir = sfx.playSample("air");
-      else if (stopAir && !airOnInvert && s.mode !== "air") endAir();
+      // The wheels' whir, quietly, from the moment the board leaves the ground, pitched by the speed (none
+      // standing still or barely rolling). An invert keeps its own (grindStart).
+      // (set once at takeoff: not again while airborne, even if it didn't play)
+      if (s.mode === "air" && !airChecked) {
+        airChecked = true;
+        // (straight up off a transition the board was rolling up the wall: count that speed too)
+        const whir = airWhir(s.vert ? Math.hypot(s.vx, s.vy, s.vz) : speed);
+        if (whir && !stopAir) stopAir = sfx.playSample("air", whir);
+      }
+      if (s.mode !== "air") airChecked = false;
+      if (stopAir && !airOnInvert && s.mode !== "air") endAir();
       else if (airOnInvert && s.mode !== "grind") endAir();
       if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
       if (grind && grind.style !== "stall" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
