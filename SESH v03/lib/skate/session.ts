@@ -14,6 +14,7 @@ export const session = {
     sfx.unlock();
     // Coins are capped per session: this is a new one.
     legacy.newSession();
+    sfx.setPauseMusic(false);
     sfx.setAmbient(true);
     resetRequested = true;
     hud.reset("playing");
@@ -30,11 +31,14 @@ export const session = {
     if (hud.getSnapshot().phase !== "playing") return;
     controls.releaseAll();
     sfx.silenceLoops();
+    sfx.unlock();
+    sfx.setPauseMusic(true);
     hud.update({ phase: "paused" });
   },
   resume(): void {
     if (hud.getSnapshot().phase !== "paused") return;
     sfx.unlock();
+    sfx.setPauseMusic(false);
     hud.update({ phase: "playing" });
   },
   /** Graffiti mode: the skater stops where they are and the camera is yours to paint with. */
@@ -57,6 +61,7 @@ export const session = {
   },
   quit(): void {
     controls.releaseAll();
+    sfx.setPauseMusic(false);
     sfx.silenceLoops();
     sfx.setAmbient(false);
     resetRequested = true;

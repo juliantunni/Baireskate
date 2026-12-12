@@ -36,6 +36,27 @@ const SAMPLE_DIR = "/audio/skate/";
 const SAMPLE_BUS_GAIN = 1;
 
 const MUTE_KEY = "sesh:sfx-muted";
+/** Pause music (SeshPause), and how low the rest of the game goes under it. */
+const PAUSE_URLS = ["/audio/pause-theme.ogg", "/audio/pause-theme.mp3"];
+const PAUSE_PERIOD = 1388066 / 44100;
+const PAUSE_MUSIC_GAIN = 0.9;
+const PAUSE_DUCK = 0.2;
+/** LAME's encoder delay (samples) at the start of an MP3. */
+const MP3_PRIMING = 1105;
+
+/** The first of these files the browser decodes (OGG where it can, MP3 otherwise). */
+async function loadMusic(ctx: AudioContext, urls: string[]): Promise<AudioBuffer | null> {
+  for (const url of urls) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) continue;
+      return await ctx.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // Not this one (Safari can't decode OGG on older versions): try the next.
+    }
+  }
+  return null;
+}
 const AMBIENT_URL = "/audio/ambient.mp3";
 /** Low on purpose: the park murmur sits under the board and trick sounds. */
 const AMBIENT_GAIN = 0.5;
@@ -47,8 +68,10 @@ class SfxEngine {
   private master: GainNode | null = null;
   /** Effects + ambience, before the mute: what a clip records, so clips keep their sound with the game muted. */
   private mix: GainNode | null = null;
-  /** The mute: mix -> speakers. */
+  /** The mute: duck -> speakers. */
   private out: GainNode | null = null;
+  /** Ducks the game under the pause music: mix -> duck -> out (clips record the mix, before it). */
+  private duck: GainNode | null = null;
   private listeners = new Set<() => void>();
   muted = false;
 
@@ -67,8 +90,10 @@ class SfxEngine {
       this.out = this.ctx.createGain();
       this.out.gain.value = this.muted ? 0 : 1;
       this.out.connect(this.ctx.destination);
+      this.duck = this.ctx.createGain();
+      this.duck.connect(this.out);
       this.mix = this.ctx.createGain();
-      this.mix.connect(this.out);
+      this.mix.connect(this.duck);
       this.master = this.ctx.createGain();
       this.master.gain.value = MASTER_GAIN;
       this.master.connect(this.mix);
@@ -119,6 +144,46 @@ class SfxEngine {
   private ambientSource: AudioBufferSourceNode | null = null;
   private ambientLoading = false;
   private ambientOn = false;
+
+  // --- Pause music -----------------------------------------------------------
+  // SeshPause on a loop while the game is paused, with the park and the effects ducked under it.
+  // Played through WebAudio (not an <audio>): iPhones ignore an audio element's volume, so no fades there.
+
+  private pauseGain: GainNode | null = null;
+  private pauseSource: AudioBufferSourceNode | null = null;
+  private pauseBuffer: Promise<AudioBuffer | null> | null = null;
+  private pauseOn = false;
+
+  setPauseMusic(on: boolean): void {
+    this.pauseOn = on;
+    const ctx = this.ctx;
+    if (!ctx || !this.out || !this.duck) return;
+    const t = ctx.currentTime;
+    this.duck.gain.setTargetAtTime(on ? PAUSE_DUCK : 1, t, on ? 0.15 : 0.3);
+    if (!this.pauseGain) {
+      this.pauseGain = ctx.createGain();
+      this.pauseGain.gain.value = 0;
+      this.pauseGain.connect(this.out);
+    }
+    this.pauseGain.gain.setTargetAtTime(on ? PAUSE_MUSIC_GAIN : 0, t, on ? 0.35 : 0.2);
+    if (!on || this.pauseSource) return;
+    this.pauseBuffer ??= loadMusic(ctx, PAUSE_URLS);
+    void this.pauseBuffer.then((buffer) => {
+      if (!buffer || this.pauseSource || !this.pauseOn || !this.pauseGain) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      // MP3 adds silence at the start (and pads the end): loop the music itself, not the padding.
+      const extra = buffer.duration - PAUSE_PERIOD;
+      if (extra > 0.001) {
+        source.loopStart = Math.min(extra, MP3_PRIMING / buffer.sampleRate);
+        source.loopEnd = source.loopStart + PAUSE_PERIOD;
+      }
+      source.connect(this.pauseGain);
+      source.start(0, source.loopStart);
+      this.pauseSource = source;
+    });
+  }
 
   /** Starts (or fades out) the looping park ambience. */
   setAmbient(on: boolean): void {
