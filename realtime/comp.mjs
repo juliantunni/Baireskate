@@ -18,6 +18,13 @@
  *           nothing, the other PRESTIGE_WIN.
  *   combo   Batalla de combos: the duel, for everyone: 30 seconds, the most
  *           points wins.
+ *   skate   S.K.A.T.E: turns, flat tricks only (one trick a go: no grinds,
+ *           manuals, grabs or ramps; the game checks that). Whoever sets lands a
+ *           trick; everyone else in turn has to land the same one (same name,
+ *           stance included) or takes a letter. The setter keeps setting until
+ *           they miss; then the next one sets. On your last letter you get a
+ *           second try. Five letters (S-K-A-T-E) and you're out; the last one in
+ *           wins. A go not done in SKATE_TURN_MS is a miss.
  *
  * Like duels, the server owns it all: who's in, the clock, every ring pass
  * (checked against where the player really is), every tag (worked out here from
@@ -28,11 +35,15 @@
 import { checkCombo } from "./duel.mjs";
 import { HUMAN_STARTS, RACE_GRID, RACE_LAPS, RACE_RINGS, ZOMBIE_START } from "./race-course.mjs";
 
-export const MODES = { race: "Carrera", zombie: "Mancha zombi", combo: "Batalla de combos" };
+export const MODES = { race: "Carrera", zombie: "Mancha zombi", combo: "Batalla de combos", skate: "S.K.A.T.E" };
 export const LOBBY_MS = 20_000;
 export const COUNTDOWN_MS = 4000;
 export const ZOMBIE_MS = 40_000;
 export const COMBO_MS = 30_000;
+/** S.K.A.T.E: the longest a game goes on (then the fewest letters win), and each go's time. */
+export const SKATE_MS = 15 * 60_000;
+export const SKATE_TURN_MS = 30_000;
+export const SKATE_WORD = "SKATE";
 /** A race ends this long after it starts at the latest… */
 export const RACE_MAX_MS = 180_000;
 /** …or this long after the winner crosses the line (time for second and third). */
@@ -79,7 +90,8 @@ export function createComps(io, timing = {}) {
   const random = io.random ?? Math.random;
   const LOBBY = timing.lobbyMs ?? LOBBY_MS;
   const COUNTDOWN = timing.countdownMs ?? COUNTDOWN_MS;
-  const LENGTH = { race: timing.raceMs ?? RACE_MAX_MS, zombie: timing.zombieMs ?? ZOMBIE_MS, combo: timing.comboMs ?? COMBO_MS };
+  const LENGTH = { race: timing.raceMs ?? RACE_MAX_MS, zombie: timing.zombieMs ?? ZOMBIE_MS, combo: timing.comboMs ?? COMBO_MS, skate: timing.skateMs ?? SKATE_MS };
+  const TURN = timing.skateTurnMs ?? SKATE_TURN_MS;
 
   /**
    * Competitions going on: at most one open to the whole park at a time, plus
@@ -123,6 +135,7 @@ export function createComps(io, timing = {}) {
     clearTimeout(c.timer);
     clearTimeout(c.endTimer);
     clearInterval(c.tick);
+    if (c.skate) clearTimeout(c.skate.timer);
     if (isOn(c)) live.delete(c.id);
   };
 
@@ -155,6 +168,10 @@ export function createComps(io, timing = {}) {
       let k = 0;
       for (const id of c.players) spots.set(id, id === first ? ZOMBIE_START : starts[k++ % starts.length]);
     } else {
+      if (c.mode === "skate") {
+        // Who sets first: whoever called it; then round in the order they joined.
+        c.skate = { order: [...c.players], letters: Object.fromEntries(c.players.map((id) => [id, 0])), out: [], setter: c.host, trick: null, queue: [], turn: null, role: "set", second: false, go: 0, until: 0, timer: null, last: null };
+      }
       c.combo = { scores: Object.fromEntries(c.players.map((id) => [id, 0])), lastCombo: {} };
       // Everyone goes to where whoever called it is.
       const host = io.players.get(c.host);
@@ -169,6 +186,7 @@ export function createComps(io, timing = {}) {
       countdownMs: COUNTDOWN,
       durationMs: LENGTH[c.mode],
       ...(c.zombie ? { zombies: c.zombie.zombies } : {}),
+      ...(c.skate ? { skate: skateState(c) } : {}),
     };
     for (const p of io.players.values()) {
       const mine = c.players.includes(p.id);
@@ -181,6 +199,7 @@ export function createComps(io, timing = {}) {
       if (!isOn(c)) return;
       c.phase = "live";
       if (c.mode === "zombie") c.tick = setInterval(() => zombieTick(c), TICK_MS);
+      if (c.mode === "skate" && skateSet(c, c.skate.setter)) skateTell(c);
     }, COUNTDOWN);
     c.endTimer = setTimeout(() => finish(c), COUNTDOWN + LENGTH[c.mode] + (c.mode === "combo" ? LATE_MS : 0));
   };
@@ -230,6 +249,117 @@ export function createComps(io, timing = {}) {
     if (humans(c).length === 0) finish(c);
   };
 
+  // --- S.K.A.T.E -----------------------------------------------------------------
+
+  const skateIn = (c) => c.players.filter((id) => !c.skate.out.includes(id));
+  const skateState = (c) => {
+    const k = c.skate;
+    return {
+      letters: k.letters,
+      out: k.out,
+      turn: k.turn,
+      role: k.role,
+      trick: k.trick,
+      setter: k.setter,
+      second: k.second,
+      go: k.go,
+      ms: Math.max(0, k.until - now()),
+      ...(k.last ? { last: k.last } : {}),
+    };
+  };
+  const skateTell = (c) => audience(c, { op: "skate", id: c.id, ...skateState(c) });
+  /** The next one still in after `id`, round the order they joined in. */
+  const skateAfter = (c, id) => {
+    const order = c.skate.order;
+    const i = order.indexOf(id);
+    for (let k = 1; k <= order.length; k++) {
+      const next = order[(i + k) % order.length];
+      if (next !== id && !c.skate.out.includes(next) && c.players.includes(next)) return next;
+    }
+    return null;
+  };
+  /** `who`'s go (to set or to match), on the clock. (Callers tell everyone.) */
+  const skateGo = (c, who, role) => {
+    const k = c.skate;
+    clearTimeout(k.timer);
+    k.turn = who;
+    k.role = role;
+    k.go += 1;
+    k.until = now() + TURN;
+    const go = k.go;
+    k.timer = setTimeout(() => {
+      if (isOn(c) && c.skate.go === go) skateAttempt(c, who, { go, landed: false, why: "se le acabó el tiempo" });
+    }, TURN);
+  };
+  /** `who` sets: a new trick (the last one's forgotten). Returns false when the game's over. */
+  const skateSet = (c, who) => {
+    const k = c.skate;
+    if (!who || skateIn(c).length < 2) {
+      finish(c);
+      return false;
+    }
+    k.setter = who;
+    k.trick = null;
+    k.queue = [];
+    k.second = false;
+    skateGo(c, who, "set");
+    return true;
+  };
+  const skateNextMatch = (c) => {
+    const k = c.skate;
+    k.queue = k.queue.filter((id) => !k.out.includes(id) && c.players.includes(id));
+    const next = k.queue.shift();
+    k.second = false;
+    // Everyone had their go: the setter sets again (they keep it till they miss).
+    if (!next) return skateSet(c, k.out.includes(k.setter) || !c.players.includes(k.setter) ? skateAfter(c, k.setter) : k.setter);
+    skateGo(c, next, "match");
+    return true;
+  };
+  /** A go: landed (and the trick's name) or not. */
+  const skateAttempt = (c, who, msg) => {
+    const k = c.skate;
+    if (c.phase !== "live" || k.turn !== who || Number(msg.go) !== k.go) return;
+    const name = typeof msg.name === "string" ? msg.name.slice(0, 40) : "";
+    const landed = msg.landed === true && name.length > 0;
+    const why = typeof msg.why === "string" ? msg.why.slice(0, 60) : "";
+    let going = true;
+    if (k.role === "set") {
+      if (landed) {
+        k.trick = name;
+        k.queue = [];
+        for (let id = skateAfter(c, who); id && id !== who; id = skateAfter(c, id)) k.queue.push(id);
+        chat(`🛹 ${nameOf(who)} puso: ${name}.`);
+        k.last = { who, ok: true, name, set: true };
+        going = skateNextMatch(c);
+      } else {
+        // Missed setting: no letter, the next one sets.
+        k.last = { who, ok: false, name, why, set: true };
+        going = skateSet(c, skateAfter(c, who));
+      }
+    } else if (landed && name === k.trick) {
+      k.last = { who, ok: true, name };
+      going = skateNextMatch(c);
+    } else {
+      const missWhy = landed ? `hizo ${name}` : why;
+      if (k.letters[who] === SKATE_WORD.length - 1 && !k.second) {
+        // On the last letter: one more try.
+        k.last = { who, ok: false, name, why: missWhy, again: true };
+        skateGo(c, who, "match");
+        k.second = true;
+      } else {
+        k.letters[who] = (k.letters[who] ?? 0) + 1;
+        const word = SKATE_WORD.slice(0, k.letters[who]);
+        k.last = { who, ok: false, name, why: missWhy, letter: word };
+        if (k.letters[who] >= SKATE_WORD.length) {
+          k.out.push(who);
+          chat(`🛹 ${nameOf(who)}: ${SKATE_WORD.split("").join(".")}. Afuera.`);
+        } else chat(`🛹 ${nameOf(who)} no lo sacó: ${word.split("").join(".")}.`);
+        going = skateIn(c).length >= 2 ? skateNextMatch(c) : (finish(c), false);
+      }
+    }
+    if (going && isOn(c)) skateTell(c);
+  };
+
   // --- Results ------------------------------------------------------------------
 
   const finish = (c) => {
@@ -255,6 +385,15 @@ export function createComps(io, timing = {}) {
       const most = Math.max(0, ...c.zombie.zombies.map((id) => c.zombie.turned[id] ?? 0));
       winners = c.zombie.duo ? alive : alive.length > 0 ? alive : c.zombie.zombies.filter((id) => most > 0 && (c.zombie.turned[id] ?? 0) === most);
       podium = c.players.map((id) => ({ id, name: nameOf(id), zombie: c.zombie.zombies.includes(id), first: id === c.zombie.first, turned: c.zombie.turned[id] ?? 0 }));
+    } else if (c.mode === "skate") {
+      const k = c.skate;
+      // Fewest letters first; among those out, whoever went out last.
+      const rank = (id) => (k.out.includes(id) ? 100 + (k.out.length - k.out.indexOf(id)) : k.letters[id] ?? 0);
+      const all = [...new Set([...c.players, ...k.out])];
+      podium = all.sort((a, b) => rank(a) - rank(b)).map((id, i) => ({ id, name: nameOf(id), place: i + 1, letters: SKATE_WORD.slice(0, k.letters[id] ?? 0) }));
+      const alive = skateIn(c);
+      const best = Math.min(...alive.map((id) => k.letters[id] ?? 0));
+      winners = alive.filter((id) => (k.letters[id] ?? 0) === best);
     } else {
       const scores = c.combo.scores;
       podium = [...c.players].sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0)).map((id, i) => ({ id, name: nameOf(id), place: i + 1, score: scores[id] ?? 0 }));
@@ -273,6 +412,8 @@ export function createComps(io, timing = {}) {
       const alive = humans(c);
       for (const id of alive) awards[id] = ZOMBIE_PTS * c.zombie.zombies.length;
       for (const id of c.zombie.zombies) if (c.zombie.turned[id]) awards[id] = ZOMBIE_PTS * c.zombie.turned[id];
+    } else if (c.mode === "skate") {
+      for (const id of winners) awards[id] = racePrestige(1, Object.keys(c.skate.letters).length);
     } else for (const id of winners) awards[id] = PRESTIGE_WIN;
     const prestige = winners.length > 0 ? PRESTIGE_WIN : 0;
     const byTag = {};
@@ -317,6 +458,18 @@ export function createComps(io, timing = {}) {
       if (humans(c).length === 0) finish(c);
     }
     if (c.mode === "race" && raceOver(c)) finish(c);
+    if (c.mode === "skate" && c.phase === "live") {
+      const k = c.skate;
+      k.queue = k.queue.filter((p) => p !== id);
+      if (skateIn(c).length < 2) return finish(c);
+      // It was their go: on with the game.
+      if (k.turn === id) {
+        const going = k.role === "set" ? skateSet(c, skateAfter(c, id)) : skateNextMatch(c);
+        if (going) skateTell(c);
+      } else if (k.setter === id && k.role === "match") {
+        k.setter = skateAfter(c, id);
+      }
+    }
   };
 
   // --- Messages -----------------------------------------------------------------
@@ -410,6 +563,13 @@ export function createComps(io, timing = {}) {
       if (raceOver(c)) finish(c);
     },
 
+    /** S.K.A.T.E: your go (`go`: which), landed with the trick's name or not. */
+    skate(me, msg) {
+      const c = live.get(String(msg.id ?? ""));
+      if (!c || c.mode !== "skate" || !c.players.includes(me.id)) return;
+      skateAttempt(c, me.id, msg);
+    },
+
     /** Batalla de combos: a combo banked. */
     combo(me, msg) {
       const c = live.get(String(msg.id ?? ""));
@@ -443,7 +603,7 @@ export function createComps(io, timing = {}) {
       const c = publicComp();
       if (!c) return;
       if (c.phase === "lobby") tell(me.id, lobbyMsg(c));
-      else tell(me.id, { op: "start", id: c.id, mode: c.mode, players: roster(c), countdownMs: Math.max(0, c.startAt - now()), durationMs: Math.max(0, c.endAt - Math.max(now(), c.startAt)), in: false, ...(c.zombie ? { zombies: c.zombie.zombies } : {}) });
+      else tell(me.id, { op: "start", id: c.id, mode: c.mode, players: roster(c), countdownMs: Math.max(0, c.startAt - now()), durationMs: Math.max(0, c.endAt - Math.max(now(), c.startAt)), in: false, ...(c.zombie ? { zombies: c.zombie.zombies } : {}), ...(c.skate ? { skate: skateState(c) } : {}) });
     },
     /** A finished competition, for prize claims: its winners' public tags. */
     result(id) {

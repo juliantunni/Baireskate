@@ -22,6 +22,7 @@ const server = spawn(process.execPath, ["server.mjs"], {
     COMP_TAIL_MS: "600",
     COMP_ZOMBIE_MS: "1500",
     COMP_COMBO_MS: "1200",
+    COMP_SKATE_TURN_MS: "700",
   },
   stdio: "ignore",
 });
@@ -332,6 +333,71 @@ await check("saying no ends the challenge and tells who sent it", async () => {
   c3.send({ t: "comp", op: "leave", id: lb.id });
   const closed = await b.next(comp("closed"));
   assert.match(closed.text, /no aceptó/);
+});
+
+console.log("S.K.A.T.E");
+await check("turns: set, match or take a letter, last-letter second try, out at SKATE, last one wins", async () => {
+  await wait(2500);
+  for (const p of [a, b, c3]) p.drop(() => true);
+  a.send({ t: "comp", op: "open", mode: "skate" });
+  const lb = await b.next(comp("lobby"));
+  const id = lb.id;
+  b.send({ t: "comp", op: "join", id });
+  await a.next((m) => comp("lobby")(m) && m.players.length === 2);
+  a.send({ t: "comp", op: "go", id });
+  const st = await a.next(comp("start"));
+  assert.equal(st.mode, "skate");
+  const turn = async (who, role) => {
+    const m = await a.next((x) => comp("skate")(x) && x.turn === who.id && x.role === role, 3000);
+    b.drop(comp("skate"));
+    return m;
+  };
+  // Ana sets a kickflip; Beto copies it.
+  let t = await turn(a, "set");
+  a.send({ t: "comp", op: "skate", id, go: t.go, landed: true, name: "Kickflip" });
+  t = await turn(b, "match");
+  assert.equal(t.trick, "Kickflip");
+  assert.equal(t.last.name, "Kickflip");
+  b.send({ t: "comp", op: "skate", id, go: t.go, landed: true, name: "Kickflip" });
+  // Ana keeps setting; a stale go doesn't count.
+  t = await turn(a, "set");
+  a.send({ t: "comp", op: "skate", id, go: t.go - 1, landed: true, name: "Heelflip" });
+  a.send({ t: "comp", op: "skate", id, go: t.go, landed: true, name: "Heelflip" });
+  // Beto: the wrong trick is a letter (S), then four more misses (the last with a second try).
+  for (let n = 1; n <= 5; n++) {
+    t = await turn(b, "match");
+    b.send({ t: "comp", op: "skate", id, go: t.go, landed: true, name: n === 1 ? "Kickflip" : "Pop Shuvit" });
+    if (n < 5) {
+      const set = await turn(a, "set");
+      assert.equal(set.letters[b.id], n);
+      a.send({ t: "comp", op: "skate", id, go: set.go, landed: true, name: "Heelflip" });
+    }
+  }
+  // Fifth: second try (still on 4 letters), then Ana sets a Fakie Heelflip and Beto runs out the clock.
+  t = await turn(b, "match");
+  assert.equal(t.last.again, true);
+  assert.equal(t.letters[b.id], 4);
+  const res = await a.next(comp("result"), 4000);
+  assert.deepEqual(res.winners.map((w) => w.name), ["Ana"]);
+  assert.equal(res.podium[1].letters, "SKATE");
+  assert.ok(res.awards[a.id] > 0);
+});
+await check("missing the set passes it on, no letter", async () => {
+  await wait(5200);
+  for (const p of [a, b, c3]) p.drop(() => true);
+  b.send({ t: "comp", op: "open", mode: "skate" });
+  const lb = await a.next(comp("lobby"));
+  a.send({ t: "comp", op: "join", id: lb.id });
+  await b.next((m) => comp("lobby")(m) && m.players.length === 2);
+  b.send({ t: "comp", op: "go", id: lb.id });
+  let t = await b.next((x) => comp("skate")(x) && x.turn === b.id && x.role === "set", 3000);
+  b.send({ t: "comp", op: "skate", id: lb.id, go: t.go, landed: false, why: "se cayó" });
+  t = await b.next((x) => comp("skate")(x) && x.turn === a.id && x.role === "set", 3000);
+  assert.equal(t.letters[b.id], 0);
+  assert.equal(t.last.why, "se cayó");
+  b.send({ t: "comp", op: "leave", id: lb.id });
+  const res = await a.next(comp("result"), 3000);
+  assert.deepEqual(res.winners.map((w) => w.name), ["Ana"]);
 });
 
 server.kill();

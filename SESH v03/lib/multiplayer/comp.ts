@@ -1,6 +1,7 @@
 import { RACE_PASSES } from "../comp/course";
 import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
+import { holdKind, trickFamily } from "../skate/line";
 
 /**
  * Group competitions, the game's side (the live server, realtime/comp.mjs,
@@ -11,12 +12,46 @@ import { hud } from "../skate/hud-store";
  * live server first.
  */
 
-export type CompMode = "race" | "zombie" | "combo";
+export type CompMode = "race" | "zombie" | "combo" | "skate";
 export const COMP_MODES: readonly { id: CompMode; name: string; blurb: string }[] = [
   { id: "race", name: "Carrera", blurb: "Dos vueltas al park pasando por los aros (los altos, con ollie). Los trucos cargan el nitro. Termina cuando se completa el podio." },
   { id: "zombie", name: "Mancha zombi", blurb: "40 segundos. El zombi contagia pasando cerca. Los que sigan humanos ganan 5 por zombi; cada zombi, 5 por humano que contagió. De a 2, la mancha se pasa: el que la tiene al final no gana nada." },
   { id: "combo", name: "Batalla de combos", blurb: "Como el duelo, entre todos: 30 segundos, gana el que más puntos hace." },
+  {
+    id: "skate",
+    name: "S.K.A.T.E",
+    blurb: "Por turnos, un truco en flat por vez (nada de grinds, manuals, grabs ni rampas). El que pone, pone hasta que falla; si no lo copiás, letra. En la E tenés dos intentos. Con S.K.A.T.E quedás afuera.",
+  },
 ];
+/** Modes this live server runs (S.K.A.T.E is newer: an older server doesn't know it). */
+export const compModes = (features: readonly string[]) => COMP_MODES.filter((m) => m.id !== "skate" || features.includes("skate"));
+export const SKATE_WORD = "SKATE";
+
+/** S.K.A.T.E, as the server tells it. */
+export interface SkateState {
+  letters: Record<string, number>;
+  out: string[];
+  /** Whose go, and to set a trick or to match `trick`. */
+  turn: string | null;
+  role: "set" | "match";
+  trick: string | null;
+  setter: string;
+  /** On their last letter, their second try. */
+  second: boolean;
+  go: number;
+  /** When this go runs out (local clock). */
+  until: number;
+  last?: { who: string; ok: boolean; name?: string; why?: string; letter?: string; again?: boolean; set?: boolean };
+}
+
+/** Not a trick on flat: anything held (grinds, stalls, manuals, grabs), off a wall, or an air out of a ramp. */
+const NOT_FLAT = new Set(["Wallride", "Wallie", "Air"]);
+export function flatTrick(names: readonly string[]): { ok: true; name: string } | { ok: false; why: string } {
+  if (names.length !== 1) return { ok: false, why: names.length ? "un solo truco por turno" : "sin truco" };
+  const name = names[0]!;
+  if (holdKind(name) !== null || NOT_FLAT.has(trickFamily(name))) return { ok: false, why: "solo trucos en flat" };
+  return { ok: true, name };
+}
 export const modeName = (mode: CompMode): string => COMP_MODES.find((m) => m.id === mode)?.name ?? "Competencia";
 
 export interface CompPlayer {
@@ -35,6 +70,8 @@ export interface PodiumEntry {
   zombie?: boolean;
   first?: boolean;
   turned?: number;
+  /** S.K.A.T.E: their letters at the end ("SK"). */
+  letters?: string;
 }
 
 export type CompView =
@@ -74,6 +111,8 @@ export type CompView =
       zombies: string[];
       /** Batalla: points so far. */
       scores: Record<string, number>;
+      /** S.K.A.T.E: letters and turns. */
+      skate: SkateState | null;
     }
   | { phase: "result"; id: string; mode: CompMode; podium: PodiumEntry[]; winners: CompPlayer[]; won: boolean; was: boolean; prestige: number; until: number };
 
@@ -108,6 +147,11 @@ class Comp {
   readonly commands: CompCommands = { teleport: null, discard: false, finish: false, nitro: false };
   /** Carrera: the nitro bar (0..1); full, the Nitro button fires it. */
   nitro = 0;
+  /** S.K.A.T.E: your go in progress (which one), and whether the line so far was all on flat. */
+  private skateGo = 0;
+  private skateFlat = true;
+  private skatePopZ: number | null = null;
+  private lastBail = 0;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -135,6 +179,14 @@ class Comp {
     this.sender = send;
     this.selfId = selfId;
     this.lastBank = hud.getSnapshot().banked?.id ?? 0;
+    this.lastBail = hud.getSnapshot().bail?.id ?? 0;
+    // S.K.A.T.E: falling on your go is a miss.
+    hud.subscribe(() => {
+      const bail = hud.getSnapshot().bail;
+      if (!bail || bail.id === this.lastBail) return;
+      this.lastBail = bail.id;
+      if (this.skateGo) this.skateTry(false, "se cayó");
+    });
     // Batalla de combos: every combo banked while it's on goes to the server.
     hud.subscribe(() => {
       const banked = hud.getSnapshot().banked;
@@ -145,6 +197,12 @@ class Comp {
       if (this.racing && banked.points > 0) {
         this.nitro = Math.min(1, this.nitro + nitroFill(banked.points));
         this.listeners.forEach((l) => l());
+      }
+      if (this.skateGo) {
+        const trick = flatTrick(banked.names);
+        if (trick.ok && !this.skateFlat) this.skateTry(false, "solo trucos en flat", trick.name);
+        else if (trick.ok) this.skateTry(true, "", trick.name);
+        else this.skateTry(false, trick.why, banked.names.join(" + "));
       }
       if (v.phase === "live" && v.mode === "combo" && v.in && Date.now() <= v.endsAt + LATE_MS && banked.points > 0) {
         this.send({ op: "combo", id: v.id, names: banked.names, base: banked.base, multiplier: banked.multiplier });
@@ -176,6 +234,27 @@ class Comp {
     if (!this.racing || this.nitro < 1) return;
     this.nitro = 0;
     this.commands.nitro = true;
+    this.listeners.forEach((l) => l());
+  }
+
+  /** S.K.A.T.E: it's your go right now (to set or to match). */
+  get skateTurn(): SkateState | null {
+    const v = this.view;
+    return v.phase === "live" && v.mode === "skate" && v.in && v.skate && v.skate.turn === this.selfId() && this.skateGo === v.skate.go ? v.skate : null;
+  }
+  /** The engine: a pop or a landing on your go, and whether the ground there is flat (and its height). */
+  ground(kind: "pop" | "land", flat: boolean, z: number): void {
+    if (!this.skateGo) return;
+    if (!flat) this.skateFlat = false;
+    if (kind === "pop") this.skatePopZ ??= z;
+    else if (this.skatePopZ !== null && Math.abs(z - this.skatePopZ) > 3) this.skateFlat = false;
+  }
+  private skateTry(landed: boolean, why: string, name = ""): void {
+    const v = this.view;
+    const go = this.skateGo;
+    this.skateGo = 0;
+    if (v.phase !== "live" || v.mode !== "skate") return;
+    this.send({ op: "skate", id: v.id, go, landed, name, why });
     this.listeners.forEach((l) => l());
   }
 
@@ -220,6 +299,7 @@ class Comp {
   /** Out of it (or "no, thanks" to the invitation). */
   leave(): void {
     const v = this.view;
+    this.skateGo = 0;
     if (v.phase === "pick") return this.set({ phase: "idle" });
     if (v.phase === "result") return this.set({ phase: "idle" });
     if (v.phase === "lobby" && !v.joined) {
@@ -248,7 +328,7 @@ class Comp {
     const v = this.view;
     const me = this.selfId();
     const players = Array.isArray(msg.players) ? (msg.players as CompPlayer[]).map((p) => ({ id: String(p.id), name: String(p.name ?? "Skater") })) : [];
-    const mode = (["race", "zombie", "combo"] as const).find((m) => m === msg.mode) ?? "race";
+    const mode = (["race", "zombie", "combo", "skate"] as const).find((m) => m === msg.mode) ?? "race";
     // In one: news of another (a competition for the rest of the park) can wait.
     if (this.busy && "id" in v && id && id !== v.id && msg.op !== "error") return;
     switch (msg.op) {
@@ -312,7 +392,9 @@ class Comp {
           finished: [],
           zombies: Array.isArray(msg.zombies) ? msg.zombies.map(String) : [],
           scores: {},
+          skate: msg.skate ? this.skateFrom(msg.skate as Record<string, unknown>) : null,
         });
+        this.skateGo = 0;
         this.later(startsAt - Date.now(), () => {
           const now = this.view;
           if (now.phase !== "countdown" || now.id !== id) return;
@@ -350,6 +432,27 @@ class Comp {
           else if (msg.who === me) this.say("¡Te contagiaron! Ahora sos zombi: atrapá a los demás.");
         }
         return;
+      case "skate":
+        if ((v.phase === "live" || v.phase === "countdown") && v.id === id) {
+          const skate = this.skateFrom(msg);
+          const prev = v.skate;
+          this.set({ ...v, phase: "live", skate });
+          const last = skate.last;
+          if (last && v.in && (prev?.go ?? -1) !== skate.go) {
+            const who = last.who === me ? "Vos" : (v.players.find((p) => p.id === last.who)?.name ?? "Skater");
+            if (last.letter) this.say(`${who}: ${last.letter.split("").join(".")}${last.why ? ` (${last.why})` : ""}`);
+            else if (last.again) this.say(`${who}: última letra, otro intento${last.why ? ` (${last.why})` : ""}`);
+            else if (!last.ok && last.set) this.say(`${who} no puso truco${last.why ? ` (${last.why})` : ""}: pone el siguiente.`);
+          }
+          // Your go: from now (whatever line you're on is dropped).
+          if (v.in && skate.turn === me && skate.go !== this.skateGo) {
+            this.skateGo = skate.go;
+            this.skateFlat = true;
+            this.skatePopZ = null;
+            this.commands.discard = true;
+          } else if (skate.turn !== me) this.skateGo = 0;
+        }
+        return;
       case "scores":
         if ((v.phase === "live" || v.phase === "countdown") && v.id === id) this.set({ ...v, scores: (msg.scores ?? {}) as Record<string, number> });
         return;
@@ -358,6 +461,7 @@ class Comp {
         return;
       case "result": {
         this.clearTimers();
+        this.skateGo = 0;
         const winners = Array.isArray(msg.winners) ? (msg.winners as CompPlayer[]).map((w) => ({ id: String(w.id), name: String(w.name ?? "Skater") })) : [];
         const was = Array.isArray(msg.players) ? (msg.players as unknown[]).map(String).includes(me) : false;
         // Only who was in it sees the result card (everyone gets it in the chat).
@@ -379,9 +483,27 @@ class Comp {
     }
   }
 
+  private skateFrom(m: Record<string, unknown>): SkateState {
+    const strs = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
+    const last = m.last && typeof m.last === "object" ? (m.last as SkateState["last"]) : undefined;
+    return {
+      letters: (m.letters ?? {}) as Record<string, number>,
+      out: strs(m.out),
+      turn: m.turn == null ? null : String(m.turn),
+      role: m.role === "match" ? "match" : "set",
+      trick: typeof m.trick === "string" ? m.trick : null,
+      setter: String(m.setter ?? ""),
+      second: m.second === true,
+      go: Number(m.go) || 0,
+      until: Date.now() + (Number(m.ms) || 0),
+      ...(last ? { last } : {}),
+    };
+  }
+
   /** The connection dropped: the server took us out of whatever it was. */
   reset(): void {
     this.clearTimers();
+    this.skateGo = 0;
     if (this.view.phase !== "idle") this.set({ phase: "idle" });
     this.commands.teleport = null;
   }

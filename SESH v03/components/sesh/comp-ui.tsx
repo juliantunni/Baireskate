@@ -5,7 +5,7 @@ import { Trophy } from "lucide-react";
 import { RACE_LAPS, RACE_PASSES, RACE_RINGS, lapOfPass } from "@/lib/comp/course";
 import { PRESTIGE_PER_LEVEL, levelOf, levelProgress } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
-import { COMP_MODES, comp, modeName, type CompView } from "@/lib/multiplayer/comp";
+import { SKATE_WORD, comp, compModes, modeName, type CompView, type SkateState } from "@/lib/multiplayer/comp";
 import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
 import { cn } from "@/lib/utils";
@@ -42,7 +42,7 @@ export function CompButton({ className }: { className: string }) {
       onClick={() => comp.pick()}
       disabled={busy}
       aria-label="Armar una competencia"
-      title="Competencias: carrera, mancha zombi, batalla de combos"
+      title="Competencias: carrera, mancha zombi, batalla de combos, S.K.A.T.E"
       className={cn(className, "disabled:opacity-40")}
     >
       <Trophy className="size-5" aria-hidden="true" />
@@ -75,7 +75,7 @@ export function CompPanel() {
           {view.to ? "1 vs 1. Elegí la modalidad: tiene que aceptar para arrancar." : "Elegí la modalidad: a los demás les llega la invitación."}
         </p>
         <div className="flex flex-col gap-1.5">
-          {COMP_MODES.map((m) => (
+          {compModes(net.features).map((m) => (
             <button
               key={m.id}
               type="button"
@@ -213,6 +213,20 @@ export function CompPanel() {
           </span>
         </>
       );
+    } else if (view.mode === "skate") {
+      const k = view.skate;
+      const turnName = k?.turn === me ? "Vos" : (view.players.find((p) => p.id === k?.turn)?.name ?? "…");
+      line = k ? (
+        <>
+          <span className="text-accent">{seconds(k.until - now)}s</span>
+          <span>
+            {k.role === "set" ? `${turnName} pone` : `${turnName} copia: ${k.trick ?? ""}`}
+            {k.second ? " (2º intento)" : ""}
+          </span>
+        </>
+      ) : (
+        <span>Arranca {view.players[0]?.name ?? ""}</span>
+      );
     } else {
       const top = [...view.players].sort((a, b) => (view.scores[b.id] ?? 0) - (view.scores[a.id] ?? 0)).slice(0, 3);
       line = (
@@ -233,12 +247,17 @@ export function CompPanel() {
           <span className="text-muted-foreground">·</span>
           {line}
         </div>
+        {view.mode === "skate" && view.skate ? <SkateBoard skate={view.skate} players={view.players} me={me} /> : null}
         {view.phase === "countdown" ? (
           <p key={seconds(toStart)} className={BIG}>
             {toStart > 0 ? seconds(toStart) : "¡YA!"}
           </p>
         ) : now - view.startsAt < 900 ? (
           <p className={BIG}>¡YA!</p>
+        ) : view.mode === "skate" && view.skate?.turn === me && comp.skateTurn ? (
+          <p className="font-display text-2xl leading-none text-accent hud-ink">
+            {view.skate.role === "set" ? "¡Te toca! Poné un truco" : `¡Te toca! Copiá: ${view.skate.trick ?? ""}`}
+          </p>
         ) : null}
         {note ? <p className="rounded-lg bg-ink/75 px-2 py-1 text-sm leading-snug text-card">{note}</p> : null}
       </div>
@@ -283,7 +302,11 @@ export function CompPanel() {
                 <span className="w-7 font-display text-[14px] tabular-nums">{i + 1}º</span>
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
                 <span className="font-display text-[13px] tabular-nums text-muted-foreground">
-                  {view.mode === "combo"
+                  {view.mode === "skate"
+                    ? p.letters
+                      ? p.letters.split("").join(".")
+                      : "sin letras"
+                    : view.mode === "combo"
                     ? formatPoints(p.score ?? 0)
                     : p.done
                       ? clock(p.ms ?? 0)
@@ -310,6 +333,31 @@ export function CompPanel() {
       {note}
     </p>
   ) : null;
+}
+
+/** S.K.A.T.E: everyone's letters (lit as they're taken), who's on. */
+function SkateBoard({ skate, players, me }: { skate: SkateState; players: readonly { id: string; name: string }[]; me: string }) {
+  return (
+    <ul className="flex flex-col gap-0.5 rounded-lg border-[3px] border-ink bg-ink/80 px-2.5 py-1.5">
+      {players.map((p) => {
+        const n = skate.letters[p.id] ?? 0;
+        const out = skate.out.includes(p.id);
+        return (
+          <li key={p.id} className={cn("flex items-center gap-2 font-display text-[13px] leading-none", out && "opacity-50")}>
+            <span className={cn("w-3 text-accent", skate.turn !== p.id && "invisible")}>▸</span>
+            <span className={cn("min-w-0 max-w-[9rem] flex-1 truncate text-foreground", p.id === me && "text-accent")}>{p.id === me ? "VOS" : p.name.toUpperCase()}</span>
+            <span className="flex gap-0.5 tabular-nums" aria-label={n ? `Letras: ${SKATE_WORD.slice(0, n)}` : "Sin letras"}>
+              {SKATE_WORD.split("").map((ch, i) => (
+                <span key={ch} className={i < n ? "text-[#ff4b4b]" : "text-foreground/25"}>
+                  {ch}
+                </span>
+              ))}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /**

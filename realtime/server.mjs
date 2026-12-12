@@ -91,7 +91,7 @@ const duels = createDuels(
 const env = (name) => Number(process.env[name]) || undefined;
 const comps = createComps(
   { players, send, broadcast, otherBusy: (id) => duels.isBusy(id) },
-  { lobbyMs: env("COMP_LOBBY_MS"), countdownMs: env("COMP_COUNTDOWN_MS"), raceMs: env("COMP_RACE_MS"), zombieMs: env("COMP_ZOMBIE_MS"), comboMs: env("COMP_COMBO_MS"), tailMs: env("COMP_TAIL_MS") },
+  { lobbyMs: env("COMP_LOBBY_MS"), countdownMs: env("COMP_COUNTDOWN_MS"), raceMs: env("COMP_RACE_MS"), zombieMs: env("COMP_ZOMBIE_MS"), comboMs: env("COMP_COMBO_MS"), skateMs: env("COMP_SKATE_MS"), skateTurnMs: env("COMP_SKATE_TURN_MS"), tailMs: env("COMP_TAIL_MS") },
 );
 
 /**
@@ -217,7 +217,7 @@ wss.on("connection", (ws) => {
         rtcBudget: RTC_BUDGET,
       };
       // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
-      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer), features: ["dm", "challenge", "art"] });
+      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer), features: ["dm", "challenge", "art", "skate"] });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);

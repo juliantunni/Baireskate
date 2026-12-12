@@ -537,12 +537,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // The grind in progress is on concrete (gradas, the deep end's pool coping): its own in, loop and out.
   let concreteGrind = false;
   const onConcrete = (line: { id: string; pool?: boolean }) => line.pool === true || line.id.startsWith("gradas");
+  /** S.K.A.T.E: flat ground (no ramp, bank or bowl under you). */
+  const flatGround = (x: number, y: number) => {
+    const g = slopeAt(x, y);
+    return Math.hypot(g.x, g.y) < 0.05 && !inVertBowl(x, y);
+  };
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
     const s = sim.s;
     switch (event.type) {
       case "pop":
+        comp.ground("pop", flatGround(s.x, s.y), s.z);
         hit("pop");
         overlay.dust(s.x, s.y, s.z, 5, 0.7);
         // Popping out of a manual or off a grind: that one's done.
@@ -555,6 +561,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         pendingNames.push({ text: event.trick.name, color: PAPER });
         break;
       case "land":
+        comp.ground("land", flatGround(s.x, s.y), s.z);
         endAir();
         hit("land", event.hard ? { gain: 1.3, rate: 0.88 } : undefined);
         overlay.dust(s.x, s.y, s.z, event.hard ? 12 : 7, event.hard ? 1.4 : 1);
