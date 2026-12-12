@@ -1092,11 +1092,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     while (trail.length > 0 && elapsed - (trail[0]?.t ?? elapsed) > 0.35) trail.shift();
     const grindBalance = s.mode === "grind" && s.grind ? s.grind.balance : null;
     const manualBalance = s.mode === "ride" && s.manual ? s.manual.balance : null;
+    // The speedometer: riding or in the air (not walking, bailing or watching), 1 = top push speed.
+    const riding = shown && !s.onFoot && s.mode !== "bail";
+    const speed = !riding ? null : (s.mode === "grind" && s.grind ? Math.abs(s.grind.speed) : Math.hypot(s.vx, s.vy)) / PHYS.pushTopSpeed;
     const ownChat = net.ownChat && net.ownChat.until > Date.now() && shown ? net.ownChat.text : null;
     overlay.update(
       dtMs / 1000,
       project,
-      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat },
+      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat, speed },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
       [...tags, ...npcTags],
     );
