@@ -988,6 +988,35 @@ function hubbaTop(b: (typeof HUBBA_BLOCKS)[number], x: number, y: number, pad = 
   return side <= b.half + pad ? railHeightAt(b.rail, x, y) : null;
 }
 
+/**
+ * Inside a hubba block, below its top (you can't be: it's solid)? Where to put you back out: just past its
+ * nearest side or end, with that side's outward normal. Null when you're clear of every hubba.
+ */
+export function hubbaEscape(x: number, y: number, z: number): { x: number; y: number; nx: number; ny: number } | null {
+  for (const b of HUBBA_BLOCKS) {
+    if (x <= b.x0 || x >= b.x1 || y <= b.y0 || y >= b.y1) continue;
+    const len = Math.sqrt(b.len2);
+    const along = ((x - b.rail.ax) * b.dx + (y - b.rail.ay) * b.dy) / len;
+    const cross = ((x - b.rail.ax) * b.dy - (y - b.rail.ay) * b.dx) / len;
+    if (along <= 0 || along >= len || Math.abs(cross) >= b.half) continue;
+    const top = railHeightAt(b.rail, b.rail.ax + (b.dx * along) / len, b.rail.ay + (b.dy * along) / len);
+    if (z >= top - 3) continue;
+    const ux = b.dx / len, uy = b.dy / len;
+    const sideIn = b.half - Math.abs(cross);
+    const endIn = Math.min(along, len - along);
+    const OUT = 0.6;
+    if (sideIn <= endIn) {
+      const sg = cross >= 0 ? 1 : -1;
+      const nx = uy * sg, ny = -ux * sg;
+      return { x: x + nx * (sideIn + OUT), y: y + ny * (sideIn + OUT), nx, ny };
+    }
+    const sg = along > len / 2 ? 1 : -1;
+    const nx = ux * sg, ny = uy * sg;
+    return { x: x + nx * (endIn + OUT), y: y + ny * (endIn + OUT), nx, ny };
+  }
+  return null;
+}
+
 /** The highest hubba top at (x, y) (-Infinity off every hubba). */
 function hubbaTopAt(x: number, y: number): number {
   let h = -Infinity;

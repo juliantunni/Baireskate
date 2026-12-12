@@ -24,6 +24,7 @@ import {
   onBank,
   slopeAt,
   type GrindLine,
+  hubbaEscape,
 } from "./world";
 
 export type SkaterMode = "ride" | "air" | "grind" | "bail";
@@ -441,6 +442,7 @@ export class SkaterSim {
         this.bailStep(dt);
         break;
     }
+    this.keepOutOfHubbas();
     if (s.trick) s.trick.t += dt;
     // (a tap's grind catch follows what you're doing: see controls.tap)
     controls.setMode(s.mode);
@@ -1194,8 +1196,9 @@ export class SkaterSim {
     const held = s.grind?.line;
     // Off a ledge (a hubba's edge) or a rail, letting go: step down off its side, onto the floor beside it.
     // (Dropping "back in" there left you on the edge itself, half inside the hubba: stuck.)
-    if (vz <= 0 && held && held.kind !== "coping") {
-      this.stepOffEdge(held);
+    // Popping a trick out of it too: off its side, straight up (no "vert" back onto a wall that isn't there).
+    if (held && held.kind !== "coping") {
+      this.stepOffEdge(held, vz);
       return;
     }
     const out = s.grind?.line.out ?? { x: -Math.cos(s.heading), y: -Math.sin(s.heading) };
@@ -1223,8 +1226,29 @@ export class SkaterSim {
     s.groundVz = 0;
   }
 
+  /**
+   * The hubbas are solid: whatever got you there (a stall's exit, a landing on the edge, a collision that
+   * slipped), you're never left inside one below its top. Out past its nearest face, not moving into it.
+   */
+  private keepOutOfHubbas(): void {
+    const s = this.s;
+    if (s.mode === "grind" || s.mode === "bail") return;
+    for (let i = 0; i < 3; i++) {
+      const out = hubbaEscape(s.x, s.y, s.z);
+      if (!out) return;
+      s.x = out.x;
+      s.y = out.y;
+      const into = s.vx * out.nx + s.vy * out.ny;
+      if (into < 0) {
+        s.vx -= out.nx * into;
+        s.vy -= out.ny * into;
+      }
+      if (s.mode === "ride") s.z = heightAt(s.x, s.y);
+    }
+  }
+
   /** Letting go of a stall on a ledge or rail: off its lower side (away from a hubba's top), rolling a little. */
-  private stepOffEdge(line: GrindLine): void {
+  private stepOffEdge(line: GrindLine, vz = 0): void {
     const s = this.s;
     s.grind = null;
     this.events.push({ type: "grindEnd" });
@@ -1242,10 +1266,10 @@ export class SkaterSim {
     s.heading = Math.atan2(side.y, side.x);
     s.vx = side.x * 35;
     s.vy = side.y * 35;
-    // Higher than the floor there: a short drop (landing as usual).
-    if (side.h < z - 0.5) {
-      s.z = z;
-      this.enterAir(0);
+    // Popped, or higher than the floor there: in the air (landing as usual).
+    if (vz > 0 || side.h < z - 0.5) {
+      s.z = Math.max(z, side.h);
+      this.enterAir(vz);
       return;
     }
     s.mode = "ride";
