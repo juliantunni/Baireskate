@@ -2,18 +2,8 @@ import { clamp, wrapAngle, type Vec2 } from "./math";
 import type { SkaterMode } from "./physics";
 import { FlickRecognizer, tokenFor, type Token, type TrickId } from "./tricks";
 
-/** Keyboard shortcuts that fire a trick directly (the PC equivalent of the right stick). */
-const TRICK_KEYS: Readonly<Record<string, TrickId>> = {
-  Space: "ollie",
-  KeyK: "ollie",
-  KeyI: "nollie",
-  KeyJ: "kickflip",
-  KeyL: "heelflip",
-  KeyU: "pop_shuvit",
-  KeyO: "tre_flip",
-  KeyH: "hardflip",
-  KeyN: "fs_shuvit",
-};
+/** On foot, Space jumps (on the board the keyboard does no tricks: they're the mouse's or the stick's gestures). */
+const JUMP_KEY = "Space";
 
 const MOVE_KEYS: Readonly<Record<string, Vec2>> = {
   KeyW: { x: 0, y: -1 },
@@ -28,12 +18,12 @@ const MOVE_KEYS: Readonly<Record<string, Vec2>> = {
 const UP_KEYS = new Set(["KeyW", "ArrowUp"]);
 const DOWN_KEYS = new Set(["KeyS", "ArrowDown"]);
 /** Held: lock into a grind/slide (the keyboard's "press the right stick"). */
-const GRIND_KEYS = new Set(["ShiftLeft", "ShiftRight", "PadGrind"]);
+const GRIND_KEYS = new Set(["PadGrind"]);
 /** Held in the air: grab (Indy). */
-const GRAB_KEYS = new Set(["KeyF", "PadGrab"]);
+const GRAB_KEYS = new Set(["PadGrab"]);
 /** Manual / nose manual held: Z / X, or a gamepad's buttons (lib/skate/gamepad.ts sends these codes). */
-const MANUAL_KEYS = new Set(["KeyZ", "PadManual"]);
-const NOSE_MANUAL_KEYS = new Set(["KeyX", "PadNoseManual"]);
+const MANUAL_KEYS = new Set(["PadManual"]);
+const NOSE_MANUAL_KEYS = new Set(["PadNoseManual"]);
 /** A gamepad's push button: one kick per press. */
 const PAD_KICK = "PadKick";
 /** A tap on the ground still catches a rail or coping you reach this soon after. */
@@ -347,6 +337,14 @@ class Controls {
     this.rightTokenSince = this.clock;
   }
 
+  /** Walking (set by the game): Space jumps then. */
+  onFoot = false;
+
+  /** A trick straight into the queue (the scripts' checks; the game takes tricks from gestures only). */
+  queueTrick(trick: TrickId): void {
+    this.trickQueue.push(trick);
+  }
+
   /** Goofy: the right stick is read mirrored (kickflip up-right, shove-it right…), like the rider. */
   goofy = false;
 
@@ -450,9 +448,13 @@ class Controls {
       this.keys.add(code);
       return true;
     }
-    const trick = TRICK_KEYS[code];
-    if (trick) {
-      this.trickQueue.push(trick);
+    if (code === "ShiftLeft" || code === "ShiftRight") {
+      // (on foot: run)
+      this.keys.add(code);
+      return true;
+    }
+    if (code === JUMP_KEY && this.onFoot) {
+      this.trickQueue.push("ollie");
       return true;
     }
     return false;

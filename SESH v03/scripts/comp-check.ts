@@ -96,7 +96,7 @@ check("an ollie at speed clears a high ring (real physics)", () => {
       Object.assign(sim.s, { x: start.x, y: start.y, heading: Math.atan2(f.y, f.x), vx: f.x * speed, vy: f.y * speed });
       sim.s.z = heightAt(start.x, start.y);
       for (let t = 0; t < 0.1; t += 1 / 120) sim.step(1 / 120, true);
-      controls.keyDown("Space");
+      controls.queueTrick("ollie");
       controls.keyUp("Space");
       let prev = { x: sim.s.x, y: sim.s.y };
       for (let t = 0; t < 1.4 && !cleared; t += 1 / 120) {

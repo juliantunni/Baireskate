@@ -121,7 +121,7 @@ check("an ollie off the deck down the stairs (real physics)", () => {
   for (const speed of [70, 85, 100, 120]) {
     place(1003 + O, 72 + O, Math.PI, speed);
     run(0.12);
-    controls.keyDown("Space");
+    controls.queueTrick("ollie");
     controls.keyUp("Space");
     run(1.6, () => undefined);
     landedAt = { x: sim.s.x, y: sim.s.y, z: sim.s.z };

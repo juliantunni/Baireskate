@@ -76,7 +76,7 @@ controls.setStick(0, 0);
 // Rail: pop and press the right stick on the way down.
 fresh({ x: 530, y: 470, heading: 0, vx: 150, vy: 0 });
 run(0.33);
-controls.keyDown("KeyK");
+controls.queueTrick("ollie");
 let pressed = false;
 run(1.4, () => {
   if (!pressed && sim.s.mode === "air" && sim.s.vz < 60) {

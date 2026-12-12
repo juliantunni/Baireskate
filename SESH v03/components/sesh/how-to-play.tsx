@@ -67,7 +67,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
           Es el stick izquierdo: a los lados gira, hacia atrás frena, hacia adelante salís por el borde.
         </Row>
         <Row input="Click izquierdo + arrastrar">
-          Es la zona derecha: flips, grabs, grinds y manuals, con los mismos gestos.
+          Es la zona derecha: flips, grabs, grinds y manuals, con los mismos gestos. Con el teclado no se hacen trucos: solo te movés (WASD o flechas).
         </Row>
         <Row input="Doble click">
           Centra la cámara detrás del skater.
@@ -111,7 +111,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
         <Row input="Stick izq. a los lados" keys="A / D">
           Girás: 180, 360, 540…
         </Row>
-        <Row input="Zona der.: deslizá y mantené hacia un lado" keys="F">
+        <Row input="Zona der.: deslizá y mantené hacia un lado">
           Grab. Cada dirección es uno distinto.
         </Row>
       </ul>
@@ -121,10 +121,10 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     title: "Manuals",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Zona der.: deslizá abajo y mantené" keys="Z">
+        <Row input="Zona der.: deslizá abajo y mantené">
           Manual, rodando o al aterrizar.
         </Row>
-        <Row input="Zona der.: deslizá arriba y mantené" keys="X">
+        <Row input="Zona der.: deslizá arriba y mantené">
           Nose manual, rodando o al aterrizar.
         </Row>
         <Row input="Soltar flickeando">Salís del manual con un flip.</Row>
@@ -136,7 +136,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
     title: "Grinds y slides",
     body: (
       <ul className="flex flex-col gap-3">
-        <Row input="Tocá la zona derecha en el aire" keys="Shift / click izq.">
+        <Row input="Tocá la zona derecha en el aire" keys="click izq.">
           Al caer sobre un rail o un cantero te enganchás solo y seguís deslizando sin mantener nada. Tocá otra vez para soltarte.
         </Row>
         <Row input="Ángulo de la tabla">Alineada: grind. Cruzada: slide.</Row>

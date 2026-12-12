@@ -191,7 +191,7 @@ export const QUESTS: readonly QuestDef[] = [
     objectives: [
       how(once("stairs", "Ollie bajando las escaleras", downTheStairs), {
         text: "El ollie: en la zona derecha, deslizá el dedo para arriba de un tirón y soltá. Saltá justo antes del primer escalón.",
-        keys: "Espacio o K",
+        keys: "click izq. y arrastrá para arriba",
         moves: [OLLIE],
       }),
       how(once(
@@ -205,12 +205,12 @@ export const QUESTS: readonly QuestDef[] = [
       ), { text: "Andá a velocidad media: ni muy lento ni a fondo. Caé con la tabla derecha adentro del aro amarillo." }),
       how(once("manual", "Manual en la pirámide (1 s)", (i) => i.kind === "step" && !!i.s.manual && !i.s.manual.nose && i.s.manual.time >= 1 && inPolygon(PIRAMIDE, i.s.x, i.s.y)), {
         text: "Manual: en la zona derecha, deslizá para abajo y dejá el dedo apoyado. Para no caerte, corregí moviéndolo un poco arriba o abajo.",
-        keys: "Z",
+        keys: "click izq. y arrastrá para abajo, mantené",
         moves: [MANUAL],
       }),
       how(once("nose", "Nose manual en la pirámide (1 s)", (i) => i.kind === "step" && !!i.s.manual && i.s.manual.nose && i.s.manual.time >= 1 && inPolygon(PIRAMIDE, i.s.x, i.s.y)), {
         text: "Nose manual: lo mismo, pero deslizando para arriba y dejando el dedo apoyado.",
-        keys: "X",
+        keys: "click izq. y arrastrá para arriba, mantené",
         moves: [NOSE_MANUAL],
       }),
     ],
@@ -234,7 +234,7 @@ export const QUESTS: readonly QuestDef[] = [
         goal: 3,
         tip: {
           text: "Los flips son como el ollie, pero deslizás en diagonal: arriba a la izquierda es kickflip, arriba a la derecha heelflip. Para el 360 flip, arrancá abajo y subí dando la vuelta por la izquierda.",
-          keys: "J kickflip · L heelflip · O 360 flip",
+          keys: "click izq. y arrastrá en diagonal",
           moves: [KICKFLIP, HEELFLIP, TRE],
         },
         update: (input, progress, mem) => {
@@ -274,7 +274,7 @@ export const QUESTS: readonly QuestDef[] = [
     objectives: [
       how(once("grind", "Grindeá o slideá un rail o un borde", (i) => i.kind === "event" && i.e.type === "grindStart" && i.e.style !== "stall"), {
         text: "Saltá con un ollie hacia el rail y, en el aire, tocá la zona derecha: cuando la tabla llega al rail se engancha sola y sigue deslizando sin que tengas que mantener nada. Lo mismo arriba de un quarter: tocá al llegar al coping para un stall.",
-        keys: "Shift",
+        keys: "click izq. en el aire",
         moves: [OLLIE, TAP],
       }),
       how(once("hold", "Aguantá un grind 2 segundos", (i) => i.kind === "step" && !!i.s.grind && i.s.grind.style !== "stall" && i.s.grind.time >= 2), {
@@ -289,7 +289,7 @@ export const QUESTS: readonly QuestDef[] = [
         if (e.type === "grindEnd" && mem.style !== "stall") mem.left = s.time;
         if (e.type === "bail") mem.left = undefined;
         return e.type === "land" && typeof mem.left === "number" && s.time - mem.left < 2.5;
-      }), { text: "Para salir, tirá un ollie desde el rail (deslizá para arriba) o tocá la zona derecha para soltarte, y caé derecho.", keys: "Espacio", moves: [OLLIE, TAP] }),
+      }), { text: "Para salir, tirá un ollie desde el rail (deslizá para arriba) o tocá la zona derecha para soltarte, y caé derecho.", keys: "click izq.", moves: [OLLIE, TAP] }),
     ],
   },
   {
@@ -311,7 +311,7 @@ export const QUESTS: readonly QuestDef[] = [
       }),
       how(bankedCombo("mix", "Una línea con trucos y un grind o un manual", (c) => tricksIn(c).size >= 1 && c.names.some((n) => isGrind(n) || isManual(n))), {
         text: "El manual es el pegamento de los combos: caé de un truco directo en manual (deslizá para abajo y mantené) y salí con otro truco.",
-        keys: "Z",
+        keys: "click izq. y arrastrá para abajo, mantené",
         moves: [KICKFLIP, MANUAL, OLLIE],
       }),
       how(bankedCombo("score", "Una línea de 5.000 puntos o más", (c) => c.points >= 5000), {

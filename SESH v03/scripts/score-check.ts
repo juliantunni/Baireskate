@@ -278,7 +278,7 @@ function stallThenPop(after: number) {
   const events: SkateEvent[] = [];
   for (let t = 0; t < 6; t += STEP) {
     if (endedAt >= 0 && !popped && t - endedAt >= after) {
-      controls.keyDown("KeyJ");
+      controls.queueTrick("kickflip");
       controls.keyUp("KeyJ");
       popped = true;
     }
@@ -346,7 +346,7 @@ check("a flip out of the stall lands or bails like any trick (a bail loses the l
   let popped = false;
   const r = stall(3, () => 0, (t) => {
     if (t > 0.3 && !popped) {
-      controls.keyDown("KeyO"); // 360 flip: the slowest
+      controls.queueTrick("tre_flip"); // 360 flip: the slowest
       controls.keyUp("KeyO");
       popped = true;
     }
