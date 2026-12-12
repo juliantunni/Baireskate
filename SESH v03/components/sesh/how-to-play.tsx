@@ -49,6 +49,9 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
         <Row input="Stick izq. atrás" keys="S">
           Frena. Si vas rápido, powerslide.
         </Row>
+        <Row input="A pie: tocá seguido" keys="Shift · Espacio">
+          Corrés (Shift mantenido). Deslizá el stick derecho (o Espacio) para saltar.
+        </Row>
       </ul>
     ),
   },
@@ -81,6 +84,7 @@ const ALL_SLIDES: readonly (Slide & { desktopOnly?: boolean; touchBody?: ReactNo
         <Row input="RT · B">Empujar · hablar.</Row>
         <Row input="Back · LT">Cambiar cámara · centrar cámara.</Row>
         <Row input="Start · R3">Pausa · acciones (el menú del personaje).</Row>
+        <Row input="A pie: RT · A">Correr · saltar.</Row>
         <Row input="Ajustes">Tocá el cartel Joystick (abajo) o Pausa → Joystick para cambiar botones, ejes y la zona muerta.</Row>
       </ul>
     ),

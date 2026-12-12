@@ -40,6 +40,10 @@ const PAD_KICK = "PadKick";
 const TAP_CATCH_S = 0.45;
 /** At a coping, a stall or a grind needs the right stick held this long: a quick touch is the start of a flick (an ollie out). */
 const LIP_HOLD_S = 0.16;
+/** On foot: a tap keeps you running this long (tap again and again to keep running). */
+const RUN_TAP_S = 0.5;
+/** On foot, held: run (Shift, or the pad's push button, RT). */
+const RUN_KEYS = new Set(["ShiftLeft", "ShiftRight", PAD_KICK]);
 /** Off the board to walk, or back on it. */
 const FOOT_KEY = "KeyB";
 
@@ -88,6 +92,7 @@ export interface ManualIntent {
  */
 class Controls {
   private clock = 0;
+  private runTapAt = -Infinity;
 
   // Left stick
   private stick: Vec2 = { x: 0, y: 0 };
@@ -181,6 +186,7 @@ class Controls {
       this.latched = false;
       return;
     }
+    this.runTapAt = this.clock;
     if (this.mode === "ride") this.kick();
     this.latched = true;
     this.tapAt = this.clock;
@@ -200,6 +206,13 @@ class Controls {
   /** The kick button above the left stick (or W): one push per press. */
   kick(): void {
     this.kicks = Math.min(3, this.kicks + 1);
+  }
+
+  /** On foot: running (Shift or RT held, or tapping again and again on a phone). */
+  running(): boolean {
+    if (this.clock - this.runTapAt < RUN_TAP_S) return true;
+    for (const k of RUN_KEYS) if (this.keys.has(k)) return true;
+    return false;
   }
 
   takeKick(): boolean {

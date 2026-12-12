@@ -30,6 +30,34 @@ run(1);
 const walked = Math.hypot(s.x - x0, s.y - y0);
 check(walked > 35 && walked < 55, `walks about 50 a second (${walked.toFixed(1)})`);
 
+// Run: Shift held, or tapping again and again (a phone). On open floor (x1246 y237, heading up the map).
+{
+  const from = () => {
+    Object.assign(s, { x: 1246, y: 237, z: heightAt(1246, 237), vx: 0, vy: 0, vz: 0, heading: -Math.PI / 2 });
+    run(0.3);
+    return { x: s.x, y: s.y };
+  };
+  const dist = (p: { x: number; y: number }) => Math.hypot(s.x - p.x, s.y - p.y);
+  let p = from();
+  controls.keyDown("ShiftLeft");
+  run(1);
+  controls.keyUp("ShiftLeft");
+  const ran = dist(p);
+  check(ran > 85 && ran < 110, `runs with Shift, about twice as fast (${ran.toFixed(1)})`);
+  p = from();
+  for (let i = 0; i < 5; i += 1) {
+    controls.tap();
+    run(0.2);
+  }
+  const tapped = dist(p);
+  check(tapped > 85, `runs tapping again and again (${tapped.toFixed(1)})`);
+  run(0.6);
+  p = { x: s.x, y: s.y };
+  run(1);
+  const after = dist(p);
+  check(after > 40 && after < 55, `back to walking when the taps stop (${after.toFixed(1)})`);
+}
+
 // Jump: a flick of the right stick, like an ollie.
 let peak = 0;
 const g0 = heightAt(s.x, s.y);

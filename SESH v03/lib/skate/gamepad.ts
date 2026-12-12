@@ -369,6 +369,16 @@ class Gamepads {
       } else controls.flickMove(right.x, right.y);
     }
 
+    // On foot, A jumps (Space); on the board it does nothing.
+    const footJump = !!hud.getSnapshot().onFoot && down(0);
+    if (footJump && !this.heldCodes.has("Space")) {
+      this.heldCodes.add("Space");
+      key("keydown", "Space", " ");
+    } else if (!footJump && this.heldCodes.has("Space")) {
+      this.heldCodes.delete("Space");
+      key("keyup", "Space", " ");
+    }
+
     // Buttons: their key codes, pressed and let go.
     for (const a of PAD_ACTIONS) {
       const { code, key: k } = ACTION_CODE[a.id];

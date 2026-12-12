@@ -343,6 +343,8 @@ const TRANSITION_CATCH = (70 * Math.PI) / 180;
 /** On foot: top walking speed (stick all the way), backing up is slower; turning rate (rad/s). */
 const WALK_SPEED = 50;
 const WALK_BACK = 0.45;
+/** Running (Shift / RT held, or tapping): this much faster forward. */
+const RUN_SPEED = 105;
 const WALK_TURN = 4.2;
 /** How fast walking speed follows the stick on the ground (per second), and in the air. */
 const WALK_GRIP = 10;
@@ -474,7 +476,8 @@ export class SkaterSim {
     const turn = Math.abs(m.x) > 0.15 ? m.x : 0;
     s.heading = wrapAngle(s.heading + turn * WALK_TURN * dt);
     const ahead = -m.y;
-    const want = Math.abs(ahead) < 0.15 ? 0 : ahead > 0 ? ahead * WALK_SPEED : ahead * WALK_SPEED * WALK_BACK;
+    const forward = acceptInput && controls.running() ? RUN_SPEED : WALK_SPEED;
+    const want = Math.abs(ahead) < 0.15 ? 0 : ahead > 0 ? ahead * forward : ahead * WALK_SPEED * WALK_BACK;
     const k = 1 - Math.exp(-dt * (grounded ? WALK_GRIP : WALK_AIR_GRIP));
     s.vx = lerp(s.vx, Math.cos(s.heading) * want, k);
     s.vy = lerp(s.vy, Math.sin(s.heading) * want, k);
