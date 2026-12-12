@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { attachPlayfieldInput } from "../playfield-input";
-import { sfx, type SampleName, type SfxName } from "../audio/sfx";
+import { sfx, type SampleName } from "../audio/sfx";
 import { SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
@@ -497,15 +497,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     pendingNames.forEach((n, i) => overlay.label(n.text, s.x, s.y, s.z, n.color, i * 7));
     pendingNames = [];
   };
-  /** The recorded sound when it's loaded, the chip one until then. */
-  const hit = (sample: SampleName, chip: SfxName, opts?: { gain?: number; rate?: number }) => {
-    if (!sfx.playSample(sample, opts)) sfx.play(chip);
+  const hit = (sample: SampleName, opts?: { gain?: number; rate?: number }) => {
+    sfx.playSample(sample, opts);
   };
-  // Wheels spinning in the air (big airs, drops, inverts): its stop, while it plays.
+  // Wheels spinning free (big airs and inverts): its stop, while it plays.
   let stopAir: (() => void) | null = null;
+  let airOnInvert = false;
   const endAir = () => {
     stopAir?.();
     stopAir = null;
+    airOnInvert = false;
   };
   let wasPowerslide = false;
   const handle = (event: SkateEvent) => {
@@ -514,18 +515,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const s = sim.s;
     switch (event.type) {
       case "pop":
-        hit("pop", "pop");
+        hit("pop");
         overlay.dust(s.x, s.y, s.z, 5, 0.7);
         // Popping out of a manual or off a grind: that one's done.
         showNames();
         break;
       case "trick":
-        if (event.trick.roll !== 0 || event.trick.yaw !== 0) sfx.play("flip");
         pendingNames.push({ text: event.trick.name, color: PAPER });
         break;
       case "land":
         endAir();
-        hit("land", "land", event.hard ? { gain: 1.3, rate: 0.88 } : undefined);
+        hit("land", event.hard ? { gain: 1.3, rate: 0.88 } : undefined);
         overlay.dust(s.x, s.y, s.z, event.hard ? 12 : 7, event.hard ? 1.4 : 1);
         if (event.spin) pendingNames.push({ text: event.spin.name, color: WARN });
         // Landed: the tricks of that jump are done.
@@ -536,7 +536,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         }
         break;
       case "stance":
-        sfx.play("select");
         overlay.label(`${event.switchStance ? "Switch" : "Regular"} · ${event.stance === "nollie" ? "Nollie" : "Ollie"}`, s.x, s.y, s.z);
         break;
       case "manualStart":
@@ -549,8 +548,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         break;
       case "grindStart":
         endAir();
-        if (event.style === "slide") hit("slideIn", "grindIn");
-        else hit("grindIn", "grindIn", event.kind === "ledge" ? { rate: 0.85 } : undefined);
+        if (event.style === "slide") hit("slideIn");
+        else hit("grindIn", event.kind === "ledge" ? { rate: 0.85 } : undefined);
+        // An invert: upside down on the coping, the wheels spin in the air.
+        if (event.style === "stall" && /invert/i.test(event.name)) {
+          stopAir = sfx.playSample("air");
+          airOnInvert = stopAir !== null;
+        }
         showNames();
         pendingNames.push({ text: event.name, color: WARN });
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
@@ -560,23 +564,20 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         pendingNames = [];
         wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         endAir();
-        hit("bail", "bail");
+        hit("bail");
         post.hit(elapsed);
         camera.shake();
         overlay.dust(s.x, s.y, s.z, 14, 1.5);
         break;
       case "wallTap":
-        sfx.play("hit");
         break;
       case "foot":
-        sfx.play("select");
         overlay.label(event.on ? "A pie" : "A la tabla", s.x, s.y, s.z);
         break;
       case "kick":
         if (s.mode === "ride" && !s.onFoot) sfx.playSample("push");
         break;
       case "hop":
-        sfx.play("swing");
         break;
       default:
         break;
@@ -850,7 +851,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
           const i = RACE_RINGS.indexOf(ring);
           if (throughRing(i, racePrev, sim.s, sim.s.z - heightAt(sim.s.x, sim.s.y))) {
             comp.passed(pass);
-            sfx.play("pickup");
+            // (the race ring has no sound for now)
           }
         }
         racePrev = { x: sim.s.x, y: sim.s.y };
@@ -903,9 +904,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       sfx.setSampleLoop("grindMetal", grinding && grind.line.kind !== "ledge" ? grindLevel : 0, grindRate);
       sfx.setSampleLoop("grindLedge", grinding && grind.line.kind === "ledge" ? grindLevel : 0, grindRate);
       sfx.setSampleLoop("slide", grind && grind.style === "slide" ? grindLevel : 0, grindRate);
-      // Longer than a flat ollie (~0.25 s) in the air: the wheels' whir.
-      if (s.mode === "air" && s.airTime > 0.3 && !stopAir) stopAir = sfx.playSample("air", { gain: 0.6 + 0.4 * clamp(speed / 200, 0, 1) });
-      else if (s.mode !== "air" && stopAir) endAir();
+      // Only big airs: well over the ground (a flat ollie tops out ~18 units up, a stair set or a launch
+      // goes far past that) or straight up off a transition. The wheels' whir, quietly. An invert keeps
+      // its own (grindStart).
+      const overGround = s.mode === "air" ? s.z - heightAt(s.x, s.y) : 0;
+      const bigAir = s.mode === "air" && (overGround > 32 || (s.vert && overGround > 12));
+      if (bigAir && !stopAir) stopAir = sfx.playSample("air");
+      else if (stopAir && !airOnInvert && s.mode !== "air") endAir();
+      else if (airOnInvert && s.mode !== "grind") endAir();
       if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
       if (grind && grind.style !== "stall" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), grind.style === "slide" ? 1 : 2);

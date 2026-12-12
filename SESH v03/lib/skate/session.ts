@@ -12,7 +12,6 @@ let noticeId = 0;
 export const session = {
   start(): void {
     sfx.unlock();
-    sfx.play("go");
     // Coins are capped per session: this is a new one.
     legacy.newSession();
     sfx.setAmbient(true);
