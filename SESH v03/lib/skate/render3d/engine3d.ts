@@ -882,6 +882,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       controls.clearTricks();
     }
     sim.goofy = prefs.goofy();
+    controls.goofy = sim.goofy;
     if (phase !== "paused" && phase !== "graffiti" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {

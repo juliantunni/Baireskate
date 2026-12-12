@@ -263,10 +263,10 @@ export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number
   if (s.trick) {
     const p = clamp(s.trick.t / s.trick.def.duration, 0, 1);
     const eased = p < 1 ? 1 - (1 - p) * (1 - p) : 1;
-    // The tricks' turns are a goofy rider's; a regular one does them mirrored (a kickflip rolls the other way).
-    const side = goofy ? 1 : -1;
-    roll = s.trick.def.roll * TAU * eased * side;
-    yaw += s.trick.def.yaw * TAU * eased * side;
+    // Flips roll the other way for each stance, and so do shove-its.
+    roll = s.trick.def.roll * TAU * eased * (goofy ? 1 : -1);
+    // (shove-its: clockwise for a regular rider, so the other way round for a goofy one)
+    yaw += s.trick.def.yaw * TAU * eased * (goofy ? -1 : 1);
     lift = Math.max(lift, Math.sin(Math.min(1, p) * Math.PI) * 4);
   }
   return { yaw, roll, lift, pitch, along };

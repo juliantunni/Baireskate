@@ -347,7 +347,11 @@ class Controls {
     this.rightTokenSince = this.clock;
   }
 
+  /** Goofy: the right stick is read mirrored (kickflip up-right, shove-it right…), like the rider. */
+  goofy = false;
+
   flickMove(x: number, y: number): void {
+    if (this.goofy) x = -x;
     this.rightPos = { x, y };
     const token = tokenFor(x, y);
     if (token !== this.rightToken) {
