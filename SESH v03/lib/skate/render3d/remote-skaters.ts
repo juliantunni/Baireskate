@@ -20,6 +20,9 @@ const FLAG = { pushing: 1, grabbing: 2, airborne: 4, switchStance: 8, ticTac: 16
 /** What the board is grinding, for the others' sound (two bits; older clients send 0). */
 const GRIND_SHIFT = 7;
 const GRIND_MASK = 3 << GRIND_SHIFT;
+/** Powersliding, and a stall's spot is concrete (gradas, the deep end): for the others' sound. */
+const POWERSLIDE = 1 << 9;
+const STALL_CONCRETE = 1 << 10;
 /** Shown this far in the past, so there's nearly always a state on each side. */
 const DELAY_MS = 130;
 /** Further apart than this between two states: a teleport, no gliding across the park. */
@@ -33,9 +36,17 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** Your state for the others: rider and board transforms, then the pose. */
-export function encodeState(root: THREE.Object3D, board: THREE.Object3D, pose: PoseState, visible: boolean, grind: RemoteSound["grind"] = 0): number[] {
+export function encodeState(
+  root: THREE.Object3D,
+  board: THREE.Object3D,
+  pose: PoseState,
+  visible: boolean,
+  sound: { grind: RemoteSound["grind"]; powerslide: boolean; stallConcrete: boolean } = { grind: 0, powerslide: false, stallConcrete: false },
+): number[] {
   const flags =
-    (grind << GRIND_SHIFT) |
+    (sound.grind << GRIND_SHIFT) |
+    (sound.powerslide ? POWERSLIDE : 0) |
+    (sound.stallConcrete ? STALL_CONCRETE : 0) |
     (pose.pushing ? FLAG.pushing : 0) |
     (pose.grabbing ? FLAG.grabbing : 0) |
     (pose.airborne ? FLAG.airborne : 0) |
@@ -185,6 +196,9 @@ export class RemoteSkaters {
         pushing: (flags & FLAG.pushing) !== 0,
         bailing: bail >= 0,
         grind: ((flags & GRIND_MASK) >> GRIND_SHIFT) as RemoteSound["grind"],
+        stall: STALLS[near[18] ?? 0] ?? null,
+        stallConcrete: (flags & STALL_CONCRETE) !== 0,
+        powerslide: (flags & POWERSLIDE) !== 0,
       });
       tags.push({
         id: player.id,

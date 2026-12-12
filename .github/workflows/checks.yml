@@ -1,0 +1,81 @@
+# Runs every check before anything reaches production ("mandale cumbia" merges v04 into main).
+name: Checks
+
+on:
+  push:
+    branches: [v04, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  game:
+    name: Juego (SESH v03)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: SESH v03
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: SESH v03/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: SESH v03/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit -p .
+      - name: score-check
+        run: npx tsx scripts/score-check.ts
+      - name: line-check
+        run: npx tsx scripts/line-check.ts
+      - name: quest-check
+        run: npx tsx scripts/quest-check.ts
+      - name: comp-check
+        run: npx tsx scripts/comp-check.ts
+      - name: paint-check
+        run: npx tsx scripts/paint-check.ts
+      - name: walk-check
+        run: npx tsx scripts/walk-check.ts
+      - name: tap-check
+        run: npx tsx scripts/tap-check.mts
+      - name: pad-check
+        run: npx tsx scripts/pad-check.mts
+      - name: sim-check (que no se rompa)
+        run: npx tsx scripts/sim-check.ts > /dev/null
+      - name: hubba-check
+        run: npx tsx scripts/hubba-check.ts
+      # defrag-check needs a recorded clip as input (scripts/defrag-check.mts <in> <out>): run it by hand.
+      - name: Build
+        run: pnpm build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  realtime:
+    name: Server multijugador (realtime)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: realtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node comp-check.mjs
+      - run: node duel-check.mjs
+      - name: Server starts
+        run: |
+          PORT=8099 node server.mjs & pid=$!
+          for i in $(seq 1 20); do curl -fs localhost:8099/health && break; sleep 0.5; done
+          curl -fs localhost:8099/health
+          kill $pid
