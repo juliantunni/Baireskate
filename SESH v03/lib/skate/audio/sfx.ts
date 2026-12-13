@@ -5,7 +5,7 @@
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement";
+export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement" | "questCheck";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
@@ -26,6 +26,8 @@ const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: numbe
   // An achievement: one quick "wiki-wik" scratch of a crew "wooo" on a worn record, a beat dropping in and
   // the applause; four takes at different pitches and grit, one at random.
   achievement: { files: ["logro_1", "logro_2", "logro_3", "logro_4"], gain: 0.75, jitter: 0 },
+  // A mission's task done (crossed off the list): a bright "ting" with vibrato.
+  questCheck: { files: ["mision_check"], gain: 0.55, jitter: 0.015 },
   slideIn: { files: ["slide_in"], gain: 0.8, jitter: 0.08 },
   // One take, so a wide random pitch keeps it from sounding the same every slide.
   revert: { files: ["revert_1"], gain: 0.8, jitter: 0.16 },
