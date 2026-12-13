@@ -1092,7 +1092,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       p.rig.root.rotation.y = -p.facing;
       // (Diógenes moves every day: his spot comes from the date)
       p.rig.root.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
-      if (p.rig.prop) {
+      if (p.rig.prop && p.def.id !== "diogenes") {
+        // On the floor where they stand (the fly's backpack, the rat's cans), turned to their resting heading.
+        p.rig.prop.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
+        p.rig.prop.rotation.y = -p.def.heading;
+      } else if (p.rig.prop) {
         // Behind him and to his left, as he stands at rest.
         const bx = p.def.x - Math.cos(p.def.heading) * 7 + Math.sin(p.def.heading) * 5;
         const by = p.def.y - Math.sin(p.def.heading) * 7 - Math.cos(p.def.heading) * 5;

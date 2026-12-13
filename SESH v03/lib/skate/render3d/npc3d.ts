@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { buildSkater, poseSkater } from "./skater3d";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { NO_INK_LAYER, toonMaterial } from "./toon";
 
 /**
@@ -30,6 +31,77 @@ function capsule(r: number, length: number, color: number, x: number, y: number,
   const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, length, 4, 10), mat(color));
   m.position.set(x, y, z);
   return m;
+}
+
+/*
+ * Things on the floor next to a regular (`prop`: the engine puts it where they stand, turned to their
+ * resting heading; it doesn't turn with them). Built facing +x like the NPCs, the side is ±z.
+ */
+
+/** The fly's backpack: dropped on the floor by its feet, lying on its back, a bit askew. */
+function moscaBackpack(): THREE.Group {
+  const prop = new THREE.Group();
+  const BAG = 0xc2452f;
+  const DARK = 0x7a2a1f;
+  const pack = new THREE.Group();
+  pack.position.set(1.2, 0, 4.2);
+  pack.rotation.y = 0.5;
+  pack.scale.setScalar(1.15);
+  // Body: a soft box lying flat (its back on the floor), the front pocket and the flap on top of it.
+  const soft = (w: number, h: number, d: number, r: number, color: number, x: number, y: number, z: number, tilt = 0) => {
+    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, r), mat(color));
+    m.position.set(x, y, z);
+    m.rotation.x = tilt;
+    return m;
+  };
+  pack.add(soft(2.6, 1.3, 3.4, 0.5, BAG, 0, 0.65, 0));
+  // Front pocket low on the bag, and the top flap folded over the top end.
+  pack.add(soft(2.0, 0.5, 1.4, 0.22, DARK, 0, 1.3, -0.75));
+  pack.add(soft(2.7, 0.3, 1.5, 0.14, DARK, 0, 1.38, 1.05, -0.12));
+  pack.add(soft(0.5, 0.2, 0.35, 0.08, 0xd8d4cc, 0, 1.58, 0.35)); // the buckle
+  // The handle loop at the top end, and a strap lying loose on the floor.
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.1, 6, 14, Math.PI), mat(INK));
+  handle.position.set(0, 0.7, 1.75);
+  handle.rotation.x = Math.PI / 2;
+  pack.add(handle);
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.13, 6, 18, Math.PI * 1.2), mat(INK));
+  strap.rotation.x = -Math.PI / 2;
+  strap.position.set(1.4, 0.1, 0.3);
+  pack.add(strap);
+  prop.add(pack);
+  finishNpc(prop);
+  return prop;
+}
+
+/** The rat's spray cans: three on the floor by its side, one knocked over. */
+function rataCans(): THREE.Group {
+  const prop = new THREE.Group();
+  const can = (color: number, cap: number) => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 2.3, 16), mat(color));
+    body.position.y = 1.15;
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xc9ccd2));
+    shoulder.position.y = 2.3;
+    shoulder.scale.y = 0.45;
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.45, 12), mat(cap));
+    top.position.y = 2.7;
+    const nozzle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), mat(INK));
+    nozzle.position.set(0.28, 2.82, 0);
+    g.add(body, shoulder, top, nozzle);
+    return g;
+  };
+  const a = can(0x2f8fd6, 0x2f8fd6);
+  a.position.set(1.6, 0, -3.4);
+  const b = can(0x6db33f, 0xf4f2ec);
+  b.position.set(2.7, 0, -4.0);
+  b.rotation.y = 1.1;
+  // Knocked over: on its side, rolled off a little.
+  const c = can(0xf2c230, 0x141418);
+  c.rotation.set(0, 0.7, Math.PI / 2);
+  c.position.set(1.2, 0.55, -5.1);
+  prop.add(a, b, c);
+  finishNpc(prop);
+  return prop;
 }
 
 export interface NpcRig {
@@ -167,7 +239,7 @@ function finishNpc(root: THREE.Group): void {
  * The rat at the back: the riders' rat, standing, in a purple beanie and baggy
  * black pants. Faces +x.
  */
-export function buildRataNpc(): NpcRig {
+export function buildRataNpc(): NpcRig & { prop: THREE.Group } {
   const PURPLE = 0x6b3fa0;
   const PURPLE_DARK = 0x4e2c78;
   const PANTS = 0x1b1b21;
@@ -209,6 +281,7 @@ export function buildRataNpc(): NpcRig {
   root.add(turn);
   finishNpc(root);
   return {
+    prop: rataCans(),
     root,
     body: rig.body,
     head: rig.head,
@@ -222,7 +295,7 @@ export function buildRataNpc(): NpcRig {
  * The fly: standing up like a person, big red eyes, see-through wings, and a
  * cigarette in one hand, smoking. Faces +x.
  */
-export function buildMoscaNpc(): NpcRig {
+export function buildMoscaNpc(): NpcRig & { prop: THREE.Group } {
   const SHELL = 0x2c3442;
   const SHELL_LIGHT = 0x46536a;
   const EYE = 0xc8262e;
@@ -319,6 +392,7 @@ export function buildMoscaNpc(): NpcRig {
     p.layers.set(NO_INK_LAYER);
   }
   return {
+    prop: moscaBackpack(),
     root,
     body,
     head,
