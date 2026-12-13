@@ -18,6 +18,8 @@ export const BOARD_LENGTH = 12;
 export const BOARD_WIDTH = 3.4;
 const KICK = 0.38;
 const KICK_LEN = 2.4;
+/** From the board's middle down to the deck's underside (the graphic slab: 0.4 thick, centred at -0.15). */
+const DECK_BOTTOM = 0.35;
 
 /** One slab of the deck: the outline extruded to `thickness`, lying flat (x along the board, y up). */
 function deckSlab(shape: THREE.Shape, thickness: number, material: THREE.Material, uv: (x: number, z: number) => [number, number]): THREE.Mesh {
@@ -104,12 +106,15 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
   end.lineTo(0, r);
   end.closePath();
   for (const side of [1, -1]) {
+    // Hinged on the deck's underside, so the bottom and the edges stay joined where the kick bends up
+    // (hinged at mid-thickness it opened a notch in the edge); on top the kick laps over the middle.
     const hinge = new THREE.Group();
-    hinge.position.x = (side * middleLen) / 2;
+    hinge.position.set((side * middleLen) / 2, -DECK_BOTTOM, 0);
     hinge.rotation.z = side * KICK;
     // Mirrored for the tail; its x along the board runs the other way.
     const p = piece(end, (x) => side * (middleLen / 2 + x));
     p.scale.x = side;
+    p.position.y = DECK_BOTTOM;
     hinge.add(p);
     board.add(hinge);
   }
