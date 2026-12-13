@@ -5,7 +5,7 @@
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo";
+export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "woooFar";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
@@ -19,6 +19,8 @@ const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: numbe
   sprayOut: { files: ["aerosol_out"], gain: 0.8, jitter: 0.05 },
   // The crew's "wooooo" (see cheers.ts): several takes, pitch varied, under the mix.
   wooo: { files: ["wooo_1", "wooo_2", "wooo_3"], gain: 0.6, jitter: 0.08 },
+  // Taken from a few metres off, for someone else's moment (if recorded; else `wooo` through distantOut).
+  woooFar: { files: ["wooo_lejos_1", "wooo_lejos_2"], gain: 0.6, jitter: 0.08 },
   slideIn: { files: ["slide_in"], gain: 0.8, jitter: 0.08 },
   // One take, so a wide random pitch keeps it from sounding the same every slide.
   revert: { files: ["revert_1"], gain: 0.8, jitter: 0.16 },
@@ -330,6 +332,38 @@ class SfxEngine {
         // Already stopped.
       }
     };
+  }
+
+  private distant: AudioNode | null = null;
+
+  /**
+   * "Over there": a bus that dulls a sound (highs rolled off) and puts it in a small room (a short
+   * reverb made here, no file), for something heard from across the park.
+   */
+  distantOut(): AudioNode | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return null;
+    if (this.distant) return this.distant;
+    const input = ctx.createBiquadFilter();
+    input.type = "lowpass";
+    input.frequency.value = 2200;
+    const dry = ctx.createGain();
+    dry.gain.value = 0.55;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.5;
+    const verb = ctx.createConvolver();
+    // 1.2 s of decaying noise, a little different on each side: an open, concrete-ish space.
+    const len = Math.round(ctx.sampleRate * 1.2);
+    const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    }
+    verb.buffer = ir;
+    input.connect(dry).connect(this.master);
+    input.connect(verb).connect(wet).connect(this.master);
+    this.distant = input;
+    return input;
   }
 
   /** A loop's source and gain on `out` (stopped and dropped with `stopLoop`). */

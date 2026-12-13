@@ -17,5 +17,9 @@ let last = Number.NEGATIVE_INFINITY;
 export function cheer(near = true): void {
   const now = performance.now();
   if (now - last < COOLDOWN_MS) return;
-  if (sfx.playSample("wooo", { gain: near ? 1 : 0.45 })) last = now;
+  const played = near
+    ? sfx.playSample("wooo")
+    : // Someone else's: the far takes if recorded, else the close ones dulled and in a room.
+      (sfx.hasSample("woooFar") ? sfx.playSample("woooFar", { gain: 0.5 }) : sfx.playSample("wooo", { gain: 0.55 }, sfx.distantOut() ?? undefined));
+  if (played) last = now;
 }
