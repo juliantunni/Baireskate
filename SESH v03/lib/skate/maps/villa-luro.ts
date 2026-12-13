@@ -86,23 +86,32 @@ function grown(outline: readonly Pt[], d: number): Pt[] {
   });
 }
 /**
- * The outline pushed out round one spot of it: by `by` at `at` (in the direction `dir`), easing off to
- * nothing `reach` away along the fence, so the curve stays a curve.
+ * The fence's corner by the entrance (Julián's plan, 13 Dec): from game x863 y531 the bottom curve runs on
+ * out under the highway's edge (y544), sweeps round and comes up to x1300 y424, then straight up to the
+ * entrance's fence. In game units, after growing.
  */
-function bulged(outline: readonly Pt[], at: Pt, dir: Pt, by: number, reach: number): Pt[] {
-  const len = Math.hypot(dir.x, dir.y) || 1;
-  return outline.map((p) => {
-    const d = Math.hypot(p.x - at.x, p.y - at.y);
-    if (d >= reach) return p;
-    const k = by * 0.5 * (1 + Math.cos((Math.PI * d) / reach));
-    return { x: p.x + (dir.x / len) * k, y: p.y + (dir.y / len) * k };
-  });
-}
-/**
- * The park's fence line: the plan's outline, a metre further out; and the curve at the entrance's right
- * pushed 1.5 m out (game x1121 y477 to x1127 y498), so the column moved there has room.
- */
-export const PARK = grown(bulged(shifted(PLAN.PARK), { x: 1121 - GROW, y: 477 - GROW }, { x: 6, y: 21 }, 22, 110), GROW);
+const ENTRANCE_CORNER: readonly Pt[] = [
+  { x: 950, y: 537 },
+  { x: 990, y: 540.5 },
+  { x: 1030, y: 542.5 },
+  { x: 1060, y: 543.5 },
+  { x: 1091, y: 544 },
+  { x: 1126, y: 542.6 },
+  { x: 1160, y: 533.6 },
+  { x: 1195, y: 517 },
+  { x: 1229, y: 493 },
+  { x: 1264, y: 463 },
+  // (x1300, not the entrance side's x1301.2: that side is left open)
+  { x: 1300, y: 424 },
+];
+/** The park's fence line: the plan's outline, a metre further out, with the corner by the entrance redrawn. */
+export const PARK: Pt[] = (() => {
+  const plan = grown(shifted(PLAN.PARK), GROW);
+  // plan[0] is the old corner's end (on the diagonal) and plan[1] the entrance side's corner; the bottom
+  // curve's points past x900 give way to the new corner.
+  const kept = plan.slice(1).filter((p, i) => i === 0 || !(p.y > 400 && p.x > 900));
+  return [...kept, ...ENTRANCE_CORNER];
+})();
 /** The entrance side (the bottom of the plan), in plan y. */
 const ENTRANCE_PY = 1996 + GROW / S;
 const P = (px: number, py: number) => ({ x: gx(py), y: gy(px) });
@@ -139,7 +148,7 @@ const columnAt = (id: string, x: number, y: number): BoxObstacle => {
 };
 /** Drinking fountains (a concrete foot with a grate, steel pipes bent over at the top), in game units. */
 export const FOUNTAINS: readonly Pt[] = [
-  { x: 1168, y: 362 },
+  { x: 1168, y: 376 }, // (beside column-11, moved down with it)
   // Centred on their column's short side, the foot's edge a hair off its face (the pipes clear of it;
   // by column-1 there was no room between the column and the steps).
   { x: 575.5, y: 372 },
@@ -582,7 +591,8 @@ const obstacles: readonly Obstacle[] = [
   column("column-9", 1064.8, 1572.6, 1108.1, 1589.2),
   // (moved from game x1235 y320, out of the way)
   columnAt("column-10", 1108, 460),
-  columnAt("column-11", 1153, 364),
+  // A metre clear of the entrepiso's fence (it ends at y348.7 right above it).
+  columnAt("column-11", 1153, 378),
   // The drainpipe down the column's side (drain-pipe.ts draws it).
   { ...box("drain-pipe", DRAIN_PIPE.foot.x - DRAIN_PIPE.r, DRAIN_PIPE.foot.y - DRAIN_PIPE.r, DRAIN_PIPE.foot.x + DRAIN_PIPE.r, DRAIN_PIPE.foot.y + DRAIN_PIPE.r, DRAIN_PIPE.top, "steel", "steel", false), hidden: true },
   // Drinking fountains by the columns: collision for the concrete foot and the pipes (fountains.ts draws them).
