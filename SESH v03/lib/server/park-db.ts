@@ -2,10 +2,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { PARK_SHIFT, shiftMark, shiftStroke } from "./park-shift";
 import path from "node:path";
 import { getDb } from "@/lib/db";
-import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -37,6 +37,8 @@ export interface ParkStore {
   moderate(ids: string[]): Promise<{ rev: number; erased: number }>;
   /** The board someone rides, by their public tag, if they show it. */
   publicBoard(tag: string): Promise<BoardDesign | null>;
+  /** Someone's public card ("Chusmear"), by their public tag. */
+  publicCard(tag: string): Promise<PublicCard | null>;
   /** A report for the moderators (`by`: who sent it, their private id). */
   report(by: string, report: ParkReport): Promise<void>;
   /** Reports waiting, newest first (moderators). */
@@ -193,6 +195,11 @@ class FileParkStore implements ParkStore {
     return publicBoardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
   }
 
+  async publicCard(tag: string): Promise<PublicCard | null> {
+    const s = await this.load();
+    return publicCardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
+  }
+
   report(by: string, report: ParkReport): Promise<void> {
     return this.serial(async () => {
       const s = await this.load();
@@ -332,7 +339,7 @@ class FileParkStore implements ParkStore {
 
 // One store per server process, kept across hot reloads in development (bump the version when
 // the store's code changes, so a reload swaps in the new one).
-const STORE_VERSION = 9;
+const STORE_VERSION = 10;
 const holder = globalThis as unknown as { __seshParkStore?: { version: number; store: ParkStore } };
 if (holder.__seshParkStore?.version !== STORE_VERSION) {
   const db = getDb();

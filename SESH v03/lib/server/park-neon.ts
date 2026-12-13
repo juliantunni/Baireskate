@@ -4,10 +4,10 @@ import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWee
 import { CAN_INK } from "@/lib/legacy/paint";
 import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
-import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthKey, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthKey, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -375,6 +375,13 @@ export class NeonParkStore implements ParkStore {
     await this.ensure();
     const rows = await this.db.select({ data: parkProfiles.data }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
     return publicBoardOf(rows[0]?.data);
+  }
+
+  async publicCard(tag: string): Promise<PublicCard | null> {
+    if (!/^[0-9a-f]{16}$/.test(tag)) return null;
+    await this.ensure();
+    const rows = await this.db.select({ data: parkProfiles.data }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
+    return publicCardOf(rows[0]?.data);
   }
 
   private reportsReady: Promise<unknown> | null = null;

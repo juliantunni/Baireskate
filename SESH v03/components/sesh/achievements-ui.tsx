@@ -9,12 +9,13 @@ import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD } from "@/lib/legacy/types";
 import { paintDeck } from "@/lib/skate/board-art";
 import { achievements, type AchievementView } from "@/lib/quests/achievements";
+import { DIOGENES_DAYS } from "@/lib/quests/achievements-watch";
 import { diagFlag } from "@/lib/skate/diag";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PanelTitle } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
-const IDLE: AchievementView = { done: {}, fresh: null };
+const IDLE: AchievementView = { done: {}, fresh: null, diogenes: 0 };
 
 /** Your board, grip side up, exactly as the board editor draws it (colour and your drawing). */
 function GripDeck() {
@@ -143,12 +144,15 @@ export function AchievementsPanel({ onClose }: { onClose: () => void }) {
         <ul className="flex flex-col gap-1.5">
           {ACHIEVEMENTS.map((a) => {
             const got = !!view.done[a.id];
+            // Hidden until you get it: no name, no hint.
+            const secret = a.hidden && !got;
+            const streak = a.id === "diogenes-30" && !got && view.diogenes > 0 ? ` (${view.diogenes}/${DIOGENES_DAYS})` : "";
             return (
               <li key={a.id} className={cn("flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5", got ? "bg-secondary text-secondary-foreground" : "bg-card text-card-foreground")}>
                 {got ? <Award className="size-5 shrink-0" aria-label="Conseguido" /> : <Lock className="size-4 shrink-0 opacity-50" aria-label="Falta" />}
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-sm font-bold leading-snug">{a.name}</span>
-                  <span className={cn("text-xs leading-snug", got ? "opacity-80" : "text-muted-foreground")}>{a.text}</span>
+                  <span className="text-sm font-bold leading-snug">{secret ? "???" : a.name}</span>
+                  <span className={cn("text-xs leading-snug", got ? "opacity-80" : "text-muted-foreground")}>{secret ? "Logro oculto." : a.text + streak}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-0.5 font-display text-[12px] leading-none tabular-nums"><CoinIcon className="size-3.5" />{a.coins}</span>
               </li>

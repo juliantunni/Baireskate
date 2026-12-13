@@ -8,6 +8,8 @@ export interface AchievementInfo {
   /** What to do, in a line. */
   text: string;
   coins: number;
+  /** Hidden: the list shows "???" until you get it. */
+  hidden?: boolean;
 }
 
 export const ACHIEVEMENTS: readonly AchievementInfo[] = [
@@ -23,6 +25,11 @@ export const ACHIEVEMENTS: readonly AchievementInfo[] = [
   { id: "clip", name: "Para las redes", text: "Compartí tu primer clip.", coins: 5 },
   { id: "compe", name: "Ganador", text: "Ganá una competencia.", coins: 15 },
   { id: "skate", name: "S.K.A.T.E", text: "Ganá un S.K.A.T.E.", coins: 20 },
+  { id: "diogenes-30", name: "Discípulo", text: "Hablá con Diógenes 30 días seguidos.", coins: 20 },
+  // Hidden ones.
+  { id: "golpes", name: "Cien golpes", text: "Golpeate 100 veces.", coins: 15, hidden: true },
+  { id: "sisifo", name: "Sísifo", text: "Caete 10 veces seguidas sin bancar un combo.", coins: 10, hidden: true },
+  { id: "trasnoche", name: "Trasnoche", text: "Patiná entre las 3 y las 5 de la mañana.", coins: 10, hidden: true },
 ];
 
 export const ACHIEVEMENT_COINS: Readonly<Record<string, number>> = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a.coins]));

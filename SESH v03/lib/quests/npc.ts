@@ -1,4 +1,5 @@
 import { account } from "../account";
+import { achievements } from "./achievements";
 import { diogenesToday } from "./diogenes";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
@@ -162,6 +163,7 @@ class Npcs {
     if (id === "diogenes") {
       // Today's line, and nothing else to offer.
       const { quote } = placeDiogenes();
+      achievements.talkedToDiogenes();
       lines.push({ text: `“${quote.text}”`, by: `${quote.author}, ${quote.year}` });
       this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Mmm…" }], offer: null } });
       return;

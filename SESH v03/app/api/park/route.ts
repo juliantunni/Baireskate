@@ -25,12 +25,15 @@ const failure = (error: unknown, status: number) => {
  * `?wear=1`: the floor's picture with the marks after it.
  * `?top=1`: this week's top 5.
  * `?board=<tag>`: the board that player rides, if they show it (`{ board: null }` if not).
+ * `?card=<tag>`: that player's public card ("Chusmear": board, level, achievements, wins, plaques).
  */
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
   try {
     if (params.get("wear")) return Response.json(await parkStore.wearBase());
     const tag = params.get("board");
+    const card = params.get("card");
+    if (card !== null) return Response.json({ card: await parkStore.publicCard(card) }, { headers: { "cache-control": "no-store" } });
     if (tag !== null) return Response.json({ board: await parkStore.publicBoard(tag) }, { headers: { "cache-control": "no-store" } });
     if (params.get("top") === "month") return Response.json(await parkStore.monthly(), { headers: { "cache-control": "no-store" } });
     if (params.get("top")) return Response.json(await parkStore.weekly(), { headers: { "cache-control": "no-store" } });
