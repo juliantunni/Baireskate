@@ -10,9 +10,9 @@ import type { NpcId, QuestDef, Tip } from "./types";
  * head, E, or a gamepad's B): they welcome you, offer their quest, tell you
  * what's left of it, and congratulate you when it's done. None of them stops
  * you from riding: they're only there if you come over.
- * - Christian, by the entrance: the skating lessons, and the boards (shop and editor).
+ * - Christian, by the entrance: tips if you want them (how to play, then his four lessons), random tips after.
  * - The rat, at the back on the left: graffiti.
- * - The fly: the menu round your skater (chat, voice, competitions, graffiti).
+ * - The fly: your menu (tap your skater) and using it: the chat, your board, a competition.
  * - The pigeon: the cameras.
  * - Diógenes, the only human in the park: somewhere new every day, no "!", a quote a day (diogenes.ts).
  */
@@ -59,7 +59,7 @@ const TALK_RANGE = 26;
 const MET_KEY = "sesh-npc-met";
 
 export interface DialogOption {
-  id: "accept" | "how" | "later" | "close" | "learn" | "shop";
+  id: "accept" | "how" | "later" | "close" | "learn" | "shop" | "tips" | "nope";
   label: string;
 }
 
@@ -76,6 +76,33 @@ const say = (text: string): DialogLine => ({ text });
 const tips = (def: QuestDef, only?: (id: string) => boolean): DialogLine[] =>
   def.objectives.filter((o) => o.tip && (!only || only(o.id))).map((o) => ({ text: `${o.label}: ${o.tip!.text}`, tip: o.tip }));
 
+/** Christian's first words, until you take his tips. */
+const CHRISTIAN_HELLO = "¡Qué hacés, che! Yo hace como 40 años que ando en skate, te puedo tirar unos tips para tu sesh si querés…";
+/** His summary of how to play (the main menu's), before the first lesson. */
+const HOW_TO_PLAY = [
+  "Mirá, es así: con el dedo izquierdo te movés y con el derecho hacés los trucos. En la compu, WASD o las flechas para moverte y arrastrás con el mouse para los trucos.",
+  "Para empujar, tocá la zona derecha. Encadenás trucos con grinds, slides y manuals y armás combos: eso te da monedas y te sube en el top semanal.",
+  "Con las monedas te comprás ropa, tablas y aerosoles para dejar tu marca. Y si te querés medir, desafiás a los demás en competencias y subís de nivel.",
+  "Divertite y respetá al resto, que el park es de todos y todas. Bueno, arranquemos por el principio.",
+];
+/** Once he's taught you everything: a tip, any of them. */
+const CHRISTIAN_TIPS = [
+  "Un truco repetido vale la mitad cada vez. Variá, que el multiplicador lo agradece.",
+  "El manual es el pegamento de los combos: caé de un truco directo en manual y seguí.",
+  "Si la cámara se te tuerce, doble tap al lado de tu personaje y vuelve atrás tuyo.",
+  "En los grinds mirá la barrita de equilibrio y corregí para el otro lado con el stick izquierdo.",
+  "Cuanto más alto llevás el dedo en el ollie, más alto saltás. Medilo.",
+  "Llegá distinto a un coping y vas a ver stalls que ni conocías.",
+  "¿Te salió algo zarpado? Tenés el play en tu menú: grabalo y compartilo.",
+  "El túnel se puede dar vuelta entera. Con velocidad, eh.",
+  "Si presionás sobre otro skater lo podés desafiar o chusmear qué tal anda.",
+  "Los domingos a la tarde se llena. Andá temprano si querés el bowl para vos.",
+  "El top del mes da placas. Los del podio quedan para siempre.",
+];
+const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
+/** Took his tips already (a lesson of his under way or done). */
+const christianStarted = () => QUESTS.some((q) => q.giver === "christian" && (quests.status(q.id) === "active" || quests.status(q.id) === "completed"));
+
 export interface NpcView {
   /** Who you're standing next to. */
   near: NpcId | null;
@@ -87,20 +114,18 @@ export interface NpcView {
 }
 
 const GREETING: Record<NpcId, readonly string[]> = {
-  christian: [
-    "¡Eh, bienvenido a Villa Luro! Yo soy Christian. Hace como veinte años que ando por acá.",
-    "Si querés aprender a moverte en serio, te enseño. Y si querés una tabla nueva o pintar la tuya, también tengo.",
-  ],
+  // (his first words are his offer: see christianHello)
+  christian: [],
   rata: ["Shhh… no hagas ruido. Soy la Rata. De noche este park es mi lienzo."],
-  mosca: ["Bzzz. Qué tal, soy la Mosca. Yo de este park sé todo, me meto en todos lados."],
+  mosca: ["Bzzz. Qué tal, soy la Mosca. Yo de este park sé todo, me meto en todos lados. Y en todos los menús."],
   paloma: ["Gru gru. Soy la Paloma. Desde los techos se ve todo."],
   diogenes: ["Chhst… eh. Diógenes. El último humano de este park; los demás son la plaga skater. Yo duermo donde me agarra la noche."],
 };
 
 const ALL_DONE: Record<NpcId, string> = {
-  christian: "Ya te enseñé todo lo que sé. Ahora el park te enseña el resto.",
+  christian: "",
   rata: "Seguí pintando, que el gris aburre. Las latas se recargan en el modo graffiti.",
-  mosca: "Acordate: presionás sobre tu personaje y tenés todo a mano. Filmá tus mejores combos con el play y compartilos, que el park se entere. Y si nadie te gana en las competencias, subís de nivel.",
+  mosca: "Acordate: presionás sobre tu personaje y tenés todo a mano, de la percha al chat. Y si presionás sobre otro, lo desafiás o lo chusmeás. Filmá tus mejores combos con el play y compartilos, que el park se entere.",
   diogenes: "Mañana estoy en otro lado. O no.",
   paloma: "Gru. Probá las dos cámaras patinando: cada una sirve para algo. Y si se te tuerce, doble tap al lado de tu personaje o del stick de movimiento (fuera de la zona de trucos) y vuelve detrás tuyo.",
 };
@@ -168,18 +193,17 @@ class Npcs {
       this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Mmm…" }], offer: null } });
       return;
     }
-    if (id === "christian") {
-      // First: what you're after.
-      lines.push(say(lines.length ? "¿Qué te traigo?" : "¿Qué andás necesitando?"));
+    if (id === "christian" && !christianStarted()) {
+      // Until you say yes: his offer of tips.
+      lines.push(say(CHRISTIAN_HELLO));
       this.set({
         dialog: {
           npc: id,
           lines,
           index: 0,
           options: [
-            { id: "learn", label: "Quiero aprender" },
-            { id: "shop", label: "Ver tablas" },
-            { id: "close", label: "Nada, gracias" },
+            { id: "tips", label: "¡Dale de una!" },
+            { id: "nope", label: "No, gracias igual" },
           ],
           offer: null,
         },
@@ -197,12 +221,16 @@ class Npcs {
 
   /** Their quest: congratulations, how it's going, or a new one. */
   private quest(id: NpcId, lines: DialogLine[]): void {
+    let praised = false;
     for (const done of quests.get().done) {
       if (this.praised.has(done)) continue;
       const def = QUEST_BY_ID.get(done);
       if (def?.giver !== id) continue;
       this.praised.add(done);
+      praised = true;
       lines.push(...def.done.map(say));
+      // (his board, handed over now)
+      if (def.payOnTalk) quests.release(def.id);
     }
     const active = quests.get().active;
     if (active && active.def.giver === id) {
@@ -223,7 +251,8 @@ class Npcs {
       return;
     }
     if (id === "mosca" && quests.status("r1-graffiti") !== "completed") lines.push(say("¿Fuiste a ver a la Rata? Al fondo a la izquierda. Te enseña a pintar."));
-    else lines.push(say(ALL_DONE[id]));
+    // (his goodbye is enough the day he hands you his board; a tip next time)
+    else if (id !== "christian" || !praised) lines.push(say(id === "christian" ? pick(CHRISTIAN_TIPS) : ALL_DONE[id]));
     this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Nos vemos" }], offer: null } });
   }
 
@@ -248,6 +277,22 @@ class Npcs {
     if (!d) return;
     if (option === "learn") {
       this.quest(d.npc, []);
+      return;
+    }
+    if (option === "nope") {
+      this.set({ dialog: { npc: d.npc, lines: [say("Tranqui, yo ando por acá cualquier cosa. ¡Divertite!")], index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
+      return;
+    }
+    if (option === "tips") {
+      // How to play, and then his first lesson.
+      const first = quests.next("christian");
+      const lines = HOW_TO_PLAY.map(say);
+      if (!first) {
+        this.set({ dialog: { npc: d.npc, lines, index: 0, options: [{ id: "close", label: "Gracias" }], offer: null } });
+        return;
+      }
+      lines.push(...first.offer.map(say), say(`Si lo hacés, te llevás ${first.rewardText}.`));
+      this.offer(d.npc, lines, first.id, true);
       return;
     }
     if (option === "shop") {
@@ -293,7 +338,8 @@ class Npcs {
 
   /** Quests finished before this visit were already celebrated. */
   start(): void {
-    for (const id of quests.get().done) this.praised.add(id);
+    // (one still to hand over gets its moment when you talk to them)
+    for (const id of quests.get().done) if (!quests.isHeld(id)) this.praised.add(id);
   }
 }
 

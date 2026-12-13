@@ -18,7 +18,7 @@ import { spectate } from "../spectate";
 import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
-import { AREAS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
+import { AREAS, SHELLS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
@@ -210,6 +210,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       ring.position.set(m.x, heightAt(m.x, m.y) + 0.4, m.y);
     });
   };
+  /** The tube (the full pipe without a bridge) among the shells, for the quests and achievements. */
+  const TUBE_SHELL = SHELLS.findIndex((sh) => sh.kind === "pipe" && !sh.bridge);
   /** What the quests see of the skater this step. */
   const questSample = (): QuestSample => {
     const s = sim.s;
@@ -224,6 +226,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       manual: s.mode === "ride" && s.manual ? { nose: s.manual.nose, time: s.manual.time } : null,
       grind: s.mode === "grind" && s.grind ? { style: s.grind.style, time: s.grind.time, line: s.grind.line.id, at: s.grind.s } : null,
       time: elapsed,
+      shell: s.shell && s.frame ? { tube: s.shell.id === TUBE_SHELL, upZ: s.frame.uz } : null,
     };
   };
   // Gamepads (they send key events and drive the sticks; see gamepad.ts).

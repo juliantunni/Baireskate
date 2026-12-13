@@ -1,4 +1,5 @@
 import { diagEnabled } from "../skate/diag";
+import { questAction } from "../quests/action-event";
 import { account } from "../account";
 import { legacy } from "../legacy/client";
 import { track } from "../metrics";
@@ -90,6 +91,7 @@ class Shop {
     this.tried = {};
     this.refresh({ open: true, error: null, busy: false });
     track("shop_open");
+    questAction("shop");
   }
 
   close = (): void => {

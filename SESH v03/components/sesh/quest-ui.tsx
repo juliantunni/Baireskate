@@ -224,7 +224,8 @@ export function SkaterHint() {
   const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   const { phase } = useHud();
   const ref = useRef<HTMLDivElement>(null);
-  const on = (pending.has("skater") || pending.has("graffiti")) && !open && phase === "playing";
+  // (anything in your menu: open it first)
+  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("chat") || pending.has("comp")) && !open && phase === "playing";
   useEffect(() => {
     if (!on) return;
     const place = () => {

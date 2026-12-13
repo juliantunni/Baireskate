@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { ACHIEVEMENTS, ACHIEVEMENT_COINS } from "../lib/achievements-rewards";
-import { ALTO_AIR, AchievementWatch, DIOGENES_DAYS, FALLS, FALLS_IN_ROW, GRINDS, PRO_COMBO, nextStreak, streakNow, type Streak } from "../lib/quests/achievements-watch";
+import { ALTO_AIR, AchievementWatch, MANUAL_DIST, TUBE_LOOPS, DIOGENES_DAYS, FALLS, FALLS_IN_ROW, GRINDS, PRO_COMBO, nextStreak, streakNow, type Streak } from "../lib/quests/achievements-watch";
 import { dayNumber } from "../lib/quests/diogenes";
 import { inPolygon } from "../lib/quests/quests";
 import type { QuestInput, QuestSample } from "../lib/quests/types";
@@ -248,6 +248,30 @@ check(`racha de Diógenes: un día por día, se corta si faltás uno, logro a lo
   assert.equal(streakNow(s, d0 + DIOGENES_DAYS), DIOGENES_DAYS, "ayer cuenta");
   assert.equal(streakNow(s, d0 + DIOGENES_DAYS + 1), 0, "faltaste un día");
   assert.equal(nextStreak(s, d0 + DIOGENES_DAYS + 1).days, 1);
+});
+
+console.log("Túnel, manual largo");
+check(`"Lavarropas": ${TUBE_LOOPS} vueltas en el túnel; caerse las vuelve a cero; el cradle no cuenta`, () => {
+  const w = new AchievementWatch(NOON);
+  const loop = (tube = true) => {
+    const got = new Set<string>();
+    for (const upZ of [1, 0, -0.9, 0, 1]) for (const id of w.feed({ kind: "step", s: sample({ shell: { tube, upZ } }), dt: STEP })) got.add(id);
+    return got;
+  };
+  loop();
+  loop(false);
+  w.feed({ kind: "step", s: sample({ mode: "bail" }), dt: STEP });
+  loop();
+  assert.ok(!loop().has("tunel"), "counted across a fall or in the cradle");
+  assert.ok(loop().has("tunel"));
+});
+check(`"Equilibrista": un manual de ${MANUAL_DIST / 15} m (cortarlo empieza de nuevo)`, () => {
+  const w = new AchievementWatch(NOON);
+  const manual = (secs: number, speed: number) => run(w, Math.round(secs / STEP), () => ({ manual: { nose: false, time: 0 }, speed }));
+  assert.ok(!manual(1.5, 120).has("manual-20"));
+  run(w, 1, () => ({}));
+  assert.ok(!manual(1.5, 120).has("manual-20"), "two short manuals added up");
+  assert.ok(manual(1.2, 120).has("manual-20"));
 });
 
 console.log("Chusmear: la ficha pública");

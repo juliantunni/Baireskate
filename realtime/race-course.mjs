@@ -20,7 +20,7 @@ export const RACE_RINGS = [
   { x: 75, y: 200, high: false },
   { x: 140, y: 300, high: false },
   { x: 275, y: 455, high: false },
-  { x: 385, y: 516, high: false },
+  { x: 410, y: 516, high: false },
   { x: 520, y: 516, high: true },
   { x: 720, y: 505, high: false },
   { x: 920, y: 497, high: true },

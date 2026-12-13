@@ -6,6 +6,7 @@ import { prefs } from "../skate/prefs";
 import { colorIdOf, paintOf, strokeInk } from "./paint";
 import { simplifyStroke } from "./simplify";
 import { SESSION_COIN_CAP, coinsFor } from "./unlocks";
+import { questAction } from "../quests/action-event";
 import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
 /**
@@ -515,6 +516,7 @@ class LegacyClient {
   async saveBoard(board: BoardDesign): Promise<string | null> {
     this.set({ boards: this.view.boards.map((b) => (b.id === board.id ? board : b)) });
     this.cacheBoards();
+    questAction("boardSave");
     return this.boardOp({ op: "boardSave", player: this.player, board });
   }
 

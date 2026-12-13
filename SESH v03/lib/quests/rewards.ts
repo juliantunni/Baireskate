@@ -19,6 +19,12 @@ export interface QuestReward {
 export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla de Christian", deck: "#2b2420", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null };
 
 export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
+  // Christian's lessons (v04).
+  "c1-ollie": { requires: [], coins: 5 },
+  "c2-flat": { requires: ["c1-ollie"], coins: 5 },
+  "c3-grinds": { requires: ["c2-flat"], coins: 5 },
+  "c4-combos": { requires: ["c3-grinds"], board: PROFE_BOARD },
+  // (retired: Christian's first lessons and the fly's old one, still paid to whoever finished them)
   "q1-primeros-pasos": { requires: [], coins: 5 },
   "q2-ollie-manuals": { requires: ["q1-primeros-pasos"], coins: 10 },
   "q3-primeros-trucos": { requires: ["q2-ollie-manuals"], coins: 10 },
@@ -27,5 +33,8 @@ export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
   // The other NPCs' own (any time).
   "r1-graffiti": { requires: [], customCan: true },
   "m1-menu": { requires: [], coins: 10 },
+  "m1-chat": { requires: [], coins: 5 },
+  "m2-tabla": { requires: ["m1-chat"], coins: 5 },
+  "m3-comp": { requires: ["m2-tabla"], coins: 10 },
   "p1-camara": { requires: [], coins: 5 },
 };

@@ -162,12 +162,14 @@ export function HudButtons() {
   );
 }
 
-/** Radius of the arc round the skater, px. */
-const ARC_R = 78;
+/** Radius of the arc round the skater, px (wider with the online buttons), and from one button's centre to the next. */
+const ARC_R = 92;
+const ARC_R_WIDE = 128;
+const ARC_GAP = 60;
 
 /**
  * The menu round your skater (tap them to open it, again or anywhere else to
- * close): graffiti, competitions, voice and chat, on an arc over their head.
+ * close): walk, graffiti, competitions, record, clothes, voice and chat, on an arc over their head.
  * It follows them on screen.
  */
 export function RadialMenu() {
@@ -189,7 +191,9 @@ export function RadialMenu() {
         return;
       }
       el.style.visibility = "visible";
-      el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+      // (low enough that the top button stays on screen)
+      const y = Math.max(p.y, Number(el.dataset.reach) || 0);
+      el.style.transform = `translate(${p.x}px, ${y}px)`;
     };
     place();
     return anchors.subscribe(place);
@@ -216,24 +220,8 @@ export function RadialMenu() {
 
   if (!open) return null;
   const online = live.status !== "off";
-  const items: { key: string; node: ReactNode }[] = [
-    {
-      key: "graffiti",
-      node: (
-        <button
-          type="button"
-          className={cn(ROUND_BUTTON, pending.has("graffiti") && "quest-pulse", !account.earns() && "opacity-50")}
-          onClick={() => {
-            radialMenu.set(false);
-            session.graffiti();
-          }}
-          aria-label={account.earns() ? "Modo graffiti: pintar el parque" : "Graffiti: entrá con Google para pintar"}
-          title={account.earns() ? "Graffiti (G)" : "Graffiti: entrá con Google para pintar"}
-        >
-          <SprayCan className="size-5" aria-hidden="true" />
-        </button>
-      ),
-    },
+  // Left to right: walk, graffiti, competitions, record (bigger, in the middle), clothes, voice, chat.
+  const items: { key: string; node: ReactNode; big?: boolean }[] = [
     // Off the board to walk (the right stick jumps), or back on it.
     {
       key: "foot",
@@ -252,13 +240,33 @@ export function RadialMenu() {
         </button>
       ),
     },
+    {
+      key: "graffiti",
+      node: (
+        <button
+          type="button"
+          className={cn(ROUND_BUTTON, pending.has("graffiti") && "quest-pulse", !account.earns() && "opacity-50")}
+          onClick={() => {
+            radialMenu.set(false);
+            session.graffiti();
+          }}
+          aria-label={account.earns() ? "Modo graffiti: pintar el parque" : "Graffiti: entrá con Google para pintar"}
+          title={account.earns() ? "Graffiti (G)" : "Graffiti: entrá con Google para pintar"}
+        >
+          <SprayCan className="size-5" aria-hidden="true" />
+        </button>
+      ),
+    },
+    ...(online ? [{ key: "comp", node: <CompButton className={cn(ROUND_BUTTON, pending.has("comp") && "quest-pulse")} onPick={() => radialMenu.set(false)} /> }] : []),
+    // Record a clip (it's yours: nothing is uploaded): the big one, its play in the logo's orange.
+    { key: "clip", big: true, node: <ClipButton className={cn(ROUND_BUTTON, "size-14 text-primary [&_svg]:size-6")} onPick={() => radialMenu.set(false)} /> },
     // The clothes shop (the game pauses while it's open).
     {
       key: "shop",
       node: (
         <button
           type="button"
-          className={ROUND_BUTTON}
+          className={cn(ROUND_BUTTON, pending.has("shop") && "quest-pulse")}
           onClick={() => {
             radialMenu.set(false);
             shop.openShop();
@@ -270,9 +278,6 @@ export function RadialMenu() {
         </button>
       ),
     },
-    // Record a clip (it's yours: nothing is uploaded).
-    { key: "clip", node: <ClipButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
-    ...(online ? [{ key: "comp", node: <CompButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> }] : []),
     ...(online ? [{ key: "voice", node: <VoiceToggle className={ROUND_BUTTON} /> }] : []),
     ...(online
       ? [
@@ -281,7 +286,7 @@ export function RadialMenu() {
             node: (
               <button
                 type="button"
-                className={ROUND_BUTTON}
+                className={cn(ROUND_BUTTON, pending.has("chat") && "quest-pulse")}
                 onClick={() => {
                   radialMenu.set(false);
                   chatPanel.set(true);
@@ -297,19 +302,20 @@ export function RadialMenu() {
         ]
       : []),
   ];
-  // From up-left, over the head, round to the right.
-  const from = -150;
-  const to = items.length > 2 ? 20 : -30;
+  // Centred over the head: each button a fixed distance from the next along the arc (no overlaps).
+  const r = items.length > 4 ? ARC_R_WIDE : ARC_R;
+  const step = (2 * Math.asin(ARC_GAP / 2 / r) * 180) / Math.PI;
+  const from = -90 - (step * (items.length - 1)) / 2;
   return (
-    <div ref={ref} className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
+    <div ref={ref} data-reach={r + 30 + 28 + 10} className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
       {items.map((item, i) => {
-        const a = ((from + ((to - from) * i) / Math.max(1, items.length - 1)) * Math.PI) / 180;
+        const a = ((from + step * i) * Math.PI) / 180;
         return (
           <div
             key={item.key}
             role="menuitem"
-            className="radial-pop pointer-events-auto absolute -ml-[22px] -mt-[22px]"
-            style={{ left: Math.cos(a) * ARC_R, top: Math.sin(a) * ARC_R - 30, animationDelay: `${i * 40}ms` }}
+            className={cn("radial-pop pointer-events-auto absolute", item.big ? "-ml-[28px] -mt-[28px]" : "-ml-[22px] -mt-[22px]")}
+            style={{ left: Math.cos(a) * r, top: Math.sin(a) * r - 30, animationDelay: `${i * 40}ms` }}
           >
             {item.node}
           </div>

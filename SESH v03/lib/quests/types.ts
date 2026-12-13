@@ -14,6 +14,8 @@ export interface QuestSample {
   grind: { style: string; time: number; line?: string; at?: number } | null;
   /** Seconds since the game started (for timed objectives). */
   time: number;
+  /** Riding a shell: whether it's the tube (the full pipe), and the board's up vector's height (-1: upside down). */
+  shell?: { tube: boolean; upZ: number } | null;
 }
 
 /** A combo that was banked (landed and rolled away clean). */
@@ -33,10 +35,10 @@ export type QuestInput =
   | { kind: "action"; action: QuestAction };
 
 /** What the HUD reports (tracker.action). */
-export type QuestAction = "menu" | "settings" | "camera" | "graffiti" | "paint";
+export type QuestAction = "menu" | "settings" | "camera" | "graffiti" | "paint" | "chat" | "shop" | "boardSave" | "comp";
 
 /** A part of the HUD to make pulse while it's what you have to touch next. */
-export type QuestHighlight = "skater" | "burger" | "camera" | "graffiti";
+export type QuestHighlight = "skater" | "burger" | "camera" | "graffiti" | "shop" | "chat" | "comp";
 
 /** A spot in the park the HUD points out (a checkpoint, a landing zone): park x, y and a radius. */
 export interface QuestMarker {
@@ -100,6 +102,8 @@ export interface QuestDef {
   done: readonly string[];
   /** What the reward is, in words (the server pays it: rewards.ts). */
   rewardText: string;
+  /** The reward is handed over when you talk to them again (not the moment it's done). */
+  payOnTalk?: boolean;
   objectives: readonly ObjectiveDef[];
 }
 

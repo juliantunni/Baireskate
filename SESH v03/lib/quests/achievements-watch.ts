@@ -28,6 +28,9 @@ export const PRO_COMBO = 2000;
 export const ALTO_AIR = 1;
 /** Falls in all ("Cien golpes"), and in a row without banking a combo ("Sísifo"). */
 export const FALLS = 100;
+/** Loops in the tube for "Lavarropas" (a fall starts them over), and a manual this long for "Equilibrista" (15 units a metre). */
+export const TUBE_LOOPS = 3;
+export const MANUAL_DIST = 20 * 15;
 export const FALLS_IN_ROW = 10;
 /** Late night in Buenos Aires: from 3 to 5 AM ("Trasnoche"). */
 const AR_OFFSET_MS = 3 * 3_600_000;
@@ -52,6 +55,10 @@ export class AchievementWatch {
   counts: AchievementCounts = { falls: 0, fallsInRow: 0 };
   changed = false;
   private lastClock = -Infinity;
+  /** Tube loops so far (and whether you're upside down right now), and how far this manual has gone. */
+  private loops = 0;
+  private upside = false;
+  private manualDist = 0;
 
   /** `now`: the wall clock (for "Trasnoche"). */
   constructor(private readonly now: () => number = Date.now) {}
@@ -66,6 +73,15 @@ export class AchievementWatch {
         this.lastClock = s.time;
         if (lateNight(this.now())) out.push("trasnoche");
       }
+      // Upside down at the top of the tube: one more loop (once the right way up again, the next can count).
+      if (s.shell?.tube && s.shell.upZ < -0.6 && !this.upside) {
+        this.upside = true;
+        this.loops += 1;
+        if (this.loops >= TUBE_LOOPS) out.push("tunel");
+      } else if (!s.shell || s.shell.upZ > 0.3) this.upside = false;
+      if (s.mode === "bail") this.loops = 0;
+      this.manualDist = s.manual ? this.manualDist + s.speed * input.dt : 0;
+      if (this.manualDist >= MANUAL_DIST) out.push("manual-20");
       const g = s.grind;
       if (!g?.line) this.grind = null;
       else {
@@ -104,6 +120,9 @@ export class AchievementWatch {
   }
 
   reset(): void {
+    this.loops = 0;
+    this.upside = false;
+    this.manualDist = 0;
     this.stairs = {};
     this.air = null;
     this.grind = null;

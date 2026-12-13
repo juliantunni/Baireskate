@@ -7,6 +7,7 @@ import { achievements } from "./achievements";
 import { sfx } from "../skate/audio/sfx";
 import { cameraMode } from "../skate/camera-mode";
 import { radialMenu } from "../skate/screen-anchor";
+import { QUEST_ACTION } from "./action-event";
 import type { NpcId, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, QuestStatus } from "./types";
 
 /**
@@ -24,6 +25,8 @@ interface Saved {
   progress: Record<string, Record<string, number>>;
   /** Done here (the server may not have heard yet, if it was offline). */
   done: string[];
+  /** Done, but paid when you talk to who gave it again (payOnTalk). */
+  held?: string[];
 }
 
 export interface QuestView {
@@ -36,7 +39,7 @@ export interface QuestView {
 function load(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(STORAGE) ?? "null") as Saved | null;
-    if (s && typeof s === "object") return { active: s.active ?? null, progress: s.progress ?? {}, done: Array.isArray(s.done) ? s.done : [] };
+    if (s && typeof s === "object") return { active: s.active ?? null, progress: s.progress ?? {}, done: Array.isArray(s.done) ? s.done : [], held: Array.isArray(s.held) ? s.held : [] };
   } catch {
     // Nothing saved.
   }
@@ -88,6 +91,8 @@ class QuestTracker {
     this.mergeServer();
     // What's done on screen: the camera changed, the menu round the skater opened, into graffiti mode.
     cameraMode.subscribe(() => this.action("camera"));
+    // (and what others tell: a chat line, the shop, a board saved, a competition: action-event.ts)
+    window.addEventListener(QUEST_ACTION, (event) => this.action((event as CustomEvent<QuestAction>).detail));
     radialMenu.subscribe(() => {
       if (radialMenu.get()) this.action("menu");
     });
@@ -129,7 +134,7 @@ class QuestTracker {
     // Done here but the server hasn't paid yet (it was offline): ask again (once the profile is in).
     if (legacy.get().coins !== null) {
       for (const id of this.saved.done) {
-        if (server[id] || this.claiming.has(id)) continue;
+        if (server[id] || this.claiming.has(id) || this.isHeld(id)) continue;
         this.claiming.add(id);
         void legacy.claimQuest(id).finally(() => this.claiming.delete(id));
       }
@@ -138,6 +143,26 @@ class QuestTracker {
       this.persist();
       this.emit();
     }
+    this.checkAll();
+  }
+
+  /** Every quest done: "Misión cumplida" (the achievement). */
+  private checkAll(): void {
+    if (QUESTS.every((q) => this.saved.done.includes(q.id))) achievements.unlock("misiones");
+  }
+
+  /** Done but not handed over yet (payOnTalk: you have to go back and talk to them). */
+  isHeld(id: string): boolean {
+    return this.saved.held?.includes(id) ?? false;
+  }
+
+  /** Talked to them after it: the reward, now (the server pays it once). */
+  release(id: string): void {
+    if (!this.isHeld(id)) return;
+    this.saved.held = (this.saved.held ?? []).filter((h) => h !== id);
+    this.persist();
+    this.claiming.add(id);
+    void legacy.claimQuest(id).finally(() => this.claiming.delete(id));
   }
 
   status(id: string): QuestStatus {
@@ -235,6 +260,13 @@ class QuestTracker {
     this.emit();
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<QuestDoneEvent>(QUEST_DONE, { detail: { quest: def.id, name: def.name } }));
     track("quest", { id: def.id });
+    this.checkAll();
+    // Handed over when you talk to them again: kept till then.
+    if (def.payOnTalk) {
+      this.saved.held = [...new Set([...(this.saved.held ?? []), def.id])];
+      this.persist();
+      return;
+    }
     // The server pays (once).
     this.claiming.add(def.id);
     void legacy.claimQuest(def.id).finally(() => this.claiming.delete(def.id));

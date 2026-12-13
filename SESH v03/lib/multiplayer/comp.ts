@@ -4,6 +4,7 @@ import { hud } from "../skate/hud-store";
 import { cheer } from "../skate/audio/cheers";
 import { holdKind, trickFamily } from "../skate/line";
 import { achievements } from "../quests/achievements";
+import { questAction } from "../quests/action-event";
 
 /**
  * Group competitions, the game's side (the live server, realtime/comp.mjs,
@@ -289,6 +290,7 @@ class Comp {
     const to = v.phase === "pick" ? v.to : undefined;
     this.send(to ? { op: "open", mode, to: to.id } : { op: "open", mode });
     this.set({ phase: "idle" });
+    if (!to) questAction("comp");
   }
   join(): void {
     const v = this.view;

@@ -1,5 +1,6 @@
 import { decodeOutfit, encodeOutfit } from "../outfit/types";
 import { account } from "../account";
+import { questAction } from "../quests/action-event";
 import { legacy } from "../legacy/client";
 import { DEFAULT_BOARD, type GraffitiStroke } from "../legacy/types";
 import { hud } from "../skate/hud-store";
@@ -479,7 +480,9 @@ class Net {
   /** Says something in the park's chat. */
   say(text: string): void {
     const clean = text.replace(/\s+/g, " ").trim().slice(0, 120);
-    if (clean) this.send({ t: "chat", text: clean });
+    if (!clean) return;
+    this.send({ t: "chat", text: clean });
+    questAction("chat");
   }
 
   /** Voice chat on or off, for the others. */
