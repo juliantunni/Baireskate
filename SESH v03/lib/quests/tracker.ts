@@ -4,6 +4,7 @@ import { QUESTS, QUEST_BY_ID } from "./quests";
 import { QUEST_REWARDS } from "./rewards";
 import { track } from "../metrics";
 import { achievements } from "./achievements";
+import { sfx } from "../skate/audio/sfx";
 import { cameraMode } from "../skate/camera-mode";
 import { radialMenu } from "../skate/screen-anchor";
 import type { NpcId, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, QuestStatus } from "./types";
@@ -209,6 +210,8 @@ class QuestTracker {
       // (time-based ones tick every step: save them as they cross a tenth of a second)
       if (after !== before) {
         progress[o.id] = after;
+        // A task crossed off: its "ting".
+        if (after >= o.goal) sfx.playSample("questCheck");
         if (after >= o.goal || Math.floor(after * 10) !== Math.floor(before * 10)) changed = true;
       }
     }
