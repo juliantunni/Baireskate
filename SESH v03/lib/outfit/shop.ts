@@ -77,13 +77,13 @@ class Shop {
   }
 
   /** Free, or bought. */
-  owns(id: string): boolean {
+  owns = (id: string): boolean => {
     const item = ITEM.get(id);
     return !!item && (item.price === 0 || this.view.owned.includes(id));
   }
 
   /** The hanger: pause the game and open. */
-  openShop(): void {
+  openShop = (): void => {
     if (hud.getSnapshot().phase !== "playing") return;
     this.watch();
     session.pause();
@@ -92,7 +92,7 @@ class Shop {
     track("shop_open");
   }
 
-  close(): void {
+  close = (): void => {
     if (!this.view.open) return;
     this.tried = {};
     this.refresh({ open: false, error: null, boards: false });
@@ -100,17 +100,17 @@ class Shop {
   }
 
   /** "Tabla" opens the board editor; closing it goes back to the clothes. */
-  setCategory(category: ShopCategory): void {
+  setCategory = (category: ShopCategory): void => {
     // "Tabla": the board editor, inside the shop (shop-ui.tsx).
     this.refresh({ category, boards: category === "tabla", error: null });
   }
 
-  closeBoards(): void {
+  closeBoards = (): void => {
     this.refresh({ boards: false });
   }
 
   /** On the big rider only (nothing bought or worn yet). Again on the same piece: back to what you wear. */
-  tryOn(id: string): void {
+  tryOn = (id: string): void => {
     const item = ITEM.get(id);
     if (!item) return;
     const c = item.category;
@@ -119,7 +119,7 @@ class Shop {
   }
 
   /** Buys it (the server checks the coins and keeps it) and puts it on. */
-  async buy(id: string): Promise<void> {
+  buy = async (id: string): Promise<void> => {
     const item = ITEM.get(id);
     if (!item || this.view.busy) return;
     if (this.owns(id)) return this.wear(id);
@@ -143,14 +143,14 @@ class Shop {
   }
 
   /** Puts on something of yours (in its category, instead of what was there). */
-  async wear(id: string): Promise<void> {
+  wear = async (id: string): Promise<void> => {
     const item = ITEM.get(id);
     if (!item || !this.owns(id) || this.view.busy) return;
     await this.change({ ...this.view.worn, [item.category]: id }, item.category);
   }
 
   /** Nothing in that category. */
-  async takeOff(category: OutfitCategory): Promise<void> {
+  takeOff = async (category: OutfitCategory): Promise<void> => {
     if (this.view.busy) return;
     const next = { ...this.view.worn };
     delete next[category];
