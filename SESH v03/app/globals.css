@@ -3,6 +3,8 @@
 @import 'shadcn/tailwind.css';
 
 @custom-variant dark (&:is(.dark *));
+/* A screen with little height: a phone lying down. */
+@custom-variant short (@media (max-height: 520px));
 
 @theme inline {
   --font-sans: var(--font-barlow), 'Barlow Condensed', ui-sans-serif, system-ui, sans-serif;

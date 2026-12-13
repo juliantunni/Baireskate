@@ -48,7 +48,7 @@ export const OUTFIT_ITEMS: readonly OutfitItem[] = [
   { id: "fit:piluso", category: "gorra", name: "Piluso", price: 25, style: "bucket", color: 0x6f7a4a, accent: 0x5c653c },
 
   { id: "fit:remera-blanca", category: "remera", name: "Remera blanca", price: 0, style: "tee", color: PAPER, accent: PAPER },
-  { id: "fit:manga-larga", category: "remera", name: "Manga larga a rayas", price: 20, style: "longsleeve", color: 0x2f3f6e, accent: PAPER },
+  { id: "fit:manga-larga", category: "remera", name: "Manga larga azul", price: 20, style: "longsleeve", color: 0x2f3f6e, accent: PAPER },
   { id: "fit:buzo-gris", category: "remera", name: "Buzo con capucha", price: 30, style: "hoodie", color: 0x9a98a2, accent: PAPER },
   { id: "fit:musculosa", category: "remera", name: "Musculosa negra", price: 10, style: "tank", color: INK, accent: INK },
 
