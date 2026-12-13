@@ -4,7 +4,7 @@ import { Barlow_Condensed, Rubik } from 'next/font/google'
 import './globals.css'
 
 // Rubik, the variable font (every weight from 300 to 900 in one file): titles, labels and the HUD numbers.
-const rubik = Rubik({ subsets: ['latin'], variable: '--font-rubik' })
+const rubik = Rubik({ subsets: ['latin'], style: ['normal', 'italic'], variable: '--font-rubik' })
 // Barlow Condensed: running text, dialogs and the lines over the game.
 const barlow = Barlow_Condensed({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-barlow' })
 

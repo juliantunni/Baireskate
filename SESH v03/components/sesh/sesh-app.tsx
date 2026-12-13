@@ -51,9 +51,12 @@ export function SeshApp() {
           <HudClock />
           <OnlineBar />
           <QuestTracker />
-          <AchievementNotice />
           <ChatLog />
           <DmWindow />
+        </div>
+        {/* Under the combo's line, centred on the whole screen. */}
+        <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+5.5rem)] z-20 flex justify-center">
+          <AchievementNotice />
         </div>
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">
           <HudButtons />
