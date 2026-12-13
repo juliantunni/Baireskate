@@ -49,6 +49,8 @@ export interface PlayerTag {
   lvl?: number;
   /** The name's colour (red for a zombie); paper otherwise. */
   color?: string;
+  /** Last month's champion: a crown before the name. */
+  champ?: boolean;
 }
 
 /** A chat line broken into at most a few short lines. */
@@ -215,6 +217,7 @@ export class Overlay2D {
         ctx.strokeText(label, Math.round(s.x), y);
         ctx.fillStyle = p.color ?? PAPER;
         ctx.fillText(label, Math.round(s.x), y);
+        if (p.champ) this.crown(ctx, Math.round(s.x - ctx.measureText(label).width / 2 - 9), y - 5);
       }
       if (p.chat) this.bubble(ctx, s.x, p.name ? y - 14 : y, p.chat);
     }
@@ -275,6 +278,25 @@ export class Overlay2D {
   }
 
   /** A speech bubble whose tail points down at (x, bottom). */
+  /** A small gold crown centred on (x, y): the monthly champion's, by their name. */
+  private crown(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y + 4);
+    ctx.lineTo(x - 6, y - 3);
+    ctx.lineTo(x - 3, y);
+    ctx.lineTo(x, y - 5);
+    ctx.lineTo(x + 3, y);
+    ctx.lineTo(x + 6, y - 3);
+    ctx.lineTo(x + 6, y + 4);
+    ctx.closePath();
+    ctx.lineWidth = 3;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.fillStyle = "#f8c838";
+    ctx.fill();
+  }
+
   private bubble(ctx: CanvasRenderingContext2D, x: number, bottom: number, text: string): void {
     const lines = wrap(text);
     ctx.font = `600 15px ${this.fontFamily}`;

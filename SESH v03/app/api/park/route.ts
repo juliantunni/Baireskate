@@ -6,7 +6,7 @@ import { isAdmin } from "@/lib/server/admin";
 import { accountOf, authConfigured } from "@/lib/server/account";
 
 /** What earns or spends: with the login on, only for a logged-in player and their own id (guests earn nothing). */
-const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "quest", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
+const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "quest", "achievement", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
 
 /** One report per player every so often (kept in this server's memory). */
 const REPORT_GAP_MS = 8000;
@@ -32,6 +32,7 @@ export async function GET(request: Request): Promise<Response> {
     if (params.get("wear")) return Response.json(await parkStore.wearBase());
     const tag = params.get("board");
     if (tag !== null) return Response.json({ board: await parkStore.publicBoard(tag) }, { headers: { "cache-control": "no-store" } });
+    if (params.get("top") === "month") return Response.json(await parkStore.monthly(), { headers: { "cache-control": "no-store" } });
     if (params.get("top")) return Response.json(await parkStore.weekly(), { headers: { "cache-control": "no-store" } });
     const since = Math.max(0, Number(params.get("since")) || 0);
     const seq = Math.max(0, Number(params.get("seq")) || 0);

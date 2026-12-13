@@ -10,7 +10,8 @@ export interface QuestSample {
   mode: SkaterMode;
   braking: boolean;
   manual: { nose: boolean; time: number } | null;
-  grind: { style: string; time: number } | null;
+  /** `line`: the grind line's id (world.ts), e.g. "barra-cuadrada"; `at`: how far along it you are. */
+  grind: { style: string; time: number; line?: string; at?: number } | null;
   /** Seconds since the game started (for timed objectives). */
   time: number;
 }

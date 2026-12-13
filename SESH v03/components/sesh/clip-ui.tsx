@@ -6,6 +6,7 @@ import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
 import { VhsFilter, vhsSupported } from "@/lib/skate/vhs";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/metrics";
+import { achievements } from "@/lib/quests/achievements";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
 const IDLE: ClipState = { kind: "idle" };
@@ -354,6 +355,7 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
     try {
       await navigator.share({ files: [file()], title: "SESH", text: "Mi clip en SESH" });
       track("clip_share");
+      achievements.unlock("clip");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajalo y compartilo desde tu galería.");
     }

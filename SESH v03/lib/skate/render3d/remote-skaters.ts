@@ -1,3 +1,4 @@
+import { champion } from "../../legacy/champion";
 import * as THREE from "three";
 import { DEFAULT_BOARD } from "../../legacy/types";
 import type { RemotePlayer } from "../../multiplayer/net";
@@ -79,6 +80,8 @@ export interface RemoteTag {
   chat: string | null;
   lvl: number;
   color?: string;
+  /** Last month's champion (a crown by the name). */
+  champ?: boolean;
 }
 
 const qa = new THREE.Quaternion();
@@ -208,6 +211,7 @@ export class RemoteSkaters {
         name: player.name || "Skater",
         chat: player.chat && player.chat.until > wall ? player.chat.text : null,
         lvl: player.lvl,
+        champ: !!player.tag && player.tag === champion.tag(),
       });
     }
     return tags;

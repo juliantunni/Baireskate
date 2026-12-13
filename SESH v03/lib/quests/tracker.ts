@@ -3,6 +3,7 @@ import { hud } from "../skate/hud-store";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { QUEST_REWARDS } from "./rewards";
 import { track } from "../metrics";
+import { achievements } from "./achievements";
 import { cameraMode } from "../skate/camera-mode";
 import { radialMenu } from "../skate/screen-anchor";
 import type { NpcId, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, QuestStatus } from "./types";
@@ -79,6 +80,7 @@ class QuestTracker {
     if (this.started || typeof window === "undefined") return;
     this.started = true;
     this.saved = load();
+    achievements.start();
     this.lastBank = hud.getSnapshot().banked?.id ?? 0;
     // What the server says is done counts too (another device, or a cleared browser).
     legacy.subscribe(() => this.mergeServer());
@@ -99,6 +101,7 @@ class QuestTracker {
 
   /** Something done on screen (see QuestAction). */
   action(action: QuestAction): void {
+    achievements.feed({ kind: "action", action });
     if (this.saved.active) this.feed({ kind: "action", action });
   }
 
@@ -167,17 +170,21 @@ class QuestTracker {
   // --- Fed by the engine ---------------------------------------------------------
 
   step(s: QuestSample, dt: number): void {
-    if (!this.saved.active) return;
     // Combos are banked by the score keeper: pick them up here, in step with everything else.
     const banked = hud.getSnapshot().banked;
     if (banked && banked.id !== this.lastBank) {
       this.lastBank = banked.id;
-      this.feed({ kind: "bank", combo: { names: banked.names, base: banked.base, multiplier: banked.multiplier, points: banked.points }, s });
+      const bank: QuestInput = { kind: "bank", combo: { names: banked.names, base: banked.base, multiplier: banked.multiplier, points: banked.points }, s };
+      achievements.feed(bank);
+      if (this.saved.active) this.feed(bank);
     }
-    this.feed({ kind: "step", s, dt });
+    const step: QuestInput = { kind: "step", s, dt };
+    achievements.feed(step);
+    if (this.saved.active) this.feed(step);
   }
 
   event(input: Extract<QuestInput, { kind: "event" }>): void {
+    achievements.feed(input);
     if (this.saved.active) this.feed(input);
   }
 
@@ -185,6 +192,7 @@ class QuestTracker {
   resetRun(): void {
     this.lastBank = hud.getSnapshot().banked?.id ?? 0;
     this.mem = {};
+    achievements.resetRun();
   }
 
   private feed(input: QuestInput): void {

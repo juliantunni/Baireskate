@@ -2,10 +2,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { PARK_SHIFT, shiftMark, shiftStroke } from "./park-shift";
 import path from "node:path";
 import { getDb } from "@/lib/db";
-import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -25,6 +25,8 @@ export interface ParkStore {
   apply(op: ParkOp): Promise<ApplyResult>;
   /** This week's best skaters. */
   weekly(): Promise<WeeklyTop>;
+  /** This month's best (and its prizes), and last month's champion. Pays last month's prizes if nobody has yet. */
+  monthly(): Promise<MonthlyTop>;
   /**
    * The player id a Google account plays as (lib/server/account.ts). The first
    * time, it's the id this device had (`device`), so its progress carries over,
@@ -62,7 +64,18 @@ interface Saved {
   /** How far the park's contents have been moved in (v04's bigger park: PARK_SHIFT). */
   shifted?: number;
   reports?: StoredReport[];
+  /** The monthly rankings (YYYY-MM: entries), the last two kept. */
+  months?: Record<string, Record<string, { name: string; char: string; best: number; at: number }>>;
+  /** Months whose prizes are paid. */
+  monthAwards?: string[];
 }
+
+type Ranked = Record<string, { name: string; char: string; best: number; at: number }>;
+const rankedList = (entries: Ranked | undefined, limit: number) =>
+  Object.entries(entries ?? {})
+    .filter(([, e]) => e.best > 0)
+    .sort(([, a], [, b]) => b.best - a.best || a.at - b.at)
+    .slice(0, limit);
 
 const EMPTY: Saved = { rev: 1, strokes: [], wear: { upto: 0, marks: [], epoch: 1, nextSeq: 1 }, profiles: {}, weekly: { week: "", entries: {} }, shifted: PARK_SHIFT };
 
@@ -155,6 +168,26 @@ class FileParkStore implements ParkStore {
     return { week, endsAt, top };
   }
 
+  async monthly(): Promise<MonthlyTop> {
+    const { month, endsAt, prev } = monthOf();
+    await this.serial(async () => this.awardMonth(await this.load(), prev));
+    const s = await this.load();
+    const top = rankedList(s.months?.[month], MONTHLY_TOP).map(([player, e], i) => ({ tag: authorTag(player), name: e.name, char: e.char, best: e.best, prize: monthPrize(i + 1) }));
+    const [first] = rankedList(s.months?.[prev], 1);
+    return { month, endsAt, top, champion: first ? { tag: authorTag(first[0]), name: first[1].name, char: first[1].char, best: first[1].best, month: prev } : null };
+  }
+
+  /** Last month's prizes, once (inside serial). */
+  private awardMonth(s: Saved, month: string): void {
+    if (s.monthAwards?.includes(month)) return;
+    s.monthAwards = [...(s.monthAwards ?? []), month].slice(-24);
+    for (const [i, [player]] of rankedList(s.months?.[month], MONTHLY_TOP).entries()) {
+      const profile = s.profiles[player];
+      if (profile) payMonthPrize(profile, month, i + 1);
+    }
+    this.scheduleSave();
+  }
+
   async publicBoard(tag: string): Promise<BoardDesign | null> {
     const s = await this.load();
     return publicBoardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
@@ -222,6 +255,7 @@ class FileParkStore implements ParkStore {
       };
       if (PROFILE_OPS.has(op.op)) {
         const p = op as ProfileOp;
+        this.awardMonth(s, monthOf().prev);
         const result = applyProfileOp(s.profiles[p.player], p);
         s.profiles[p.player] = result.profile;
         if (p.op === "combo" && comboPoints(p.points) > 0) {
@@ -234,6 +268,12 @@ class FileParkStore implements ParkStore {
             best: Math.max(prev?.best ?? 0, points),
             at: prev && prev.best >= points ? prev.at : Date.now(),
           };
+          const { month } = monthOf();
+          const months = (s.months ??= {});
+          const inMonth = (months[month] ??= {});
+          const had = inMonth[p.player];
+          inMonth[p.player] = { ...rankedAs(p), best: Math.max(had?.best ?? 0, points), at: had && had.best >= points ? had.at : Date.now() };
+          for (const key of Object.keys(months).sort().slice(0, -2)) delete months[key];
         }
         if (result.dirty) this.scheduleSave();
         return { rev: s.rev, ...result.reply };

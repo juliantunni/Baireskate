@@ -16,6 +16,7 @@ import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock, RadialMenu } from "./hud-top";
 import { MoveStick } from "./move-stick";
 import { PauseMenu } from "./pause-menu";
+import { AchievementNotice } from "./achievements-ui";
 import { BoardViewer, PlayerMenuPanel } from "./player-menu";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
@@ -50,6 +51,7 @@ export function SeshApp() {
           <HudClock />
           <OnlineBar />
           <QuestTracker />
+          <AchievementNotice />
           <ChatLog />
           <DmWindow />
         </div>

@@ -158,6 +158,12 @@ export interface PlayerProfile {
   boardPublic?: boolean;
   /** Your public tag (see authorTag), kept so your public board can be found by it. */
   tag?: string;
+  /** Months (YYYY-MM) you finished first in the monthly ranking: the champion's plaque. */
+  champion?: string[];
+  /** Months whose ranking prize was paid to you (once each). */
+  monthPrizes?: string[];
+  /** Park achievements unlocked (lib/achievements.ts), and when. */
+  achievements?: Record<string, number>;
 }
 
 /** What someone reports to the moderators: a chat line or a graffiti. */
@@ -194,6 +200,7 @@ export type ParkOp =
   | { op: "buy"; player: string; item: string; hex?: string }
   | { op: "profile"; player: string }
   | { op: "quest"; player: string; quest: string }
+  | { op: "achievement"; player: string; id: string }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
   | { op: "prestige"; player: string; comp: string }
   | { op: "prestigeGrant"; player: string; comp: string; points: number };
@@ -212,6 +219,29 @@ export interface WeeklyTop {
   /** Milliseconds since 1970 when this week's ranking ends. */
   endsAt: number;
   top: WeeklyEntry[];
+}
+
+/** One row of the monthly ranking, with its place's prize. */
+export interface MonthlyEntry extends WeeklyEntry {
+  prize: MonthPrize | null;
+}
+
+/** What a place in the monthly ranking pays when the month closes. */
+export interface MonthPrize {
+  coins: number;
+  prestige: number;
+  /** First place: the champion's plaque. */
+  plaque?: boolean;
+}
+
+/** The month's best (GET /api/park?top=month): top 10 by biggest combo; it closes on the 1st at 00:00 (Buenos Aires). */
+export interface MonthlyTop {
+  /** YYYY-MM */
+  month: string;
+  endsAt: number;
+  top: MonthlyEntry[];
+  /** Last month's winner: the reigning champion (a crown by their name). */
+  champion: (WeeklyEntry & { month: string }) | null;
 }
 
 /** Wear canvas resolution: pixels per world unit. */

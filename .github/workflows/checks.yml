@@ -42,6 +42,10 @@ jobs:
         run: npx tsx scripts/comp-check.ts
       - name: paint-check
         run: npx tsx scripts/paint-check.ts
+      - name: achievement-check (logros y top del mes)
+        run: npx tsx scripts/achievement-check.ts
+      - name: skate-check
+        run: npx tsx scripts/skate-check.ts
       - name: walk-check
         run: npx tsx scripts/walk-check.ts
       - name: tap-check

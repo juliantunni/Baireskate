@@ -6,7 +6,7 @@ import { hud } from "./skate/hud-store";
  * player id and what happened, nothing else. Fire and forget: a lost event
  * never bothers the player.
  */
-export type MetricKind = "visit" | "skate" | "quest" | "clip_rec" | "clip_share" | "clip_download";
+export type MetricKind = "visit" | "skate" | "quest" | "clip_rec" | "clip_share" | "clip_download" | "achievement";
 
 export function track(kind: MetricKind, data?: Record<string, string | number>): void {
   if (typeof window === "undefined") return;

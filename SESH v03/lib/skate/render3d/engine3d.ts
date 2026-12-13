@@ -208,7 +208,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       mode: s.mode,
       braking: s.braking,
       manual: s.mode === "ride" && s.manual ? { nose: s.manual.nose, time: s.manual.time } : null,
-      grind: s.mode === "grind" && s.grind ? { style: s.grind.style, time: s.grind.time } : null,
+      grind: s.mode === "grind" && s.grind ? { style: s.grind.style, time: s.grind.time, line: s.grind.line.id, at: s.grind.s } : null,
       time: elapsed,
     };
   };

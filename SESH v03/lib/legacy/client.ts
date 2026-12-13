@@ -58,6 +58,10 @@ export interface LegacyView {
   admin: boolean;
   /** Others see your board's drawings (and can look at it closely). */
   boardPublic: boolean;
+  /** Park achievements the server has paid for (ids), see lib/achievements-rewards.ts. */
+  achievements: Readonly<Record<string, number>>;
+  /** Months you won the monthly ranking (YYYY-MM). */
+  champion: readonly string[];
 }
 
 function playerId(): string {
@@ -90,7 +94,7 @@ const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, champion: [] };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -466,6 +470,8 @@ class LegacyClient {
       ...(session && session.id === this.session ? { sessionCoins: session.earned } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
       ...(profile.quests ? { quests: profile.quests } : {}),
+      ...(profile.achievements ? { achievements: profile.achievements } : {}),
+      ...(profile.champion ? { champion: profile.champion } : {}),
       ...(profile.customColor ? { customColor: profile.customColor } : {}),
       ...(Number.isFinite(profile.prestige) ? { prestige: Math.max(this.view.prestige, Number(profile.prestige)) } : {}),
       // (answers to combos leave the boards out)
@@ -615,6 +621,25 @@ class LegacyClient {
 
   /** Buys a colour or tool; resolves to null when bought, or why not. */
   /** A quest done: the server pays its reward (once; resolves to why not, or null). */
+  /** A park achievement unlocked: the server pays its coins (once). */
+  async claimAchievement(id: string): Promise<string | null> {
+    if (!account.earns()) return GUEST;
+    try {
+      const { profile, coins } = await post<{ profile?: PlayerProfile; coins?: number }>({ op: "achievement", player: this.player, id });
+      this.takeProfile(profile);
+      if (coins) {
+        this.earnedId += 1;
+        this.set({ earned: { coins, id: this.earnedId } });
+      }
+      this.set({ online: true });
+      return null;
+    } catch (error) {
+      if (error instanceof Refused) return error.message;
+      this.set({ online: false });
+      return "Sin conexión con el parque";
+    }
+  }
+
   async claimQuest(quest: string): Promise<string | null> {
     if (!account.earns()) return GUEST;
     try {

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
 import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
+import { AchievementsPanel } from "./achievements-ui";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
 type Clean = "graffiti" | "wear" | "all";
@@ -21,6 +22,7 @@ const CLEAN_TEXT: Record<Clean, string> = {
 export function PauseMenu() {
   const [help, setHelp] = useState(false);
   const [pad, setPad] = useState(false);
+  const [logros, setLogros] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [confirm, setConfirm] = useState<Clean | null>(null);
   // Online the park is everyone's: you can only take your own graffiti down, and the floor stays as ridden.
@@ -87,6 +89,9 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => setHelp(true)}>
               Cómo jugar
             </PixelButton>
+            <PixelButton tone="paper" onClick={() => setLogros(true)}>
+              Logros
+            </PixelButton>
             <PixelButton tone="paper" onClick={() => setCleaning(true)}>
               {shared ? "Borrar mis graffitis" : "Limpiar el parque"}
             </PixelButton>
@@ -126,6 +131,7 @@ export function PauseMenu() {
       </GbcPanel>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
       {pad ? <GamepadSettings onClose={() => setPad(false)} /> : null}
+      {logros ? <AchievementsPanel onClose={() => setLogros(false)} /> : null}
     </div>
   );
 }

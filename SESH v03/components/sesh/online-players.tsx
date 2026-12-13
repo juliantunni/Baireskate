@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, Crown, LoaderCircle, Mic, MicOff, Users, Volume2, VolumeX } from "lucide-react";
+import { ChevronDown, Crown, LoaderCircle, Mic, MicOff, Trophy, Users, Volume2, VolumeX } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
+import { champion } from "@/lib/legacy/champion";
 import { blocked } from "@/lib/multiplayer/block";
 import { net } from "@/lib/multiplayer/net";
 import { playerMenu } from "@/lib/multiplayer/player-menu";
@@ -55,6 +56,7 @@ export function OnlinePlayers() {
   const me = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const talk = useSyncExternalStore(voice.subscribe, voice.get, voice.get);
   const profile = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const monthly = useSyncExternalStore(champion.subscribe, champion.get, () => null);
   const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
   const { bestLine } = useHud();
   const [open, setOpen] = useState(false);
@@ -91,6 +93,7 @@ export function OnlinePlayers() {
     );
   }
 
+  const champTag = monthly?.champion?.tag ?? "";
   const rows: Row[] = [
     { id: net.id || "self", tag: legacy.myTag, name: me.name.trim() || "Skater", best: bestLine, voice: talk.on, self: true, lvl: levelOf(profile.prestige) },
     ...view.roster.map((p) => ({ ...p, self: false })),
@@ -146,6 +149,7 @@ export function OnlinePlayers() {
                   {row.self ? (
                     <span className="min-w-0 flex-1 truncate text-sm leading-relaxed">
                       {row.name}
+                      {row.tag && row.tag === champTag ? <ChampMark /> : null}
                       <span className="text-muted-foreground"> (vos)</span>
                       {row.lvl > 1 ? <span className="font-display text-[10px] text-muted-foreground"> Nv {row.lvl}</span> : null}
                     </span>
@@ -160,6 +164,7 @@ export function OnlinePlayers() {
                       className={cn("min-w-0 flex-1 truncate text-left text-sm leading-relaxed underline decoration-dotted underline-offset-2", blockedList.includes(row.tag) && "line-through opacity-60")}
                     >
                       {row.name}
+                      {row.tag && row.tag === champTag ? <ChampMark /> : null}
                       {row.lvl > 1 ? <span className="font-display text-[10px] text-muted-foreground no-underline"> Nv {row.lvl}</span> : null}
                     </button>
                   )}
@@ -190,5 +195,14 @@ export function OnlinePlayers() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Last month's champion, by their name. */
+function ChampMark() {
+  return (
+    <span title="Campeón del mes" className="inline-flex align-[-2px]">
+      <Trophy className="ml-1 inline size-3.5 fill-accent text-ink" aria-label="Campeón del mes" />
+    </span>
   );
 }

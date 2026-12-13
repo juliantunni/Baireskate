@@ -2,6 +2,7 @@ import { RACE_PASSES } from "../comp/course";
 import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
 import { holdKind, trickFamily } from "../skate/line";
+import { achievements } from "../quests/achievements";
 
 /**
  * Group competitions, the game's side (the live server, realtime/comp.mjs,
@@ -475,6 +476,10 @@ class Comp {
         const prestige = awards ? Number(awards[me]) || 0 : won ? Number(msg.prestige) || 0 : 0;
         this.set({ phase: "result", id, mode, podium: (msg.podium as PodiumEntry[]) ?? [], winners, won, was, prestige, until: Date.now() + RESULT_MS });
         if (prestige > 0) void legacy.claimPrestige(id);
+        if (won) {
+          achievements.unlock("compe");
+          if (mode === "skate") achievements.unlock("skate");
+        }
         this.later(RESULT_MS, () => {
           if (this.view.phase === "result" && this.view.id === id) this.set({ phase: "idle" });
         });

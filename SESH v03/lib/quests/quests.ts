@@ -12,7 +12,7 @@ import type { BankedCombo, ObjectiveDef, QuestAction, QuestDef, QuestHighlight, 
 
 type Pt = { x: number; y: number };
 
-function inPolygon(poly: readonly Pt[], x: number, y: number): boolean {
+export function inPolygon(poly: readonly Pt[], x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i]!;
@@ -92,7 +92,7 @@ const popAtStairs = (input: QuestInput, mem: Record<string, unknown>) => {
   if (e.type === "pop" && s.x >= STAIR_TOP.x0 && s.x <= STAIR_TOP.x1 && s.y >= STAIR_TOP.y0 && s.y <= STAIR_TOP.y1 && s.z > -2) mem.popped = s.time;
   if (e.type === "bail") mem.popped = undefined;
 };
-const downTheStairs = (input: QuestInput, mem: Record<string, unknown>): boolean => {
+export const downTheStairs = (input: QuestInput, mem: Record<string, unknown>): boolean => {
   popAtStairs(input, mem);
   if (input.kind !== "event" || input.e.type !== "land" || typeof mem.popped !== "number") return false;
   const recent = input.s.time - mem.popped < 2.5;

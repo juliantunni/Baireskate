@@ -3,6 +3,7 @@ import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { QUEST_REWARDS } from "@/lib/quests/rewards";
+import { ACHIEVEMENT_COINS } from "@/lib/achievements-rewards";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { scoreLine } from "@/lib/skate/line";
 import {
@@ -13,6 +14,7 @@ import {
   MAX_STROKE_POINTS,
   type BoardDesign,
   type GraffitiStroke,
+  type MonthPrize,
   type ParkOp,
   type ParkReport,
   type PlayerProfile,
@@ -119,6 +121,42 @@ export function weekOf(now = Date.now()): { week: string; endsAt: number } {
   return { week: new Date(monday).toISOString().slice(0, 10), endsAt: monday + WEEK_MS + AR_OFFSET_MS };
 }
 
+/** Months: their key (YYYY-MM), in Buenos Aires time, and when they end (the 1st of the next, 00:00 there). */
+export function monthOf(now = Date.now()): { month: string; endsAt: number; prev: string } {
+  const local = new Date(now - AR_OFFSET_MS);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth();
+  const key = (yy: number, mm: number) => {
+    const d = new Date(Date.UTC(yy, mm, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  };
+  return { month: key(y, m), endsAt: Date.UTC(y, m + 1, 1) + AR_OFFSET_MS, prev: key(y, m - 1) };
+}
+/** The monthly ranking lives in the weekly table, under this "week" key. */
+export const monthKey = (month: string) => `M${month}`;
+export const MONTHLY_TOP = 10;
+/**
+ * What each place pays when the month closes: the top 3 prestige (and the first the champion's plaque),
+ * down to 10th some coins, so it isn't always the same one who gets something.
+ */
+export function monthPrize(place: number): MonthPrize | null {
+  if (place === 1) return { coins: 120, prestige: 50, plaque: true };
+  if (place === 2) return { coins: 80, prestige: 30 };
+  if (place === 3) return { coins: 50, prestige: 20 };
+  if (place >= 4 && place <= MONTHLY_TOP) return { coins: 25, prestige: 0 };
+  return null;
+}
+/** Pays a month's prize into a profile, once (false: already paid). */
+export function payMonthPrize(profile: Partial<PlayerProfile>, month: string, place: number): boolean {
+  const prize = monthPrize(place);
+  if (!prize || profile.monthPrizes?.includes(month)) return false;
+  profile.coins = (profile.coins ?? 0) + prize.coins;
+  if (prize.prestige) profile.prestige = (profile.prestige ?? 0) + prize.prestige;
+  if (prize.plaque) profile.champion = [...(profile.champion ?? []), month].slice(-24);
+  profile.monthPrizes = [...(profile.monthPrizes ?? []), month].slice(-24);
+  return true;
+}
+
 /** The name and character a combo is ranked under. */
 export function rankedAs(op: { name?: unknown; char?: unknown }): { name: string; char: string } {
   const name = String(op.name ?? "")
@@ -135,8 +173,8 @@ export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math
 /** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
 const LINE_CLOCK_SLACK_S = 4;
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "prestigeGrant" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "prestigeGrant"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "prestigeGrant" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "prestigeGrant"]);
 
 /** Someone's board as others may see it: the one they ride, if they show it. */
 export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): BoardDesign | null {
@@ -192,6 +230,9 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.customColor ? { customColor: saved.customColor } : {}),
     ...(saved?.lineAt ? { lineAt: saved.lineAt } : {}),
     ...(saved?.boardPublic === false ? { boardPublic: false } : {}),
+    ...(saved?.champion?.length ? { champion: saved.champion } : {}),
+    ...(saved?.monthPrizes?.length ? { monthPrizes: saved.monthPrizes } : {}),
+    ...(saved?.achievements ? { achievements: saved.achievements } : {}),
     tag: authorTag(op.player),
   };
   // (profiles from before tags get theirs the first time they're loaded)
@@ -246,6 +287,17 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
         profile.paint = { ...profile.paint, [CUSTOM_COLOR]: CAN_INK };
       }
       return { profile, reply: { profile, coins: reward.coins ?? 0 }, dirty: true };
+    }
+    case "achievement": {
+      // A park achievement (the game watches for it, like quests): its coins, once.
+      const id = String(op.id);
+      const coins = ACHIEVEMENT_COINS[id];
+      if (coins === undefined) throw new Error("no existe ese logro");
+      const done = profile.achievements ?? {};
+      if (done[id]) return { profile, reply: { profile, coins: 0 }, dirty };
+      profile.achievements = { ...done, [id]: Date.now() };
+      profile.coins += coins;
+      return { profile, reply: { profile, coins }, dirty: true };
     }
     case "prestigeGrant": {
       // (checked against the live server's result by the route; paid once per competition)

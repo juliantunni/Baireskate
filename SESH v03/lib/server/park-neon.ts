@@ -4,10 +4,10 @@ import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWee
 import { CAN_INK } from "@/lib/legacy/paint";
 import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
-import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthKey, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -234,9 +234,62 @@ export class NeonParkStore implements ParkStore {
     return { week, endsAt, top: rows.map(({ player, ...r }) => ({ tag: authorTag(player), ...r })) };
   }
 
+  async monthly(): Promise<MonthlyTop> {
+    await this.ensure();
+    const { month, endsAt, prev } = monthOf();
+    await this.awardMonth(prev);
+    const ranked = (key: string, limit: number) =>
+      this.db
+        .select({ player: parkWeekly.player, name: parkWeekly.name, char: parkWeekly.char, best: parkWeekly.best })
+        .from(parkWeekly)
+        .where(and(eq(parkWeekly.week, monthKey(key)), gt(parkWeekly.best, 0)))
+        .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
+        .limit(limit);
+    const [rows, [first]] = await Promise.all([ranked(month, MONTHLY_TOP), ranked(prev, 1)]);
+    return {
+      month,
+      endsAt,
+      top: rows.map(({ player, ...r }, i) => ({ tag: authorTag(player), ...r, prize: monthPrize(i + 1) })),
+      champion: first ? { tag: authorTag(first.player), name: first.name, char: first.char, best: first.best, month: prev } : null,
+    };
+  }
+
+  /** Months already paid by this server (the database says for sure: park_resets). */
+  private awarded = new Set<string>();
+
+  /**
+   * The month that just closed pays its prizes, once for the whole park: whoever gets there first
+   * claims it in park_resets and pays the top 10 in the same transaction.
+   */
+  private async awardMonth(month: string): Promise<void> {
+    if (this.awarded.has(month)) return;
+    await this.db.transaction(async (tx) => {
+      const claimed = await tx.execute(sql`insert into park_resets (id) values (${`month-award:${month}`}) on conflict do nothing returning id`);
+      if (claimed.rows.length === 0) return;
+      const rows = await tx
+        .select({ player: parkWeekly.player })
+        .from(parkWeekly)
+        .where(and(eq(parkWeekly.week, monthKey(month)), gt(parkWeekly.best, 0)))
+        .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
+        .limit(MONTHLY_TOP);
+      for (const [i, { player }] of rows.entries()) {
+        const [row] = await tx.select({ data: parkProfiles.data }).from(parkProfiles).where(eq(parkProfiles.id, player)).for("update");
+        if (!row) continue;
+        const profile = { ...row.data };
+        if (payMonthPrize(profile, month, i + 1)) await tx.update(parkProfiles).set({ data: profile, updatedAt: new Date() }).where(eq(parkProfiles.id, player));
+      }
+      console.log(`[park] month ${month}: prizes paid to ${rows.length}`);
+    });
+    this.awarded.add(month);
+  }
+
   async apply(op: ParkOp): Promise<ApplyResult> {
     await this.ensure();
-    if (PROFILE_OPS.has(op.op)) return this.profile(op as ProfileOp);
+    if (PROFILE_OPS.has(op.op)) {
+      // Last month's prizes land before anyone reads their profile this month.
+      await this.awardMonth(monthOf().prev);
+      return this.profile(op as ProfileOp);
+    }
     switch (op.op) {
       case "stroke": {
         const stroke = cleanStroke(op.stroke, op.free === true);
@@ -392,19 +445,22 @@ export class NeonParkStore implements ParkStore {
       const points = op.op === "combo" ? comboPoints(op.points) : 0;
       if (op.op === "combo" && points > 0) {
         // This week's best: only ever goes up (and keeps when it was first reached).
+        // The month's too: same table, under the month's key.
         const { name, char } = rankedAs(op);
-        await tx
-          .insert(parkWeekly)
-          .values({ week: weekOf().week, player: op.player, name, char, best: points })
-          .onConflictDoUpdate({
-            target: [parkWeekly.week, parkWeekly.player],
-            set: {
-              name,
-              char,
-              best: sql`greatest(${parkWeekly.best}, excluded.best)`,
-              reachedAt: sql`case when excluded.best > ${parkWeekly.best} then now() else ${parkWeekly.reachedAt} end`,
-            },
-          });
+        for (const week of [weekOf().week, monthKey(monthOf().month)]) {
+          await tx
+            .insert(parkWeekly)
+            .values({ week, player: op.player, name, char, best: points })
+            .onConflictDoUpdate({
+              target: [parkWeekly.week, parkWeekly.player],
+              set: {
+                name,
+                char,
+                best: sql`greatest(${parkWeekly.best}, excluded.best)`,
+                reachedAt: sql`case when excluded.best > ${parkWeekly.best} then now() else ${parkWeekly.reachedAt} end`,
+              },
+            });
+        }
       }
       return { rev: 0, ...result.reply };
     });
