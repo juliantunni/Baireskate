@@ -5,18 +5,16 @@ import { OBSTACLES, terrainAt } from "../world";
 import { NO_INK_LAYER } from "./toon";
 
 /**
- * Water round the drinking fountains: a puddle at each one's foot, spilling out to one side, with a
- * light sheen on it standing in for a reflection (a real one would draw the park twice a frame). Ride or
- * walk through one and you carry the water on: wet marks behind you (two wheel lines on the board, steps
- * on foot) that dry up as you go and fade away where you left them.
+ * Water round the drinking fountains: a puddle at each one's foot, spilling out to one side. Ride or walk
+ * through one and you carry the water on: wet marks behind you (two unbroken wheel lines on the board,
+ * steps on foot) that dry up as you go and fade away where you left them.
  */
 
 const WATER = new THREE.Color(0x5f7a92);
-const SHEEN = new THREE.Color(0xeef6ff);
 /** How long a mark takes to dry, seconds. */
 const DRY_S = 7;
 /** Units travelled between marks, and how much water you lose per unit (about 6 m of trail). */
-const STEP = 2.2;
+const STEP = 1.2;
 const DRIP_PER_UNIT = 1 / 90;
 const MAX_MARKS = 600;
 
@@ -55,10 +53,11 @@ export class Puddles {
   private lastY = 0;
   private time = 0;
   private footSide = 1;
+  /** Each wheel line's last edge (its two corners), to carry the ribbon on from; null: start afresh. */
+  private wheels: ([number, number, number, number] | null)[] = [null, null];
 
   constructor() {
     const water = new THREE.MeshBasicMaterial({ color: WATER, transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const sheen = new THREE.MeshBasicMaterial({ color: SHEEN, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     FOUNTAINS.forEach((f, i) => {
       // Spilled out away from the column it stands by (a little to one side), reaching well past the foot.
       let near = { x: f.x, y: f.y - 1, d: Infinity };
@@ -81,14 +80,7 @@ export class Puddles {
       g.rotation.z = -a;
       const pool = new THREE.Mesh(new THREE.ShapeGeometry(blob(r, i * 3.1 + 1)), water);
       pool.scale.set(1.25, 0.85, 1);
-      // The sheen: lighter streaks where the deck and the sky would show in it.
-      const s1 = new THREE.Mesh(new THREE.ShapeGeometry(blob(r * 0.38, i + 5, 0.3)), sheen);
-      s1.position.set(r * 0.35, r * 0.18, 0.02);
-      s1.scale.set(1.6, 0.45, 1);
-      const s2 = new THREE.Mesh(new THREE.ShapeGeometry(blob(r * 0.18, i + 9, 0.3)), sheen);
-      s2.position.set(-r * 0.35, -r * 0.05, 0.02);
-      s2.scale.set(1.8, 0.4, 1);
-      g.add(pool, s1, s2);
+      g.add(pool);
       this.group.add(g);
     });
 
@@ -108,6 +100,8 @@ export class Puddles {
       uniforms: { color: { value: WATER } },
       vertexShader: "attribute float alpha; varying float vA; void main() { vA = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
       fragmentShader: "uniform vec3 color; varying float vA; void main() { if (vA <= 0.0) discard; gl_FragColor = vec4(color, vA); }",
+      // (riding backwards turns the quads over)
+      side: THREE.DoubleSide,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -135,43 +129,54 @@ export class Puddles {
       this.wet = Math.max(0, this.wet - moved * DRIP_PER_UNIT);
       const step = s.onFoot ? STEP * 1.6 : STEP;
       if (this.sinceMark >= step) {
-        // (a mark as long as the way since the last one, so the wheel lines don't come out dashed)
-        if (onFloor) this.lay(s, floor, Math.min(this.sinceMark, 8));
+        if (onFloor) this.lay(s, floor);
+        else this.wheels = [null, null];
         this.sinceMark = 0;
       }
-    }
+    } else this.wheels = [null, null];
     this.fade();
   }
 
-  private lay(s: Skater, floor: number, run: number): void {
+  private lay(s: Skater, floor: number): void {
     const hx = Math.cos(s.heading);
     const hy = Math.sin(s.heading);
     const z = floor + 0.1;
     const strength = 0.6 * Math.min(1, this.wet * 1.6);
-    const quad = (cx: number, cy: number, len: number, w: number) => {
+    const pos = this.marks.geometry.getAttribute("position") as THREE.BufferAttribute;
+    // One quad from four corners (in order round it).
+    const put = (c: readonly number[]) => {
       const i = this.next;
       this.next = (this.next + 1) % MAX_MARKS;
-      const pos = this.marks.geometry.getAttribute("position") as THREE.BufferAttribute;
-      const ax = hx * len * 0.5;
-      const ay = hy * len * 0.5;
-      const bx = -hy * w * 0.5;
-      const by = hx * w * 0.5;
-      pos.setXYZ(i * 4, cx - ax - bx, z, cy - ay - by);
-      pos.setXYZ(i * 4 + 1, cx + ax - bx, z, cy + ay - by);
-      pos.setXYZ(i * 4 + 2, cx + ax + bx, z, cy + ay + by);
-      pos.setXYZ(i * 4 + 3, cx - ax + bx, z, cy - ay + by);
+      for (let k = 0; k < 4; k++) pos.setXYZ(i * 4 + k, c[k * 2]!, z, c[k * 2 + 1]!);
       pos.needsUpdate = true;
       this.born[i] = this.time;
       this.strength[i] = strength;
     };
+    const quad = (cx: number, cy: number, len: number, w: number) => {
+      const ax = hx * len * 0.5;
+      const ay = hy * len * 0.5;
+      const bx = -hy * w * 0.5;
+      const by = hx * w * 0.5;
+      put([cx - ax - bx, cy - ay - by, cx + ax - bx, cy + ay - by, cx + ax + bx, cy + ay + by, cx - ax + bx, cy - ay + by]);
+    };
     if (s.onFoot) {
       // A step, left and right in turn.
+      this.wheels = [null, null];
       this.footSide = -this.footSide;
       quad(s.x - hy * 0.9 * this.footSide, s.y + hx * 0.9 * this.footSide, 1.5, 0.8);
-    } else {
-      // The wheels: two lines a truck's width apart.
-      for (const side of [-1, 1]) quad(s.x - hy * 1.4 * side - (hx * run) / 2, s.y + hx * 1.4 * side - (hy * run) / 2, run, 0.8);
+      return;
     }
+    // The wheels: two unbroken lines a truck's width apart, each carried on from its last edge (so a
+    // turn bends the line instead of breaking it into dashes).
+    const w = 0.4;
+    [-1, 1].forEach((side, k) => {
+      const cx = s.x - hy * 1.4 * side;
+      const cy = s.y + hx * 1.4 * side;
+      const edge: [number, number, number, number] = [cx + hy * w, cy - hx * w, cx - hy * w, cy + hx * w];
+      const last = this.wheels[k];
+      if (last) put([last[0], last[1], edge[0], edge[1], edge[2], edge[3], last[2], last[3]]);
+      this.wheels[k] = edge;
+    });
   }
 
   private fade(): void {

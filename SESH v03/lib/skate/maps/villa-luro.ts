@@ -537,7 +537,8 @@ const obstacles: readonly Obstacle[] = [
 
   // Wall rides: a transition at the foot of a column (by the pro bowl), and the beginner bowl's wall into its column.
   // Wallride columns: a transition all round the foot, up into the column's sides.
-  { ...column("column-wallride", 526.3, 599, 569.5, 615.7), fillet: WALLRIDE_FILLET },
+  // (1.5 m toward the fence from where the plan had it, clear of the pro bowl's deep end)
+  { ...column("column-wallride", 492.2, 599, 535.4, 615.7), fillet: WALLRIDE_FILLET },
   { ...quadBox("column-principiante", [[891.6, 687.5], [934.7, 691.4], [933.2, 708], [890.1, 704.1]], CEILING, "pillar", false, -m(2)), tags: true, fillet: WALLRIDE_FILLET },
 
   // Volcano: a quarter pipe round three sides of a column (the blue U by the left wall), with coping and a little deck on top.
