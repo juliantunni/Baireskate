@@ -165,10 +165,26 @@ export interface PlayerProfile {
   champion?: string[];
   /** Months whose ranking prize was paid to you (once each). */
   monthPrizes?: string[];
+  /** Where you finished those months (YYYY-MM → place): the ranking plaques. */
+  ranks?: Record<string, number>;
+  /** Competitions won (paid prestige for). */
+  compWins?: number;
   /** Park achievements unlocked (lib/achievements.ts), and when. */
   achievements?: Record<string, number>;
   /** What they wear (lib/outfit): one piece per category, each bought (or free). */
   outfit?: Outfit;
+}
+
+/** What others see when they look you up ("Chusmear"): your board and your record. */
+export interface PublicCard {
+  board: BoardDesign | null;
+  prestige: number;
+  /** Achievements unlocked. */
+  achievements: number;
+  /** Competitions won. */
+  compWins: number;
+  /** Months you made the monthly podium, and where (newest first). */
+  plaques: { month: string; place: number }[];
 }
 
 /** What someone reports to the moderators: a chat line or a graffiti. */

@@ -1,9 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Ban, Eye, MessageCircle, Swords, X } from "lucide-react";
+import { Award, Ban, Eye, MessageCircle, Star, Swords, Trophy, X } from "lucide-react";
+import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
+import { levelOf } from "@/lib/comp/prestige";
+import { monthName } from "@/lib/legacy/champion";
+import { track } from "@/lib/metrics";
+import { decodeOutfit, type Outfit } from "@/lib/outfit/types";
+import type { CharacterId } from "@/lib/skate/prefs";
 import { legacy } from "@/lib/legacy/client";
-import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD, type BoardDesign } from "@/lib/legacy/types";
+import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD, type BoardDesign, type PublicCard } from "@/lib/legacy/types";
 import { blocked } from "@/lib/multiplayer/block";
 import { comp } from "@/lib/multiplayer/comp";
 import { dm } from "@/lib/multiplayer/dm";
@@ -36,7 +42,7 @@ function useEscape(on: boolean, close: () => void): void {
   }, [on]);
 }
 
-/** Tapped another player: Desafiar, Ver tabla, Mensaje, Bloquear. Sits in the HUD's centre column. */
+/** Tapped another player: Desafiar, Chusmear, Mensaje, Bloquear. Sits in the HUD's centre column. */
 export function PlayerMenuPanel() {
   const target = useSyncExternalStore(playerMenu.subscribe, playerMenu.get, () => null);
   const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
@@ -53,7 +59,6 @@ export function PlayerMenuPanel() {
   // (an older live server can't do challenges or private messages yet)
   const canChallenge = net.features.includes("challenge");
   const canMessage = net.features.includes("dm");
-  const shows = player.pub !== false;
   const close = () => playerMenu.close();
 
   return (
@@ -78,9 +83,8 @@ export function PlayerMenuPanel() {
       >
         <Swords className="size-4 shrink-0" aria-hidden="true" /> Desafiar
       </button>
-      <button type="button" className={ACTION} disabled={!shows} title={shows ? undefined : "No muestra su tabla"} onClick={() => playerMenu.showBoard(target)}>
-        <Eye className="size-4 shrink-0" aria-hidden="true" /> Ver tabla
-        {shows ? null : <span className="ml-auto text-[10px] normal-case text-muted-foreground">privada</span>}
+      <button type="button" className={ACTION} onClick={() => playerMenu.showBoard(target)}>
+        <Eye className="size-4 shrink-0" aria-hidden="true" /> Chusmear
       </button>
       <button
         type="button"
@@ -131,19 +135,44 @@ function BoardSide({ label, color, drawing }: { label: string; color: string; dr
   );
 }
 
-/** Someone's board up close: turning in 3D, and both sides flat. */
-export function BoardViewer() {
+const PLACE_STYLE: Record<number, string> = {
+  1: "bg-hp-warn text-ink",
+  2: "bg-card text-card-foreground",
+  3: "bg-[#c98a4b] text-ink",
+};
+
+/** A number and what it counts, in a little box. */
+function Stat({ icon, value, label }: { icon: React.ReactNode; value: React.ReactNode; label: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1 rounded-lg border-[3px] border-ink bg-card px-1 py-2 text-center shadow-[3px_3px_0_0_var(--ink)]">
+      {icon}
+      <span className="font-display text-lg leading-none tabular-nums">{value}</span>
+      <span className="text-[11px] font-semibold leading-tight text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+
+/**
+ * "Chusmear": someone up close. Their rider (with what they wear) and their board turning beside them,
+ * their level, achievements, competitions won and ranking plaques, and both sides of the board flat.
+ */
+export function ChusmearPanel() {
   const target = useSyncExternalStore(playerMenu.subscribe, playerMenu.getBoard, () => null);
-  const [board, setBoard] = useState<BoardDesign | null | "loading">("loading");
+  const [card, setCard] = useState<PublicCard | null | "loading">("loading");
+  // How they look, taken when it opens (it stays if they leave the park meanwhile).
+  const [look, setLook] = useState<{ char: CharacterId; fit: Outfit; lvl: number; colours: Partial<BoardDesign> } | null>(null);
   const close = () => playerMenu.showBoard(null);
   useEscape(!!target, close);
 
   useEffect(() => {
     if (!target) return;
     let live = true;
-    setBoard("loading");
-    void legacy.publicBoard(target.tag).then((b) => {
-      if (live) setBoard(b);
+    const player = net.players.get(target.id);
+    setLook(player ? { char: player.char, fit: decodeOutfit(player.fit), lvl: player.lvl, colours: player.board } : null);
+    setCard("loading");
+    track("chusmear");
+    void legacy.publicCard(target.tag).then((c) => {
+      if (live) setCard(c);
     });
     return () => {
       live = false;
@@ -151,24 +180,46 @@ export function BoardViewer() {
   }, [target]);
 
   if (!target) return null;
+  const loaded = card && card !== "loading" ? card : null;
   // Colours are public anyway (everyone sees them riding): shown while the drawings load.
-  const colours = net.players.get(target.id)?.board;
-  const shown: BoardDesign = board && board !== "loading" ? board : { ...DEFAULT_BOARD, ...colours, top: null, bottom: null };
+  const shown: BoardDesign = loaded?.board ?? { ...DEFAULT_BOARD, ...look?.colours, top: null, bottom: null };
+  const level = loaded ? levelOf(loaded.prestige) : (look?.lvl ?? 1);
+  const dash = card === "loading" ? "…" : "–";
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-      <GbcPanel role="dialog" aria-modal="true" aria-label={`La tabla de ${target.name}`} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
+      <GbcPanel role="dialog" aria-modal="true" aria-label={`Chusmeando a ${target.name}`} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <PanelTitle>La tabla de {target.name}</PanelTitle>
-          <button type="button" onClick={close} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
+          <PanelTitle className="min-w-0 truncate">{target.name}</PanelTitle>
+          <button type="button" onClick={close} aria-label="Cerrar" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
-        <RiderPreview character={null} board={shown} className="h-48 rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]" />
-        {board === null ? <p className="text-sm leading-snug text-muted-foreground">No muestra su tabla (o no se pudo cargar).</p> : null}
-        {board === "loading" ? <p className="text-sm leading-snug text-muted-foreground">Cargando…</p> : null}
-        <BoardSide label="Lija" color={shown.grip} drawing={shown.top} />
-        <BoardSide label="Abajo" color={shown.deck} drawing={shown.bottom} />
+        <RiderPreview character={look?.char ?? null} outfit={look?.fit} board={shown} label={`${target.name} y su tabla`} className="h-56 rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]" />
+        <div className="grid grid-cols-3 gap-2">
+          <Stat icon={<Star className="size-5" aria-hidden="true" />} value={level} label="Nivel" />
+          <Stat icon={<Award className="size-5" aria-hidden="true" />} value={loaded ? `${loaded.achievements}/${ACHIEVEMENTS.length}` : dash} label="Logros" />
+          <Stat icon={<Swords className="size-5" aria-hidden="true" />} value={loaded ? loaded.compWins : dash} label="Compes ganadas" />
+        </div>
+        <section className="flex flex-col gap-1.5">
+          <h3 className="font-display text-[11px] uppercase leading-none text-muted-foreground">Placas de ranking</h3>
+          {loaded?.plaques.length ? (
+            <ul className="flex flex-wrap gap-1.5">
+              {loaded.plaques.map((p) => (
+                <li key={p.month} className={cn("flex items-center gap-1 rounded-lg border-2 border-ink px-2 py-1 text-xs font-bold leading-none shadow-[2px_2px_0_0_var(--ink)]", PLACE_STYLE[p.place])}>
+                  <Trophy className="size-3.5 shrink-0" aria-hidden="true" />
+                  {p.place}º · {monthName(p.month)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs leading-snug text-muted-foreground">{card === "loading" ? "Cargando…" : card === null ? "No se pudo cargar." : "Todavía ninguna: el podio del mes la da."}</p>
+          )}
+        </section>
+        <div className="grid grid-cols-2 gap-2">
+          <BoardSide label="Lija" color={shown.grip} drawing={shown.top} />
+          <BoardSide label="Abajo" color={shown.deck} drawing={shown.bottom} />
+        </div>
         <PixelButton onClick={close}>Listo</PixelButton>
       </GbcPanel>
     </div>

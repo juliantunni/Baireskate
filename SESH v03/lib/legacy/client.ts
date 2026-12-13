@@ -6,7 +6,7 @@ import { prefs } from "../skate/prefs";
 import { colorIdOf, paintOf, strokeInk } from "./paint";
 import { simplifyStroke } from "./simplify";
 import { SESSION_COIN_CAP, coinsFor } from "./unlocks";
-import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
+import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
 /**
  * The game's side of Legacy: keeps the park's graffiti and floor wear in step
@@ -550,6 +550,17 @@ class LegacyClient {
       const res = await fetch(`${API}?board=${encodeURIComponent(tag)}`, { cache: "no-store" });
       if (!res.ok) return null;
       return ((await res.json()) as { board?: BoardDesign | null }).board ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Someone's public card by their tag ("Chusmear"); null if it couldn't be loaded. */
+  async publicCard(tag: string): Promise<PublicCard | null> {
+    try {
+      const res = await fetch(`${API}?card=${encodeURIComponent(tag)}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      return ((await res.json()) as { card?: PublicCard | null }).card ?? null;
     } catch {
       return null;
     }

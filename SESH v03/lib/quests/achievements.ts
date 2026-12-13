@@ -2,7 +2,8 @@ import { ACHIEVEMENT_BY_ID } from "../achievements-rewards";
 import { legacy } from "../legacy/client";
 import { track } from "../metrics";
 import { achievementSound } from "../skate/audio/cheers";
-import { AchievementWatch } from "./achievements-watch";
+import { AchievementWatch, DIOGENES_DAYS, nextStreak, streakNow, type AchievementCounts, type Streak } from "./achievements-watch";
+import { dayNumber } from "./diogenes";
 import type { QuestInput } from "./types";
 
 /**
@@ -12,19 +13,24 @@ import type { QuestInput } from "./types";
  */
 
 const STORAGE = "sesh-achievements";
+const COUNTS = "sesh-achievement-counts";
+const DIOGENES = "sesh-diogenes-streak";
 
 export interface AchievementView {
   /** Unlocked: id → when. */
   done: Readonly<Record<string, number>>;
   /** Just unlocked: for the HUD's notice (`key` changes each time). */
   fresh: { key: number; id: string; name: string; coins: number } | null;
+  /** Days in a row you've talked to Diógenes (0 if the streak is over). */
+  diogenes: number;
 }
 
 class Achievements {
   private watch = new AchievementWatch();
   private done: Record<string, number> = {};
   private listeners = new Set<() => void>();
-  private view: AchievementView = { done: {}, fresh: null };
+  private view: AchievementView = { done: {}, fresh: null, diogenes: 0 };
+  private streak: Streak = { day: -10, days: 0 };
   private started = false;
   private freshKey = 0;
   private claiming = new Set<string>();
@@ -44,6 +50,14 @@ class Achievements {
     } catch {
       // Nothing saved.
     }
+    try {
+      const counts = JSON.parse(localStorage.getItem(COUNTS) ?? "null") as AchievementCounts | null;
+      if (counts) this.watch.counts = { falls: Number(counts.falls) || 0, fallsInRow: Number(counts.fallsInRow) || 0 };
+      const streak = JSON.parse(localStorage.getItem(DIOGENES) ?? "null") as Streak | null;
+      if (streak) this.streak = { day: Number(streak.day) || -10, days: Number(streak.days) || 0 };
+    } catch {
+      // Nothing saved.
+    }
     legacy.subscribe(() => this.mergeServer());
     this.mergeServer();
     this.emit();
@@ -52,6 +66,28 @@ class Achievements {
   /** Fed by the quest tracker with everything it hears. */
   feed(input: QuestInput): void {
     for (const id of this.watch.feed(input)) this.unlock(id);
+    if (this.watch.changed) {
+      this.watch.changed = false;
+      this.save(COUNTS, this.watch.counts);
+    }
+  }
+
+  /** You talked to Diógenes today: the streak goes on ("Discípulo" at 30 days). */
+  talkedToDiogenes(): void {
+    const next = nextStreak(this.streak, dayNumber());
+    if (next === this.streak) return;
+    this.streak = next;
+    this.save(DIOGENES, next);
+    this.emit();
+    if (next.days >= DIOGENES_DAYS) this.unlock("diogenes-30");
+  }
+
+  private save(key: string, value: unknown): void {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // It lasts the session.
+    }
   }
 
   /** A fresh run: half-done things (a jump, the stairs) don't carry over. */
@@ -104,7 +140,7 @@ class Achievements {
   }
 
   private emit(): void {
-    this.view = { ...this.view, done: { ...this.done } };
+    this.view = { ...this.view, done: { ...this.done }, diogenes: streakNow(this.streak, dayNumber()) };
     this.listeners.forEach((l) => l());
   }
 }

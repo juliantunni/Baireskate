@@ -19,7 +19,7 @@ import { PauseMenu } from "./pause-menu";
 import { ShopPanel } from "./shop-ui";
 import { shop } from "@/lib/outfit/shop";
 import { AchievementNotice } from "./achievements-ui";
-import { BoardViewer, PlayerMenuPanel } from "./player-menu";
+import { ChusmearPanel, PlayerMenuPanel } from "./player-menu";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
@@ -88,7 +88,7 @@ export function SeshApp() {
       <ShopPanel />
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
-      <BoardViewer />
+      <ChusmearPanel />
       <RadialMenu />
       <ClipEditor />
       <SkaterHint />

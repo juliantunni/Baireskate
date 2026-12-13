@@ -5,7 +5,7 @@ import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { QUEST_REWARDS } from "@/lib/quests/rewards";
-import { ACHIEVEMENT_COINS } from "@/lib/achievements-rewards";
+import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS } from "@/lib/achievements-rewards";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { scoreLine } from "@/lib/skate/line";
 import {
@@ -20,6 +20,7 @@ import {
   type ParkOp,
   type ParkReport,
   type PlayerProfile,
+  type PublicCard,
   type WearMark,
 } from "@/lib/legacy/types";
 
@@ -155,6 +156,8 @@ export function payMonthPrize(profile: Partial<PlayerProfile>, month: string, pl
   profile.coins = (profile.coins ?? 0) + prize.coins;
   if (prize.prestige) profile.prestige = (profile.prestige ?? 0) + prize.prestige;
   if (prize.plaque) profile.champion = [...(profile.champion ?? []), month].slice(-24);
+  const ranks = Object.entries({ ...profile.ranks, [month]: place }).sort(([a], [b]) => a.localeCompare(b)).slice(-24);
+  profile.ranks = Object.fromEntries(ranks);
   profile.monthPrizes = [...(profile.monthPrizes ?? []), month].slice(-24);
   return true;
 }
@@ -183,6 +186,28 @@ export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): Boar
   // (every board is shown to the others now: the old "keep it to myself" setting no longer counts)
   if (!profile || !profile.boards?.length) return null;
   return profile.boards.find((b) => b.id === profile.activeBoard) ?? profile.boards[0] ?? null;
+}
+
+/** Podium places that make a ranking plaque. */
+export const PLAQUE_PLACES = 3;
+
+/** Someone's card as others may see it ("Chusmear"): no coins, no ids, nothing private. */
+export function publicCardOf(profile: Partial<PlayerProfile> | undefined): PublicCard | null {
+  if (!profile) return null;
+  const ranks: Record<string, number> = { ...profile.ranks };
+  // (champions from before places were kept)
+  for (const month of profile.champion ?? []) ranks[month] ??= 1;
+  const plaques = Object.entries(ranks)
+    .filter(([, place]) => place >= 1 && place <= PLAQUE_PLACES)
+    .map(([month, place]) => ({ month, place }))
+    .sort((a, b) => b.month.localeCompare(a.month));
+  return {
+    board: publicBoardOf(profile),
+    prestige: Math.max(0, profile.prestige ?? 0),
+    achievements: Object.keys(profile.achievements ?? {}).filter((id) => ACHIEVEMENT_BY_ID.has(id)).length,
+    compWins: profile.compWins ?? profile.prestigeComps?.length ?? 0,
+    plaques,
+  };
 }
 
 const REPORT_TEXT = 200;
@@ -235,6 +260,8 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.boardPublic === false ? { boardPublic: false } : {}),
     ...(saved?.champion?.length ? { champion: saved.champion } : {}),
     ...(saved?.monthPrizes?.length ? { monthPrizes: saved.monthPrizes } : {}),
+    ...(saved?.ranks ? { ranks: saved.ranks } : {}),
+    ...(saved?.compWins ? { compWins: saved.compWins } : {}),
     ...(saved?.achievements ? { achievements: saved.achievements } : {}),
     ...(saved?.outfit ? { outfit: saved.outfit } : {}),
     tag: authorTag(op.player),
@@ -326,6 +353,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       const points = Math.max(0, Math.min(PRESTIGE_MAX_WIN, Math.round(Number(op.points) || 0)));
       profile.prestige = (profile.prestige ?? 0) + points;
       profile.prestigeComps = [...paid, comp].slice(-30);
+      if (points > 0) profile.compWins = (profile.compWins ?? paid.length) + 1;
       return { profile, reply: { profile, prestige: points }, dirty: true };
     }
     case "boardBuy": {

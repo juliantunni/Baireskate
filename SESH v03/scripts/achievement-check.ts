@@ -5,15 +5,18 @@
  */
 import assert from "node:assert/strict";
 import { ACHIEVEMENTS, ACHIEVEMENT_COINS } from "../lib/achievements-rewards";
-import { ALTO_AIR, AchievementWatch, GRINDS, PRO_COMBO } from "../lib/quests/achievements-watch";
+import { ALTO_AIR, AchievementWatch, DIOGENES_DAYS, FALLS, FALLS_IN_ROW, GRINDS, PRO_COMBO, nextStreak, streakNow, type Streak } from "../lib/quests/achievements-watch";
+import { dayNumber } from "../lib/quests/diogenes";
 import { inPolygon } from "../lib/quests/quests";
 import type { QuestInput, QuestSample } from "../lib/quests/types";
-import { applyProfileOp, monthOf, monthPrize, payMonthPrize, MONTHLY_TOP } from "../lib/server/park-rules";
+import { applyProfileOp, monthOf, monthPrize, payMonthPrize, publicCardOf, MONTHLY_TOP } from "../lib/server/park-rules";
 import { PILETON_ALTO, PRO, PRINCIPIANTE } from "../lib/skate/maps/villa-luro";
 import { controls } from "../lib/skate/input";
 import { SkaterSim, type SkateEvent } from "../lib/skate/physics";
 import { GRIND_LINES, GRIND_LINE_BY_ID } from "../lib/skate/world";
 
+/** A clock at noon in Buenos Aires (15:00 UTC), so "Trasnoche" stays out of the other checks. */
+const NOON = () => Date.UTC(2026, 11, 13, 15);
 let failures = 0;
 const check = (label: string, fn: () => void) => {
   try {
@@ -43,12 +46,12 @@ function run(watch: AchievementWatch, steps: number, at: (i: number, t: number) 
   }
   return got;
 }
-const grindOn = (line: string, secs: number, style = "grind") => run(new AchievementWatch(), Math.round(secs / STEP) + 1, (_i, t) => ({ mode: "grind", grind: { style, time: t, line } }));
+const grindOn = (line: string, secs: number, style = "grind") => run(new AchievementWatch(NOON), Math.round(secs / STEP) + 1, (_i, t) => ({ mode: "grind", grind: { style, time: t, line } }));
 const event = (e: SkateEvent, s: Partial<QuestSample>): QuestInput => ({ kind: "event", e, s: sample(s) });
 
 console.log("Logros: la lista");
-check("entre 10 y 15 logros, ids únicos, todos pagan algo", () => {
-  assert.ok(ACHIEVEMENTS.length >= 10 && ACHIEVEMENTS.length <= 15, `${ACHIEVEMENTS.length}`);
+check("entre 10 y 20 logros, ids únicos, todos pagan algo", () => {
+  assert.ok(ACHIEVEMENTS.length >= 10 && ACHIEVEMENTS.length <= 20, `${ACHIEVEMENTS.length}`);
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
   for (const a of ACHIEVEMENTS) assert.ok(a.coins > 0 && a.coins <= 20 && a.name && a.text, a.id);
 });
@@ -63,7 +66,7 @@ check("cada logro de grind existe en la lista y su línea existe en el park", ()
 console.log("Logros: qué los desbloquea");
 check("la barra cuadrada se cuenta por lo recorrido, no por el tiempo (un stall quieto no vale)", () => {
   const len = GRIND_LINE_BY_ID.get("barra-cuadrada")!.length;
-  const ride = (from: number, to: number) => run(new AchievementWatch(), 61, (i, t) => ({ mode: "grind", grind: { style: "grind", time: t, line: "barra-cuadrada", at: from + ((to - from) * i) / 60 } }));
+  const ride = (from: number, to: number) => run(new AchievementWatch(NOON), 61, (i, t) => ({ mode: "grind", grind: { style: "grind", time: t, line: "barra-cuadrada", at: from + ((to - from) * i) / 60 } }));
   assert.ok(ride(0, len * 0.8).has("cuadrada"));
   assert.ok(!ride(len * 0.5, len).has("cuadrada"));
   assert.ok(!grindOn("barra-cuadrada", 5, "stall").has("cuadrada"));
@@ -71,7 +74,7 @@ check("la barra cuadrada se cuenta por lo recorrido, no por el tiempo (un stall 
 check("gradas 2,5 s; el hubba del banco no es el de la pirámide", () => {
   assert.ok(grindOn("gradas-ne-1", 2.55).has("gradas"));
   assert.ok(!grindOn("gradas-ne-1", 2.3).has("gradas"));
-  assert.ok(!run(new AchievementWatch(), 61, (i, t) => ({ mode: "grind", grind: { style: "slide", time: t, line: "hubba-bank-l", at: i } })).has("hubba"));
+  assert.ok(!run(new AchievementWatch(NOON), 61, (i, t) => ({ mode: "grind", grind: { style: "slide", time: t, line: "hubba-bank-l", at: i } })).has("hubba"));
 });
 check("volcán: tiene que ser un stall en el borde", () => {
   assert.ok(grindOn("volcano-rim-0", 0.5, "stall").has("volcan"));
@@ -82,7 +85,7 @@ check("aire de más de 1 s saliendo del piletón alto: sí; corto, o de otro lad
   const prin = inside(PRINCIPIANTE);
   const air = (from: Pt, secs: number, end: QuestSample["mode"] = "ride") => {
     const n = Math.round(secs / STEP);
-    return run(new AchievementWatch(), n + 3, (i) => ({ ...from, mode: i === 0 ? "ride" : i <= n ? "air" : end }));
+    return run(new AchievementWatch(NOON), n + 3, (i) => ({ ...from, mode: i === 0 ? "ride" : i <= n ? "air" : end }));
   };
   assert.ok(air(alto, ALTO_AIR + 0.2).has("aire-alto"));
   assert.ok(!air(alto, ALTO_AIR - 0.3).has("aire-alto"));
@@ -90,25 +93,25 @@ check("aire de más de 1 s saliendo del piletón alto: sí; corto, o de otro lad
   assert.ok(!air(alto, 2, "bail").has("aire-alto"));
 });
 check("ollie bajando la escalera del alto", () => {
-  const w = new AchievementWatch();
+  const w = new AchievementWatch(NOON);
   assert.deepEqual(w.feed(event({ type: "pop", nose: false }, { x: 1005, y: 87, z: 0, time: 10 })), []);
   assert.ok(w.feed(event({ type: "land", hard: false, spin: null }, { x: 891, y: 87, z: -20, time: 11 })).includes("escalera"));
   // Popping somewhere else doesn't count.
-  const other = new AchievementWatch();
+  const other = new AchievementWatch(NOON);
   other.feed(event({ type: "pop", nose: false }, { x: 600, y: 500, z: 0, time: 10 }));
   assert.ok(!other.feed(event({ type: "land", hard: false, spin: null }, { x: 891, y: 87, z: -20, time: 11 })).includes("escalera"));
 });
 check(`combo de ${PRO_COMBO}+ bancado adentro del pro`, () => {
   const pro = inside(PRO);
   const prin = inside(PRINCIPIANTE);
-  const bank = (at: Pt, points: number) => new AchievementWatch().feed({ kind: "bank", combo: { names: ["Kickflip"], base: points, multiplier: 1, points }, s: sample(at) });
+  const bank = (at: Pt, points: number) => new AchievementWatch(NOON).feed({ kind: "bank", combo: { names: ["Kickflip"], base: points, multiplier: 1, points }, s: sample(at) });
   assert.ok(bank(pro, PRO_COMBO).includes("pro-combo"));
   assert.ok(!bank(pro, PRO_COMBO - 1).includes("pro-combo"));
   assert.ok(!bank(prin, PRO_COMBO * 5).includes("pro-combo"));
 });
 check("primer graffiti: el trazo pintado", () => {
-  assert.ok(new AchievementWatch().feed({ kind: "action", action: "paint" }).includes("graffiti"));
-  assert.ok(!new AchievementWatch().feed({ kind: "action", action: "graffiti" }).includes("graffiti"));
+  assert.ok(new AchievementWatch(NOON).feed({ kind: "action", action: "paint" }).includes("graffiti"));
+  assert.ok(!new AchievementWatch(NOON).feed({ kind: "action", action: "graffiti" }).includes("graffiti"));
 });
 
 console.log("Logros de grind con la física de verdad (equilibrio perfecto)");
@@ -122,7 +125,7 @@ function realGrind(id: string, speed: number): Set<string> {
   controls.flickBegin();
   assert.ok((sim as unknown as { lockGrind: (...a: unknown[]) => boolean }).lockGrind(line, line.length * 0.1, speed, speed), `no engancha ${id}`);
   sim.s.mode = "grind";
-  const watch = new AchievementWatch();
+  const watch = new AchievementWatch(NOON);
   const got = new Set<string>();
   const dt = 1 / 120;
   for (let k = 0; k < 900; k++) {
@@ -201,6 +204,72 @@ check("se paga una sola vez por mes; la placa queda en el perfil", () => {
   const kept = applyProfileOp(profile, { op: "profile", player: P }).profile;
   assert.deepEqual(kept.champion, ["2026-11"]);
   assert.deepEqual(kept.monthPrizes, ["2026-11", "2026-12"]);
+});
+
+console.log("Logros ocultos y la racha de Diógenes");
+const bail: QuestInput = { kind: "event", e: { type: "bail", reason: "test" }, s: sample() };
+const bankAt = (w: AchievementWatch) => w.feed({ kind: "bank", combo: { names: ["Ollie"], base: 10, multiplier: 1, points: 10 }, s: sample() });
+check("hay logros ocultos, y están en la lista que paga el server", () => {
+  for (const id of ["golpes", "sisifo", "trasnoche"]) {
+    assert.ok(ACHIEVEMENTS.find((a) => a.id === id)?.hidden, id);
+    assert.ok(ACHIEVEMENT_COINS[id] > 0, id);
+  }
+  assert.ok(ACHIEVEMENT_COINS["diogenes-30"] > 0);
+});
+check(`"Cien golpes" a la caída ${FALLS} (sumando entre sesiones), no antes`, () => {
+  const w = new AchievementWatch(NOON);
+  w.counts = { falls: FALLS - 2, fallsInRow: 0 };
+  assert.ok(!w.feed(bail).includes("golpes"));
+  bankAt(w);
+  assert.ok(w.feed(bail).includes("golpes"));
+  assert.ok(w.changed);
+});
+check(`"Sísifo": ${FALLS_IN_ROW} caídas seguidas; bancar un combo lo corta`, () => {
+  const w = new AchievementWatch(NOON);
+  for (let i = 0; i < FALLS_IN_ROW - 1; i++) assert.ok(!w.feed(bail).includes("sisifo"));
+  bankAt(w);
+  assert.equal(w.counts.fallsInRow, 0);
+  for (let i = 0; i < FALLS_IN_ROW - 1; i++) assert.ok(!w.feed(bail).includes("sisifo"));
+  assert.ok(w.feed(bail).includes("sisifo"));
+});
+check('"Trasnoche" entre las 3 y las 5 (hora de Buenos Aires), no a las 2 ni a las 5', () => {
+  const at = (h: number, m = 0) => run(new AchievementWatch(() => Date.UTC(2026, 11, 13, h + 3, m)), 2, () => ({})).has("trasnoche");
+  assert.ok(at(3) && at(4, 59));
+  assert.ok(!at(2, 59) && !at(5) && !at(12));
+});
+check(`racha de Diógenes: un día por día, se corta si faltás uno, logro a los ${DIOGENES_DAYS}`, () => {
+  let s: Streak = { day: -10, days: 0 };
+  const d0 = dayNumber(Date.UTC(2026, 11, 13, 15));
+  s = nextStreak(s, d0);
+  assert.equal(s.days, 1);
+  assert.equal(nextStreak(s, d0), s, "el mismo día cuenta una vez");
+  for (let i = 1; i < DIOGENES_DAYS; i++) s = nextStreak(s, d0 + i);
+  assert.equal(s.days, DIOGENES_DAYS);
+  assert.equal(streakNow(s, d0 + DIOGENES_DAYS), DIOGENES_DAYS, "ayer cuenta");
+  assert.equal(streakNow(s, d0 + DIOGENES_DAYS + 1), 0, "faltaste un día");
+  assert.equal(nextStreak(s, d0 + DIOGENES_DAYS + 1).days, 1);
+});
+
+console.log("Chusmear: la ficha pública");
+check("logros, compes ganadas y placas del podio (con el puesto), sin monedas ni ids", () => {
+  let profile = applyProfileOp(undefined, { op: "profile", player: P }).profile;
+  profile = applyProfileOp(profile, { op: "achievement", player: P, id: "skate" } as never).profile;
+  profile = applyProfileOp(profile, { op: "prestigeGrant", player: P, comp: "c1", points: 30 } as never).profile;
+  profile = applyProfileOp(profile, { op: "prestigeGrant", player: P, comp: "c1", points: 30 } as never).profile;
+  payMonthPrize(profile, "2026-10", 2);
+  payMonthPrize(profile, "2026-11", 1);
+  payMonthPrize(profile, "2026-12", 7);
+  const kept = applyProfileOp(profile, { op: "profile", player: P }).profile;
+  const card = publicCardOf(kept)!;
+  assert.equal(card.achievements, 1);
+  assert.equal(card.compWins, 1, "la misma compe paga una vez");
+  assert.deepEqual(card.plaques, [{ month: "2026-11", place: 1 }, { month: "2026-10", place: 2 }]);
+  assert.ok(card.prestige > 0 && card.board);
+  for (const key of ["coins", "id", "owned"]) assert.ok(!(key in card), key);
+});
+check("campeones de antes (sin puesto guardado) tienen su placa de 1º", () => {
+  assert.deepEqual(publicCardOf({ champion: ["2026-09"] })!.plaques, [{ month: "2026-09", place: 1 }]);
+  assert.equal(publicCardOf(undefined), null);
 });
 
 if (failures) {

@@ -26,6 +26,21 @@ const LENGTH = new Map(GRIND_LINES.map((l) => [l.id, l.length]));
 export const PRO_COMBO = 2000;
 /** Seconds in the air, leaving the piletón alto. */
 export const ALTO_AIR = 1;
+/** Falls in all ("Cien golpes"), and in a row without banking a combo ("Sísifo"). */
+export const FALLS = 100;
+export const FALLS_IN_ROW = 10;
+/** Late night in Buenos Aires: from 3 to 5 AM ("Trasnoche"). */
+const AR_OFFSET_MS = 3 * 3_600_000;
+export const lateNight = (now: number) => {
+  const hour = new Date(now - AR_OFFSET_MS).getUTCHours();
+  return hour >= 3 && hour < 5;
+};
+
+/** What's counted across visits (the tracker keeps it on the device). */
+export interface AchievementCounts {
+  falls: number;
+  fallsInRow: number;
+}
 
 export class AchievementWatch {
   private stairs: Record<string, unknown> = {};
@@ -33,12 +48,24 @@ export class AchievementWatch {
   private air: { at: number; alto: boolean } | null = null;
   /** The grind now: its line and where on it it started. */
   private grind: { line: string; from: number } | null = null;
+  /** Counted across visits: set it from what was saved; `changed` says when to save it again. */
+  counts: AchievementCounts = { falls: 0, fallsInRow: 0 };
+  changed = false;
+  private lastClock = -Infinity;
+
+  /** `now`: the wall clock (for "Trasnoche"). */
+  constructor(private readonly now: () => number = Date.now) {}
 
   /** The achievements this input unlocks (maybe ones already had: the caller keeps track). */
   feed(input: QuestInput): string[] {
     const out: string[] = [];
     if (input.kind === "step") {
       const { s } = input;
+      // (the clock, once in a while)
+      if (s.time - this.lastClock > 20) {
+        this.lastClock = s.time;
+        if (lateNight(this.now())) out.push("trasnoche");
+      }
       const g = s.grind;
       if (!g?.line) this.grind = null;
       else {
@@ -57,8 +84,18 @@ export class AchievementWatch {
       }
     } else if (input.kind === "event") {
       if (downTheStairs(input, this.stairs)) out.push("escalera");
-      if (input.e.type === "bail") this.air = null;
+      if (input.e.type === "bail") {
+        this.air = null;
+        this.counts = { falls: this.counts.falls + 1, fallsInRow: this.counts.fallsInRow + 1 };
+        this.changed = true;
+        if (this.counts.falls >= FALLS) out.push("golpes");
+        if (this.counts.fallsInRow >= FALLS_IN_ROW) out.push("sisifo");
+      }
     } else if (input.kind === "bank") {
+      if (this.counts.fallsInRow) {
+        this.counts = { ...this.counts, fallsInRow: 0 };
+        this.changed = true;
+      }
       if (input.combo.points >= PRO_COMBO && inPolygon(PRO, input.s.x, input.s.y)) out.push("pro-combo");
     } else if (input.kind === "action") {
       if (input.action === "paint") out.push("graffiti");
@@ -71,4 +108,24 @@ export class AchievementWatch {
     this.air = null;
     this.grind = null;
   }
+}
+
+/** Days in a row talking to Diógenes ("Discípulo"). */
+export const DIOGENES_DAYS = 30;
+
+export interface Streak {
+  /** Last day (BA, from dayNumber) you talked to him. */
+  day: number;
+  days: number;
+}
+
+/** You talked to him on `day`: same day counts once, the next day adds one, a skipped day starts over. */
+export function nextStreak(prev: Streak, day: number): Streak {
+  if (day === prev.day) return prev;
+  return { day, days: day === prev.day + 1 ? prev.days + 1 : 1 };
+}
+
+/** The streak as it stands today (over if the last talk was before yesterday). */
+export function streakNow(streak: Streak, today: number): number {
+  return streak.day >= today - 1 ? streak.days : 0;
 }
