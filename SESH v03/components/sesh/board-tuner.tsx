@@ -227,7 +227,14 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
   }, []);
 
   return (
-    <div data-pad-menu className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3">
+    <div
+      data-pad-menu
+      className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3"
+      // A tap outside the panel closes it (not while the colour wheel is open over it).
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !document.querySelector("[data-color-wheel]")) onClose();
+      }}
+    >
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="tuner-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
         <div className="flex items-center justify-between gap-2">
           <PanelTitle id="tuner-title">Tablas</PanelTitle>

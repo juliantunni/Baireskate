@@ -13,6 +13,7 @@ import { playerMenu } from "@/lib/multiplayer/player-menu";
 import { voice } from "@/lib/multiplayer/voice";
 import { cn } from "@/lib/utils";
 import { RiderPreview } from "./rider-preview";
+import { TapAway } from "./ui/tap-away";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
@@ -56,7 +57,9 @@ export function PlayerMenuPanel() {
   const close = () => playerMenu.close();
 
   return (
-    <GbcPanel role="dialog" aria-label={`Opciones para ${target.name}`} className="pointer-events-auto flex w-[min(18rem,80vw)] flex-col gap-2 p-3">
+    <>
+    <TapAway onClose={close} />
+    <GbcPanel role="dialog" aria-label={`Opciones para ${target.name}`} className="pointer-events-auto relative flex w-[min(18rem,80vw)] flex-col gap-2 p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm uppercase leading-none">{target.name}</p>
         <button type="button" onClick={close} aria-label="Cerrar" className="flex size-7 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
@@ -109,6 +112,7 @@ export function PlayerMenuPanel() {
       </button>
       {isBlocked ? <p className="text-xs leading-snug text-muted-foreground">No ves su chat ni te llegan sus desafíos ni mensajes.</p> : null}
     </GbcPanel>
+    </>
   );
 }
 

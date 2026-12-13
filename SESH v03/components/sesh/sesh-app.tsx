@@ -56,7 +56,7 @@ export function SeshApp() {
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">
           <HudButtons />
         </div>
-        <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-center gap-3">
+        <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex flex-col items-center gap-3">
           <ComboDisplay />
           <WatchPanel />
           <DuelPanel />

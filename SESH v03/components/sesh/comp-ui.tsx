@@ -10,6 +10,7 @@ import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PixelButton } from "./ui/pixel";
+import { TapAway } from "./ui/tap-away";
 import { formatPoints, useHud } from "./use-hud";
 
 const IDLE: CompView = { phase: "idle" };
@@ -32,14 +33,17 @@ const clock = (ms: number) => {
 };
 
 /** The trophy next to who's online: start a group competition. */
-export function CompButton({ className }: { className: string }) {
+export function CompButton({ className, onPick }: { className: string; onPick?: () => void }) {
   const view = useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
   const { phase } = useHud();
   const busy = view.phase === "lobby" || view.phase === "countdown" || view.phase === "live" || duel.busy || phase !== "playing";
   return (
     <button
       type="button"
-      onClick={() => comp.pick()}
+      onClick={() => {
+        onPick?.();
+        comp.pick();
+      }}
       disabled={busy}
       aria-label="Armar una competencia"
       title="Competencias: carrera, mancha zombi, batalla de combos, S.K.A.T.E"
@@ -69,12 +73,14 @@ export function CompPanel() {
 
   if (view.phase === "pick") {
     return (
-      <GbcPanel className="pointer-events-auto flex w-[min(22rem,86vw)] flex-col gap-2 p-3" role="dialog" aria-label={view.to ? `Desafiar a ${view.to.name}` : "Armar una competencia"}>
+      <>
+        <TapAway onClose={() => comp.leave()} />
+        <GbcPanel className="pointer-events-auto relative flex max-h-[calc(100dvh-1.5rem)] w-[min(36rem,86vw)] flex-col gap-2 overflow-y-auto p-3 *:shrink-0" role="dialog" aria-label={view.to ? `Desafiar a ${view.to.name}` : "Armar una competencia"}>
         <p className="font-display text-sm uppercase leading-none">{view.to ? `Desafiar a ${view.to.name}` : "Competencia"}</p>
         <p className="text-sm leading-snug text-muted-foreground">
           {view.to ? "1 vs 1. Elegí la modalidad: tiene que aceptar para arrancar." : "Elegí la modalidad: a los demás les llega la invitación."}
         </p>
-        <div className="flex flex-col gap-1.5">
+        <div className="grid gap-1.5 sm:grid-cols-2">
           {compModes(net.features).map((m) => (
             <button
               key={m.id}
@@ -90,7 +96,8 @@ export function CompPanel() {
         <PixelButton tone="paper" className="self-end px-3 py-2" onClick={() => comp.leave()}>
           Cancelar
         </PixelButton>
-      </GbcPanel>
+        </GbcPanel>
+      </>
     );
   }
 

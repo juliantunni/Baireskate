@@ -9,6 +9,7 @@ import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { BoardTuner } from "./board-tuner";
 import { StickTip } from "./stick-tip";
+import { TapAway } from "./ui/tap-away";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
@@ -29,7 +30,9 @@ export function NpcDialog() {
   const last = d.index >= d.lines.length - 1;
   const name = npcName(d.npc);
   return (
-    <GbcPanel className="pointer-events-auto flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${name} te habla`}>
+    <>
+    <TapAway onClose={() => npc.close()} />
+    <GbcPanel className="pointer-events-auto relative flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${name} te habla`}>
       <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{name}</p>
       <p className="text-pretty text-base font-medium leading-snug" aria-live="polite">
         {d.lines[d.index]?.text}
@@ -49,6 +52,7 @@ export function NpcDialog() {
         )}
       </div>
     </GbcPanel>
+    </>
   );
 }
 
