@@ -53,8 +53,8 @@ const HOLD_MAX_S: Record<HoldKind, number> = { grind: 30, stall: 13, manual: 30,
 /** Switch (×1.25), fakie (×1.15) and nollie (×1.35) can stack on one trick: the most a variant pays over its family. */
 const VARIANT_MAX = 1.35 * 1.25 * 1.15;
 
-const GRIND_NAMES = ["Nosegrind", "5-0 Grind", "50-50 Grind", "Crooked Grind", "Feeble Grind", "Smith Grind", "Noseslide", "Tailslide", "Lipslide", "Boardslide"];
-const STALL_NAMES = ["Invert", "Rock and Roll", "Tail Stall", "Nose Stall", "Axle Stall"];
+const GRIND_NAMES = ["Nosegrind", "5-0 Grind", "50-50 Grind", "Crooked Grind", "Overcrook Grind", "Feeble Grind", "Smith Grind", "Noseslide", "Tailslide", "Lipslide", "Boardslide"];
+const STALL_NAMES = ["Invert", "Rock and Roll", "Disaster", "Tail Stall", "Nose Stall", "Axle Stall"];
 
 /** Every trick family there is: flips, spins, grinds, stalls, manuals and grabs, with what each can pay. */
 const FAMILIES: ReadonlyMap<string, { max: number; hold?: HoldKind }> = (() => {
@@ -95,7 +95,8 @@ const FAMILIES: ReadonlyMap<string, { max: number; hold?: HoldKind }> = (() => {
     for (const base of COMBO_BASES) if (base !== "Ollie") map.set(`${cab} ${base}`, { max: Math.ceil((baseMax(base) + spin) * COMBO_BONUS) });
   }
   for (const side of ["FS", "BS"]) for (const g of GRIND_NAMES) map.set(`${side} ${g}`, { max: HOLD_ENTRY_MAX.grind, hold: "grind" });
-  for (const s of STALL_NAMES) map.set(s, { max: HOLD_ENTRY_MAX.stall, hold: "stall" });
+  // Stalls: plain, or FS / BS by the way you turned onto it (a nose stall doesn't turn, but it costs nothing).
+  for (const s of STALL_NAMES) for (const side of ["", "FS ", "BS "]) map.set(`${side}${s}`, { max: HOLD_ENTRY_MAX.stall, hold: "stall" });
   map.set("Manual", { max: HOLD_ENTRY_MAX.manual, hold: "manual" });
   map.set("Nose Manual", { max: HOLD_ENTRY_MAX.manual, hold: "manual" });
   for (const g of Object.values(GRABS)) map.set(g, { max: HOLD_ENTRY_MAX.grab, hold: "grab" });

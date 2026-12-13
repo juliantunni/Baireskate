@@ -340,7 +340,8 @@ check("letting go of the stick still drops you back in", () => {
 check("after losing the balance the line goes on: a kickflip 0.2 s later chains", () => {
   const r = stallThenPop(0.2);
   assert.ok(!r.events.some((e) => e.type === "bail"), "bailed");
-  assert.ok(r.names.includes("Axle Stall") && r.names.includes("Kickflip"), `line: ${r.names.join(", ")}`);
+  // (the stick held still onto the coping: a Rock and Roll, lockStall / stallName)
+  assert.ok(r.names.includes("Rock and Roll") && r.names.includes("Kickflip"), `line: ${r.names.join(", ")}`);
 });
 check("a flip out of the stall lands or bails like any trick (a bail loses the line)", () => {
   let popped = false;
