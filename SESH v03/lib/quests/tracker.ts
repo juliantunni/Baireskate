@@ -209,6 +209,7 @@ class QuestTracker {
       // (time-based ones tick every step: save them as they cross a tenth of a second)
       if (after !== before) {
         progress[o.id] = after;
+        if (after >= o.goal) objectiveDone(id, o.id, o.label);
         if (after >= o.goal || Math.floor(after * 10) !== Math.floor(before * 10)) changed = true;
       }
     }
@@ -229,6 +230,7 @@ class QuestTracker {
     this.finishedId += 1;
     this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver } };
     this.emit();
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<QuestDoneEvent>(QUEST_DONE, { detail: { quest: def.id, name: def.name } }));
     track("quest", { id: def.id });
     // The server pays (once).
     this.claiming.add(def.id);
@@ -237,3 +239,24 @@ class QuestTracker {
 }
 
 export const quests = new QuestTracker();
+
+/**
+ * Hooks for the HUD and the sound (window events, fired once, the moment it happens):
+ * - "sesh:objective-done": one of a quest's tasks done (the line is struck out, the "ting").
+ * - "sesh:quest-done": the whole quest done ("Misión cumplida"); comes right after its last task's.
+ */
+export const OBJECTIVE_DONE = "sesh:objective-done";
+export const QUEST_DONE = "sesh:quest-done";
+export interface ObjectiveDoneEvent {
+  quest: string;
+  objective: string;
+  label: string;
+}
+export interface QuestDoneEvent {
+  quest: string;
+  name: string;
+}
+function objectiveDone(quest: string, objective: string, label: string): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<ObjectiveDoneEvent>(OBJECTIVE_DONE, { detail: { quest, objective, label } }));
+}

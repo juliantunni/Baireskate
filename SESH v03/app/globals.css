@@ -254,3 +254,43 @@
 .scroll-fade {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
 }
+
+/* A quest's task just done: a line drawn across it (left to right), then the line fades away. */
+.task-strike {
+  position: relative;
+}
+.task-strike::after {
+  content: "";
+  position: absolute;
+  left: -0.15em;
+  right: -0.15em;
+  top: 52%;
+  height: 0.16em;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0.06em 0.06em 0 var(--ink);
+  transform-origin: left center;
+  animation: task-strike 0.35s cubic-bezier(0.6, 0, 0.3, 1) 0.05s both;
+}
+.task-done {
+  animation: task-done 0.4s ease-in 1.2s both;
+}
+@keyframes task-strike {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes task-done {
+  to {
+    opacity: 0;
+    transform: translateX(-0.4em);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-strike::after {
+    animation: none;
+  }
+}

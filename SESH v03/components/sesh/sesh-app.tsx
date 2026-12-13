@@ -7,7 +7,7 @@ import { ComboDisplay } from "./combo-display";
 import { CompPanel, NitroButton } from "./comp-ui";
 import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
-import { NpcDialog, NpcShop, QuestTracker, SkaterHint } from "./quest-ui";
+import { MissionNotice, NpcDialog, NpcShop, QuestTracker, SkaterHint } from "./quest-ui";
 import { ClipEditor } from "./clip-ui";
 import { GameCanvas } from "./game-canvas";
 import { GestureZone } from "./gesture-zone";
@@ -59,7 +59,8 @@ export function SeshApp() {
           <DmWindow />
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
-        <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+5.5rem)] z-20 flex justify-center">
+        <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+5.5rem)] z-20 flex flex-col items-center gap-4">
+          <MissionNotice />
           <AchievementNotice />
         </div>
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">

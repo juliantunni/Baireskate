@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
-import { quests, type QuestView } from "@/lib/quests/tracker";
+import { OBJECTIVE_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
+import { diagFlag } from "@/lib/skate/diag";
 import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { BoardTuner } from "./board-tuner";
@@ -65,14 +66,30 @@ export function NpcDialog() {
 export function QuestTracker() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
-  const [notice, setNotice] = useState<QuestView["finished"]>(null);
   const [howFor, setHowFor] = useState<string | null>(null);
+  // Tasks just done: they stay a moment, struck out by a line drawn across, then fade away.
+  const [struck, setStruck] = useState<{ key: string; label: string }[]>([]);
   useEffect(() => {
-    if (!view.finished) return;
-    setNotice(view.finished);
-    const timer = setTimeout(() => setNotice(null), 5000);
-    return () => clearTimeout(timer);
-  }, [view.finished]);
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const strike = (label: string) => {
+      const key = `${label}-${Math.random()}`;
+      setStruck((list) => [...list, { key, label }]);
+      const t = setTimeout(() => {
+        timers.delete(t);
+        setStruck((list) => list.filter((s) => s.key !== key));
+      }, 1600);
+      timers.add(t);
+    };
+    const onDone = (event: Event) => strike((event as CustomEvent<ObjectiveDoneEvent>).detail.label);
+    window.addEventListener(OBJECTIVE_DONE, onDone);
+    // Preview (?diag&mision, local and preview only): a task struck out every 6 s.
+    const demo = diagFlag("mision") ? setInterval(() => strike("Hacé un ollie"), 6000) : null;
+    return () => {
+      window.removeEventListener(OBJECTIVE_DONE, onDone);
+      for (const t of timers) clearTimeout(t);
+      if (demo) clearInterval(demo);
+    };
+  }, []);
   if (phase !== "playing") return null;
   const active = view.active;
   const left = active ? active.def.objectives.filter((o) => (active.progress[o.id] ?? 0) < o.goal) : [];
@@ -81,14 +98,19 @@ export function QuestTracker() {
   const showing = current?.tip && howFor === current.id ? current.tip : null;
   return (
     <>
-      {active && left.length ? (
+      {(active && left.length) || struck.length ? (
         <div className="flex max-w-[min(15rem,60vw)] flex-col items-start gap-1.5">
-          <ul className="flex flex-col gap-0.5" aria-label={`Misión: ${active.def.name}`}>
+          <ul className="flex flex-col gap-0.5" aria-label={active ? `Misión: ${active.def.name}` : "Misión"}>
+            {struck.map((s) => (
+              <li key={s.key} className="task-done hud-ink text-base font-semibold leading-tight text-card">
+                <span className="task-strike">{s.label}</span>
+              </li>
+            ))}
             {left.map((o, i) => {
-              const p = active.progress[o.id] ?? 0;
+              const p = active?.progress[o.id] ?? 0;
               const count = o.format ? o.format(p) : o.goal > 1 ? `${Math.floor(p)}/${o.goal}` : null;
               return (
-                <li key={o.id} className={cn("hud-ink flex items-center gap-1.5 text-base font-semibold leading-tight text-card", i > 0 && "opacity-55")}>
+                <li key={o.id} className={cn("hud-ink flex items-center gap-1.5 text-base font-semibold leading-tight text-card", (i > 0 || struck.length > 0) && "opacity-55")}>
                   <span>
                     {o.label}
                     {count && i === 0 ? <span className="tabular-nums text-secondary"> ({count})</span> : null}
@@ -123,15 +145,58 @@ export function QuestTracker() {
           ) : null}
         </div>
       ) : null}
-      {notice ? (
-        <div key={notice.id} className="combo-pop rounded-lg border-2 border-ink bg-accent px-2 py-1.5 text-accent-foreground" role="status">
-          <p className="font-display text-[12px] uppercase leading-tight">¡Misión cumplida! {notice.quest}</p>
-          <p className="text-sm font-semibold leading-tight">
-            Ganaste {notice.reward}. Pasá a ver a {npcName(notice.giver)}.
-          </p>
-        </div>
-      ) : null}
     </>
+  );
+}
+
+/**
+ * "Misión cumplida" over the game when a quest is done: lettered like "Logro completado" (white, black
+ * italic, outlined), without the board behind; the quest, its reward and who to see underneath.
+ * Centred under the combo, where the achievements show.
+ */
+export function MissionNotice() {
+  const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
+  const { phase } = useHud();
+  const [notice, setNotice] = useState<QuestView["finished"]>(null);
+  const [shown, setShown] = useState(0);
+  const fresh = view.finished;
+  if (fresh && fresh.id !== shown && phase === "playing") {
+    setShown(fresh.id);
+    setNotice(fresh);
+  }
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 4600);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  // Preview (?diag&mision): a sample every 6 s, right after the demo task is struck.
+  const playing = phase === "playing";
+  useEffect(() => {
+    if (!playing || !diagFlag("mision")) return;
+    let id = -1;
+    const show = () => setNotice({ id: id--, quest: "Primeros pasos", reward: "una lata de aerosol", giver: "christian" });
+    const first = setTimeout(show, 700);
+    const timer = setInterval(show, 6000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [playing]);
+  if (!notice) return null;
+  return (
+    // As big as "Logro completado" (a banked combo in a clip).
+    <div key={notice.id} role="status" className="logro-out flex flex-col items-center gap-[0.25em] text-[clamp(20px,8.33vmin,46px)]">
+      <p className="combo-pop flex flex-col items-center text-white italic leading-[0.9] [font-family:var(--font-display)] [font-weight:900] [paint-order:stroke_fill] [-webkit-text-stroke:0.12em_var(--ink)] [text-shadow:0.07em_0.07em_0_var(--ink)]">
+        <span className="text-[0.62em] uppercase">Misión</span>
+        <span className="uppercase">cumplida</span>
+      </p>
+      <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
+        <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">{notice.quest}</p>
+        <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">
+          Ganaste {notice.reward}. Pasá a ver a {npcName(notice.giver)}.
+        </p>
+      </div>
+    </div>
   );
 }
 
