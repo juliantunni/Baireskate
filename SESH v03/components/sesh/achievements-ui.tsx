@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Award, Lock, Trophy, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { monthName } from "@/lib/legacy/champion";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
+import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD } from "@/lib/legacy/types";
+import { paintDeck } from "@/lib/skate/board-art";
 import { achievements, type AchievementView } from "@/lib/quests/achievements";
 import { diagFlag } from "@/lib/skate/diag";
 import { cn } from "@/lib/utils";
@@ -13,93 +15,31 @@ import { useHud } from "./use-hud";
 
 const IDLE: AchievementView = { done: {}, fresh: null };
 
-/** The sparkles round the deck: where (% of the deck box), how big (em) and when (s). */
-const SPARKLES: ReadonlyArray<{ x: number; y: number; s: number; d: number }> = [
-  { x: -4, y: 8, s: 0.9, d: 0.3 },
-  { x: 8, y: 92, s: 0.55, d: 0.42 },
-  { x: 30, y: -12, s: 0.6, d: 0.5 },
-  { x: 62, y: 104, s: 0.7, d: 0.36 },
-  { x: 84, y: -8, s: 0.95, d: 0.46 },
-  { x: 103, y: 60, s: 0.6, d: 0.33 },
-  { x: 47, y: -16, s: 0.45, d: 0.9 },
-  { x: 96, y: 14, s: 0.45, d: 1.1 },
-  { x: 18, y: 40, s: 0.4, d: 1.3 },
-];
-
-/** A four-pointed sparkle. */
-function Sparkle({ x, y, s, d }: (typeof SPARKLES)[number]) {
-  return (
-    <svg
-      viewBox="-10 -10 20 20"
-      aria-hidden="true"
-      className="logro-sparkle absolute"
-      style={{ left: `${x}%`, top: `${y}%`, width: `${s * 1.7}em`, height: `${s * 1.7}em`, animationDelay: `${d}s` }}
-    >
-      <path d="M0 -10 C1 -2 2 -1 10 0 C2 1 1 2 0 10 C-1 2 -2 1 -10 0 C-2 -1 -1 -2 0 -10Z" fill="#fff7c2" stroke="#1c1a22" strokeWidth="1.6" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/**
- * A deck seen from the griptape side, a bit beaten up: the nose chipped (a bite out of it, the plies
- * showing), the tail razored, a crack, scuffed grip where the feet pop. Drawn in the game's ink.
- */
+/** Your board, grip side up, exactly as the board editor draws it (colour and your drawing). */
 function GripDeck() {
-  // A popsicle 400 x 140, its ends round; the nose (right) has a bite out of its top corner.
-  const outline =
-    "M70 10 H300 L309 13 L314 9 L322 17 L331 12 L337 22 Q390 30 390 70 Q390 130 330 130 H70 Q10 130 10 70 Q10 10 70 10Z";
-  return (
-    <svg viewBox="0 0 400 140" className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
-      <defs>
-        <filter id="logro-grain" x="0" y="0" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="7" result="n" />
-          <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.22 0" />
-          <feComposite in2="SourceGraphic" operator="in" />
-        </filter>
-        <clipPath id="logro-deck">
-          <path d={outline} />
-        </clipPath>
-        <linearGradient id="logro-shine" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.5" stopColor="#fff" stopOpacity="0.38" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {/* The deck's edge, its wood showing under the grip, and the hard ink shadow. */}
-      <path d={outline} transform="translate(5 6)" fill="#1c1a22" />
-      <path d={outline} fill="#d9a066" stroke="#1c1a22" strokeWidth="5" strokeLinejoin="round" />
-      <g clipPath="url(#logro-deck)">
-        {/* Grip, set in from the edge (the plies show round it). */}
-        <path d="M72 17 H298 L306 20 L313 17 L320 24 L330 20 L334 29 Q383 36 383 70 Q383 123 330 123 H72 Q17 123 17 70 Q17 17 72 17Z" fill="#232129" />
-        <rect width="400" height="140" filter="url(#logro-grain)" fill="#fff" />
-        {/* Scuffs where the feet pop and slide. */}
-        <ellipse cx="62" cy="82" rx="38" ry="22" fill="#4a4752" opacity="0.55" />
-        <ellipse cx="300" cy="58" rx="30" ry="18" fill="#4a4752" opacity="0.4" />
-        <path d="M120 112 l40 -6 M228 26 l36 4 M150 30 l22 -3" stroke="#5c5966" strokeWidth="3" strokeLinecap="round" opacity="0.6" />
-        {/* The razor tail: grip worn through to the wood at the end. */}
-        <path d="M17 70 Q17 30 52 20 Q36 48 38 70 Q36 96 52 120 Q17 110 17 70Z" fill="#c98f58" opacity="0.85" />
-        {/* The crack from the bite in the nose. */}
-        <path d="M322 17 L316 34 L324 44 L318 58" fill="none" stroke="#d9a066" strokeWidth="2.5" strokeLinejoin="round" />
-        <path d="M322 17 L316 34 L324 44 L318 58" fill="none" stroke="#1c1a22" strokeWidth="1" strokeLinejoin="round" />
-        {/* Truck bolts. */}
-        {[100, 300].map((bx) =>
-          [-14, 14].map((dx) =>
-            [-13, 13].map((dy) => <circle key={`${bx}${dx}${dy}`} cx={bx + dx} cy={70 + dy} r="3.6" fill="#b9bcc6" stroke="#1c1a22" strokeWidth="1.5" />),
-          ),
-        )}
-        {/* A shine sweeping across. */}
-        <rect className="logro-shine" x="-160" y="-20" width="120" height="180" fill="url(#logro-shine)" transform="skewX(-20)" />
-      </g>
-      {/* The bite in the nose: its plies. */}
-      <path d="M300 10 L309 13 L314 9 L322 17 L331 12 L337 22" fill="none" stroke="#f1c48c" strokeWidth="2" strokeLinejoin="round" />
-    </svg>
-  );
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { boards, activeBoard } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const board = boards.find((b) => b.id === activeBoard) ?? boards[0] ?? DEFAULT_BOARD;
+  useEffect(() => {
+    const ctx = ref.current?.getContext("2d");
+    if (!ctx) return;
+    paintDeck(ctx, BOARD_ART_W, BOARD_ART_H, board.grip, null);
+    if (!board.top) return;
+    let live = true;
+    const img = new Image();
+    img.onload = () => live && paintDeck(ctx, BOARD_ART_W, BOARD_ART_H, board.grip, img);
+    img.src = board.top;
+    return () => {
+      live = false;
+    };
+  }, [board.grip, board.top]);
+  return <canvas ref={ref} width={BOARD_ART_W} height={BOARD_ART_H} aria-hidden="true" className="absolute inset-0 size-full" />;
 }
 
 /**
- * "Logro completado" over the game when one unlocks: a beaten-up deck slams in grip side up with the
- * words on it, sparkles burst round it, and the achievement's name and what it asked go underneath.
- * Centred, under the combo; lettering as big as a banked combo in an exported clip.
+ * "Logro completado" over the game when one unlocks: the words on your board (grip side up), and the
+ * achievement's name and what it asked underneath. Centred, under the combo; lettering as big as a
+ * banked combo in an exported clip.
  */
 export function AchievementNotice() {
   const view = useSyncExternalStore(achievements.subscribe, achievements.get, () => IDLE);
@@ -131,22 +71,19 @@ export function AchievementNotice() {
   const info = ACHIEVEMENTS.find((a) => a.id === notice.id);
   return (
     // 30/360 of the screen's short side: the size of a banked combo in a clip (clip.ts).
-    <div key={notice.key} role="status" className="logro-out flex flex-col items-center gap-[0.35em] text-[clamp(20px,8.33vmin,46px)]">
-      <div className="logro-in relative h-[3em] w-[8.6em]">
+    <div key={notice.key} role="status" className="logro-out flex flex-col items-center gap-[0.3em] text-[clamp(20px,8.33vmin,46px)]">
+      <div className="combo-pop relative aspect-[512/146] w-[8.4em]">
         <GripDeck />
-        <p className="absolute inset-0 flex -rotate-[4deg] flex-col items-center justify-center font-sans text-white italic leading-[0.9] [font-family:var(--font-display)] [font-weight:900] [text-shadow:0.06em_0.06em_0_#1c1a22]">
-          <span className="text-[0.78em] uppercase">Logro</span>
+        <p className="absolute inset-0 flex flex-col items-center justify-center text-white italic leading-[0.9] [font-family:var(--font-display)] [font-weight:900]">
+          <span className="text-[0.62em] uppercase">Logro</span>
           <span className="uppercase">completado</span>
         </p>
-        {SPARKLES.map((s, i) => (
-          <Sparkle key={i} {...s} />
-        ))}
       </div>
-      <div className="logro-caption flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
-        <p className="font-display text-[0.5em] uppercase leading-tight text-hp-warn hud-ink">
+      <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
+        <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">
           {notice.name} <span className="text-foreground">+${notice.coins}</span>
         </p>
-        {info ? <p className="text-pretty text-[0.42em] font-semibold leading-snug text-foreground hud-ink">{info.text}</p> : null}
+        {info ? <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">{info.text}</p> : null}
       </div>
     </div>
   );

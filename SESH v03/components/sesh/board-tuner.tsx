@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Check, Coins, Eraser, Pencil, Plus, Trash2, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, DEFAULT_BOARD, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
+import { deckOutline as outline, paintDeck } from "@/lib/skate/board-art";
 import { cn } from "@/lib/utils";
 import { ColorWheel } from "./color-wheel";
 import { RiderPreview } from "./rider-preview";
@@ -18,18 +19,6 @@ const SIZES = [
   { id: "medio", px: 8 },
   { id: "grueso", px: 18 },
 ] as const;
-
-/** The deck's outline seen from above, in picture pixels (drawing stays on the board). */
-function outline(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  const r = h / 2;
-  ctx.beginPath();
-  ctx.moveTo(r, 0);
-  ctx.lineTo(w - r, 0);
-  ctx.arc(w - r, r, r, -Math.PI / 2, Math.PI / 2);
-  ctx.lineTo(r, h);
-  ctx.arc(r, r, r, Math.PI / 2, (Math.PI * 3) / 2);
-  ctx.closePath();
-}
 
 /** Black, white and (for a board part) its stock colour; the wheel does the rest. */
 const BASICS = [
@@ -118,22 +107,7 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    outline(ctx, canvas.width, canvas.height);
-    ctx.clip();
-    ctx.fillStyle = side === "top" ? draft.grip : draft.deck;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const drawing = art.current[side];
-    if (drawing) ctx.drawImage(drawing, 0, 0);
-    ctx.restore();
-    outline(ctx, canvas.width, canvas.height);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "#1c1a24";
-    ctx.stroke();
-    // The trucks' bolts, to show where nose and tail are.
-    ctx.fillStyle = "rgba(255,255,255,0.35)";
-    for (const x of [0.2, 0.8]) for (const dx of [-8, 8]) for (const dy of [-10, 10]) ctx.fillRect(x * canvas.width + dx - 2, canvas.height / 2 + dy - 2, 4, 4);
+    paintDeck(ctx, canvas.width, canvas.height, side === "top" ? draft.grip : draft.deck, art.current[side]);
   }, [draft.deck, draft.grip, side]);
 
   useEffect(() => {
