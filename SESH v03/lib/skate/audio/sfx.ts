@@ -23,8 +23,9 @@ const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: numbe
   clap: { files: ["clap1", "clap2", "clap3", "clap4", "clap5"], gain: 0.4, jitter: 0.04 },
   // Boards slapped on the ground: the skaters' applause.
   boardClap: { files: ["tablaclap1", "tablaclap2", "tablaclap3"], gain: 0.45, jitter: 0.05 },
-  // An achievement: a hip-hop scratch (a "wooo" of the crew on the record, a beat dropping in) and the applause.
-  achievement: { files: ["logro"], gain: 0.75, jitter: 0 },
+  // An achievement: one quick "wiki-wik" scratch of a crew "wooo" on a worn record, a beat dropping in and
+  // the applause; four takes at different pitches and grit, one at random.
+  achievement: { files: ["logro_1", "logro_2", "logro_3", "logro_4"], gain: 0.75, jitter: 0 },
   slideIn: { files: ["slide_in"], gain: 0.8, jitter: 0.08 },
   // One take, so a wide random pitch keeps it from sounding the same every slide.
   revert: { files: ["revert_1"], gain: 0.8, jitter: 0.16 },
