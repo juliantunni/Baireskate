@@ -4,6 +4,7 @@ import { simplifyFloor } from "./simplify";
 import { attachPlayfieldInput } from "../playfield-input";
 import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
+import { BIG_COMBO, cheer } from "../audio/cheers";
 import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
@@ -542,6 +543,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const g = slopeAt(x, y);
     return Math.hypot(g.x, g.y) < 0.05 && !inVertBowl(x, y);
   };
+  // A big combo banked: the crew cheers.
+  let lastBank = hud.getSnapshot().banked?.id ?? -1;
+  const unsubscribeCheer = hud.subscribe(() => {
+    const banked = hud.getSnapshot().banked;
+    if (!banked || banked.id === lastBank) return;
+    lastBank = banked.id;
+    if (banked.points >= BIG_COMBO) cheer();
+  });
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
@@ -1129,6 +1138,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       remotes.dispose();
       wear.dispose();
       unsubscribeBoard();
+      unsubscribeCheer();
       boardModel.dispose();
       unsubscribePrefs();
       window.removeEventListener("sesh:teleport", onTeleport);

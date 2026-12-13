@@ -8,6 +8,7 @@ import { comp } from "./comp";
 import { dm } from "./dm";
 import { duel } from "./duel";
 import { CHARACTERS, prefs, type CharacterId } from "../skate/prefs";
+import { cheer } from "../skate/audio/cheers";
 
 /**
  * The live side of the park: other players riding right now (where they are,
@@ -419,6 +420,8 @@ class Net {
         const text = String(msg.text ?? "");
         if (msg.system === true) {
           this.line("", text, false, true);
+          // The park's new best: the crew cheers (loud if it's you).
+          if (text.includes("es ahora el mejor del park")) cheer(text.includes(` ${prefs.get().name} es ahora`));
           return;
         }
         const until = Date.now() + CHAT_BUBBLE_MS;
