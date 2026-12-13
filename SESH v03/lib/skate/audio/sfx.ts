@@ -5,7 +5,7 @@
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "woooFar";
+export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
@@ -18,9 +18,11 @@ const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: numbe
   graffitiMode: { files: ["modo_graffiti"], gain: 0.7, jitter: 0 },
   sprayOut: { files: ["aerosol_out"], gain: 0.8, jitter: 0.05 },
   // The crew's "wooooo" (see cheers.ts): several takes, pitch varied, under the mix.
-  wooo: { files: ["wooo_1", "wooo_2", "wooo_3"], gain: 0.6, jitter: 0.08 },
-  // Taken from a few metres off, for someone else's moment (if recorded; else `wooo` through distantOut).
-  woooFar: { files: ["wooo_lejos_1", "wooo_lejos_2"], gain: 0.6, jitter: 0.08 },
+  wooo: { files: ["woo1", "woo2", "woo3", "woo4", "woo5", "woo6"], gain: 0.55, jitter: 0.06 },
+  whistle: { files: ["chiflido1", "chiflido2", "chiflido3", "chiflido4"], gain: 0.4, jitter: 0.05 },
+  clap: { files: ["clap1", "clap2", "clap3", "clap4", "clap5"], gain: 0.4, jitter: 0.04 },
+  // Boards slapped on the ground: the skaters' applause.
+  boardClap: { files: ["tablaclap1", "tablaclap2", "tablaclap3"], gain: 0.45, jitter: 0.05 },
   slideIn: { files: ["slide_in"], gain: 0.8, jitter: 0.08 },
   // One take, so a wide random pitch keeps it from sounding the same every slide.
   revert: { files: ["revert_1"], gain: 0.8, jitter: 0.16 },
@@ -303,7 +305,7 @@ class SfxEngine {
    * Plays one take of a recorded sound. gain and rate scale it (rate 1 = as recorded). Returns a stop
    * function (fades it out), or null if it didn't play.
    */
-  playSample(name: SampleName, opts: { gain?: number; rate?: number } = {}, out?: AudioNode): (() => void) | null {
+  playSample(name: SampleName, opts: { gain?: number; rate?: number; delay?: number } = {}, out?: AudioNode): (() => void) | null {
     const ctx = this.ctx;
     const master = out ?? this.master;
     if (!ctx || !master || ctx.state !== "running") return null;
@@ -320,7 +322,7 @@ class SfxEngine {
     const gain = ctx.createGain();
     gain.gain.value = spec.gain * (opts.gain ?? 1) * SAMPLE_BUS_GAIN;
     source.connect(gain).connect(master);
-    source.start();
+    source.start(ctx.currentTime + (opts.delay ?? 0));
     return () => {
       const t = ctx.currentTime;
       gain.gain.cancelScheduledValues(t);

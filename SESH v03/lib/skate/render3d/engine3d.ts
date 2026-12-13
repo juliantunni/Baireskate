@@ -4,7 +4,7 @@ import { simplifyFloor } from "./simplify";
 import { attachPlayfieldInput } from "../playfield-input";
 import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
-import { BIG_COMBO, cheer } from "../audio/cheers";
+import { BIG_COMBO, HUGE_COMBO, cheer } from "../audio/cheers";
 import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
@@ -549,7 +549,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const banked = hud.getSnapshot().banked;
     if (!banked || banked.id === lastBank) return;
     lastBank = banked.id;
-    if (banked.points >= BIG_COMBO) cheer();
+    if (banked.points >= BIG_COMBO) cheer(true, banked.points >= HUGE_COMBO ? "big" : "small");
   });
   const handle = (event: SkateEvent) => {
     combo.handle(event);

@@ -476,7 +476,7 @@ class Comp {
         const awards = (msg.awards ?? null) as Record<string, number> | null;
         const prestige = awards ? Number(awards[me]) || 0 : won ? Number(msg.prestige) || 0 : 0;
         this.set({ phase: "result", id, mode, podium: (msg.podium as PodiumEntry[]) ?? [], winners, won, was, prestige, until: Date.now() + RESULT_MS });
-        if (won) cheer();
+        if (won) cheer(true, "huge");
         if (prestige > 0) void legacy.claimPrestige(id);
         if (won) {
           achievements.unlock("compe");
