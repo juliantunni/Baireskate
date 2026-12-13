@@ -85,8 +85,24 @@ function grown(outline: readonly Pt[], d: number): Pt[] {
     return { x: p.x + (bx / bl) * (d / cos), y: p.y + (by / bl) * (d / cos) };
   });
 }
-/** The park's fence line: the plan's outline, a metre further out. */
-export const PARK = grown(shifted(PLAN.PARK), GROW);
+/**
+ * The outline pushed out round one spot of it: by `by` at `at` (in the direction `dir`), easing off to
+ * nothing `reach` away along the fence, so the curve stays a curve.
+ */
+function bulged(outline: readonly Pt[], at: Pt, dir: Pt, by: number, reach: number): Pt[] {
+  const len = Math.hypot(dir.x, dir.y) || 1;
+  return outline.map((p) => {
+    const d = Math.hypot(p.x - at.x, p.y - at.y);
+    if (d >= reach) return p;
+    const k = by * 0.5 * (1 + Math.cos((Math.PI * d) / reach));
+    return { x: p.x + (dir.x / len) * k, y: p.y + (dir.y / len) * k };
+  });
+}
+/**
+ * The park's fence line: the plan's outline, a metre further out; and the curve at the entrance's right
+ * pushed 1.5 m out (game x1121 y477 to x1127 y498), so the column moved there has room.
+ */
+export const PARK = grown(bulged(shifted(PLAN.PARK), { x: 1121 - GROW, y: 477 - GROW }, { x: 6, y: 21 }, 22, 110), GROW);
 /** The entrance side (the bottom of the plan), in plan y. */
 const ENTRANCE_PY = 1996 + GROW / S;
 const P = (px: number, py: number) => ({ x: gx(py), y: gy(px) });
@@ -115,6 +131,21 @@ const R = (id: string, px0: number, py0: number, px1: number, py1: number, h: nu
   ramp(id, ...rect(px0, py0, px1, py1), h, DIR[dir], curve, 0, material, base);
 /** Height of the transition round a wallride column's foot (about 1.8 m, like the real ones). */
 const WALLRIDE_FILLET = m(1.8);
+/** A highway column centred on a spot in game units (x, y), the plan's usual size and way round. */
+const columnAt = (id: string, x: number, y: number): BoxObstacle => {
+  const py = (x - ORIGIN) / S + 70;
+  const px = 1236 - (y - ORIGIN) / S;
+  return column(id, px - 21.6, py - 8.3, px + 21.6, py + 8.3);
+};
+/** Drinking fountains (a concrete foot with a grate, steel pipes bent over at the top), in game units. */
+export const FOUNTAINS: readonly Pt[] = [
+  { x: 1168, y: 362 },
+  { x: 584, y: 361 },
+  { x: 253, y: 394 },
+];
+/** The fountain's foot: radius and height (about 1.2 m across, 25 cm high). */
+export const FOUNTAIN_R = m(0.6);
+export const FOUNTAIN_FOOT = m(0.25);
 /** A highway column: the plan's rectangle, up to the deck. */
 const column = (id: string, px0: number, py0: number, px1: number, py1: number, floor = -m(2)): BoxObstacle => ({
   ...B(id, px0, py0, px1, py1, CEILING, "concrete", "pillar", false),
@@ -541,7 +572,14 @@ const obstacles: readonly Obstacle[] = [
   column("column-7", 545.4, 1380.6, 588.7, 1397.2),
   column("column-8", 902.8, 1573.1, 946, 1589.7),
   column("column-9", 1064.8, 1572.6, 1108.1, 1589.2),
-  column("column-10", 750.3, 1909.2, 793.5, 1925.8),
+  // (moved from game x1235 y320, out of the way)
+  columnAt("column-10", 1108, 460),
+  columnAt("column-11", 1153, 364),
+  // Drinking fountains by the columns: collision for the concrete foot and the pipes (fountains.ts draws them).
+  ...FOUNTAINS.flatMap((f, i) => [
+    { ...box(`fountain-${i}`, f.x - FOUNTAIN_R, f.y - FOUNTAIN_R, f.x + FOUNTAIN_R, f.y + FOUNTAIN_R, FOUNTAIN_FOOT, "concrete", "concrete", false), hidden: true },
+    { ...box(`fountain-${i}-pipes`, f.x - 2.5, f.y - 2.5, f.x + 2.5, f.y + 2.5, m(1.15), "steel", "steel", false), hidden: true },
+  ]),
 ];
 
 /** A ledge over the pyramid, along plan points a to b: up its bank, across the top, down the other side. */
