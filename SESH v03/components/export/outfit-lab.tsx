@@ -52,7 +52,7 @@ export function OutfitLab() {
           applyOutfit(rig, kind, outfit);
           scene.add(rig.root);
           for (const back of [0, 1]) {
-            const a = back ? Math.PI * 0.85 : Math.PI * 0.3 + 0;
+            const a = back ? Math.PI * 0.85 : 0.15;
             camera.position.set(Math.sin(a) * 34, 12, Math.cos(a) * 34);
             camera.lookAt(0, 6, 0);
             const x = (c * 2 + back) * cell;

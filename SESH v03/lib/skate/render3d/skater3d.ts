@@ -36,6 +36,17 @@ export interface SkaterRig {
 
 const mat = (color: number) => toonMaterial(color);
 
+/**
+ * The hips: a wide, flattened ball low on the body that the legs grow out of, so they read as part of
+ * the figure (not two sticks hung under a ball). The legs pivot inside it, so it hides the joint as
+ * they swing. Clothes (outfit3d.ts) dress it as the trousers' seat.
+ */
+export const PELVIS = { y: 3.15, z: 0.2, r: 1.6, s: [1.5, 0.72, 0.88] as [number, number, number] };
+
+function pelvis(color: number): THREE.Mesh {
+  return ball(PELVIS.r, color, 0, PELVIS.y, PELVIS.z, ...PELVIS.s);
+}
+
 function limb(radius: number, length: number, color: number): THREE.Group {
   // Pivot at the top: the limb hangs down from its joint.
   const g = new THREE.Group();
@@ -64,7 +75,7 @@ function buildSquirrel(): SkaterRig {
   const backLeg = limb(0.75, 1.3, FUR);
   backLeg.position.set(-1.9, 2.9, 0.2);
   for (const leg of [frontLeg, backLeg]) leg.add(ball(0.95, FUR_DARK, 0.35, -2.55, 0.3, 1.45, 0.6, 1.1));
-  body.add(frontLeg, backLeg);
+  body.add(frontLeg, backLeg, pelvis(FUR));
 
   // A round, pear-shaped body with a cream belly.
   body.add(ball(2.35, FUR, 0, 4.6, 0, 1, 1.12, 0.92));
@@ -235,7 +246,7 @@ function frame(legColor: number, footColor: number, armColor: number, pawColor: 
   const backLeg = limb(0.7, 1.3, legColor);
   backLeg.position.set(-1.9, 2.9, 0.2);
   for (const leg of [frontLeg, backLeg]) leg.add(ball(0.9, footColor, 0.35, -2.55, 0.3, 1.45, 0.6, 1.1));
-  body.add(frontLeg, backLeg);
+  body.add(frontLeg, backLeg, pelvis(legColor));
   const frontArm = limb(0.45, 1.5, armColor);
   frontArm.position.set(1.1, 6.2, 1.2);
   frontArm.rotation.z = 1.25;

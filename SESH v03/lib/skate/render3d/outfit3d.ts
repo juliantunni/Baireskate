@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OUTFIT_BY_ID, type OutfitItem } from "../../outfit/catalog";
 import type { Outfit } from "../../outfit/types";
 import type { CharacterId } from "../prefs";
-import type { SkaterRig } from "./skater3d";
+import { PELVIS, type SkaterRig } from "./skater3d";
 import { toonMaterial } from "./toon";
 
 /**
@@ -73,6 +73,13 @@ function ring(y: number, r: number, h: number, color: number): THREE.Mesh {
   return m;
 }
 
+/**
+ * How far each layer stands off the torso (times its radius): trousers close to the body, the top well
+ * outside them and reaching down past their waist, so the top always covers the trousers' top edge
+ * and the two never fight for the same depth.
+ */
+const LAYER = { bottom: 1.05, top: 1.17 } as const;
+
 function torsoPiece(fit: Fit, scale: number, a: number, b: number, color: number): THREE.Mesh {
   const { r, y, s } = fit.torso;
   const m = band(r * scale, a, b, color);
@@ -131,9 +138,9 @@ function top(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Obj
   const sleeves = item.style === "tee" ? "short" : item.style === "tank" ? null : "long";
   // Loose over the body, a collar at the neck and a hem that stands off it.
   const neck = item.style === "tank" ? 0.26 : 0.18;
-  add(rig.body, torsoPiece(fit, 1.12, neck, 0.72, item.color));
-  add(rig.body, rim(fit, 1.12, neck, 0.2, item.accent === item.color ? item.color : item.accent));
-  add(rig.body, rim(fit, 1.14, 0.72, 0.26, item.color));
+  add(rig.body, torsoPiece(fit, LAYER.top, neck, 0.76, item.color));
+  add(rig.body, rim(fit, LAYER.top, neck, 0.2, item.accent === item.color ? item.color : item.accent));
+  add(rig.body, rim(fit, LAYER.top + 0.01, 0.76, 0.2, item.color));
   if (sleeves) {
     for (const arm of [rig.frontArm, rig.backArm]) {
       const a = fit.arm;
@@ -162,10 +169,15 @@ function top(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Obj
   }
 }
 
-function bottoms(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): void {
-  add(rig.body, torsoPiece(fit, 1.08, 0.62, 1, item.color));
-  // The waistband.
-  add(rig.body, rim(fit, 1.09, 0.62, 0.24, item.accent));
+function bottoms(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void, tucked: boolean): void {
+  // One piece round the hips: the seat over the pelvis the legs come out of, up to the waist.
+  add(rig.body, torsoPiece(fit, LAYER.bottom, 0.62, 1, item.color));
+  const seat = mesh(new THREE.SphereGeometry(PELVIS.r * 1.1, 24, 14), item.color);
+  seat.position.set(0, PELVIS.y, PELVIS.z);
+  seat.scale.set(...PELVIS.s);
+  add(rig.body, seat);
+  // A thin waistband, only when nothing's worn over it (a top hides it).
+  if (!tucked) add(rig.body, rim(fit, LAYER.bottom + 0.005, 0.62, 0.1, item.accent));
   const l = fit.leg;
   for (const leg of [rig.frontLeg, rig.backLeg]) {
     if (item.style === "baggy") add(leg, sleeve(0.7, -1.95, l + 0.3, l + 0.55, item.color));
@@ -239,7 +251,7 @@ export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): 
   const shirt = get(outfit.remera);
   if (shirt?.category === "remera") top(shirt, fit, rig, add);
   const pants = get(outfit.pantalon);
-  if (pants?.category === "pantalon") bottoms(pants, fit, rig, add);
+  if (pants?.category === "pantalon") bottoms(pants, fit, rig, add, shirt?.category === "remera");
   const kicks = get(outfit.zapas);
   if (kicks?.category === "zapas") shoes(kicks, fit, rig, add, hide);
   rig.root.userData.outfit = next;
