@@ -27,6 +27,7 @@ export function buildFountains(): THREE.Group {
       new THREE.Vector3(3.2, height - 2.4, 0),
     ]);
     const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.7, 10, false), steel);
+    mesh.userData.noShadow = true;
     mesh.rotation.y = turn;
     return mesh;
   };
@@ -60,7 +61,8 @@ export function buildFountains(): THREE.Group {
     group.add(g);
   });
   group.traverse((child) => {
-    child.castShadow = true;
+    // (the pipes cast none: thin stripes across the floor looked wrong; the foot does)
+    child.castShadow = !child.userData.noShadow;
     child.receiveShadow = true;
   });
   return group;
