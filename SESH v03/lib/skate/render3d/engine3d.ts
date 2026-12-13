@@ -44,6 +44,7 @@ import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
 import { buildFountains } from "./fountains";
 import { buildDrainPipe } from "./drain-pipe";
+import { Puddles } from "./puddles";
 import { animateNpc, animateProfe, buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
 
 const STEP = 1 / 120;
@@ -113,6 +114,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const bars = buildBars();
   const scenery = buildScenery();
   scene.add(ground, obstacles, bars, scenery, buildFountains(), buildDrainPipe());
+  // Water round the fountains, and the wet marks you leave after riding through it.
+  const puddles = new Puddles();
+  scene.add(puddles.group);
   // Legacy: the floor wears with use and the park can be painted; both kept on the park server.
   const wear = new WearLayer(ground);
   scene.add(wear.group);
@@ -866,7 +870,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   const diag = diagEnabled();
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
-  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3 } });
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, puddles } });
   let diagFrame = 0;
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;
@@ -981,6 +985,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     });
 
     if (playing) wear.track(s, horizontalSpeed(s), dtMs / 1000);
+    if (playing) puddles.update(s, dtMs / 1000);
     else {
       wear.settle();
       wear.upload(dtMs / 1000);
