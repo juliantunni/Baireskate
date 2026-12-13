@@ -215,100 +215,23 @@
 }
 
 
-/* "Logro completado" (achievements-ui.tsx): the deck slams in tilted, sparkles burst, a shine sweeps the grip. */
-.logro-in {
-  animation: logro-in 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) 1 both;
-}
+/* "Logro completado" (achievements-ui.tsx): pops in like the combo, fades away at the end. */
 .logro-out {
-  animation: logro-out 0.5s ease-in 4.1s 1 forwards;
-}
-.logro-caption {
-  animation: logro-caption 0.4s ease-out 0.35s 1 both;
-}
-.logro-sparkle {
-  transform: translate(-50%, -50%) scale(0);
-  animation: logro-sparkle 0.9s ease-out 1 both, logro-twinkle 1.4s ease-in-out 1.2s infinite;
-}
-.logro-shine {
-  animation: logro-shine 0.9s ease-in-out 0.45s 2 both;
-}
-@keyframes logro-in {
-  0% {
-    opacity: 0;
-    transform: scale(2.3) rotate(-16deg);
-  }
-  55% {
-    opacity: 1;
-    transform: scale(0.9) rotate(-2deg);
-  }
-  75% {
-    transform: scale(1.06) rotate(-5deg);
-  }
-  100% {
-    transform: scale(1) rotate(-3deg);
-  }
+  animation: logro-out 0.4s ease-in 4.1s 1 forwards;
 }
 @keyframes logro-out {
   to {
     opacity: 0;
-    transform: translateY(-0.6em) scale(0.92);
-  }
-}
-@keyframes logro-caption {
-  from {
-    opacity: 0;
-    transform: translateY(0.4em);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes logro-sparkle {
-  0% {
-    transform: translate(-50%, -50%) scale(0) rotate(0deg);
-  }
-  45% {
-    transform: translate(-50%, -50%) scale(1.35) rotate(60deg);
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(1) rotate(90deg);
-  }
-}
-@keyframes logro-twinkle {
-  0%,
-  100% {
-    transform: translate(-50%, -50%) scale(1) rotate(90deg);
-    opacity: 1;
-  }
-  50% {
-    transform: translate(-50%, -50%) scale(0.55) rotate(135deg);
-    opacity: 0.6;
-  }
-}
-@keyframes logro-shine {
-  from {
-    transform: skewX(-20deg) translateX(0);
-  }
-  to {
-    transform: skewX(-20deg) translateX(620px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .combo-pop,
-  .bail-shake,
-  .logro-in,
-  .logro-caption,
-  .logro-shine {
+  .bail-shake {
     animation: none;
   }
   .coin-pop {
     animation: coin-pop 1.6s steps(1, end) 1 forwards;
-  }
-  .logro-sparkle {
-    animation: none;
-    transform: translate(-50%, -50%);
   }
 }
 
