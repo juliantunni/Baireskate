@@ -37,6 +37,7 @@ export function NpcDialog() {
       <p className="text-pretty text-base font-medium leading-snug" aria-live="polite">
         {d.lines[d.index]?.text}
       </p>
+      {d.lines[d.index]?.by ? <p className="-mt-1 text-sm italic leading-snug text-muted-foreground">— {d.lines[d.index]!.by}</p> : null}
       {d.lines[d.index]?.tip ? <StickTip tip={d.lines[d.index]!.tip!} /> : null}
       <div className="flex flex-wrap justify-end gap-2">
         {last ? (

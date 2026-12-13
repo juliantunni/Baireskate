@@ -35,12 +35,12 @@ import { buildRace } from "./race3d";
 import { net } from "../../multiplayer/net";
 import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
-import { NPCS, npc } from "../../quests/npc";
+import { DIOGENES_BUBBLE, NPCS, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
 import { anchors, radialMenu, tapTargets } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
-import { animateNpc, animateProfe, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
+import { animateNpc, animateProfe, buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
 
 const STEP = 1 / 120;
 /** How close (px) to another player a tap must land to pick them. */
@@ -164,13 +164,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   quests.start();
   npc.start();
   // The park's regulars (lib/quests/npc.ts): Christian, the rat, the fly, the pigeon.
-  const BUILD: Record<NpcId, () => NpcRig> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc };
+  const BUILD: Record<NpcId, () => NpcRig & { prop?: THREE.Group }> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
   const people = NPCS.map((def) => {
     const rig = BUILD[def.id]();
     rig.root.scale.setScalar(SKATER_SCALE);
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
     scene.add(rig.root);
+    // (Diógenes' barrel: it stays where he left it while he turns)
+    if (rig.prop) {
+      rig.prop.scale.setScalar(SKATER_SCALE);
+      scene.add(rig.prop);
+    }
     return { def, rig, facing: def.heading };
   });
   // The race course (shown while you race).
@@ -1071,7 +1076,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const want = near ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
       p.facing += Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing)) * Math.min(1, (dtMs / 1000) * 3);
       p.rig.root.rotation.y = -p.facing;
-      p.rig.root.position.y = heightAt(p.def.x, p.def.y);
+      // (Diógenes moves every day: his spot comes from the date)
+      p.rig.root.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
+      if (p.rig.prop) {
+        // Behind him and to his left, as he stands at rest.
+        const bx = p.def.x - Math.cos(p.def.heading) * 7 + Math.sin(p.def.heading) * 5;
+        const by = p.def.y - Math.sin(p.def.heading) * 7 - Math.cos(p.def.heading) * 5;
+        p.rig.prop.position.set(bx, heightAt(bx, by), by);
+        p.rig.prop.rotation.y = -p.def.heading + Math.PI / 2;
+      }
       if (p.def.id === "christian") animateProfe(p.rig, elapsed, 0, 0);
       else animateNpc(p.rig, elapsed, 0);
       const talkingHere = npcView.dialog?.npc === p.def.id || (npcView.shop && p.def.id === "christian");
@@ -1083,7 +1096,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         name: "",
         // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
         // (the "!" only from close enough to matter, not through half the park's walls)
-        chat: !playing || talkingHere ? null : near ? "PRESIONA PARA HABLAR" : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
+        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONA PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
     showMarkers(elapsed);

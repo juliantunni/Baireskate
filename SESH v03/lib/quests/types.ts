@@ -88,7 +88,7 @@ export interface ObjectiveDef {
 }
 
 /** Who gives it (lib/quests/npc.ts). */
-export type NpcId = "christian" | "rata" | "mosca" | "paloma";
+export type NpcId = "christian" | "rata" | "mosca" | "paloma" | "diogenes";
 
 export interface QuestDef {
   id: string;

@@ -420,3 +420,159 @@ export function animateNpc(rig: NpcRig, time: number, look: number): void {
   rig.tick?.(time);
   void look;
 }
+
+/**
+ * Diógenes, the park's hobo and its only human: a skinny old man, a little hunched, in a long ragged
+ * brown coat (patched, its hem torn into strips) over a faded shirt, baggy patched trousers and worn-out
+ * shoes; bald on top with long grey hair and a big grey beard, bushy brows. In his hand, an old lit
+ * lantern (he's still looking for a man). Next to him, the barrel he sleeps in (`prop`: it stays put
+ * while he turns to face you). Faces +x.
+ */
+export function buildDiogenes(): NpcRig & { prop: THREE.Group } {
+  const COAT = 0x6b5034;
+  const COAT_DARK = 0x4e3a26;
+  const PATCH = 0x7d6a3e;
+  const SHIRT = 0x9a9480;
+  const TROUSERS = 0x4c4a44;
+  const SHOE = 0x3a2c22;
+  const OLD_SKIN = 0xe2b896;
+  const GREY_HAIR = 0xc9c6bf;
+  const GREY_DARK = 0x9d9a93;
+
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  // Thin legs in baggy trousers, a patch on one knee; shoes worn through at the toe.
+  for (const side of [-1, 1]) {
+    body.add(capsule(0.62, 2.7, TROUSERS, 0, 2.2, side * 0.85));
+    body.add(ball(0.78, SHOE, 0.4, 0.42, side * 0.85, 1.55, 0.5, 0.95));
+    body.add(ball(0.18, OLD_SKIN, 1.45, 0.42, side * 0.85));
+  }
+  body.add(ball(0.42, PATCH, 0.55, 2.4, -0.85, 0.35, 1, 1));
+
+  // A little hunched: the whole top half leans forward.
+  const top = new THREE.Group();
+  top.position.y = 4.4;
+  top.rotation.z = -0.16;
+  body.add(top);
+  // The long coat: torso and a skirt down past the knees, its hem torn into strips.
+  top.add(ball(2.1, COAT, 0, 1.4, 0, 0.82, 1.2, 0.98));
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.25, 3.0, 14, 1, true), mat(COAT));
+  skirt.position.y = -0.9;
+  top.add(skirt);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + 0.2;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7 + (i % 3) * 0.35, 0.18), mat(i % 2 ? COAT : COAT_DARK));
+    strip.position.set(Math.cos(a) * 2.15, -2.55 - (i % 3) * 0.15, Math.sin(a) * 2.15);
+    strip.rotation.y = -a;
+    top.add(strip);
+  }
+  // The coat hangs open over a faded shirt, a patch on the chest, the collar up.
+  top.add(ball(1.0, SHIRT, 1.25, 1.5, 0, 0.55, 1.4, 0.9));
+  top.add(ball(0.55, PATCH, 0.9, 2.0, 1.25, 0.5, 0.9, 0.7));
+  top.add(ball(1.05, COAT_DARK, -0.15, 3.3, 0, 0.95, 0.5, 1.3));
+  // Arms in the coat's sleeves: the left one hanging, the right one holding the lantern out front.
+  const arms: THREE.Group[] = [];
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group();
+    arm.position.set(0, 2.8, side * 1.85);
+    arm.add(capsule(0.5, 2.5, COAT, 0, -1.55, 0));
+    arm.add(ball(0.46, OLD_SKIN, 0.05, -3.2, 0));
+    arm.rotation.x = side * -0.1;
+    arms.push(arm);
+    top.add(arm);
+  }
+  const lanternArm = arms[1]!;
+  lanternArm.rotation.z = 0.75;
+  // The lantern: a little cage with a warm light in it, hanging from his hand.
+  const lantern = new THREE.Group();
+  lantern.position.set(0.05, -3.75, 0);
+  const frame = mat(0x2a2622);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffc860 }));
+  glow.position.y = -0.85;
+  glow.layers.set(NO_INK_LAYER);
+  lantern.add(glow);
+  const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 1.1, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+  cage.position.y = -0.85;
+  lantern.add(cage);
+  const lid = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.45, 6), frame);
+  lid.position.y = -0.1;
+  lantern.add(lid);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.16, 6), frame);
+  base.position.y = -1.45;
+  lantern.add(base);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 6, 12, Math.PI), frame);
+  handle.position.y = 0.15;
+  lantern.add(handle);
+  lanternArm.add(lantern);
+  // Undo the arm's lean so the lantern hangs straight down.
+  lantern.rotation.z = -0.75 + 0.16;
+
+  // The head: an old face looking along +x.
+  const head = new THREE.Group();
+  head.position.set(0.35, 5.0, 0);
+  top.add(head);
+  head.add(ball(2.0, OLD_SKIN, 0, 0, 0, 1, 1.08, 0.95));
+  // Bald on top; long grey hair from the sides and the back down to the shoulders, messy.
+  const fringe = new THREE.Mesh(new THREE.SphereGeometry(2.12, 16, 12, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.4), mat(GREY_HAIR));
+  fringe.position.set(-0.3, 0, 0);
+  fringe.rotation.z = 0.35;
+  head.add(fringe);
+  for (let i = 0; i < 7; i++) {
+    const z = -1.6 + (i * 3.2) / 6;
+    const lock = ball(0.55, i % 2 ? GREY_HAIR : GREY_DARK, -1.35 + Math.abs(z) * 0.15, -1.6 - (i % 3) * 0.25, z, 0.8, 1.9, 0.75);
+    lock.rotation.x = z * 0.15;
+    head.add(lock);
+  }
+  // The big beard, down to the chest, in a few lumps; a moustache over it.
+  head.add(ball(1.45, GREY_HAIR, 1.25, -1.55, 0, 0.75, 1.25, 1.05));
+  head.add(ball(1.0, GREY_DARK, 1.35, -2.6, 0, 0.7, 1.1, 0.85));
+  head.add(ball(0.6, GREY_HAIR, 1.3, -3.3, 0.15, 0.7, 1.0, 0.8));
+  for (const side of [-1, 1]) head.add(ball(0.42, GREY_HAIR, 1.95, -0.85, side * 0.45, 0.55, 0.45, 1.2));
+  // A big nose, bushy grey brows, small tired eyes.
+  head.add(ball(0.45, 0xd29c78, 2.05, -0.3, 0, 1.1, 0.95, 0.85));
+  for (const side of [-1, 1]) {
+    head.add(ball(0.17, INK, 1.88, 0.25, side * 0.62));
+    head.add(ball(0.38, GREY_HAIR, 1.92, 0.68, side * 0.68, 0.5, 0.45, 1.25));
+  }
+
+  // His barrel: lying on its side behind him (it doesn't turn with him: the engine places it).
+  const prop = new THREE.Group();
+  const WOOD = 0x8a5f36;
+  const HOOP = 0x3a3330;
+  const barrel = new THREE.Group();
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.y = 3.2;
+  // Staves bulging in the middle.
+  barrel.add(new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 8.5, 18), mat(WOOD)));
+  barrel.add(new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 4.5, 18), mat(WOOD)));
+  for (const y of [-3.7, -1.4, 1.4, 3.7]) {
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(Math.abs(y) > 2 ? 3.02 : 3.32, 0.14, 6, 24), mat(HOOP));
+    hoop.rotation.x = Math.PI / 2;
+    hoop.position.y = y;
+    barrel.add(hoop);
+  }
+  // The open end, dark inside, and a blanket hanging out of it.
+  const mouth = new THREE.Mesh(new THREE.CircleGeometry(2.7, 18), mat(0x1c1612));
+  mouth.rotation.x = -Math.PI / 2;
+  mouth.position.y = 4.27;
+  barrel.add(mouth);
+  prop.add(barrel);
+  const blanket = ball(1.6, 0x5a6b4a, 0, 0.35, 5.6, 1.3, 0.25, 1);
+  prop.add(blanket);
+  finishNpc(prop);
+
+  finishNpc(root);
+  return {
+    root,
+    body,
+    head,
+    prop,
+    tick: (t) => {
+      // The lantern swings a little; he mutters (the head nods now and then).
+      lantern.rotation.x = Math.sin(t * 1.3) * 0.12;
+      head.rotation.z = Math.sin(t * 0.5) * 0.05 + (Math.sin(t * 2.3) > 0.97 ? -0.12 : 0);
+      glow.scale.setScalar(1 + Math.sin(t * 9) * 0.05 + Math.sin(t * 13.7) * 0.04);
+    },
+  };
+}

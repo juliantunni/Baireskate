@@ -1,4 +1,5 @@
 import { account } from "../account";
+import { diogenesToday } from "./diogenes";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
 import type { NpcId, QuestDef, Tip } from "./types";
@@ -12,12 +13,13 @@ import type { NpcId, QuestDef, Tip } from "./types";
  * - The rat, at the back on the left: graffiti.
  * - The fly: the menu round your skater (chat, voice, competitions, graffiti).
  * - The pigeon: the cameras.
+ * - Diógenes, the only human in the park: somewhere new every day, no "!", a quote a day (diogenes.ts).
  */
 
 export interface NpcDef {
   id: NpcId;
   name: string;
-  /** Where they stand (park x, y) and which way they face at rest. */
+  /** Where they stand (park x, y) and which way they face at rest (Diógenes moves every day). */
   x: number;
   y: number;
   heading: number;
@@ -31,6 +33,23 @@ export const NPCS: readonly NpcDef[] = [
   { id: "mosca", name: "Mosca", x: 874, y: 457, heading: -1.6, height: 12 },
   { id: "paloma", name: "Paloma", x: 576, y: 367, heading: 2.4, height: 9 },
 ];
+/** The regulars who never move (Diógenes keeps clear of them). */
+const FIXED = NPCS.map((n) => ({ x: n.x, y: n.y }));
+const DIOGENES: NpcDef = { id: "diogenes", name: "Diógenes", x: 0, y: 0, heading: 0, height: 13 };
+let diogenesDay = -1;
+/** Diógenes to today's spot (a new one at midnight in Buenos Aires). */
+function placeDiogenes(now = Date.now()): ReturnType<typeof diogenesToday> {
+  const today = diogenesToday(FIXED, now);
+  if (today.day !== diogenesDay) {
+    diogenesDay = today.day;
+    Object.assign(DIOGENES, { x: today.x, y: today.y, heading: today.heading });
+  }
+  return today;
+}
+placeDiogenes();
+(NPCS as NpcDef[]).push(DIOGENES);
+/** What Diógenes mutters when you come close (instead of "PRESIONA PARA HABLAR"). */
+export const DIOGENES_BUBBLE = "chhst, eh.. chchh";
 export const NPC_BY_ID = new Map(NPCS.map((n) => [n.id, n]));
 export const npcName = (id: NpcId) => NPC_BY_ID.get(id)?.name ?? id;
 
@@ -47,6 +66,8 @@ export interface DialogOption {
 export interface DialogLine {
   text: string;
   tip?: Tip;
+  /** Who said it first (a quote): shown under it. */
+  by?: string;
 }
 
 const say = (text: string): DialogLine => ({ text });
@@ -72,12 +93,14 @@ const GREETING: Record<NpcId, readonly string[]> = {
   rata: ["Shhh… no hagas ruido. Soy la Rata. De noche este park es mi lienzo."],
   mosca: ["Bzzz. Qué tal, soy la Mosca. Yo de este park sé todo, me meto en todos lados."],
   paloma: ["Gru gru. Soy la Paloma. Desde los techos se ve todo."],
+  diogenes: ["Chhst… eh. Diógenes. El último humano de este park; los demás son la plaga skater. Yo duermo donde me agarra la noche."],
 };
 
 const ALL_DONE: Record<NpcId, string> = {
   christian: "Ya te enseñé todo lo que sé. Ahora el park te enseña el resto.",
   rata: "Seguí pintando, que el gris aburre. Las latas se recargan en el modo graffiti.",
   mosca: "Acordate: presionás sobre tu personaje y tenés todo a mano. Filmá tus mejores combos con el play y compartilos, que el park se entere. Y si nadie te gana en las competencias, subís de nivel.",
+  diogenes: "Mañana estoy en otro lado. O no.",
   paloma: "Gru. Probá las dos cámaras patinando: cada una sirve para algo. Y si se te tuerce, doble tap al lado de tu personaje o del stick de movimiento (fuera de la zona de trucos) y vuelve detrás tuyo.",
 };
 
@@ -104,6 +127,7 @@ class Npcs {
 
   /** Where the player is now (every frame): next to whom? Walking off ends the talk. */
   update(x: number, y: number): void {
+    placeDiogenes();
     let near: NpcId | null = null;
     let best = TALK_RANGE;
     for (const n of NPCS) {
@@ -134,6 +158,13 @@ class Npcs {
     if (!this.met(id)) {
       lines.push(...GREETING[id].map(say));
       this.markMet(id);
+    }
+    if (id === "diogenes") {
+      // Today's line, and nothing else to offer.
+      const { quote } = placeDiogenes();
+      lines.push({ text: `“${quote.text}”`, by: `${quote.author}, ${quote.year}` });
+      this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Mmm…" }], offer: null } });
+      return;
     }
     if (id === "christian") {
       // First: what you're after.
