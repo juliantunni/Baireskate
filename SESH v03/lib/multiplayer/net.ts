@@ -1,3 +1,4 @@
+import { decodeOutfit, encodeOutfit } from "../outfit/types";
 import { account } from "../account";
 import { legacy } from "../legacy/client";
 import type { GraffitiStroke } from "../legacy/types";
@@ -32,6 +33,8 @@ export interface RemoteLook {
   pub?: boolean;
   /** Changes whenever the drawings on their board do. */
   art?: string;
+  /** What they wear (lib/outfit/types: encodeOutfit). Unknown with an older live server. */
+  fit?: string;
 }
 
 export interface RemotePlayer extends RemoteLook {
@@ -212,6 +215,7 @@ class Net {
       lvl: levelOf(legacy.get().prestige),
       pub,
       art: pub ? legacy.artVersion() : "",
+      fit: encodeOutfit(legacy.get().outfit),
     };
   }
 
@@ -347,6 +351,7 @@ class Net {
       lvl: Math.max(1, Math.floor(Number(data.lvl) || 1)),
       ...(typeof data.pub === "boolean" ? { pub: data.pub } : {}),
       ...(typeof data.art === "string" ? { art: data.art.slice(0, 32) } : {}),
+      ...(typeof data.fit === "string" ? { fit: encodeOutfit(decodeOutfit(data.fit)) } : {}),
     };
   }
 

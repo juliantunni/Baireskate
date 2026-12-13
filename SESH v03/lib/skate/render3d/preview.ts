@@ -3,6 +3,8 @@ import type { BoardDesign } from "../../legacy/types";
 import type { CharacterId } from "../prefs";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterRig } from "./skater3d";
+import { applyOutfit } from "./outfit3d";
+import type { Outfit } from "../../outfit/types";
 
 /**
  * A little turntable for menus: the chosen rider standing, and their board
@@ -15,6 +17,10 @@ export interface Preview {
   setBoard(design: BoardDesign): void;
   /** Rider on the board: goofy stands the other way round (left foot back). */
   setGoofy(goofy: boolean): void;
+  /** Clothes on the rider (lib/outfit). */
+  setOutfit(outfit: Outfit): void;
+  /** (alone) Turns the rider this much (radians): the gamepad. */
+  turn(by: number): void;
   dispose(): void;
 }
 
@@ -39,7 +45,11 @@ const REST = {
   time: 0,
 } as const;
 
-export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean }): Preview {
+/**
+ * `alone`: just the rider, big and standing (the clothes shop), turned by dragging on it (mouse or
+ * touch); a little turn back and forth of its own until you touch it.
+ */
+export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; alone?: boolean; outfit?: Outfit }): Preview {
   // Colours as the game draws them (no colour management, linear out): with it on they come out washed.
   THREE.ColorManagement.enabled = false;
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -75,8 +85,28 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   const DECK = (3 - 1.2) * 0.85;
   const BOARD_SCALE = 0.85;
 
+  let outfit: Outfit = options.outfit ?? {};
+  let kind = options.character;
+  // Dragging turns the rider (alone): how far it's turned, and how fast it's still spinning when let go.
+  let spin = 0;
+  let spinVel = 0;
+  let touched = false;
   const layout = () => {
     const withRider = rig !== null;
+    if (options.alone) {
+      turntable.visible = false;
+      stage.visible = true;
+      if (rig && rig.root.parent !== stage) stage.add(rig.root);
+      if (rig) {
+        rig.root.position.set(0, 0, 0);
+        // Chest to us (the rig's chest is its +z).
+        rig.root.rotation.y = 0;
+      }
+      shadow.scale.set(5, 3.4, 1);
+      camera.position.set(0, 8, 40);
+      camera.lookAt(0, 6.3, 0);
+      return;
+    }
     stage.visible = !!options.riderOnly;
     // The rider on their board, in the middle (the start screen's character picker).
     if (options.riderOnly) {
@@ -120,9 +150,11 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     }
   };
 
-  const setCharacter = (kind: CharacterId | null) => {
+  const setCharacter = (next: CharacterId | null) => {
+    kind = next;
     if (rig) rig.root.parent?.remove(rig.root);
     rig = kind ? buildSkater(kind) : null;
+    if (rig && kind) applyOutfit(rig, kind, outfit);
     if (rig) {
       scene.add(rig.root);
       poseSkater(rig, { ...REST, heading: -Math.PI / 2 }, 0, 1);
@@ -149,6 +181,46 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   setCharacter(options.character);
   setBoard(options.board);
 
+  // Drag to turn (alone).
+  let dragging = false;
+  let lastX = 0;
+  let lastT = 0;
+  const down = (e: PointerEvent) => {
+    if (!options.alone) return;
+    dragging = true;
+    if (!touched) {
+      spin += Math.sin(((performance.now() - start) / 1000) * 0.8) * 0.5;
+      touched = true;
+    }
+    lastX = e.clientX;
+    lastT = performance.now();
+    spinVel = 0;
+    canvas.setPointerCapture(e.pointerId);
+  };
+  const move = (e: PointerEvent) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const now = performance.now();
+    const turn = (dx / Math.max(120, canvas.clientWidth)) * Math.PI * 2;
+    spin += turn;
+    spinVel = turn / Math.max(0.008, (now - lastT) / 1000);
+    lastX = e.clientX;
+    lastT = now;
+  };
+  const up = (e: PointerEvent) => {
+    if (!dragging) return;
+    dragging = false;
+    if (performance.now() - lastT > 80) spinVel = 0;
+    canvas.releasePointerCapture?.(e.pointerId);
+  };
+  if (options.alone) {
+    canvas.style.touchAction = "none";
+    canvas.addEventListener("pointerdown", down);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
+  }
+
   const resize = () => {
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
@@ -162,9 +234,20 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
 
   let raf = 0;
   const start = performance.now();
+  let last = start;
   const frame = (now: number) => {
     const t = (now - start) / 1000;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
     turntable.rotation.y = t * 0.9;
+    if (options.alone) {
+      if (!dragging) {
+        spin += spinVel * dt;
+        spinVel *= Math.exp(-dt * 3);
+      }
+      // Facing us, three-quarters; until touched, it shows itself turning a little.
+      stage.rotation.y = 0.35 + spin + (touched ? 0 : Math.sin(t * 0.8) * 0.5);
+    }
     // Breathing.
     if (rig) rig.body.position.y = bodyY + Math.sin(t * 2) * 0.08;
     renderer.render(scene, camera);
@@ -179,7 +262,20 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
       goofy = next;
       layout();
     },
+    setOutfit(next: Outfit) {
+      outfit = next;
+      if (rig && kind) applyOutfit(rig, kind, outfit);
+    },
+    /** (alone) Turn it by hand: the gamepad's stick. */
+    turn(by: number) {
+      touched = true;
+      spin += by;
+    },
     dispose() {
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", up);
       cancelAnimationFrame(raf);
       observer.disconnect();
       boardModel?.dispose();

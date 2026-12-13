@@ -5,6 +5,8 @@ import type { RemotePlayer } from "../../multiplayer/net";
 import type { RemoteSound } from "../audio/remote-audio";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
+import { applyOutfit } from "./outfit3d";
+import { decodeOutfit } from "../../outfit/types";
 
 /**
  * Other players in the park: each one's rider and board, placed from the
@@ -99,6 +101,7 @@ export class RemoteSkaters {
 
   private build(player: RemotePlayer): Remote {
     const rig = buildSkater(player.char);
+    applyOutfit(rig, player.char, decodeOutfit(player.fit));
     const board = buildBoardModel({ ...DEFAULT_BOARD, ...player.board, top: player.drawings?.top ?? null, bottom: player.drawings?.bottom ?? null });
     board.group.scale.setScalar(this.opts.boardScale);
     this.scene.add(rig.root, board.group);

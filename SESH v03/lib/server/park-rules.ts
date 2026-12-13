@@ -1,3 +1,5 @@
+import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
+import { OUTFIT_CATEGORIES, type Outfit } from "@/lib/outfit/types";
 import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
@@ -173,8 +175,8 @@ export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math
 /** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
 const LINE_CLOCK_SLACK_S = 4;
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "prestigeGrant" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "prestigeGrant"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "outfit" | "prestigeGrant" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "outfit", "prestigeGrant"]);
 
 /** Someone's board as others may see it: the one they ride, if they show it. */
 export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): BoardDesign | null {
@@ -233,6 +235,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.champion?.length ? { champion: saved.champion } : {}),
     ...(saved?.monthPrizes?.length ? { monthPrizes: saved.monthPrizes } : {}),
     ...(saved?.achievements ? { achievements: saved.achievements } : {}),
+    ...(saved?.outfit ? { outfit: saved.outfit } : {}),
     tag: authorTag(op.player),
   };
   // (profiles from before tags get theirs the first time they're loaded)
@@ -298,6 +301,21 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       profile.achievements = { ...done, [id]: Date.now() };
       profile.coins += coins;
       return { profile, reply: { profile, coins }, dirty: true };
+    }
+    case "outfit": {
+      // What they wear: each piece must exist, be in its own category, and be theirs (or free).
+      const want = (op.outfit ?? {}) as Record<string, unknown>;
+      const outfit: Outfit = {};
+      for (const category of OUTFIT_CATEGORIES) {
+        const id = want[category];
+        if (id === undefined || id === null || id === "") continue;
+        const item = OUTFIT_ITEMS.find((o) => o.id === id);
+        if (!item || item.category !== category) throw new Error("esa prenda no existe");
+        if (item.price > 0 && !profile.owned.includes(item.id)) throw new Error("todavía no tenés esa prenda");
+        outfit[category] = item.id;
+      }
+      profile.outfit = outfit;
+      return { profile, reply: { profile: { ...profile, boards: [] } }, dirty: true };
     }
     case "prestigeGrant": {
       // (checked against the live server's result by the route; paid once per competition)

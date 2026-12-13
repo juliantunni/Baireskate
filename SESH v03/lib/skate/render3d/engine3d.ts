@@ -23,6 +23,8 @@ import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { buildSkater, poseSkater } from "./skater3d";
+import { applyOutfit } from "./outfit3d";
+import { encodeOutfit } from "../../outfit/types";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 import { WearLayer } from "./wear";
 import { buildBoardModel, type BoardModel } from "./board-model";
@@ -221,6 +223,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Gamepads (they send key events and drive the sticks; see gamepad.ts).
   gamepad.start();
   let riderKind = prefs.get().character;
+  // Your clothes (the hanger's shop): put on again whenever you change them or the rider.
+  let wornFit = "";
+  const dress = () => {
+    const outfit = legacy.get().outfit;
+    wornFit = encodeOutfit(outfit);
+    applyOutfit(rig, riderKind, outfit);
+  };
+  dress();
+  const unsubscribeOutfit = legacy.subscribe(() => {
+    if (encodeOutfit(legacy.get().outfit) !== wornFit) dress();
+  });
   applyTime(prefs.get().time);
   // The light follows the time where you are (or a moderator's pick).
   parkClock.start();
@@ -231,6 +244,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       scene.remove(rig.root);
       rig = buildSkater(p.character);
       riderKind = p.character;
+      dress();
       scene.add(rig.root);
     }
     applyTime(p.time);
@@ -1154,6 +1168,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       unsubscribeCheer();
       boardModel.dispose();
       unsubscribePrefs();
+      unsubscribeOutfit();
       window.removeEventListener("sesh:teleport", onTeleport);
       window.removeEventListener("sesh:dump", onDump);
       window.removeEventListener("keydown", onKeyDown);

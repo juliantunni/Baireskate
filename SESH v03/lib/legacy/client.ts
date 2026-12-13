@@ -1,3 +1,4 @@
+import { decodeOutfit, encodeOutfit, type Outfit } from "../outfit/types";
 import { account } from "@/lib/account";
 import type { LineReport } from "@/lib/skate/line";
 import { hud } from "../skate/hud-store";
@@ -62,6 +63,8 @@ export interface LegacyView {
   achievements: Readonly<Record<string, number>>;
   /** Months you won the monthly ranking (YYYY-MM). */
   champion: readonly string[];
+  /** What you wear (lib/outfit). */
+  outfit: Outfit;
 }
 
 function playerId(): string {
@@ -90,11 +93,12 @@ async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
 }
 
 /** Why a guest can't (account.ts): playing without logging in earns and saves nothing. */
+const OUTFIT_STORAGE = "sesh-outfit";
 const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, champion: [] };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, champion: [], outfit: {} };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -158,6 +162,7 @@ class LegacyClient {
     if (this.started || typeof window === "undefined") return;
     this.started = true;
     this.loadCachedBoards();
+    this.loadCachedOutfit();
     void this.poll(true);
     void this.loadProfile();
     void this.checkAdmin();
@@ -472,6 +477,7 @@ class LegacyClient {
       ...(profile.quests ? { quests: profile.quests } : {}),
       ...(profile.achievements ? { achievements: profile.achievements } : {}),
       ...(profile.champion ? { champion: profile.champion } : {}),
+      ...(profile.outfit ? { outfit: profile.outfit } : {}),
       ...(profile.customColor ? { customColor: profile.customColor } : {}),
       ...(Number.isFinite(profile.prestige) ? { prestige: Math.max(this.view.prestige, Number(profile.prestige)) } : {}),
       // (answers to combos leave the boards out)
@@ -675,6 +681,42 @@ class LegacyClient {
   }
 
   /** `hex`: your own colour's can (legacy/paint.ts: CUSTOM_COLOR) in this colour. */
+  /**
+   * Puts these clothes on: right away here (and kept on this device), then the server checks they're
+   * yours and keeps them. A guest wears only the free ones, on this device.
+   */
+  async wearOutfit(outfit: Outfit): Promise<string | null> {
+    const before = this.view.outfit;
+    this.set({ outfit });
+    try {
+      localStorage.setItem(OUTFIT_STORAGE, encodeOutfit(outfit));
+    } catch {
+      // No storage: the server has it.
+    }
+    if (!account.earns()) return null;
+    try {
+      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "outfit", player: this.player, outfit });
+      this.takeProfile(profile);
+      this.set({ online: true });
+      return null;
+    } catch (error) {
+      this.set({ outfit: before });
+      if (error instanceof Refused) return error.message;
+      this.set({ online: false });
+      return "Sin conexión con el parque";
+    }
+  }
+
+  /** What you wore last time on this device (before the server answers, or as a guest). */
+  loadCachedOutfit(): void {
+    try {
+      const saved = localStorage.getItem(OUTFIT_STORAGE);
+      if (saved) this.set({ outfit: decodeOutfit(saved) });
+    } catch {
+      // Nothing saved.
+    }
+  }
+
   async buy(item: string, hex?: string): Promise<string | null> {
     if (!account.earns()) return GUEST;
     try {

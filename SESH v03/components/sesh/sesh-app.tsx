@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
@@ -16,6 +16,8 @@ import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock, RadialMenu } from "./hud-top";
 import { MoveStick } from "./move-stick";
 import { PauseMenu } from "./pause-menu";
+import { ShopPanel } from "./shop-ui";
+import { shop } from "@/lib/outfit/shop";
 import { AchievementNotice } from "./achievements-ui";
 import { BoardViewer, PlayerMenuPanel } from "./player-menu";
 import { ResultsScreen } from "./results-screen";
@@ -40,6 +42,7 @@ export function SeshApp() {
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
   const pad = usePadActive();
+  const shopOpen = useSyncExternalStore(shop.subscribe, () => shop.get().open, () => false);
   useEffect(startMetrics, []);
 
   return (
@@ -81,7 +84,8 @@ export function SeshApp() {
       </div>
 
       {phase === "intro" ? <StartScreen /> : null}
-      {phase === "paused" ? <PauseMenu /> : null}
+      {phase === "paused" && !shopOpen ? <PauseMenu /> : null}
+      <ShopPanel />
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
       <BoardViewer />

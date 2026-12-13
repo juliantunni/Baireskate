@@ -39,12 +39,15 @@ const cleanText = (value, max) =>
     .slice(0, max);
 
 const ART = /^[\w-]{1,32}$/;
+/** What they wear: "g=fit:x,r=fit:y,…" (the game checks each piece; here only its shape). */
+const FIT = /^([grpz]=fit:[a-z0-9-]{1,32})(,[grpz]=fit:[a-z0-9-]{1,32}){0,3}$/;
 const cleanLook = (msg) => ({
   name: cleanText(msg.name, 16) || "Skater",
   // The board's drawings: shown to others only when public (`art` changes whenever they do; the
   // drawings themselves come from the game's server).
   pub: msg.pub === true,
   art: ART.test(String(msg.art ?? "")) ? String(msg.art) : "",
+  fit: FIT.test(String(msg.fit ?? "")) ? String(msg.fit) : "",
   // Level from prestige (only for show).
   lvl: Math.min(999, Math.max(1, Math.floor(Number(msg.lvl) || 1))),
   char: CHARACTERS.has(msg.char) ? msg.char : "ardilla",
@@ -73,7 +76,7 @@ const broadcast = (msg, except) => {
   const data = JSON.stringify(msg);
   for (const p of players.values()) if (p.id !== except) send(p.ws, data);
 };
-const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, lvl: p.lvl, pub: p.pub, art: p.art, p: p.p, best: p.best, voice: p.voice });
+const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, lvl: p.lvl, pub: p.pub, art: p.art, fit: p.fit, p: p.p, best: p.best, voice: p.voice });
 
 /** The best skater online: biggest combo; on a tie, who got there first (joined earlier) keeps it. */
 const leader = () => {
@@ -237,7 +240,7 @@ wss.on("connection", (ws) => {
       }
       case "look": {
         Object.assign(me, cleanLook(msg));
-        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board, lvl: me.lvl, pub: me.pub, art: me.art }, me.id);
+        broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board, lvl: me.lvl, pub: me.pub, art: me.art, fit: me.fit }, me.id);
         return;
       }
       case "chat": {

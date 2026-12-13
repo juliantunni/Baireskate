@@ -1,3 +1,4 @@
+import { OUTFIT_ITEMS } from "../outfit/catalog";
 import type { GraffitiTool } from "./types";
 
 /**
@@ -80,7 +81,13 @@ export function ownsSkin(owned: readonly string[], character: string): boolean {
 }
 
 export function priceOf(item: string): number | null {
-  return COLORS.find((c) => c.id === item)?.price ?? BRUSHES.find((b) => b.id === item)?.price ?? SKINS.find((s) => s.id === item)?.price ?? null;
+  return (
+    COLORS.find((c) => c.id === item)?.price ??
+    BRUSHES.find((b) => b.id === item)?.price ??
+    SKINS.find((s) => s.id === item)?.price ??
+    OUTFIT_ITEMS.find((o) => o.id === item)?.price ??
+    null
+  );
 }
 
 export function owns(owned: readonly string[], item: { id: string; price: number }): boolean {

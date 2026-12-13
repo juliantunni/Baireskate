@@ -1,3 +1,4 @@
+import type { Outfit } from "../outfit/types";
 /**
  * Legacy: the park remembers. Shared by the game (client) and the park server.
  *
@@ -164,6 +165,8 @@ export interface PlayerProfile {
   monthPrizes?: string[];
   /** Park achievements unlocked (lib/achievements.ts), and when. */
   achievements?: Record<string, number>;
+  /** What they wear (lib/outfit): one piece per category, each bought (or free). */
+  outfit?: Outfit;
 }
 
 /** What someone reports to the moderators: a chat line or a graffiti. */
@@ -201,6 +204,7 @@ export type ParkOp =
   | { op: "profile"; player: string }
   | { op: "quest"; player: string; quest: string }
   | { op: "achievement"; player: string; id: string }
+  | { op: "outfit"; player: string; outfit: Outfit }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
   | { op: "prestige"; player: string; comp: string }
   | { op: "prestigeGrant"; player: string; comp: string; points: number };

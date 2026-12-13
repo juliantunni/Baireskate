@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { usePendingHighlights } from "./quest-ui";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
 import { ClipButton, ClipRecording } from "./clip-ui";
+import { shop } from "@/lib/outfit/shop";
+import { HangerIcon } from "./outfit-icons";
 import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 
@@ -245,6 +247,24 @@ export function RadialMenu() {
           title={onFoot ? "Subirse a la tabla (B)" : "Caminar (B)"}
         >
           {onFoot ? <BoardIcon /> : <Footprints className="size-5" aria-hidden="true" />}
+        </button>
+      ),
+    },
+    // The clothes shop (the game pauses while it's open).
+    {
+      key: "shop",
+      node: (
+        <button
+          type="button"
+          className={ROUND_BUTTON}
+          onClick={() => {
+            radialMenu.set(false);
+            shop.openShop();
+          }}
+          aria-label="Ropa y tablas: el shop"
+          title="Ropa y tablas"
+        >
+          <HangerIcon className="size-5" />
         </button>
       ),
     },
