@@ -76,7 +76,7 @@ export function AchievementNotice() {
     <div key={notice.key} role="status" className="logro-out flex flex-col items-center gap-[0.3em] text-[clamp(20px,8.33vmin,46px)]">
       <div className="combo-pop relative aspect-[512/146] w-[8.4em]">
         <GripDeck />
-        <p className="absolute inset-0 flex flex-col items-center justify-center text-white italic leading-[0.9] [font-family:var(--font-display)] [font-weight:900]">
+        <p className="absolute inset-0 flex flex-col items-center justify-center text-white italic leading-[0.9] [font-family:var(--font-display)] [font-weight:900] [paint-order:stroke_fill] [-webkit-text-stroke:0.12em_var(--ink)] [text-shadow:0.07em_0.07em_0_var(--ink)]">
           <span className="text-[0.62em] uppercase">Logro</span>
           <span className="uppercase">completado</span>
         </p>
