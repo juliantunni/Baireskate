@@ -372,7 +372,24 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
           <button type="button" onClick={onBack ?? onClose} className="flex h-8 items-center gap-1 rounded-lg border-2 border-ink bg-card px-2 font-display text-[11px] uppercase">
             <ArrowLeft className="size-3.5" aria-hidden="true" /> Volver
           </button>
-          <span className="font-display text-[13px] uppercase leading-none">{draft.name}</span>
+          {/* The board's name: only you see it (your collection), so it's yours to change. */}
+          <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border-2 border-dashed border-ink/40 px-2 focus-within:border-solid focus-within:border-ink">
+            <Pencil className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+            <input
+              value={draft.name}
+              maxLength={24}
+              aria-label="Nombre de la tabla"
+              onChange={(event) => save({ ...draft, name: event.target.value })}
+              onBlur={() => {
+                if (!draft.name.trim()) save({ ...draft, name: "Mi tabla" });
+              }}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              className="h-8 min-w-0 flex-1 bg-transparent font-display text-[13px] uppercase leading-none outline-none"
+            />
+          </label>
         </div>
         {body}
       </div>
