@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * The rider and their board turning beside them (or just the board, with no
  * character), drawn live in 3D. Loads three.js only on the client.
  */
-export function RiderPreview({ character, board, riderOnly = false, goofy = false, className }: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; className?: string }) {
+export function RiderPreview({ character, board, riderOnly = false, goofy = false, spinBoard = false, className }: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; spinBoard?: boolean; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const previewRef = useRef<Preview | null>(null);
   const latest = useRef({ character, board, goofy });
@@ -20,7 +20,7 @@ export function RiderPreview({ character, board, riderOnly = false, goofy = fals
     let cancelled = false;
     void import("@/lib/skate/render3d/preview").then(({ createPreview }) => {
       if (cancelled || !canvasRef.current) return;
-      previewRef.current = createPreview(canvasRef.current, { ...latest.current, riderOnly });
+      previewRef.current = createPreview(canvasRef.current, { ...latest.current, riderOnly, spinBoard });
     });
     return () => {
       cancelled = true;

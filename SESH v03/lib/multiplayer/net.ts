@@ -1,7 +1,7 @@
 import { decodeOutfit, encodeOutfit } from "../outfit/types";
 import { account } from "../account";
 import { legacy } from "../legacy/client";
-import type { GraffitiStroke } from "../legacy/types";
+import { DEFAULT_BOARD, type GraffitiStroke } from "../legacy/types";
 import { hud } from "../skate/hud-store";
 import { levelOf } from "../comp/prestige";
 import { blocked } from "./block";
@@ -26,7 +26,7 @@ export type NetStatus = "off" | "connecting" | "online" | "full";
 export interface RemoteLook {
   name: string;
   char: CharacterId;
-  board: { deck: string; grip: string; wheels: string };
+  board: { deck: string; grip: string; wheels: string; trucks?: string };
   /** Level from prestige (for show). */
   lvl: number;
   /** They show their board (its drawings, and a close look). Unknown with an older live server. */
@@ -207,11 +207,12 @@ class Net {
   private look(): RemoteLook {
     const board = legacy.activeBoard();
     // (a guest's boards aren't saved on the server: nothing to show)
-    const pub = legacy.get().boardPublic && account.earns();
+    // (every board is public now)
+    const pub = account.earns();
     return {
       name: prefs.get().name,
       char: prefs.get().character,
-      board: { deck: board.deck, grip: board.grip, wheels: board.wheels },
+      board: { deck: board.deck, grip: board.grip, wheels: board.wheels, trucks: board.trucks ?? DEFAULT_BOARD.trucks },
       lvl: levelOf(legacy.get().prestige),
       pub,
       art: pub ? legacy.artVersion() : "",
@@ -347,7 +348,7 @@ class Net {
     return {
       name: String(data.name ?? "Skater").slice(0, 16),
       char: isCharacter(data.char) ? data.char : "ardilla",
-      board: { deck: board.deck ?? "#f0662a", grip: board.grip ?? "#34303e", wheels: board.wheels ?? "#f8f0d0" },
+      board: { deck: board.deck ?? "#f0662a", grip: board.grip ?? "#34303e", wheels: board.wheels ?? "#f8f0d0", ...(typeof board.trucks === "string" && /^#[0-9a-f]{6}$/i.test(board.trucks) ? { trucks: board.trucks } : {}) },
       lvl: Math.max(1, Math.floor(Number(data.lvl) || 1)),
       ...(typeof data.pub === "boolean" ? { pub: data.pub } : {}),
       ...(typeof data.art === "string" ? { art: data.art.slice(0, 32) } : {}),

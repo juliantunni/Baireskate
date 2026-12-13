@@ -117,6 +117,8 @@ export interface BoardDesign {
   deck: string;
   grip: string;
   wheels: string;
+  /** The trucks' colour (older boards have none: the stock steel). */
+  trucks?: string;
   top: string | null;
   bottom: string | null;
 }
@@ -129,7 +131,7 @@ export const MAX_BOARDS = 12;
 /** Largest drawing a board side may carry (characters of data URL). */
 export const MAX_BOARD_ART = 400_000;
 
-export const DEFAULT_BOARD: BoardDesign = { id: "b-1", name: "Tabla 1", deck: "#f0662a", grip: "#34303e", wheels: "#f8f0d0", top: null, bottom: null };
+export const DEFAULT_BOARD: BoardDesign = { id: "b-1", name: "Tabla 1", deck: "#f0662a", grip: "#34303e", wheels: "#f8f0d0", trucks: "#a8b0c8", top: null, bottom: null };
 
 export interface PlayerProfile {
   id: string;

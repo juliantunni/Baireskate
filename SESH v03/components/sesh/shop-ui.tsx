@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { Check, Coins, X } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Check, Coins, Pencil, Plus, X } from "lucide-react";
+import { legacy } from "@/lib/legacy/client";
+import { BOARD_PRICE, MAX_BOARDS } from "@/lib/legacy/types";
 import { OUTFIT_BY_ID, OUTFIT_ITEMS, SHOP_CATEGORIES, type OutfitItem } from "@/lib/outfit/catalog";
 import { shop } from "@/lib/outfit/shop";
 import type { OutfitCategory } from "@/lib/outfit/types";
@@ -11,6 +13,8 @@ import { CategoryIcon, HangerIcon } from "./outfit-icons";
 import { ItemThumb } from "./outfit-thumb";
 import { OutfitPreview } from "./outfit-preview";
 import { BoardTuner } from "./board-tuner";
+import { BoardSpinner } from "./board-spinner";
+import { RiderPreview } from "./rider-preview";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { formatPoints } from "./use-hud";
 
@@ -33,6 +37,10 @@ function owns(owned: Iterable<string>, item: OutfitItem): boolean {
 export function ShopPanel() {
   const view = useSyncExternalStore(shop.subscribe, shop.get, shop.get);
   const { character } = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
+  const boards = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  // "Tablas": the collection (tiles turning), or the editor for the one picked (the pencil).
+  const [editing, setEditing] = useState(false);
+  const [boardMessage, setBoardMessage] = useState<string | null>(null);
   const close = useRef(shop.close);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -47,6 +55,7 @@ export function ShopPanel() {
   if (!view.open) return null;
 
   const category = view.category;
+  if (category !== "tabla" && editing) setEditing(false);
   const pieces = category === "tabla" ? [] : OUTFIT_ITEMS.filter((i) => i.category === category);
   const picked = category === "tabla" ? undefined : OUTFIT_BY_ID.get(view.trying[category] ?? "");
   const coins = view.coins ?? 0;
@@ -123,14 +132,77 @@ export function ShopPanel() {
           </div>
 
           {/* You, in what you're trying on: on top standing up, on the right lying down. */}
-          {category === "tabla" ? null : (
+          {category !== "tabla" ? (
             <OutfitPreview outfit={view.trying} className="h-52 shrink-0 rounded-lg border-[3px] border-ink bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48" />
+          ) : editing ? null : (
+            // The board you ride, big, turning slowly; drag to turn it. The pencil opens the editor.
+            <div className="relative h-52 shrink-0 rounded-lg border-[3px] border-ink bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48">
+              <RiderPreview character={null} board={legacy.activeBoard()} spinBoard className="absolute inset-0 size-full" />
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                aria-label="Editar esta tabla"
+                title="Editar esta tabla"
+                className="absolute right-2 top-2 flex size-10 items-center justify-center rounded-lg border-[3px] border-ink bg-primary text-ink shadow-[2px_3px_0_0_var(--ink)]"
+              >
+                <Pencil className="size-5" aria-hidden="true" />
+              </button>
+            </div>
           )}
 
           <div className="-m-1 flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-1 landscape:overflow-y-auto">
             {category === "tabla" ? (
-              // The board editor, as it is, in the shop's frame (its own preview turns the board).
-              <BoardTuner embedded onClose={() => shop.close()} />
+              editing ? (
+                <BoardTuner embedded onClose={() => shop.close()} onBack={() => setEditing(false)} />
+              ) : (
+                <ul className="grid grid-cols-3 gap-2 short:grid-cols-4" aria-label="Tus tablas">
+                  {boards.boards.map((b) => {
+                    const on = b.id === boards.activeBoard;
+                    return (
+                      <li key={b.id}>
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => void legacy.selectBoard(b.id).then(setBoardMessage)}
+                          className={cn("flex w-full flex-col items-center gap-1 rounded-lg border-[3px] border-ink bg-card p-1.5 text-card-foreground", on && "outline-3 outline-offset-1 outline-primary")}
+                        >
+                          <span className="aspect-square w-full">
+                            <BoardSpinner board={b} />
+                          </span>
+                          <span className="line-clamp-2 min-h-[2lh] text-center text-xs font-semibold leading-tight">{b.name}</span>
+                          <span className="flex h-4 items-center gap-0.5 font-display text-[11px] leading-none">
+                            {on ? (
+                              <>
+                                <Check className="size-3" aria-hidden="true" /> Puesta
+                              </>
+                            ) : (
+                              "Tuya"
+                            )}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                  {/* The free slots: a new board for the price (fills the grid's rows, up to the most you can have). */}
+                  {Array.from({ length: Math.max(0, Math.min(MAX_BOARDS, Math.max(6, Math.ceil((boards.boards.length + 1) / 3) * 3)) - boards.boards.length) }, (_, i) => (
+                    <li key={`new-${i}`}>
+                      <button
+                        type="button"
+                        onClick={() => void legacy.buyBoard().then(setBoardMessage)}
+                        disabled={coins < BOARD_PRICE || view.busy}
+                        title={coins < BOARD_PRICE ? `Te faltan ${formatPoints(BOARD_PRICE - coins)} monedas` : undefined}
+                        className="flex aspect-[3/4] h-full w-full flex-col items-center justify-center gap-1 rounded-lg border-[3px] border-dashed border-ink bg-card p-1.5 font-display text-[11px] uppercase leading-tight text-card-foreground disabled:opacity-50"
+                      >
+                        <Plus className="size-5" aria-hidden="true" />
+                        Tabla nueva
+                        <span className="flex items-center gap-0.5 tabular-nums">
+                          <Coins className="size-3 text-accent" aria-hidden="true" /> {BOARD_PRICE}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
             ) : (
               <ul className="grid grid-cols-3 gap-2 short:grid-cols-4" aria-label={SHOP_CATEGORIES.find((c) => c.id === category)?.label}>
                 {pieces.map((item) => {
@@ -172,6 +244,7 @@ export function ShopPanel() {
               </ul>
             )}
             {view.error ? <p className="font-display text-[11px] leading-tight text-primary">{view.error}</p> : null}
+            {category === "tabla" && boardMessage ? <p className="font-display text-[11px] leading-tight text-primary">{boardMessage}</p> : null}
           </div>
         </div>
 

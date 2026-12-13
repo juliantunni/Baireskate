@@ -49,7 +49,7 @@ const REST = {
  * `alone`: just the rider, big and standing (the clothes shop), turned by dragging on it (mouse or
  * touch); a little turn back and forth of its own until you touch it.
  */
-export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; alone?: boolean; outfit?: Outfit }): Preview {
+export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; alone?: boolean; outfit?: Outfit; spinBoard?: boolean }): Preview {
   // Colours as the game draws them (no colour management, linear out): with it on they come out washed.
   THREE.ColorManagement.enabled = false;
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -122,7 +122,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     // Rider on the left, board on the right; alone, the board in the middle.
     turntable.position.set(withRider ? 5 : 0, 6.6, 0);
     if (rig) rig.root.position.x = -4;
-    camera.position.set(0, 7.5, withRider ? 34 : 28);
+    camera.position.set(0, 7.5, withRider ? 34 : options.spinBoard ? 24 : 28);
     camera.lookAt(0, 6.2, 0);
   };
 
@@ -186,7 +186,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   let lastX = 0;
   let lastT = 0;
   const down = (e: PointerEvent) => {
-    if (!options.alone) return;
+    if (!options.alone && !options.spinBoard) return;
     dragging = true;
     if (!touched) {
       spin += Math.sin(((performance.now() - start) / 1000) * 0.8) * 0.5;
@@ -213,7 +213,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     if (performance.now() - lastT > 80) spinVel = 0;
     canvas.releasePointerCapture?.(e.pointerId);
   };
-  if (options.alone) {
+  if (options.alone || options.spinBoard) {
     canvas.style.touchAction = "none";
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
@@ -239,12 +239,13 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     const t = (now - start) / 1000;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    turntable.rotation.y = t * 0.9;
+    if ((options.alone || options.spinBoard) && !dragging) {
+      spin += spinVel * dt;
+      spinVel *= Math.exp(-dt * 3);
+    }
+    // The board alone, big (the shop's boards): turning slowly by itself, and by hand on top of that.
+    turntable.rotation.y = options.spinBoard ? t * 0.45 + spin : t * 0.9;
     if (options.alone) {
-      if (!dragging) {
-        spin += spinVel * dt;
-        spinVel *= Math.exp(-dt * 3);
-      }
       // Facing us, three-quarters; until touched, it shows itself turning a little.
       stage.rotation.y = 0.35 + spin + (touched ? 0 : Math.sin(t * 0.8) * 0.5);
     }

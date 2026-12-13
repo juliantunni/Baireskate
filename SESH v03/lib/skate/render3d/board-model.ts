@@ -114,7 +114,7 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
     board.add(hinge);
   }
   const wheel = toonMaterial(new THREE.Color(design.wheels).getHex());
-  const truck = toonMaterial(0xa8b0c8);
+  const truck = toonMaterial(new THREE.Color(design.trucks ?? DEFAULT_BOARD.trucks ?? "#a8b0c8").getHex());
   for (const x of [-3.6, 3.6]) {
     const t = new THREE.Mesh(new THREE.BoxGeometry(1, 0.6, 3), truck);
     t.position.set(x, -0.65, 0);

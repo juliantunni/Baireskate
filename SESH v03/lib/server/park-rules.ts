@@ -180,7 +180,8 @@ export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "
 
 /** Someone's board as others may see it: the one they ride, if they show it. */
 export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): BoardDesign | null {
-  if (!profile || profile.boardPublic === false || !profile.boards?.length) return null;
+  // (every board is shown to the others now: the old "keep it to myself" setting no longer counts)
+  if (!profile || !profile.boards?.length) return null;
   return profile.boards.find((b) => b.id === profile.activeBoard) ?? profile.boards[0] ?? null;
 }
 
@@ -352,7 +353,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       const i = profile.boards.findIndex((o) => o.id === b?.id);
       if (i < 0) throw new Error("no tenés esa tabla");
       const art = (v: unknown) => (typeof v === "string" && v.startsWith("data:image/png;base64,") && v.length <= MAX_BOARD_ART ? v : null);
-      if (!HEX.test(b.deck) || !HEX.test(b.grip) || !HEX.test(b.wheels)) throw new Error("color inválido");
+      if (!HEX.test(b.deck) || !HEX.test(b.grip) || !HEX.test(b.wheels) || (b.trucks != null && !HEX.test(b.trucks))) throw new Error("color inválido");
       profile.boards = profile.boards.map((o, j) =>
         j === i
           ? {
@@ -361,6 +362,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
               deck: b.deck.toLowerCase(),
               grip: b.grip.toLowerCase(),
               wheels: b.wheels.toLowerCase(),
+              ...(b.trucks ? { trucks: b.trucks.toLowerCase() } : {}),
               top: art(b.top),
               bottom: art(b.bottom),
             }
