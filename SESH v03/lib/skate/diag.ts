@@ -1,7 +1,7 @@
 /**
- * Diagnostics on screen (previews and local only): add ?diag to the URL and the game lists, over the
- * picture, its WebGL details, frames drawn, and every error and warning, so a phone's problem can be
- * read off a screenshot.
+ * Diagnostics (previews and local only): ?diag turns on the test switches (?diag&logro, ?diag&mision…).
+ * The console over the picture (WebGL details, frames drawn, every error and warning, so a phone's
+ * problem can be read off a screenshot) only with ?diag&consola: on its own it covered the game.
  */
 const PROD_HOSTS = new Set(["seshplay.vercel.app", "villaluroskate.vercel.app"]);
 
@@ -39,7 +39,7 @@ export function diagLog(text: string): void {
 }
 
 export function installDiag(): void {
-  if (box || !diagEnabled()) return;
+  if (box || !diagFlag("consola")) return;
   box = document.createElement("pre");
   Object.assign(box.style, {
     position: "fixed", left: "0", top: "0", right: "0", maxHeight: "70vh", overflow: "hidden", zIndex: "99999",
