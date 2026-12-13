@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Coins, Pencil, Plus, X } from "lucide-react";
+import { Check, Pencil, Plus, X } from "lucide-react";
+import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_PRICE, MAX_BOARDS } from "@/lib/legacy/types";
 import { OUTFIT_BY_ID, OUTFIT_ITEMS, SHOP_CATEGORIES, type OutfitItem } from "@/lib/outfit/catalog";
@@ -70,7 +71,7 @@ export function ShopPanel() {
           `Te faltan ${formatPoints(picked.price - coins)}`
         ) : (
           <>
-            Comprar <Coins className="size-3.5" aria-hidden="true" /> {picked.price}
+            Comprar <CoinIcon className="size-3.5" /> {picked.price}
           </>
         ),
         run: () => void shop.buy(picked.id),
@@ -98,7 +99,7 @@ export function ShopPanel() {
         <div className="flex shrink-0 items-center justify-between gap-2">
           <PanelTitle id="shop-title">Ropa</PanelTitle>
           <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
-            <Coins className="size-3.5 text-accent" aria-hidden="true" />
+            <CoinIcon className="size-3.5" />
             {view.coins === null ? "…" : formatPoints(coins)}
           </span>
           <button type="button" onClick={() => shop.close()} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
@@ -196,7 +197,7 @@ export function ShopPanel() {
                         <Plus className="size-5" aria-hidden="true" />
                         Tabla nueva
                         <span className="flex items-center gap-0.5 tabular-nums">
-                          <Coins className="size-3 text-accent" aria-hidden="true" /> {BOARD_PRICE}
+                          <CoinIcon className="size-3" /> {BOARD_PRICE}
                         </span>
                       </button>
                     </li>
@@ -233,7 +234,7 @@ export function ShopPanel() {
                             "Tuya"
                           ) : (
                             <>
-                              <Coins className="size-3 text-accent" aria-hidden="true" /> {item.price}
+                              <CoinIcon className="size-3" /> {item.price}
                             </>
                           )}
                         </span>

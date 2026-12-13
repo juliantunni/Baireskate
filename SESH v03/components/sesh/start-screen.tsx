@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { CoinIcon } from "./coin-icon";
 import useSWR from "swr";
 import { ChevronLeft, ChevronRight, Lock, LockOpen, Users } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
@@ -277,7 +278,7 @@ function FullMenu() {
                   ) : (
                     <span className="flex items-center justify-center gap-1.5">
                       <LockOpen className="size-3.5" aria-hidden="true" />
-                      <span className="sr-only">Desbloquear por</span>${formatPoints(skin.price)}
+                      <span className="sr-only">Desbloquear por</span><CoinIcon className="size-3.5" />{formatPoints(skin.price)}
                     </span>
                   )}
                 </button>
@@ -320,7 +321,7 @@ function FullMenu() {
             {buyError}
           </p>
         ) : !unlocked && skin && loaded && (park.coins ?? 0) < skin.price ? (
-          <p className="-mt-3 text-xs leading-snug text-muted-foreground">Te faltan ${formatPoints(skin.price - (park.coins ?? 0))}. Los combos de más de 300 puntos pagan monedas.</p>
+          <p className="-mt-3 text-xs leading-snug text-muted-foreground">Te faltan <CoinIcon className="inline size-3 align-[-2px]" /> {formatPoints(skin.price - (park.coins ?? 0))}. Los combos de más de 300 puntos pagan monedas.</p>
         ) : null}
 
         <div className="grid grid-cols-2 gap-3">

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, Check, Coins, Eraser, Pencil, Plus, SprayCan, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, Eraser, Pencil, Plus, SprayCan, Trash2, X } from "lucide-react";
+import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, DEFAULT_BOARD, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
 import { deckOutline as outline, paintDeck } from "@/lib/skate/board-art";
@@ -257,7 +258,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
             >
               <Plus className="size-3.5" aria-hidden="true" />
               <span className="flex items-center gap-0.5">
-                Tabla nueva <Coins className="size-2.5" aria-hidden="true" />
+                Tabla nueva <CoinIcon className="size-2.5" />
                 {BOARD_PRICE}
               </span>
             </button>
@@ -390,7 +391,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
         <div className="flex items-center justify-between gap-2">
           <PanelTitle id="tuner-title">Tablas</PanelTitle>
           <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
-            <Coins className="size-3.5 text-accent" aria-hidden="true" />
+            <CoinIcon className="size-3.5" />
             {view.coins === null ? "…" : formatPoints(coins)}
           </span>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">

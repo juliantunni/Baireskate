@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { CoinIcon } from "./coin-icon";
 import { Footprints, Maximize, Menu, MessageCircle, Minimize, Settings, SprayCan, SwitchCamera, Volume2, VolumeX, X } from "lucide-react";
 import { account } from "@/lib/account";
 import { quests } from "@/lib/quests/tracker";
@@ -40,9 +41,10 @@ export function HudClock() {
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <div className="relative flex items-baseline gap-1.5">
+      <div className="relative flex items-center gap-1.5">
+        <CoinIcon className="size-[1.15rem] shrink-0" />
         <span className="hud-ink font-display text-lg leading-none tabular-nums text-[#7ad35a]">
-          ${view.coins === null ? "…" : formatPoints(view.coins)}
+          {view.coins === null ? "…" : formatPoints(view.coins)}
         </span>
         <span className="sr-only">monedas</span>
         {view.sessionCoins >= SESSION_COIN_CAP ? (

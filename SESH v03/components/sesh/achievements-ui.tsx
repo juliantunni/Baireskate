@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CoinIcon } from "./coin-icon";
 import { Award, Lock, Trophy, X } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { monthName } from "@/lib/legacy/champion";
@@ -81,7 +82,7 @@ export function AchievementNotice() {
       </div>
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">
-          {notice.name} <span className="text-foreground">+${notice.coins}</span>
+          {notice.name} <span className="inline-flex items-center gap-[0.15em] align-middle text-foreground">+<CoinIcon className="size-[0.95em]" />{notice.coins}</span>
         </p>
         {info ? <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">{info.text}</p> : null}
       </div>
@@ -149,7 +150,7 @@ export function AchievementsPanel({ onClose }: { onClose: () => void }) {
                   <span className="text-sm font-bold leading-snug">{a.name}</span>
                   <span className={cn("text-xs leading-snug", got ? "opacity-80" : "text-muted-foreground")}>{a.text}</span>
                 </span>
-                <span className="shrink-0 font-display text-[12px] leading-none tabular-nums">${a.coins}</span>
+                <span className="flex shrink-0 items-center gap-0.5 font-display text-[12px] leading-none tabular-nums"><CoinIcon className="size-3.5" />{a.coins}</span>
               </li>
             );
           })}

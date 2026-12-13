@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Brush, Check, Coins, Eraser, Flag, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
+import { Brush, Check, Eraser, Flag, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
+import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { graffitiMode, type GraffitiAction } from "@/lib/legacy/graffiti-mode";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR } from "@/lib/legacy/paint";
@@ -195,7 +196,7 @@ export function GraffitiPanel() {
           </span>
         ) : null}
         <span className="flex items-center gap-1 font-display text-[13px] leading-none tabular-nums">
-          <Coins className="size-3.5 text-accent" aria-hidden="true" />
+          <CoinIcon className="size-3.5" />
           {view.coins === null ? "…" : formatPoints(coins)}
           <span className="sr-only">monedas</span>
         </span>
@@ -261,7 +262,7 @@ export function GraffitiPanel() {
                 onClick={() => void buy(offer)}
                 className="flex h-7 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
               >
-                <Coins className="size-3" aria-hidden="true" />
+                <CoinIcon className="size-3" />
                 Comprar
               </button>
             )}
@@ -289,7 +290,7 @@ export function GraffitiPanel() {
                 onClick={() => void refill()}
                 className="flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
               >
-                <Coins className="size-3" aria-hidden="true" />
+                <CoinIcon className="size-3" />
                 Recargar {CAN_PRICE}
               </button>
             )}
@@ -347,7 +348,7 @@ export function GraffitiPanel() {
                     <Lock className="size-3 text-ink" />
                   </span>
                 ) : empty ? (
-                  <Coins className="absolute inset-0 m-auto size-3.5 text-ink" aria-hidden="true" />
+                  <CoinIcon className="absolute inset-0 m-auto size-3.5" />
                 ) : null}
               </button>
             );
@@ -380,7 +381,7 @@ export function GraffitiPanel() {
                 {b.name}
                 {locked ? (
                   <span className="flex items-center gap-0.5 text-muted-foreground">
-                    <Coins className="size-2.5" aria-hidden="true" />
+                    <CoinIcon className="size-2.5" />
                     {formatPoints(b.price)}
                   </span>
                 ) : null}
