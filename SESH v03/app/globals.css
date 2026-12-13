@@ -249,3 +249,8 @@
   font-weight: 800;
   letter-spacing: 0.01em;
 }
+
+/* A scrolling list that fades out at the bottom (more below); its own bottom padding lets the last row clear the fade. */
+.scroll-fade {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+}

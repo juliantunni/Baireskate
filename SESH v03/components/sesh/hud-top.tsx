@@ -263,8 +263,8 @@ export function RadialMenu() {
             radialMenu.set(false);
             shop.openShop();
           }}
-          aria-label="Ropa y tablas: el shop"
-          title="Ropa y tablas"
+          aria-label="Tus cosas: ropa y tablas"
+          title="Tus cosas"
         >
           <HangerIcon className="size-5" />
         </button>

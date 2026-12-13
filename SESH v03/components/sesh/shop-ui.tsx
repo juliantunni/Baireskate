@@ -100,10 +100,10 @@ export function ShopPanel() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="shop-title"
-        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-sm flex-col gap-3 overflow-y-auto p-4 landscape:max-w-3xl landscape:overflow-hidden short:gap-2 short:p-3"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-sm flex-col gap-3 overflow-hidden p-4 landscape:max-w-3xl short:gap-2 short:p-3"
       >
         <div className="flex shrink-0 items-center justify-between gap-2">
-          <PanelTitle id="shop-title">Ropa</PanelTitle>
+          <PanelTitle id="shop-title">Tus cosas</PanelTitle>
           <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
             <CoinIcon className="size-3.5" />
             {view.coins === null ? "…" : formatPoints(coins)}
@@ -157,7 +157,9 @@ export function ShopPanel() {
             </div>
           )}
 
-          <div className="-m-1 flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-1 landscape:overflow-y-auto">
+          {/* The pieces (or the board editor) scroll on their own and fade out at the bottom: the
+              header, the categories, you and the button below always stay in view. */}
+          <div className="scroll-fade -m-1 flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-1 pb-8">
             {category === "tabla" ? (
               editing ? (
                 <BoardTuner embedded onClose={() => shop.close()} onBack={() => setEditing(false)} />

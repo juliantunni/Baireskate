@@ -368,7 +368,8 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
   if (embedded)
     return (
       <div className="flex flex-col gap-3 *:shrink-0">
-        <div className="flex items-center gap-2">
+        {/* Stays on top while the editor scrolls: the way back is always in view. */}
+        <div className="sticky -top-1 z-10 -mx-1 -mt-1 flex items-center gap-2 bg-card px-1 pt-1 pb-1">
           <button type="button" onClick={onBack ?? onClose} className="flex h-8 items-center gap-1 rounded-lg border-2 border-ink bg-card px-2 font-display text-[11px] uppercase">
             <ArrowLeft className="size-3.5" aria-hidden="true" /> Volver
           </button>
