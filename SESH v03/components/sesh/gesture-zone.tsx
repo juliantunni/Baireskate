@@ -74,7 +74,7 @@ export function GestureZone({ active }: { active: boolean }) {
     setKnob({ x, y });
     const now = performance.now();
     setTrail((points) => [...points.filter((p) => now - p.t < TRAIL_MS), { x, y, t: now }]);
-    controls.flickMove(x / TRAVEL, y / TRAVEL);
+    controls.flickMove(x / TRAVEL, y / TRAVEL, dx / TRAVEL, dy / TRAVEL);
   };
 
   const release = (event: PointerEvent<HTMLDivElement>) => {

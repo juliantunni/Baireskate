@@ -7,9 +7,9 @@
 import assert from "node:assert/strict";
 import { controls } from "../lib/skate/input";
 import { SkaterSim } from "../lib/skate/physics";
-import { holdKind } from "../lib/skate/line";
+import { holdKind, scoreLine } from "../lib/skate/line";
 import { FlickRecognizer, recognize, TRICKS, type Token } from "../lib/skate/tricks";
-import { GRIND_LINE_BY_ID } from "../lib/skate/world";
+import { GRIND_LINE_BY_ID, heightAt } from "../lib/skate/world";
 
 let fails = 0;
 const check = (label: string, got: unknown, want: unknown) => {
@@ -21,19 +21,22 @@ const check = (label: string, got: unknown, want: unknown) => {
 // --- Flips -------------------------------------------------------------------
 const r = (s: string) => recognize(s.split(" ") as Token[]);
 check("kickflip D UL", r("D UL"), "kickflip");
-check("varial kickflip D DL L UL", r("D DL L UL"), "varial_kickflip");
+check("360 flip cut short D DL L UL", r("D DL L UL"), "tre_flip");
+check("varial kickflip L UL U", r("L UL U"), "varial_kickflip");
+check("varial heelflip R UR U", r("R UR U"), "varial_heelflip");
+check("nollie varial kickflip L DL D", r("L DL D"), "nollie_varial_kickflip");
 check("360 flip D DL L UL U", r("D DL L UL U"), "tre_flip");
 check("inward heel D DL L UL U UR", r("D DL L UL U UR"), "inward_heelflip");
-check("varial heel D DR R UR", r("D DR R UR"), "varial_heelflip");
+check("hardflip cut short D DR R UR", r("D DR R UR"), "hardflip");
 check("hardflip D DR R UR U", r("D DR R UR U"), "hardflip");
-check("nollie varial kickflip U UL L DL", r("U UL L DL"), "nollie_varial_kickflip");
+check("nollie 360 U UL L DL", r("U UL L DL"), "nollie_tre_flip");
 check("nollie inward heel U UL L DL D DR", r("U UL L DL D DR"), "nollie_inward_heelflip");
 check("hardflip flips the kickflip's way", TRICKS.hardflip.roll, TRICKS.kickflip.roll);
 // Mid-drag: a swing round the left waits at the top a moment (it may go on round), a straight flick pops at once.
 {
   const f = new FlickRecognizer();
   f.begin();
-  const pts: [number, number][] = [[0, 1], [-0.7, 0.7], [-1, 0], [-0.7, -0.7], [0, -1]];
+  const pts: [number, number][] = [[0, 1], [-1, 0], [0, -1]];
   let fired = null;
   for (const [x, y] of pts) fired = f.move(x, y) ?? fired;
   check("360 flip swing waits at the top", fired, null);
@@ -123,7 +126,7 @@ check("tail, swung clockwise: BS tail stall", stall(arc(D, D + 1.4)), "BS Tail S
 check("tail, swung anticlockwise: FS tail stall", stall(arc(D, D - 1.4)), "FS Tail Stall");
 check("tail, straight: tail stall", stall([[0, 1]]), "Tail Stall");
 check("held still: rock and roll", stall([[0, 0]]), "Rock and Roll");
-check("held still from the air: disaster", stall([[0, 0]], true), "Disaster");
+check("held still from the air, no spin: blunt", stall([[0, 0]], true), "Blunt Stall");
 check("…spun backside in the air: BS disaster", stall([[0, 0]], true, 2), "BS Disaster");
 check("to the right: BS axle stall", stall([[1, 0]]), "BS Axle Stall");
 check("to the left: FS axle stall", stall([[-1, 0]]), "FS Axle Stall");
@@ -131,8 +134,98 @@ check("nose up: nose stall", stall([[0, -1]]), "Nose Stall");
 check("nose up swung round: invert", stall(arc(-D, -D + 1.4)), "BS Invert");
 check("tap / key: axle stall", stall(null), "Axle Stall");
 
+// --- No comply: left stick back + a shove-it flick, landing fakie ----------------
+for (const [trick, want] of [["pop_shuvit", "BS No Comply 180"], ["fs_shuvit", "FS No Comply 180"]] as const) {
+  const sim = new SkaterSim();
+  controls.releaseAll();
+  const flat = { x: 640, y: 120 };
+  Object.assign(sim.s, { x: flat.x, y: flat.y, heading: 0, vx: 90, vy: 0, mode: "ride" });
+  sim.s.z = heightAt(flat.x, flat.y);
+  controls.setStick(0, 1);
+  controls.queueTrick(trick);
+  const names: string[] = [];
+  let landedFakie = false, bailed = false, landed = false;
+  for (let i = 0; i < 240; i++) {
+    sim.step(1 / 120, true);
+    if (i === 2) controls.setStick(0, 0);
+    for (const e of sim.drain()) {
+      if (e.type === "trick") names.push(e.trick.name);
+      if (e.type === "land" && !landed) {
+        landed = true;
+        landedFakie = sim.s.fakie;
+      }
+      if (process.env.DBG) console.log(i, e.type, sim.s.mode, sim.s.fakie, sim.s.heading.toFixed(2), sim.s.vx.toFixed(0), (e as any).reason ?? "");
+      if (e.type === "bail") bailed = true;
+    }
+  }
+  check(`left back + ${trick}: ${want}`, names[0], want);
+  check(`…lands fakie, no bail`, landedFakie && !bailed, true);
+}
+
+// --- Doubles: the same flick again quickly, one motion ---------------------------------
+function twice(trick: "kickflip" | "pop_shuvit", gap: number) {
+  const sim = new SkaterSim();
+  controls.releaseAll();
+  Object.assign(sim.s, { x: 640, y: 120, heading: 0, vx: 60, vy: 0, mode: "ride" });
+  sim.s.z = heightAt(640, 120);
+  controls.queueTrick(trick);
+  const names: string[] = [];
+  let roll = 0, yaw = 0;
+  for (let i = 0; i < 200; i++) {
+    if (i === Math.round(gap * 120) + 1) controls.queueTrick(trick);
+    sim.step(1 / 120, true);
+    for (const e of sim.drain()) if (e.type === "trick") names.push(e.trick.name);
+    if (sim.s.trick) {
+      roll = sim.s.trick.def.roll;
+      yaw = sim.s.trick.def.yaw;
+    }
+  }
+  return { last: names.at(-1), roll, yaw };
+}
+{
+  const quick = twice("kickflip", 0.15);
+  check("kickflip twice quickly: Double Kickflip", quick.last, "Double Kickflip");
+  check("…two flips in one motion", quick.roll, 2);
+  check("shove-it twice quickly: 360 Shove-it, a full turn", `${twice("pop_shuvit", 0.12).last} ${twice("pop_shuvit", 0.12).yaw}`, "360 Shove-it 1");
+  check("kickflip, then another once it's done: just a kickflip", twice("kickflip", 0.5).last, "Kickflip");
+}
+
+// --- Ollie height: how far up the flick goes ------------------------------------
+function ollieHeight(path: [number, number][]) {
+  const sim = new SkaterSim();
+  controls.releaseAll();
+  Object.assign(sim.s, { x: 640, y: 120, heading: 0, vx: 60, vy: 0, mode: "ride" });
+  sim.s.z = heightAt(640, 120);
+  const z0 = sim.s.z;
+  controls.flickBegin();
+  let top = 0;
+  for (let i = 0; i < 200; i++) {
+    const p = path[Math.min(i, path.length - 1)]!;
+    controls.flickMove(p[0], p[1]);
+    if (i === path.length + 3) controls.flickEnd();
+    sim.step(1 / 120, true);
+    sim.drain();
+    top = Math.max(top, sim.s.z - z0);
+  }
+  return top / 15;
+}
+const low = ollieHeight([[0, 0.8], [0, 0.2], [0, -0.6]]);
+const high = ollieHeight([[0, 0.8], [0, 0.2], [0, -0.6], [0, -0.8], [0, -1]]);
+console.log(`       ollie: small flick ${low.toFixed(2)} m, all the way ${high.toFixed(2)} m`);
+check("a small flick pops lower", low < high * 0.7, true);
+check("all the way out: the full ollie", high > 1.1, true);
+
 // --- The server knows them all ---------------------------------------------------
-for (const n of ["FS Overcrook Grind", "BS Tail Stall", "FS Disaster", "Disaster", "BS Invert", "Fakie FS 5-0 Grind", "BS Boardslide", "FS Lipslide"]) check(`server counts ${n}`, holdKind(n) !== null, true);
+for (const n of ["BS No Comply 180", "Fakie FS No Comply 180", "Varial Kickflip", "Nollie Inward Heelflip"]) {
+  let ok = true;
+  try {
+    scoreLine({ pieces: [{ n, p: 100 }], s: 2 });
+  } catch {
+    ok = false;
+  }
+  check(`server counts ${n}`, ok, true);
+}
+for (const n of ["FS Overcrook Grind", "BS Tail Stall", "FS Disaster", "Blunt Stall", "BS Invert", "Fakie FS 5-0 Grind", "BS Boardslide", "FS Lipslide"]) check(`server counts ${n}`, holdKind(n) !== null, true);
 
 console.log(fails ? `\n${fails} failed` : "\nall passed");
 process.exit(fails ? 1 : 0);

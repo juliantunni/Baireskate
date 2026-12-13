@@ -16,7 +16,9 @@ export type TrickId =
   | "inward_heelflip"
   | "nollie_varial_kickflip"
   | "nollie_varial_heelflip"
-  | "nollie_inward_heelflip";
+  | "nollie_inward_heelflip"
+  | "no_comply"
+  | "fs_no_comply";
 
 export interface TrickDef {
   id: TrickId;
@@ -50,13 +52,19 @@ export const TRICKS: Readonly<Record<TrickId, TrickDef>> = {
   nollie_heelflip: { id: "nollie_heelflip", name: "Nollie Heelflip", points: 420, roll: -1, yaw: 0, duration: 0.42, nose: true },
   nollie_tre_flip: { id: "nollie_tre_flip", name: "Nollie 360 Flip", points: 880, roll: 1, yaw: 1, duration: 0.54, nose: true },
   nollie_hardflip: { id: "nollie_hardflip", name: "Nollie Hardflip", points: 700, roll: 1, yaw: -0.5, duration: 0.5, nose: true },
+  // No comply 180: the front foot steps off onto the ground, the back foot pops the tail and the rider and
+  // board turn round together (backside or frontside): you land rolling fakie. Low, quick.
+  no_comply: { id: "no_comply", name: "BS No Comply 180", points: 280, roll: 0, yaw: 0, duration: 0.25, nose: false },
+  fs_no_comply: { id: "fs_no_comply", name: "FS No Comply 180", points: 280, roll: 0, yaw: 0, duration: 0.25, nose: false },
   nollie_varial_kickflip: { id: "nollie_varial_kickflip", name: "Nollie Varial Kickflip", points: 610, roll: 1, yaw: 0.5, duration: 0.48, nose: true },
   nollie_varial_heelflip: { id: "nollie_varial_heelflip", name: "Nollie Varial Heelflip", points: 640, roll: -1, yaw: -0.5, duration: 0.48, nose: true },
   nollie_inward_heelflip: { id: "nollie_inward_heelflip", name: "Nollie Inward Heelflip", points: 760, roll: -1, yaw: 0.5, duration: 0.5, nose: true },
 };
 
-/** Tricks that don't need a pop (you're already airborne) are every flip/shuv; the plain ollie only pops. */
-export const POP_ONLY: ReadonlySet<TrickId> = new Set(["ollie", "nollie"]);
+/** Tricks that don't need a pop (you're already airborne) are every flip/shuv; the plain ollie only pops (and a no comply, a foot on the ground). */
+export const POP_ONLY: ReadonlySet<TrickId> = new Set(["ollie", "nollie", "no_comply", "fs_no_comply"]);
+/** Popped with the left stick pulled back, a shove-it flick is a no comply that way round. */
+export const NO_COMPLY_OF: Partial<Record<TrickId, TrickId>> = { pop_shuvit: "no_comply", fs_shuvit: "fs_no_comply" };
 
 /** Stick positions, quantized to 8 directions (screen space: up is forward). */
 export type Token = "U" | "UR" | "R" | "DR" | "D" | "DL" | "L" | "UL";
@@ -87,9 +95,16 @@ export function recognize(tokens: readonly Token[]): TrickId | null {
   const viaLeft = tokens.some((t, i) => i > 0 && i < tokens.length - 1 && (t === "L" || t === "UL" || t === "DL"));
   const viaRight = tokens.some((t, i) => i > 0 && i < tokens.length - 1 && (t === "R" || t === "UR" || t === "DR"));
 
+  // Varials: half a 360 flip. From the side (left = backside shove, right = frontside) up to the top
+  // a varial kickflip / varial heelflip; down to the bottom, the nollie ones.
+  if (tokens.length > 1 && (first === "L" || first === "R")) {
+    if (last === "U") return first === "L" ? "varial_kickflip" : "varial_heelflip";
+    if (last === "D") return first === "L" ? "nollie_varial_kickflip" : "nollie_varial_heelflip";
+  }
+
   // The nollie side: the same gestures upside down (pull up, flick down).
-  // Round the left is a backside shove, round the right a frontside one; where it ends picks the flip:
-  // all the way round (D) the 360 flip / hardflip, short of it (DL / DR) the varials, past it the inward heelflip.
+  // Round the left is a backside shove, round the right a frontside one: to D or DL the 360 flip,
+  // to D or DR the hardflip; round the left and on past the bottom to DR, the inward heelflip.
   if (isUp(first) && tokens.length > 1 && isDown(last)) {
     const round = tokens.length >= 3;
     if (last === "D") {
@@ -97,21 +112,17 @@ export function recognize(tokens: readonly Token[]): TrickId | null {
       if (viaRight && round) return "nollie_hardflip";
       return "nollie";
     }
-    if (last === "DL") {
-      if (viaRight && round) return "nollie_inward_heelflip";
-      return viaLeft && round ? "nollie_varial_kickflip" : "nollie_kickflip";
-    }
+    if (last === "DL") return viaLeft && round ? "nollie_tre_flip" : "nollie_kickflip";
     if (last === "DR") {
       if (viaLeft && round) return "nollie_inward_heelflip";
-      return viaRight && round ? "nollie_varial_heelflip" : "nollie_heelflip";
+      return viaRight && round ? "nollie_hardflip" : "nollie_heelflip";
     }
     return "nollie";
   }
 
   // Pulled back (down) and flicked up: round the left side is a backside shove (pop shuvit), round the
-  // right a frontside one. Up to the top (U): 360 flip / hardflip; to the kickflip / heelflip corner on
-  // the same side: varial kickflip / varial heelflip; round the left and past the top to the heel corner:
-  // inward heelflip (backside shove, heelflip).
+  // right a frontside one. Up to the top or its corner: 360 flip (left) / hardflip (right); round the
+  // left and on past the top to the heel corner: inward heelflip (backside shove, heelflip).
   if (isDown(first) && tokens.length > 1) {
     const round = tokens.length >= 3;
     if (last === "U") {
@@ -119,12 +130,10 @@ export function recognize(tokens: readonly Token[]): TrickId | null {
       if (viaRight && round) return "hardflip";
       return "ollie";
     }
-    if (last === "UL") {
-      return viaLeft && round ? "varial_kickflip" : "kickflip";
-    }
+    if (last === "UL") return viaLeft && round ? "tre_flip" : "kickflip";
     if (last === "UR") {
       if (viaLeft && round) return "inward_heelflip";
-      return viaRight && round ? "varial_heelflip" : "heelflip";
+      return viaRight && round ? "hardflip" : "heelflip";
     }
     if (last === "L" || last === "DL") return "pop_shuvit";
     if (last === "R" || last === "DR") return "fs_shuvit";
@@ -186,14 +195,19 @@ export class FlickRecognizer {
     this.tokens.push(token);
     const last = token;
     this.waiting = -1;
-    // Pulled back and now at the nose: pop right away, unless a swing round the side may still go on
-    // round (to UL a varial kickflip, on to U a 360 flip, on to UR an inward heelflip): then it pops
-    // when the stick stops there a moment (tick) or lets go.
+    // From the side straight up to the top: a varial, at once.
+    if (this.tokens.length >= 2 && (this.tokens[0] === "L" || this.tokens[0] === "R") && last === "U") {
+      this.fired = true;
+      return recognize(this.tokens);
+    }
+    // Pulled back and now at the nose: pop right away, unless a swing round the left may still go on
+    // round (at the top a 360 flip, on to UR an inward heelflip): then it pops when the stick stops
+    // there a moment (tick) or lets go.
     if (this.tokens.length >= 2 && isDown(this.tokens[0]) && isUp(last)) {
       const round = this.tokens.length >= 3;
       const viaLeft = round && this.tokens.slice(1, -1).some((t) => t === "L" || t === "UL" || t === "DL");
       const viaRight = round && this.tokens.slice(1, -1).some((t) => t === "R" || t === "UR" || t === "DR");
-      const goingOn = (viaLeft && !viaRight && (last === "UL" || last === "U")) || (viaRight && !viaLeft && last === "UR");
+      const goingOn = viaLeft && !viaRight && last === "U";
       if (goingOn) {
         this.waiting = 0;
         return null;
@@ -275,7 +289,9 @@ export function splitStance(name: string): { stance: string; base: string } {
 }
 
 /** The tricks a spin, a late flick or a second flick can combine with (not wallrides, airs…). */
-export const COMBO_BASES: readonly string[] = [...new Set(Object.values(TRICKS).map((d) => splitStance(d.name).base))];
+export const COMBO_BASES: readonly string[] = [
+  ...new Set(Object.values(TRICKS).filter((d) => !/No Comply/.test(d.name)).map((d) => splitStance(d.name).base)),
+];
 
 /** A late flick's name (popped as an ollie, flicked once already up). */
 const LATE_NAMES: Readonly<Record<string, string>> = { "Pop Shuvit": "Shove-it", "FS Pop Shuvit": "FS Shove-it" };

@@ -729,7 +729,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         grabbing: s.grab !== null,
         airborne: s.mode === "air",
         bail: bailing ? elapsed - bailStarted : null,
-        lift: stall === "invert" ? 0 : stall === "tail" ? pose.lift : pose.lift * 0.4,
+        lift: stall === "invert" ? 0 : stall === "tail" || stall === "blunt" ? pose.lift : pose.lift * 0.4,
         stall,
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,

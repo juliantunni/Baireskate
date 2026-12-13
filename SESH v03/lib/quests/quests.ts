@@ -23,7 +23,7 @@ export function inPolygon(poly: readonly Pt[], x: number, y: number): boolean {
 }
 
 const near = (m: QuestMarker, x: number, y: number) => Math.hypot(x - m.x, y - m.y) <= m.r;
-const isGrind = (name: string) => /Grind|slide|Stall|Invert|Rock and Roll|Disaster/.test(name);
+const isGrind = (name: string) => /Grind|slide|Stall|Invert|Rock and Roll|Disaster|Blunt/.test(name);
 const isManual = (name: string) => /Manual/.test(name);
 const tricksIn = (c: BankedCombo) => new Set(c.names.filter((n) => !isGrind(n) && !isManual(n)).map(trickFamily));
 const secs = (goal: number) => (p: number) => `${p.toFixed(1).replace(".", ",")} / ${goal} s`;

@@ -66,6 +66,10 @@ export const DEFAULT_PAD: PadSettings = {
 };
 
 const KEY = "sesh-gamepad";
+/** R3: clicking the right stick in (standard layout). */
+const R3 = 11;
+/** A click of R3 this short (ms, the stick not moved) is a tap on the gesture zone. */
+const R3_TAP_MS = 260;
 /** Menus: a stick pushed this far steps once, then repeats while held. */
 const NAV_PUSH = 0.6;
 const NAV_FIRST_MS = 380;
@@ -135,6 +139,10 @@ class Gamepads {
   private heldCodes = new Set<string>();
   private leftWritten = false;
   private rightDown = false;
+  /** R3 held in (see game), since when, and whether the stick moved meanwhile. */
+  private r3Held = false;
+  private r3At = 0;
+  private r3Moved = false;
   /** Watching with the free camera: the right stick turns it (the engine reads this). */
   private lookX = 0;
   private nav = { dir: "", since: 0, last: 0 };
@@ -362,16 +370,38 @@ class Gamepads {
     }
 
     // Right stick: the right touch stick (pressed while pushed past the dead zone; let go back inside it).
+    // R3 (clicking it in) is a finger on the gesture zone that doesn't slide: a quick click is a tap
+    // (push, catch a rail), held it's the stick pressed and held still (lock onto a coping: a Rock and
+    // Roll, a Blunt, a Disaster), and the stick can still swing while it's held.
     const RELEASE = 0.12;
+    const r3Free = !Object.values(st.buttons).includes(R3);
+    const r3 = r3Free && down(R3);
+    if (r3 && !this.r3Held) {
+      this.r3Held = true;
+      this.r3At = performance.now();
+      this.r3Moved = false;
+      if (!this.rightDown) {
+        controls.flickBegin();
+        this.rightDown = true;
+      }
+    }
     if (!this.rightDown && right.m > 0) {
       controls.flickBegin();
       this.rightDown = true;
     }
     if (this.rightDown) {
-      if (right.m < RELEASE) {
+      if (right.m >= RELEASE) {
+        this.r3Moved = true;
+        controls.flickMove(right.x, right.y);
+      } else if (this.r3Held) controls.flickMove(0, 0);
+      if (right.m < RELEASE && !r3) {
         controls.flickEnd();
         this.rightDown = false;
-      } else controls.flickMove(right.x, right.y);
+      }
+    }
+    if (!r3 && this.r3Held) {
+      this.r3Held = false;
+      if (!this.r3Moved && performance.now() - this.r3At <= R3_TAP_MS) controls.tap();
     }
 
     // Y: nitro in a race (N), unless it's been given another action.
@@ -412,6 +442,7 @@ class Gamepads {
     this.leftWritten = false;
     if (this.rightDown) controls.flickEnd();
     this.rightDown = false;
+    this.r3Held = false;
     this.lookX = 0;
     for (const code of this.heldCodes) key("keyup", code, "");
     this.heldCodes.clear();

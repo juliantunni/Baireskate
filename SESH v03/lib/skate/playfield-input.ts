@@ -81,7 +81,7 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
     const dy = (at.y - flick.y) / FLICK_RADIUS;
     const length = Math.hypot(dx, dy);
     const k = length > 1 ? 1 / length : 1;
-    controls.flickMove(dx * k, dy * k);
+    controls.flickMove(dx * k, dy * k, dx, dy);
   };
   const flickStop = () => {
     if (!flick) return;

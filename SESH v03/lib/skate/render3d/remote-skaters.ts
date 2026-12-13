@@ -18,7 +18,7 @@ import { decodeOutfit } from "../../outfit/types";
  * pose values the limbs need.
  */
 
-const STALLS: SkaterPoseInput["stall"][] = [null, "axle", "tail", "nose", "rock", "invert"];
+const STALLS: SkaterPoseInput["stall"][] = [null, "axle", "tail", "nose", "rock", "invert", "disaster", "blunt"];
 const FLAG = { pushing: 1, grabbing: 2, airborne: 4, switchStance: 8, ticTac: 16, visible: 32, walking: 64 } as const;
 /** What the board is grinding, for the others' sound (two bits; older clients send 0). */
 const GRIND_SHIFT = 7;

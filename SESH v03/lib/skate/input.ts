@@ -57,6 +57,14 @@ const END_MIN = 0.16;
 const SWEEP_MIN = 0.6;
 /** Only counted out from the middle (a wobble near the centre isn't a swing). */
 const SWEEP_RADIUS = 0.4;
+/** The drawn path's direction is taken every this much travel (stick radii). */
+const PATH_STEP = 0.12;
+/** The flick's reach for the smallest pop (where a direction starts to count, tricks.ts TOKEN_RADIUS)... */
+const POP_REACH_MIN = 0.55;
+/** ...and this short of the rim already gives the full one. */
+const POP_REACH_SLACK = 0.07;
+/** Left stick down this far while flicking the right one to a side: a no comply. */
+const NO_COMPLY_PULL = 0.5;
 /** Without a swing, the stick this far to one side turns it. */
 const TURN_SIDE = 0.35;
 /** Pushed all the way down (manual) or up (nose manual), mostly straight: a manual. */
@@ -136,7 +144,7 @@ class Controls {
   tick(dt: number): void {
     this.clock += dt;
     const swung = this.flick.tick(dt);
-    if (swung) this.trickQueue.push(swung);
+    if (swung) this.stickTrick(swung, Math.hypot(this.rightPos.x, this.rightPos.y));
     const inZone = this.rightDown && this.inManualZone();
     if (!inZone) this.manualZoneSince = null;
     else if (this.manualZoneSince === null) this.manualZoneSince = this.clock;
@@ -146,6 +154,11 @@ class Controls {
 
   setStick(x: number, y: number): void {
     this.stick = { x, y };
+  }
+
+  /** The left stick pulled down (back) past half way: with a shove-it flick, a no comply. */
+  leftPulledBack(): boolean {
+    return this.move().y >= NO_COMPLY_PULL;
   }
 
   /** Stick plus keys, length <= 1. Up (negative y) is forward. */
@@ -327,7 +340,7 @@ class Controls {
     if (!this.rightDown) return "Axle Stall";
     const end = this.lockEnd();
     if (end === "tail") return "Tail Stall";
-    if (end === "nose") return this.lockTurn() !== null && Math.abs(this.rightSweep) >= SWEEP_MIN ? "Invert" : "Nose Stall";
+    if (end === "nose") return Math.abs(this.turned()) >= SWEEP_MIN ? "Invert" : "Nose Stall";
     return this.rightFirst === null ? "Rock and Roll" : "Axle Stall";
   }
 
@@ -356,7 +369,8 @@ class Controls {
    */
   lockTurn(): boolean | null {
     if (!this.rightDown) return null;
-    if (Math.abs(this.rightSweep) >= SWEEP_MIN) return this.rightSweep > 0;
+    const turned = this.turned();
+    if (Math.abs(turned) >= SWEEP_MIN) return turned > 0;
     const x = this.rightPos.x;
     if (Math.abs(x) < TURN_SIDE) return null;
     return this.lockEnd() === "tail" ? x < 0 : x > 0;
@@ -383,6 +397,40 @@ class Controls {
     this.rightFirst = null;
     this.rightSweep = 0;
     this.rightAngle = null;
+    this.pathAt = null;
+    this.pathDir = null;
+    this.pathTurn = 0;
+    this.reach = 0;
+  }
+
+  /** How far out the right stick has gone this press (0..1), and whether the last trick came from it. */
+  private reach = 0;
+  private reachFromStick = false;
+
+  /**
+   * How hard the pop is, 0..1: how far the flick went (just past where a
+   * direction counts = a small ollie, all the way out = the full one). The pop
+   * keeps growing for a moment as the flick goes on (physics POP_GROW_S).
+   */
+  /** A trick from the right stick, popped with the stick this far out (the pop grows if it goes on: popPower). */
+  private stickTrick(trick: TrickId, reach: number): void {
+    this.reach = reach;
+    this.reachFromStick = true;
+    this.trickQueue.push(trick);
+  }
+
+  popPower(): number {
+    if (!this.reachFromStick) return 1;
+    return clamp((this.reach - POP_REACH_MIN) / (1 - POP_REACH_MIN - POP_REACH_SLACK), 0, 1);
+  }
+
+  private pathAt: { x: number; y: number } | null = null;
+  private pathDir: number | null = null;
+  private pathTurn = 0;
+
+  /** How far this press has turned, clockwise +: round the stick, or the bend of the path drawn, whichever is more. */
+  private turned(): number {
+    return Math.abs(this.pathTurn) > Math.abs(this.rightSweep) ? this.pathTurn : this.rightSweep;
   }
 
   /** This press: the first direction it reached, and how far round it has swung (radians, clockwise +). */
@@ -395,15 +443,39 @@ class Controls {
 
   /** A trick straight into the queue (the scripts' checks; the game takes tricks from gestures only). */
   queueTrick(trick: TrickId): void {
+    this.reachFromStick = false;
     this.trickQueue.push(trick);
   }
 
   /** Goofy: the right stick is read mirrored (kickflip up-right, shove-it right…), like the rider. */
   goofy = false;
 
-  flickMove(x: number, y: number): void {
-    if (this.goofy) x = -x;
+  /**
+   * The right stick at (x, y) (each -1..1). Touch and mouse also pass where the finger really is
+   * (rawX, rawY, in the same units but not held inside the circle): a curve drawn far out still turns.
+   */
+  flickMove(x: number, y: number, rawX = x, rawY = y): void {
+    if (this.goofy) {
+      x = -x;
+      rawX = -rawX;
+    }
     this.rightPos = { x, y };
+    // (after a pop, the flick going on further out makes it higher: popPower)
+    this.reach = Math.max(this.reach, Math.hypot(x, y));
+    // The way the drawn path bends (clockwise +): a hook drawn with the mouse or a finger.
+    if (this.pathAt === null) this.pathAt = { x: rawX, y: rawY };
+    else if (Math.hypot(rawX - this.pathAt.x, rawY - this.pathAt.y) >= PATH_STEP) {
+      const dir = Math.atan2(rawY - this.pathAt.y, rawX - this.pathAt.x);
+      if (this.pathDir !== null) {
+        let d = dir - this.pathDir;
+        if (d > Math.PI) d -= 2 * Math.PI;
+        else if (d < -Math.PI) d += 2 * Math.PI;
+        // (a sharp reversal is a flick back, not a turn)
+        if (Math.abs(d) < 2.4) this.pathTurn += d;
+      }
+      this.pathDir = dir;
+      this.pathAt = { x: rawX, y: rawY };
+    }
     // How far round the stick swings (screen y grows down, so clockwise is +), only out near the rim.
     if (Math.hypot(x, y) >= SWEEP_RADIUS) {
       const a = Math.atan2(y, x);
@@ -422,7 +494,7 @@ class Controls {
       this.rightTokenSince = this.clock;
     }
     const trick = this.flick.move(x, y);
-    if (trick) this.trickQueue.push(trick);
+    if (trick) this.stickTrick(trick, Math.hypot(x, y));
   }
 
   flickEnd(): void {
@@ -432,6 +504,8 @@ class Controls {
     const manualDir = this.manualDir;
     this.manualThisPress = false;
     this.manualDir = null;
+    // A flick that pops as it's let go: as high as it got out.
+    const reach = Math.max(Math.hypot(this.rightPos.x, this.rightPos.y), this.reach);
     this.rightDown = false;
     this.rightToken = null;
     this.rightPos = { x: 0, y: 0 };
@@ -440,11 +514,11 @@ class Controls {
     // Out of a manual: letting go with the stick centred, pulled back, or still where the manual
     // started only ends it; flicking it somewhere else as you let go (up-left, say) pops a flip out of it.
     if (wasManual) {
-      if (trick && releasedToken !== null && releasedToken !== "D" && releasedToken !== manualDir) this.trickQueue.push(trick);
+      if (trick && releasedToken !== null && releasedToken !== "D" && releasedToken !== manualDir) this.stickTrick(trick, reach);
       return;
     }
     // Letting go of a held direction (a grab, or holding a grind) is not a flick.
-    if (trick && !heldGrab) this.trickQueue.push(trick);
+    if (trick && !heldGrab) this.stickTrick(trick, reach);
   }
 
   /** The oldest queued trick request, if any. */
@@ -519,6 +593,7 @@ class Controls {
       return true;
     }
     if (code === JUMP_KEY && this.onFoot) {
+      this.reachFromStick = false;
       this.trickQueue.push("ollie");
       return true;
     }

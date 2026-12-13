@@ -2,7 +2,7 @@ import { PHYS } from "./constants";
 import { prefs } from "./prefs";
 import { controls, type BoardEnd, type Stance } from "./input";
 import { TAU, angleDiff, clamp, lerp, projectOnSegment, wrapAngle } from "./math";
-import { GRABS, POP_ONLY, TRICKS, airCombo, inNollieStance, spinCombo, type TrickDef, type TrickId } from "./tricks";
+import { GRABS, NO_COMPLY_OF, POP_ONLY, TRICKS, airCombo, inNollieStance, spinCombo, type TrickDef, type TrickId } from "./tricks";
 import {
   GRIND_LINES,
   lineHeight,
@@ -225,13 +225,13 @@ const SHELL_FLOOR = -12;
 const TIC_TAC_MAX_SPEED = 55;
 const TIC_TAC_GAIN = 13;
 
-export type StallKind = "axle" | "tail" | "nose" | "rock" | "invert";
+export type StallKind = "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt";
 
 /** Which stall you're holding, if any (from its name: the right stick picked it as you locked on). */
 export function stallKind(s: Skater): StallKind | null {
   if (s.mode !== "grind" || !s.grind || s.grind.style !== "stall") return null;
   const n = s.grind.name;
-  return n.includes("Invert") ? "invert" : n.includes("Rock") || n.includes("Disaster") ? "rock" : n.includes("Tail") ? "tail" : n.includes("Nose") ? "nose" : "axle";
+  return n.includes("Invert") ? "invert" : n.includes("Disaster") ? "disaster" : n.includes("Blunt") ? "blunt" : n.includes("Rock") ? "rock" : n.includes("Tail") ? "tail" : n.includes("Nose") ? "nose" : "axle";
 }
 
 /** Board yaw/roll for the renderer, including the trick rotations in progress. */
@@ -257,7 +257,12 @@ export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number
     lift = 2.5;
   }
   else if (stall === "nose") pitch = -1.7;
-  else if (stall === "rock") {
+  else if (stall === "blunt") {
+    // Back wheels over the coping, the board stood up nose to the sky, its tail down on the deck behind.
+    pitch = 2.2;
+    along = -2.5;
+    lift = 4;
+  } else if (stall === "rock" || stall === "disaster") {
     // Like a boardslide: the board across the edge, its middle on it, flat.
     pitch = 0;
     lift = 0.6;
@@ -351,6 +356,16 @@ const VERT_LAUNCH_SLOPE = 3;
 const TURNAROUND_S = 0.22;
 /** Spun this far in the air (radians) onto a coping, a Disaster is named by the spin (FS / BS). */
 const DISASTER_SPIN = 1.2;
+/** A no comply pops off one foot: this share of an ollie's pop. */
+const NO_COMPLY_POP = 0.62;
+/** A small flick's pop: this share of the full one's speed (about half the height). */
+const LOW_POP = 0.72;
+/** For this long after the pop, the flick going further out still adds to it. */
+const POP_GROW_S = 0.1;
+/** A double: the same flick again within this long of the first (seconds), while it's still turning. */
+const DOUBLE_WINDOW_S = 0.3;
+/** ...and the two turns take this much longer than one. */
+const DOUBLE_LONGER = 1.55;
 const COPING_GRAVITY = 0.15;
 /** Turn rate carving in a bowl, as a share of turnRateFast: the cradle's. */
 const BOWL_CARVE = 0.8;
@@ -402,6 +417,8 @@ export class SkaterSim {
   private wallLeftAt = -10;
   /** How far the powerslide turn in progress has swung you (radians). */
   private slideTurned = 0;
+  /** A pop still growing with the flick (see pop / air): seconds left, its full speed and what it got so far. */
+  private popGrow: { left: number; full: number; given: number } | null = null;
   /** The tricks of the jump in progress (to name combinations: late, doubles, a spin with a flip). */
   private jump: TrickDef[] = [];
 
@@ -613,12 +630,14 @@ export class SkaterSim {
     // the nose is up only while you're actually turning (ticTacNose).
     s.ticTac = Math.max(0, s.ticTac - dt);
     s.ticTacNose = false;
-    if (!s.manual && Math.abs(steer) > 0.35 && speed < TIC_TAC_MAX_SPEED) {
+    // In a manual too, slow: swinging on the back wheels scoots you on toward the nose; in a nose manual
+    // the pivot is the front wheels, so it scoots you back toward the tail.
+    if (Math.abs(steer) > 0.35 && speed < TIC_TAC_MAX_SPEED) {
       s.ticTac = 0.3;
-      s.ticTacNose = true;
+      s.ticTacNose = !s.manual;
       const side = Math.sign(steer);
       if (s.ticTacSide !== 0 && side !== s.ticTacSide) {
-        const dir = s.fakie ? -1 : 1;
+        const dir = s.manual ? (s.manual.nose ? -1 : 1) : s.fakie ? -1 : 1;
         const forward = (s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading)) * dir;
         const gain = Math.min(TIC_TAC_GAIN, Math.max(0, TIC_TAC_MAX_SPEED - Math.max(0, forward)));
         s.vx += Math.cos(s.heading) * gain * dir;
@@ -1186,10 +1205,16 @@ export class SkaterSim {
     let picked = controls.stallName();
     if (picked === "Invert" && line.kind !== "coping") picked = "Axle Stall";
     let turn = controls.lockTurn();
-    // Held still coming down from the air onto it: a Disaster, turned the way you spun in the air.
+    // Held still coming down from the air onto it: spun round in the air a Disaster (FS / BS by the
+    // spin), straight up and down a Blunt (the back wheels over the coping, back in fakie).
     if (picked === "Rock and Roll" && fromAir) {
-      picked = "Disaster";
-      if (Math.abs(s.airSpin) >= DISASTER_SPIN) turn = this.spinBS(s.airSpin > 0);
+      if (Math.abs(s.airSpin) >= DISASTER_SPIN) {
+        picked = "Disaster";
+        turn = this.spinBS(s.airSpin > 0);
+      } else {
+        picked = "Blunt Stall";
+        turn = null;
+      }
     }
     const lineAngle = Math.atan2(line.dy, line.dx);
     if (picked === "Axle Stall") {
@@ -1238,12 +1263,16 @@ export class SkaterSim {
     }
     const out = s.grind?.line.out ?? { x: -Math.cos(s.heading), y: -Math.sin(s.heading) };
     const bowlId = s.grind?.line.bowlId;
+    // Off a nose stall or a blunt you come back in the way you went up: fakie.
+    const kind = stallKind(s);
+    const toFakie = vz <= 0 && (kind === "nose" || kind === "blunt");
     s.grind = null;
     this.events.push({ type: "grindEnd" });
     s.regrindCooldown = PHYS.regrindCooldown;
     s.x -= out.x * 2.5;
     s.y -= out.y * 2.5;
-    s.heading = Math.atan2(-out.y, -out.x);
+    s.heading = toFakie ? Math.atan2(out.y, out.x) : Math.atan2(-out.y, -out.x);
+    s.fakie = toFakie;
     if (vz > 0) {
       this.enterAir(vz);
       s.vert = true;
@@ -1321,6 +1350,12 @@ export class SkaterSim {
 
   private pop(id: TrickId): void {
     const s = this.s;
+    // Left stick pulled back with a shove-it flick: a no comply 180, rider and board round together.
+    const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPulledBack() ? NO_COMPLY_OF[id] : undefined;
+    if (noComply) {
+      this.noComply(noComply);
+      return;
+    }
     const base = s.stance === "nollie" ? inNollieStance(TRICKS[id]) : TRICKS[id];
     const def = this.stanced(base);
     // Popping while riding up a quarter pipe or bowl wall: go straight up it and come back down onto it.
@@ -1329,7 +1364,12 @@ export class SkaterSim {
     const steep = Math.hypot(slope.x, slope.y);
     const climbing = steep > 0.45 && onTransition(s.x, s.y) && !onBank(s.x, s.y) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
     const groundVz = s.groundVz;
-    this.enterAir(def.nose ? PHYS.nollieSpeed : PHYS.ollieSpeed);
+    // How high: as far as the flick has gone yet (input popPower), growing for a moment as it goes on (air).
+    const full = def.nose ? PHYS.nollieSpeed : PHYS.ollieSpeed;
+    const power = this.acceptInput ? controls.popPower() : 1;
+    const given = full * lerp(LOW_POP, 1, power);
+    this.enterAir(given);
+    this.popGrow = { left: POP_GROW_S, full, given };
     if (climbing > 25) {
       const nx = slope.x / steep;
       const ny = slope.y / steep;
@@ -1347,6 +1387,25 @@ export class SkaterSim {
     this.jump = [];
     this.trickEvent(def);
     this.backToOllie();
+  }
+
+  /**
+   * A no comply 180: a low pop off the back foot, the front one down on the ground; you and the board
+   * turn round together (the board's swing plays out over TURNAROUND_S) and land rolling fakie.
+   */
+  private noComply(id: TrickId): void {
+    const s = this.s;
+    const def = this.stanced(TRICKS[id]);
+    const bs = id === "no_comply";
+    // Backside: clockwise for a regular rider (spinBS), the other way for a goofy one.
+    const turn = (bs !== this.goofy ? 1 : -1) * Math.PI;
+    this.enterAir(PHYS.ollieSpeed * NO_COMPLY_POP);
+    s.heading = wrapAngle(s.heading + turn);
+    s.turnLag -= turn;
+    s.trick = { def, t: 0 };
+    this.events.push({ type: "pop", nose: false });
+    this.jump = [];
+    this.trickEvent(def);
   }
 
   /** Into a manual (on the tail) or a nose manual. */
@@ -1367,6 +1426,7 @@ export class SkaterSim {
 
   private enterAir(vz: number): void {
     const s = this.s;
+    this.popGrow = null;
     s.mode = "air";
     s.vz = vz;
     s.airSpin = 0;
@@ -1389,6 +1449,16 @@ export class SkaterSim {
   private air(dt: number, acceptInput: boolean, trickId: TrickId | null): void {
     const s = this.s;
     s.airTime += dt;
+    // The flick still going out: the pop gets the rest of its height.
+    const grow = this.popGrow;
+    if (grow && grow.left > 0) {
+      grow.left -= dt;
+      const target = grow.full * lerp(LOW_POP, 1, acceptInput ? controls.popPower() : 1);
+      if (target > grow.given) {
+        s.vz += target - grow.given;
+        grow.given = target;
+      }
+    }
     const steer = acceptInput ? controls.steer() : 0;
     if (steer !== 0) {
       const turn = steer * PHYS.spinRate * dt;
@@ -1406,7 +1476,7 @@ export class SkaterSim {
       this.events.push({ type: "grabEnd" });
     }
     if (s.grab) s.grab.time += dt;
-    if (trickId && !s.grab && !POP_ONLY.has(trickId) && flipDone) {
+    if (trickId && !s.grab && !POP_ONLY.has(trickId) && !this.doubleUp(trickId) && flipDone) {
       const def = this.stanced(TRICKS[trickId]);
       s.trick = { def, t: 0 };
       this.airTrick(def);
@@ -2162,7 +2232,7 @@ export class SkaterSim {
         s.airSpin += turn;
       }
       const flipDone = !s.trick || s.trick.t >= s.trick.def.duration;
-      if (trickId && !POP_ONLY.has(trickId) && flipDone) {
+      if (trickId && !POP_ONLY.has(trickId) && !this.doubleUp(trickId) && flipDone) {
         const def = this.stanced(TRICKS[trickId]);
         s.trick = { def, t: 0 };
         this.airTrick(def);
@@ -2278,10 +2348,25 @@ export class SkaterSim {
   private airTrick(def: TrickDef): void {
     const prev = this.jump.at(-1);
     const combo = prev ? airCombo(prev, def) : null;
-    if (combo?.replaces) {
-      this.jump[this.jump.length - 1] = combo.def;
-      this.events.push({ type: "trick", trick: combo.def, replaces: true });
-    } else this.trickEvent(combo?.def ?? def);
+    // (the same flick again once the first is done is just that trick again: a double is one quick motion, doubleUp)
+    this.trickEvent(combo && !combo.replaces ? combo.def : def);
+  }
+
+  /**
+   * The same flick again quickly, while the first one is still turning: one trick of the two (Double
+   * Kickflip, 360 Shove-it…) that goes on turning as one: twice the flip or shove, a little longer.
+   */
+  private doubleUp(trickId: TrickId): boolean {
+    const s = this.s;
+    const prev = this.jump.at(-1);
+    if (!s.trick || !prev || s.trick.def !== prev || s.trick.t > DOUBLE_WINDOW_S) return false;
+    const combo = airCombo(prev, this.stanced(TRICKS[trickId]));
+    if (!combo?.replaces) return false;
+    const def: TrickDef = { ...combo.def, roll: prev.roll * 2, yaw: prev.yaw * 2, duration: prev.duration * DOUBLE_LONGER };
+    s.trick = { def, t: s.trick.t };
+    this.jump[this.jump.length - 1] = def;
+    this.events.push({ type: "trick", trick: def, replaces: true });
+    return true;
   }
 
   /** Landing: a spin with the jump's one trick is one trick (tricks.ts spinCombo). The jump is over. */
