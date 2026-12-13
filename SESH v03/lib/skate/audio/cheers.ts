@@ -41,7 +41,7 @@ const LAYERS: Record<CheerSize, { name: SampleName; chance: number; gain: number
 
 let last = Number.NEGATIVE_INFINITY;
 
-/** An achievement unlocked: its own sound (the "ting" and the applause), and no cheer on top of it. */
+/** An achievement unlocked: its own sound (the scratch and the applause), and no cheer on top of it. */
 export function achievementSound(): void {
   if (sfx.playSample("achievement")) last = performance.now();
 }
