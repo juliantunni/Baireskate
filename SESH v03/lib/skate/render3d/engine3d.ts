@@ -43,6 +43,7 @@ import { anchors, radialMenu, tapTargets } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
 import { buildFountains } from "./fountains";
+import { buildDrainPipe } from "./drain-pipe";
 import { animateNpc, animateProfe, buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
 
 const STEP = 1 / 120;
@@ -111,7 +112,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const obstacles = buildObstacles();
   const bars = buildBars();
   const scenery = buildScenery();
-  scene.add(ground, obstacles, bars, scenery, buildFountains());
+  scene.add(ground, obstacles, bars, scenery, buildFountains(), buildDrainPipe());
   // Legacy: the floor wears with use and the park can be painted; both kept on the park server.
   const wear = new WearLayer(ground);
   scene.add(wear.group);

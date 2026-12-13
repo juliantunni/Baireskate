@@ -2027,13 +2027,17 @@ function buildCeiling(): THREE.Group {
   const beam = toonMaterial(0xa9a8a4);
   const X0 = -900;
   const X1 = WORLD_W + 900;
-  const Y0 = -260;
-  const Y1 = WORLD_H + 260;
-  // The deck slab.
+  // Across, the highway ends where the park does (the photos: its edges right over the fence, sky
+  // past them): game y 16 to 544, 35 m.
+  const Y0 = 16;
+  const Y1 = 544;
+  // The deck slab, and its edge beams (a deeper fascia along each side).
   ceiling.add(block(X0, Y0, X1, Y1, Z + 4, Z + 14, under));
+  ceiling.add(block(X0, Y0, X1, Y0 + 7, Z - 8, Z + 18, beam));
+  ceiling.add(block(X0, Y1 - 7, X1, Y1, Z - 8, Z + 18, beam));
   const list: Piece[] = [];
   // Longitudinal girders along the highway, and diaphragms across them.
-  for (let y = Y0 + 40; y < Y1; y += 70) list.push({ cx: (X0 + X1) / 2, cy: y, cz: Z - 2, sx: X1 - X0, sy: 9, sz: 12 });
+  for (let y = Y0 + 36; y < Y1 - 20; y += 70) list.push({ cx: (X0 + X1) / 2, cy: y, cz: Z - 2, sx: X1 - X0, sy: 9, sz: 12 });
   for (let x = X0; x < X1; x += 160) list.push({ cx: x, cy: (Y0 + Y1) / 2, cz: Z + 1, sx: 10, sy: Y1 - Y0, sz: 6 });
   ceiling.add(pieces(list, beam));
   // Never in the sun's way: under a highway the light comes in from the sides.

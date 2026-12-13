@@ -143,6 +143,11 @@ export const FOUNTAINS: readonly Pt[] = [
   { x: 584, y: 361 },
   { x: 253, y: 394 },
 ];
+/**
+ * The drainpipe on the column at the park's right corner: up the column's side from the floor at `foot`
+ * to `top`, then under the deck out to `out` (game x1127 y498) and up into it. Radius `r` (20 cm across).
+ */
+export const DRAIN_PIPE = { foot: { x: 1121, y: 477 }, out: { x: 1127, y: 498 }, top: 100, r: 1.5 } as const;
 /** The fountain's foot: radius and height (about 1.2 m across, 25 cm high). */
 export const FOUNTAIN_R = m(0.6);
 export const FOUNTAIN_FOOT = m(0.25);
@@ -575,6 +580,8 @@ const obstacles: readonly Obstacle[] = [
   // (moved from game x1235 y320, out of the way)
   columnAt("column-10", 1108, 460),
   columnAt("column-11", 1153, 364),
+  // The drainpipe down the column's side (drain-pipe.ts draws it).
+  { ...box("drain-pipe", DRAIN_PIPE.foot.x - DRAIN_PIPE.r, DRAIN_PIPE.foot.y - DRAIN_PIPE.r, DRAIN_PIPE.foot.x + DRAIN_PIPE.r, DRAIN_PIPE.foot.y + DRAIN_PIPE.r, DRAIN_PIPE.top, "steel", "steel", false), hidden: true },
   // Drinking fountains by the columns: collision for the concrete foot and the pipes (fountains.ts draws them).
   ...FOUNTAINS.flatMap((f, i) => [
     { ...box(`fountain-${i}`, f.x - FOUNTAIN_R, f.y - FOUNTAIN_R, f.x + FOUNTAIN_R, f.y + FOUNTAIN_R, FOUNTAIN_FOOT, "concrete", "concrete", false), hidden: true },
