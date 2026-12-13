@@ -39,8 +39,9 @@ export function buildDrainPipe(): THREE.Group {
   at(toward(B, C, bend + 2), across);
   at(toward(C, B, bend + 2), across);
   at(toward(C, D, bend + 2), new THREE.Vector3(0, 1, 0));
+  // No shadow of its own: the sun's long stripe of it across the floor looked wrong under the deck.
   g.traverse((o) => {
-    o.castShadow = true;
+    o.castShadow = false;
     o.receiveShadow = true;
   });
   return g;
