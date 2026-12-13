@@ -1,4 +1,5 @@
 import { clamp, lerp } from "../math";
+import { speedo } from "./speedo";
 
 /** World point -> CSS pixels (and how many pixels one world unit covers there), or null when behind the camera. */
 export type Projector = (x: number, y: number, h: number) => { x: number; y: number; scale: number } | null;
@@ -72,11 +73,6 @@ function wrap(text: string): string[] {
   return lines;
 }
 const METER_W = 46;
-/** The speedometer beside the skater: a little ladder whose rungs light up, green to red. */
-const SPEED_LEVELS = [GREEN, "#a8d020", WARN, "#f88838", RED] as const;
-const SPEED_H = 24;
-const SPEED_W = 10;
-const SPEED_TOP_W = 5;
 
 /**
  * Everything drawn in screen space over the 3D view, on a plain 2D canvas:
@@ -226,11 +222,8 @@ export class Overlay2D {
     const head = project(skater.x, skater.y, skater.z + skater.headHeight);
     if (head && skater.balance !== null) this.meter(ctx, head.x, head.y - 12, skater.balance);
     this.speedShown = lerp(this.speedShown, skater.speed ?? 0, 1 - Math.exp(-dt * 10));
-    // (stopped: out of the way)
-    if (skater.speed != null && this.speedShown > 0.03) {
-      const mid = project(skater.x, skater.y, skater.z + skater.headHeight * 0.5);
-      if (mid) this.speedometer(ctx, mid.x + 8 + mid.scale * 6, mid.y + SPEED_H / 2, this.speedShown);
-    }
+    // (drawn by the HUD, over the left stick: components/sesh/speedometer.tsx)
+    speedo.value = skater.speed != null ? this.speedShown : null;
     if (head && skater.chat) this.bubble(ctx, head.x, head.y - (skater.balance !== null ? 22 : 8), skater.chat);
     ctx.textAlign = "start";
 
@@ -332,42 +325,6 @@ export class Overlay2D {
   }
 
   private speedShown = 0;
-
-  /**
-   * Speed beside the skater, small and quiet: a little ladder (a slanted side, a straight side) whose
-   * five rungs light up from the bottom, green to red. All five, the top one red: you're at top speed.
-   */
-  private speedometer(ctx: CanvasRenderingContext2D, left: number, bottom: number, speed: number): void {
-    const right = Math.round(left) + SPEED_W;
-    const y0 = Math.round(bottom);
-    const top = y0 - SPEED_H;
-    // The slanted side: wide at the foot, narrow at the top, bowing out a little.
-    const sideX = (y: number) => {
-      const t = (y0 - y) / SPEED_H;
-      return right - SPEED_W + (SPEED_W - SPEED_TOP_W) * t * t;
-    };
-    ctx.globalAlpha = 0.85;
-    const lit = Math.min(SPEED_LEVELS.length, Math.floor(clamp(speed, 0, 1.2) * SPEED_LEVELS.length + 0.03));
-    for (let l = 0; l < SPEED_LEVELS.length; l++) {
-      const y = Math.round(y0 - ((l + 0.5) / SPEED_LEVELS.length) * SPEED_H) - 1;
-      const x = Math.round(sideX(y)) + 2;
-      ctx.fillStyle = l < lit ? SPEED_LEVELS[l]! : "rgba(248,248,240,0.35)";
-      ctx.fillRect(x, y, right - x - 1, 3);
-    }
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(right, y0);
-    ctx.lineTo(right, top);
-    ctx.moveTo(sideX(y0), y0);
-    for (let i = 1; i <= 8; i++) {
-      const y = y0 - (i / 8) * SPEED_H;
-      ctx.lineTo(sideX(y), y);
-    }
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
 
   private meter(ctx: CanvasRenderingContext2D, centerX: number, y: number, balance: number): void {
     const left = Math.round(centerX - METER_W / 2);

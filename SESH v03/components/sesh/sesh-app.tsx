@@ -15,6 +15,7 @@ import { GamepadBadge, usePadActive } from "./gamepad-ui";
 import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock, RadialMenu } from "./hud-top";
 import { MoveStick } from "./move-stick";
+import { Speedometer } from "./speedometer";
 import { PauseMenu } from "./pause-menu";
 import { ShopPanel } from "./shop-ui";
 import { shop } from "@/lib/outfit/shop";
@@ -78,8 +79,12 @@ export function SeshApp() {
         <div className="absolute bottom-[42%] right-3">
           <NitroButton />
         </div>
-        <div className={pad ? "hidden" : "absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]"}>
-          <MoveStick active={playing || watching} />
+        {/* The speedometer arcs over the left stick (and stays in its place with a joystick). */}
+        <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
+          {playing ? <Speedometer /> : null}
+          <div className={pad ? "invisible" : undefined}>
+            <MoveStick active={playing || watching} />
+          </div>
         </div>
       </div>
 
