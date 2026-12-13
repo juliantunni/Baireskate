@@ -1,6 +1,7 @@
 import { ACHIEVEMENT_BY_ID } from "../achievements-rewards";
 import { legacy } from "../legacy/client";
 import { track } from "../metrics";
+import { cheer } from "../skate/audio/cheers";
 import { AchievementWatch } from "./achievements-watch";
 import type { QuestInput } from "./types";
 
@@ -68,6 +69,7 @@ class Achievements {
     this.view = { ...this.view, fresh: { key: this.freshKey, id, name: info.name, coins: info.coins } };
     this.emit();
     track("achievement", { id });
+    cheer();
     this.claim(id);
   }
 
