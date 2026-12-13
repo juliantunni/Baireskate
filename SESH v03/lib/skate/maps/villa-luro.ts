@@ -140,14 +140,17 @@ const columnAt = (id: string, x: number, y: number): BoxObstacle => {
 /** Drinking fountains (a concrete foot with a grate, steel pipes bent over at the top), in game units. */
 export const FOUNTAINS: readonly Pt[] = [
   { x: 1168, y: 362 },
-  { x: 584, y: 361 },
-  { x: 253, y: 394 },
+  // Centred on their column's short side, the foot's edge a hair off its face (the pipes clear of it;
+  // by column-1 there was no room between the column and the steps).
+  { x: 575.5, y: 372 },
+  { x: 258.5, y: 404 },
 ];
 /**
- * The drainpipe on the column at the park's right corner: up the column's side from the floor at `foot`
- * to `top`, then under the deck out to `out` (game x1127 y498) and up into it. Radius `r` (20 cm across).
+ * The drainpipe on the volcano's column, behind the volcano: up the column's back from the floor at
+ * `foot` to `top`, then under the deck, over the bar, out to `out` (game x631 y511) and up into the
+ * deck. Radius `r` (20 cm across).
  */
-export const DRAIN_PIPE = { foot: { x: 1121, y: 477 }, out: { x: 1127, y: 498 }, top: 100, r: 1.5 } as const;
+export const DRAIN_PIPE = { foot: { x: 631, y: 479 }, out: { x: 631, y: 511 }, top: 100, r: 1.5 } as const;
 /** The fountain's foot: radius and height (about 1.2 m across, 25 cm high). */
 export const FOUNTAIN_R = m(0.6);
 export const FOUNTAIN_FOOT = m(0.25);

@@ -3,9 +3,9 @@ import { DRAIN_PIPE } from "../maps/villa-luro";
 import { toonMaterial } from "./toon";
 
 /**
- * The drainpipe by the column at the park's right corner (from the photos): a steel pipe coming down
- * out of the highway deck, bending to run under it out toward the fence, and turning down the column's
- * side to the floor, with couplings at the joints. Collision is the map's (a hidden box round its foot).
+ * The drainpipe behind the volcano (from the photos): a steel pipe coming down out of the highway deck
+ * by the fence, running under it over the bar to the volcano's column, and down the column's back to
+ * the floor, with couplings at the joints. Collision is the map's (a hidden box round its foot).
  */
 export function buildDrainPipe(): THREE.Group {
   const g = new THREE.Group();

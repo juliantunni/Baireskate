@@ -32,7 +32,7 @@ export const NPCS: readonly NpcDef[] = [
   { id: "christian", name: "Christian", x: 1177, y: 227, heading: 0.35, height: 14 },
   { id: "rata", name: "Rata", x: 248, y: 40, heading: 1.2, height: 13 },
   { id: "mosca", name: "Mosca", x: 874, y: 457, heading: -1.6, height: 12 },
-  { id: "paloma", name: "Paloma", x: 576, y: 367, heading: 2.4, height: 9 },
+  { id: "paloma", name: "Paloma", x: 583, y: 367, heading: 2.4, height: 9 }, // on the drinking fountain's rim
 ];
 /** The regulars who never move (Diógenes keeps clear of them). */
 const FIXED = NPCS.map((n) => ({ x: n.x, y: n.y }));
