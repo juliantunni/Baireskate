@@ -68,10 +68,13 @@ export class Puddles {
         const d = Math.hypot(cx - f.x, cy - f.y);
         if (d < near.d) near = { x: cx, y: cy, d };
       }
-      const a = Math.atan2(f.y - near.y, f.x - near.x) + (i % 2 ? 0.45 : -0.45);
-      const r = FOUNTAIN_R * 1.6;
-      const cx = f.x + Math.cos(a) * FOUNTAIN_R * 0.9;
-      const cy = f.y + Math.sin(a) * FOUNTAIN_R * 0.9;
+      // The one by the pigeon (index 1) is a small one, spilled toward the steps: in front of it runs the
+      // bowl's green line, which it mustn't reach.
+      const small = i === 1;
+      const a = small ? 0 : Math.atan2(f.y - near.y, f.x - near.x) + (i % 2 ? 0.45 : -0.45);
+      const r = FOUNTAIN_R * (small ? 1.15 : 1.6);
+      const cx = f.x + Math.cos(a) * FOUNTAIN_R * (small ? 0.45 : 0.9);
+      const cy = f.y + Math.sin(a) * FOUNTAIN_R * (small ? 0.45 : 0.9);
       this.puddles.push({ x: cx, y: cy, r: r * 0.95 });
       const g = new THREE.Group();
       // (the fountains stand on the flat deck)
