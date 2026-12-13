@@ -718,8 +718,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         x: s.x + Math.cos(s.heading) * pose.along,
         y: s.y + Math.sin(s.heading) * pose.along,
         z: s.z,
-        // (plus the board still swinging round after a turnaround from fakie)
-        heading: s.heading + s.turnLag,
+        // (plus the board still swinging round after a turnaround from fakie; grinding fakie the rider
+        // stands the board's way round, going backwards, while the sim's heading follows the travel)
+        heading: s.heading + s.turnLag + (s.mode === "grind" && s.grind?.fakie && s.grind.style !== "stall" ? Math.PI : 0),
         // Goofy riders stand the other way round (mirrored), like riding switch for a regular.
         switchStance: s.switchStance !== prefs.goofy(),
         crouch: s.crouch,
