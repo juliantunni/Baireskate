@@ -1205,24 +1205,21 @@ export class SkaterSim {
     let picked = controls.stallName();
     if (picked === "Invert" && line.kind !== "coping") picked = "Axle Stall";
     let turn = controls.lockTurn();
-    // Held still coming down from the air onto it: spun round in the air a Disaster (FS / BS by the
-    // spin), straight up and down a Blunt (the back wheels over the coping, back in fakie).
-    if (picked === "Rock and Roll" && fromAir) {
-      if (Math.abs(s.airSpin) >= DISASTER_SPIN) {
-        picked = "Disaster";
-        turn = this.spinBS(s.airSpin > 0);
-      } else {
-        picked = "Blunt Stall";
-        turn = null;
-      }
+    // Held still: a Rock and Roll, or spun round in the air onto it a Disaster (FS / BS by the spin).
+    if (picked === "Rock and Roll" && fromAir && Math.abs(s.airSpin) >= DISASTER_SPIN) {
+      picked = "Disaster";
+      turn = this.spinBS(s.airSpin > 0);
     }
+    // Tail loaded but not turned: straight up onto the back wheels, a Blunt (back in fakie).
+    if (picked === "Tail Stall" && turn === null) picked = "Blunt Stall";
     const lineAngle = Math.atan2(line.dy, line.dx);
     if (picked === "Axle Stall") {
       // Both trucks on the edge, like a 50-50: the board lies along it, turned onto it the way the stick says.
       const along = turn === null ? s.heading : Math.atan2(out.y, out.x) + (turn !== this.goofy ? 1 : -1) * (Math.PI / 2);
       s.heading = Math.abs(angleDiff(lineAngle, along)) <= Math.PI / 2 ? lineAngle : lineAngle + Math.PI;
-    } else if (picked === "Tail Stall") {
-      // Tail hooked on the edge, the nose up over the ramp.
+    } else if (picked === "Tail Stall" || picked === "Disaster") {
+      // Tail hooked on the edge, the nose up over the ramp; a Disaster faces down into the ramp too
+      // (the board across the coping, its middle on it, after the 180).
       s.heading = Math.atan2(-out.y, -out.x);
     } else {
       s.heading = Math.atan2(out.y, out.x);

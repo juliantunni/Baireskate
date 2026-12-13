@@ -487,9 +487,8 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
     frontArm.rotation.z = 1.6;
     backArm.rotation.z = -1.6;
   } else if (p.stall === "disaster") {
-    // Board across the coping, its middle on it: the body turned round to face down into the ramp.
+    // Board across the coping, its middle on it, facing down into the ramp (physics lockStall): low, arms out.
     body.position.y -= 0.7;
-    body.rotation.y = -1.25;
     frontArm.rotation.z = 1.5;
     backArm.rotation.z = -1.5;
   } else if (p.stall === "blunt") {

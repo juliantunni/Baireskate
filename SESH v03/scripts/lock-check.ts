@@ -124,10 +124,11 @@ const arc = (from: number, to: number): [number, number][] => {
 const D = Math.PI / 2;
 check("tail, swung clockwise: BS tail stall", stall(arc(D, D + 1.4)), "BS Tail Stall");
 check("tail, swung anticlockwise: FS tail stall", stall(arc(D, D - 1.4)), "FS Tail Stall");
-check("tail, straight: tail stall", stall([[0, 1]]), "Tail Stall");
+check("tail, straight: blunt", stall([[0, 1]]), "Blunt Stall");
 check("held still: rock and roll", stall([[0, 0]]), "Rock and Roll");
-check("held still from the air, no spin: blunt", stall([[0, 0]], true), "Blunt Stall");
+check("held still from the air, no spin: rock and roll", stall([[0, 0]], true), "Rock and Roll");
 check("…spun backside in the air: BS disaster", stall([[0, 0]], true, 2), "BS Disaster");
+check("tail diagonal (rolling onto a ledge): feeble / smith", `${name(grind([[-0.7, 0.7]]))} / ${name(grind([[0.7, 0.7]]))}`, "FS Feeble Grind / FS Smith Grind");
 check("to the right: BS axle stall", stall([[1, 0]]), "BS Axle Stall");
 check("to the left: FS axle stall", stall([[-1, 0]]), "FS Axle Stall");
 check("nose up: nose stall", stall([[0, -1]]), "Nose Stall");
