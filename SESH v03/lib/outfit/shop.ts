@@ -1,3 +1,4 @@
+import { diagEnabled } from "../skate/diag";
 import { account } from "../account";
 import { legacy } from "../legacy/client";
 import { track } from "../metrics";
@@ -100,11 +101,8 @@ class Shop {
 
   /** "Tabla" opens the board editor; closing it goes back to the clothes. */
   setCategory(category: ShopCategory): void {
-    if (category === "tabla") {
-      this.refresh({ boards: true, error: null });
-      return;
-    }
-    this.refresh({ category, error: null });
+    // "Tabla": the board editor, inside the shop (shop-ui.tsx).
+    this.refresh({ category, boards: category === "tabla", error: null });
   }
 
   closeBoards(): void {
@@ -168,3 +166,5 @@ class Shop {
 }
 
 export const shop = new Shop();
+// Diag (?diag, local and preview only): the shop on window, to open it from the console or a test.
+if (diagEnabled()) Object.assign(window as unknown as Record<string, unknown>, { __shop: shop });

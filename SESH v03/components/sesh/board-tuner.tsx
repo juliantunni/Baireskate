@@ -63,7 +63,7 @@ function Swatches({ label, value, stock, onPick }: { label: string; value: strin
  * deck's, grip's and wheels' colours, and draw on either side with a marker.
  * The one picked is the one you ride. Saved as you go.
  */
-export function BoardTuner({ onClose }: { onClose: () => void }) {
+export function BoardTuner({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const active = view.boards.find((b) => b.id === view.activeBoard) ?? view.boards[0]!;
   const [draft, setDraft] = useState<BoardDesign>(active);
@@ -189,6 +189,8 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
+    // (inside the shop, the shop's own Esc closes it)
+    if (embedded) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // The colour wheel on top closes first.
@@ -198,29 +200,10 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [embedded]);
 
-  return (
-    <div
-      data-pad-menu
-      className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3"
-      // A tap outside the panel closes it (not while the colour wheel is open over it).
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !document.querySelector("[data-color-wheel]")) onClose();
-      }}
-    >
-      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="tuner-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <PanelTitle id="tuner-title">Tablas</PanelTitle>
-          <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
-            <Coins className="size-3.5 text-accent" aria-hidden="true" />
-            {view.coins === null ? "…" : formatPoints(coins)}
-          </span>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-
+  const body = (
+    <>
         {/* The collection: tap one to ride it and tune it. */}
         <div className="flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Tus tablas">
           {view.boards.map((b) => (
@@ -356,6 +339,33 @@ export function BoardTuner({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
+    </>
+  );
+  // Inside the clothes shop (its "Tablas"): just the editor, the shop has the frame, the coins and the close.
+  if (embedded) return <div className="flex flex-col gap-3 *:shrink-0">{body}</div>;
+
+  return (
+    <div
+      data-pad-menu
+      className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3"
+      // A tap outside the panel closes it (not while the colour wheel is open over it).
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !document.querySelector("[data-color-wheel]")) onClose();
+      }}
+    >
+      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="tuner-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <PanelTitle id="tuner-title">Tablas</PanelTitle>
+          <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
+            <Coins className="size-3.5 text-accent" aria-hidden="true" />
+            {view.coins === null ? "…" : formatPoints(coins)}
+          </span>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {body}
         <PixelButton onClick={onClose}>Listo</PixelButton>
       </GbcPanel>
     </div>

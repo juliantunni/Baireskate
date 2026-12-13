@@ -6,7 +6,9 @@ import { OUTFIT_BY_ID, OUTFIT_ITEMS, SHOP_CATEGORIES, type OutfitItem } from "@/
 import { shop } from "@/lib/outfit/shop";
 import type { OutfitCategory } from "@/lib/outfit/types";
 import { cn } from "@/lib/utils";
-import { CategoryIcon, HangerIcon, ItemThumb } from "./outfit-icons";
+import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
+import { CategoryIcon, HangerIcon } from "./outfit-icons";
+import { ItemThumb } from "./outfit-thumb";
 import { OutfitPreview } from "./outfit-preview";
 import { BoardTuner } from "./board-tuner";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -30,11 +32,12 @@ function owns(owned: Iterable<string>, item: OutfitItem): boolean {
  */
 export function ShopPanel() {
   const view = useSyncExternalStore(shop.subscribe, shop.get, shop.get);
+  const { character } = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const close = useRef(shop.close);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // (the board editor, when open, closes itself first)
-      if (event.key !== "Escape" || shop.get().boards) return;
+      // (the colour wheel, when open over the board editor, closes first)
+      if (event.key !== "Escape" || document.querySelector("[data-color-wheel]")) return;
       event.stopPropagation();
       close.current();
     };
@@ -42,7 +45,6 @@ export function ShopPanel() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   if (!view.open) return null;
-  if (view.boards) return <BoardTuner onClose={() => shop.closeBoards()} />;
 
   const category = view.category;
   const pieces = category === "tabla" ? [] : OUTFIT_ITEMS.filter((i) => i.category === category);
@@ -121,11 +123,14 @@ export function ShopPanel() {
           </div>
 
           {/* You, in what you're trying on: on top standing up, on the right lying down. */}
-          <OutfitPreview outfit={view.trying} className="h-52 shrink-0 rounded-lg border-[3px] border-ink bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48" />
+          {category === "tabla" ? null : (
+            <OutfitPreview outfit={view.trying} className="h-52 shrink-0 rounded-lg border-[3px] border-ink bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48" />
+          )}
 
           <div className="-m-1 flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-1 landscape:overflow-y-auto">
             {category === "tabla" ? (
-              <p className="text-sm leading-snug text-muted-foreground">Las tablas se eligen y se dibujan en el editor de tablas.</p>
+              // The board editor, as it is, in the shop's frame (its own preview turns the board).
+              <BoardTuner embedded onClose={() => shop.close()} />
             ) : (
               <ul className="grid grid-cols-3 gap-2 short:grid-cols-4" aria-label={SHOP_CATEGORIES.find((c) => c.id === category)?.label}>
                 {pieces.map((item) => {
@@ -140,11 +145,11 @@ export function ShopPanel() {
                         onClick={() => shop.tryOn(item.id)}
                         className={cn(
                           "flex w-full flex-col items-center gap-1 rounded-lg border-[3px] border-ink p-1.5 text-card-foreground",
-                          on ? "bg-secondary outline-3 outline-offset-1 outline-ink" : "bg-card",
+                          on ? "bg-card outline-3 outline-offset-1 outline-primary" : "bg-card",
                         )}
                       >
                         <span className="aspect-square w-full">
-                          <ItemThumb item={item} />
+                          <ItemThumb item={item} character={character} />
                         </span>
                         <span className="line-clamp-2 min-h-[2lh] text-center text-xs font-semibold leading-tight">{item.name}</span>
                         <span className="flex h-4 items-center gap-0.5 font-display text-[11px] leading-none tabular-nums">

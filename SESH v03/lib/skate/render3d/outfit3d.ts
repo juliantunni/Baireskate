@@ -28,7 +28,7 @@ const FIT: Record<CharacterId, Fit> = {
   ardilla: { torso: { r: 2.35, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 3, x: 0, y: 0, sy: 0.94 }, leg: 0.75, arm: 0.5 },
   rata: { torso: { r: 2.25, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 2.6, x: 0, y: 0.15, sy: 0.92 }, leg: 0.7, arm: 0.45 },
   gato: { torso: { r: 2.3, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 2.85, x: 0, y: 0.25, sy: 0.9 }, leg: 0.7, arm: 0.45 },
-  cucaracha: { torso: { r: 2.3, y: 5, s: [1, 1.45, 0.9] }, skull: { r: 2.05, x: 0, y: 0.35, sy: 0.85 }, leg: 0.7, arm: 0.45 },
+  cucaracha: { torso: { r: 2.3, y: 5, s: [1, 1.45, 0.9] }, skull: { r: 2.4, x: -0.35, y: 0.6, sy: 0.82 }, leg: 0.7, arm: 0.45 },
 };
 
 /** What applyOutfit put on a rig (and what it hid), so the next call can take it off. */
@@ -81,6 +81,17 @@ function torsoPiece(fit: Fit, scale: number, a: number, b: number, color: number
   return m;
 }
 
+/** A rolled edge round the torso where a piece ends (a collar, a hem, a waistband), so it reads as cloth over the body. */
+function rim(fit: Fit, scale: number, at: number, tube: number, color: number): THREE.Mesh {
+  const { r, y, s } = fit.torso;
+  const R = r * scale * Math.sin(Math.PI * at);
+  const m = mesh(new THREE.TorusGeometry(R, tube, 8, 28), color);
+  m.rotation.x = Math.PI / 2;
+  m.position.set(0, y + r * scale * Math.cos(Math.PI * at) * s[1], 0);
+  m.scale.set(s[0], s[2], 1);
+  return m;
+}
+
 function headwear(item: OutfitItem, fit: Fit): THREE.Group {
   const g = new THREE.Group();
   const { r, x, y, sy } = fit.skull;
@@ -118,11 +129,18 @@ function headwear(item: OutfitItem, fit: Fit): THREE.Group {
 
 function top(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): void {
   const sleeves = item.style === "tee" ? "short" : item.style === "tank" ? null : "long";
-  add(rig.body, torsoPiece(fit, 1.07, item.style === "tank" ? 0.26 : 0.18, 0.7, item.color));
+  // Loose over the body, a collar at the neck and a hem that stands off it.
+  const neck = item.style === "tank" ? 0.26 : 0.18;
+  add(rig.body, torsoPiece(fit, 1.12, neck, 0.72, item.color));
+  add(rig.body, rim(fit, 1.12, neck, 0.2, item.accent === item.color ? item.color : item.accent));
+  add(rig.body, rim(fit, 1.14, 0.72, 0.26, item.color));
   if (sleeves) {
     for (const arm of [rig.frontArm, rig.backArm]) {
       const a = fit.arm;
-      if (sleeves === "short") add(arm, sleeve(0.35, -0.75, a + 0.32, a + 0.26, item.color));
+      if (sleeves === "short") {
+        add(arm, sleeve(0.35, -0.8, a + 0.36, a + 0.42, item.color));
+        add(arm, ring(-0.8, a + 0.44, 0.16, item.color));
+      }
       else {
         add(arm, sleeve(0.35, -1.75, a + 0.3, a + 0.18, item.color));
         add(arm, ring(-1.75, a + 0.2, 0.32, item.accent));
@@ -145,7 +163,9 @@ function top(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Obj
 }
 
 function bottoms(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): void {
-  add(rig.body, torsoPiece(fit, 1.05, 0.62, 1, item.color));
+  add(rig.body, torsoPiece(fit, 1.08, 0.62, 1, item.color));
+  // The waistband.
+  add(rig.body, rim(fit, 1.09, 0.62, 0.24, item.accent));
   const l = fit.leg;
   for (const leg of [rig.frontLeg, rig.backLeg]) {
     if (item.style === "baggy") add(leg, sleeve(0.7, -1.95, l + 0.3, l + 0.55, item.color));
