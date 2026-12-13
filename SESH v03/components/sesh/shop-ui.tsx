@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Pencil, Plus, X } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_PRICE, MAX_BOARDS } from "@/lib/legacy/types";
@@ -33,7 +33,7 @@ function owns(owned: Iterable<string>, item: OutfitItem): boolean {
  * categories down the left (the one open in orange), the pieces in a grid, and you, big, on the
  * right in what you're trying on (drag to turn round). Lying down (a computer, a phone on its side)
  * it's those three columns; standing up (a phone) the categories go along the top, you under them
- * and the grid below. One button at the bottom buys, puts on or takes off the piece picked.
+ * and the grid below. Picking a piece of yours puts it on (again: takes it off); the button at the bottom buys the one tried on, or closes.
  */
 export function ShopPanel() {
   const view = useSyncExternalStore(shop.subscribe, shop.get, shop.get);
@@ -63,7 +63,6 @@ export function ShopPanel() {
 
   let action: { label: React.ReactNode; run: () => void; disabled?: boolean; tone: "primary" | "paper" } | null = null;
   if (picked) {
-    const cat = picked.category;
     if (!owns(view.owned, picked)) {
       const short = coins < picked.price;
       action = {
@@ -78,9 +77,16 @@ export function ShopPanel() {
         disabled: short || view.busy,
         tone: "primary",
       };
-    } else if (view.worn[cat] === picked.id) action = { label: "Sacármela", run: () => void shop.takeOff(cat), disabled: view.busy, tone: "paper" };
-    else action = { label: "Ponérmela", run: () => void shop.wear(picked.id), disabled: view.busy, tone: "primary" };
+    }
   }
+  // A piece of yours: picking it puts it on (picked = worn, nothing more to press); picking the one you wear takes it off.
+  // One that isn't: picking it tries it on the big rider, and the button below buys it.
+  const pick = (item: OutfitItem) => {
+    if (!owns(view.owned, item)) return shop.tryOn(item.id);
+    const c = item.category as OutfitCategory;
+    if (view.worn[c] === item.id) void shop.takeOff(c);
+    else void shop.wear(item.id);
+  };
 
   return (
     <div
@@ -165,21 +171,10 @@ export function ShopPanel() {
                           type="button"
                           aria-pressed={on}
                           onClick={() => void legacy.selectBoard(b.id).then(setBoardMessage)}
-                          className={cn("flex w-full flex-col items-center gap-1 rounded-lg border-[3px] border-ink bg-card p-1.5 text-card-foreground", on && "outline-3 outline-offset-1 outline-primary")}
+                          aria-label={b.name}
+                          className={cn("flex aspect-[3/4] w-full items-center justify-center rounded-lg border-[3px] border-ink bg-card p-1.5 text-card-foreground", on && "outline-3 outline-offset-1 outline-primary")}
                         >
-                          <span className="aspect-square w-full">
-                            <BoardSpinner board={b} />
-                          </span>
-                          <span className="line-clamp-2 min-h-[2lh] text-center text-xs font-semibold leading-tight">{b.name}</span>
-                          <span className="flex h-4 items-center gap-0.5 font-display text-[11px] leading-none">
-                            {on ? (
-                              <>
-                                <Check className="size-3" aria-hidden="true" /> Puesta
-                              </>
-                            ) : (
-                              "Tuya"
-                            )}
-                          </span>
+                          <BoardSpinner board={b} />
                         </button>
                       </li>
                     );
@@ -209,13 +204,13 @@ export function ShopPanel() {
                 {pieces.map((item) => {
                   const on = picked?.id === item.id;
                   const mine = owns(view.owned, item);
-                  const worn = view.worn[item.category as OutfitCategory] === item.id;
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
                         aria-pressed={on}
-                        onClick={() => shop.tryOn(item.id)}
+                        onClick={() => pick(item)}
+                        disabled={view.busy}
                         className={cn(
                           "flex w-full flex-col items-center gap-1 rounded-lg border-[3px] border-ink p-1.5 text-card-foreground",
                           on ? "bg-card outline-3 outline-offset-1 outline-primary" : "bg-card",
@@ -226,13 +221,7 @@ export function ShopPanel() {
                         </span>
                         <span className="line-clamp-2 min-h-[2lh] text-center text-xs font-semibold leading-tight">{item.name}</span>
                         <span className="flex h-4 items-center gap-0.5 font-display text-[11px] leading-none tabular-nums">
-                          {worn ? (
-                            <>
-                              <Check className="size-3" aria-hidden="true" /> Puesta
-                            </>
-                          ) : mine ? (
-                            "Tuya"
-                          ) : (
+                          {mine ? null : (
                             <>
                               <CoinIcon className="size-3" /> {item.price}
                             </>
@@ -249,7 +238,7 @@ export function ShopPanel() {
           </div>
         </div>
 
-        {action ? (
+        {action && !owns(view.owned, picked!) ? (
           <PixelButton tone={action.tone} onClick={action.run} disabled={action.disabled} className="w-full shrink-0">
             {action.label}
           </PixelButton>

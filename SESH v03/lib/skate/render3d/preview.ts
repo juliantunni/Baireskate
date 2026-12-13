@@ -122,8 +122,9 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     // Rider on the left, board on the right; alone, the board in the middle.
     turntable.position.set(withRider ? 5 : 0, 6.6, 0);
     if (rig) rig.root.position.x = -4;
-    camera.position.set(0, 7.5, withRider ? 34 : options.spinBoard ? 24 : 28);
-    camera.lookAt(0, 6.2, 0);
+    camera.position.set(0, 7.5, withRider ? 34 : options.spinBoard ? 32 : 28);
+    // The board alone, turning: aimed at its middle, so it sits centred in the frame.
+    camera.lookAt(0, options.spinBoard && !withRider ? 6.6 : 6.2, 0);
   };
 
   /** Rides it facing us (the rig's chest is its -z): nose to our left (regular) or right (goofy, mirrored). */
