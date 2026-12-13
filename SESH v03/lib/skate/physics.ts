@@ -64,8 +64,10 @@ export interface GrindState {
   balance: number;
   balanceVel: number;
   time: number;
-  /** Board angle offset from the line while sliding (+/- 90 deg). */
+  /** Board angle offset from the line while sliding (+/- 90 deg); riding it fakie adds a half turn. */
   boardOffset: number;
+  /** Grinding it tail first (locked on rolling fakie): you ride away fakie. */
+  fakie?: boolean;
 }
 
 /** Riding up a column off its transition: scored like a trick. */
@@ -229,7 +231,7 @@ export type StallKind = "axle" | "tail" | "nose" | "rock" | "invert";
 export function stallKind(s: Skater): StallKind | null {
   if (s.mode !== "grind" || !s.grind || s.grind.style !== "stall") return null;
   const n = s.grind.name;
-  return n.includes("Invert") ? "invert" : n.includes("Rock") ? "rock" : n.includes("Tail") ? "tail" : n.includes("Nose") ? "nose" : "axle";
+  return n.includes("Invert") ? "invert" : n.includes("Rock") || n.includes("Disaster") ? "rock" : n.includes("Tail") ? "tail" : n.includes("Nose") ? "nose" : "axle";
 }
 
 /** Board yaw/roll for the renderer, including the trick rotations in progress. */
@@ -276,27 +278,46 @@ export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number
 }
 
 /**
- * The grind or slide you lock into depends on how the board meets the edge:
- * along it is a grind, a little across is a feeble/smith/crooked, straight
- * across is a slide. The end the right stick is loading as you lock in (a
- * little down = tail, a little up = nose; nollie position defaults to the
- * nose) picks the variant, and the side the obstacle is on (toes or heels)
- * makes it frontside or backside.
+ * The grind or slide you lock into, the way a skater names it. How the board
+ * meets the edge picks the family: along it a grind, a little across a
+ * crooked / smith / feeble, straight across a slide. The end the right stick
+ * loads picks the truck (up = nose, down = tail, neither = both), and the way
+ * it turns the board picks the side of the edge it hangs on: with the nose
+ * loaded, the nose over the edge is a Crooked Grind, the board over it an
+ * Overcrook; with the tail loaded, the nose over it is a Feeble, the nose
+ * hanging this side a Smith; across it with nothing loaded, the nose over it
+ * is a Boardslide, the tail a Lipslide.
+ * Grinds, nose and tailslides are FS / BS by the side the edge is on (your
+ * toes: frontside); board and lipslides by the way you turn onto it (nose to
+ * your toes: backside), so a boardslide on your toe side is a BS Boardslide.
  */
-function grindName(kind: GrindLine["kind"], style: GrindStyle, end: BoardEnd, frontside: boolean, switchStance: boolean): string {
-  const side = `${switchStance ? "Switch " : ""}${frontside ? "FS" : "BS"}`;
+function grindName(
+  kind: GrindLine["kind"],
+  style: GrindStyle,
+  end: BoardEnd,
+  frontside: boolean,
+  switchStance: boolean,
+  fakie = false,
+  noseOver: boolean | null = null,
+): string {
+  const stance = `${switchStance ? "Switch " : ""}${fakie ? "Fakie " : ""}`;
+  const side = `${stance}${frontside ? "FS" : "BS"}`;
   if (style === "grind") {
     if (end === "nose") return `${side} Nosegrind`;
     if (end === "tail") return `${side} 5-0 Grind`;
     return `${side} 50-50 Grind`;
   }
   if (style === "crooked") {
-    if (end === "nose") return `${side} Crooked Grind`;
+    if (end === "nose") return noseOver === false ? `${side} Overcrook Grind` : `${side} Crooked Grind`;
+    if (noseOver !== null) return noseOver ? `${side} Feeble Grind` : `${side} Smith Grind`;
     return kind === "rail" ? `${side} Feeble Grind` : `${side} Smith Grind`;
   }
   if (end === "nose") return `${side} Noseslide`;
   if (end === "tail") return `${side} Tailslide`;
-  return kind === "coping" ? `${side} Lipslide` : `${side} Boardslide`;
+  // Turned onto it nose first: the nose to the toes is backside.
+  const over = noseOver ?? kind !== "coping";
+  const turnedBS = over === frontside;
+  return `${stance}${turnedBS ? "BS" : "FS"} ${over ? "Boardslide" : "Lipslide"}`;
 }
 
 /** Switch tricks are harder: named and paid as such. */
@@ -328,6 +349,8 @@ const VERT_LAUNCH_SLOPE = 3;
 /** Share of gravity along a sloped coping while grinding it (rails and hubbas get all of it). */
 /** Kicking while riding fakie swings the board round to regular in this long (seconds, only how it looks). */
 const TURNAROUND_S = 0.22;
+/** Spun this far in the air (radians) onto a coping, a Disaster is named by the spin (FS / BS). */
+const DISASTER_SPIN = 1.2;
 const COPING_GRAVITY = 0.15;
 /** Turn rate carving in a bowl, as a share of turnRateFast: the cradle's. */
 const BOWL_CARVE = 0.8;
@@ -1145,11 +1168,12 @@ export class SkaterSim {
     if (Math.abs(line.hb - line.h) / (line.length || 1) > 0.08) {
       const down = line.hb < line.h ? 1 : -1;
       const lineAngle = Math.atan2(line.dy, line.dx);
-      const end = controls.boardEnd();
+      const end = controls.lockEnd();
       s.heading = wrapAngle(end === "center" ? lineAngle + (down > 0 ? 0 : Math.PI) : lineAngle + Math.PI / 2);
       const start = PHYS.grindMinSpeed + 12;
       if (this.lockGrind(line, along, down * start, start)) return;
     }
+    const fromAir = s.mode === "air";
     s.mode = "grind";
     s.x = line.ax + line.dx * along;
     s.y = line.ay + line.dy * along;
@@ -1157,19 +1181,30 @@ export class SkaterSim {
     s.vx = 0;
     s.vy = 0;
     s.vz = 0;
+    // The right stick picks it (input.ts stallName) and the way it turns the board names it FS / BS.
     // Inverts need a coping (a quarter's, a bowl's): anywhere else it's an axle stall.
     let picked = controls.stallName();
     if (picked === "Invert" && line.kind !== "coping") picked = "Axle Stall";
+    let turn = controls.lockTurn();
+    // Held still coming down from the air onto it: a Disaster, turned the way you spun in the air.
+    if (picked === "Rock and Roll" && fromAir) {
+      picked = "Disaster";
+      if (Math.abs(s.airSpin) >= DISASTER_SPIN) turn = this.spinBS(s.airSpin > 0);
+    }
     const lineAngle = Math.atan2(line.dy, line.dx);
     if (picked === "Axle Stall") {
-      // Both trucks on the edge, like a 50-50: the board lies along it.
-      s.heading = Math.abs(angleDiff(lineAngle, s.heading)) <= Math.PI / 2 ? lineAngle : lineAngle + Math.PI;
+      // Both trucks on the edge, like a 50-50: the board lies along it, turned onto it the way the stick says.
+      const along = turn === null ? s.heading : Math.atan2(out.y, out.x) + (turn !== this.goofy ? 1 : -1) * (Math.PI / 2);
+      s.heading = Math.abs(angleDiff(lineAngle, along)) <= Math.PI / 2 ? lineAngle : lineAngle + Math.PI;
     } else if (picked === "Tail Stall") {
       // Tail hooked on the edge, the nose up over the ramp.
       s.heading = Math.atan2(-out.y, -out.x);
     } else {
       s.heading = Math.atan2(out.y, out.x);
     }
+    // A nose stall goes straight up onto it: it doesn't turn.
+    if (picked === "Nose Stall") turn = null;
+    if (turn !== null) picked = `${turn ? "BS" : "FS"} ${picked}`;
     s.trick = null;
     s.grab = null;
     const name = `${s.switchStance ? "Switch " : ""}${picked}`;
@@ -1648,13 +1683,11 @@ export class SkaterSim {
       const lineAngle = Math.atan2(line.dy, line.dx);
       const boardOff = Math.abs(Math.cos(s.heading - lineAngle));
       const boardAngle = Math.acos(clamp(boardOff, 0, 1));
-      const style: GrindStyle = boardAngle < PHYS.grindAngle ? "grind" : boardAngle > PHYS.slideAngle ? "slide" : "crooked";
+      let style: GrindStyle = boardAngle < PHYS.grindAngle ? "grind" : boardAngle > PHYS.slideAngle ? "slide" : "crooked";
       // Grinds need to roll along the edge; a board coming in crossed slides with whatever speed it carries.
       if (style !== "slide" && Math.abs(alongSpeed) < PHYS.grindMinSpeed + 6) return false;
       const dir: 1 | -1 = alongSpeed > 4 ? 1 : alongSpeed < -4 ? -1 : t < 0.5 ? 1 : -1;
       const travelAngle = dir === 1 ? lineAngle : lineAngle + Math.PI;
-      const side = Math.sign(angleDiff(travelAngle, s.heading)) || 1;
-      const boardOffset = style === "slide" ? (side * Math.PI) / 2 : style === "crooked" ? side * 0.55 : 0;
       // Frontside when the obstacle is on the toe side (regular stance: right of travel).
       const nx = -line.dy;
       const ny = line.dx;
@@ -1666,6 +1699,26 @@ export class SkaterSim {
       // Switch: the other foot leads, so toes and heels swap sides.
       // Goofy riders' toes point the other way (and switch flips it again).
       const frontside = (nx * toeX + ny * toeY) * towardSign * (s.switchStance !== prefs.goofy() ? -1 : 1) > 0;
+      // Rolling tail first onto it (along it, not across): a fakie grind, ridden away fakie.
+      const fakie = style !== "slide" && Math.cos(angleDiff(s.heading, travelAngle)) < 0;
+      // Where the edge is from you (ox, oy) and where the nose points now.
+      const ox = nx * towardSign;
+      const oy = ny * towardSign;
+      const noseNowOver = Math.cos(s.heading) * ox + Math.sin(s.heading) * oy > 0;
+      // The right stick: the end it loaded and the way it turns the board (backside = nose to the toes).
+      const loaded = controls.lockEnd();
+      const end: BoardEnd = loaded === "center" && s.stance === "nollie" ? "nose" : loaded;
+      const turn = controls.lockTurn();
+      // A turn with an end loaded hangs the board over one side of the edge: a crooked-type grind.
+      if (style === "grind" && turn !== null && end !== "center") style = "crooked";
+      // Nose over the edge: turned that way with the stick, else the way the board came in.
+      const noseOver = turn !== null ? turn === frontside : style === "grind" ? null : noseNowOver;
+      // The board on the line, the nose turned over the edge or away from it (and back to front riding fakie).
+      const baseAngle = travelAngle + (fakie ? Math.PI : 0);
+      const towardEdge = Math.sign(Math.cos(baseAngle) * oy - Math.sin(baseAngle) * ox) || 1;
+      const hang = style === "slide" ? Math.PI / 2 : style === "crooked" ? 0.55 : 0;
+      const tilt = noseOver === null ? (style === "slide" ? 1 : 0) : noseOver ? 1 : -1;
+      const boardOffset = (fakie ? Math.PI : 0) + towardEdge * tilt * hang;
       const speed = style === "slide" ? Math.max(Math.abs(alongSpeed), hs * 0.7) : Math.abs(alongSpeed);
 
       s.mode = "grind";
@@ -1686,9 +1739,7 @@ export class SkaterSim {
         return true;
       }
       s.trick = null;
-      const loaded = controls.boardEnd();
-      const end: BoardEnd = loaded === "center" && s.stance === "nollie" ? "nose" : loaded;
-      const name = grindName(line.kind, style, end, frontside, s.switchStance);
+      const name = grindName(line.kind, style, end, frontside, s.switchStance, fakie, noseOver);
       s.grind = {
         line,
         s: along,
@@ -1700,6 +1751,7 @@ export class SkaterSim {
         balanceVel: (Math.random() - 0.5) * 0.4,
         time: 0,
         boardOffset,
+        fakie,
       };
       controls.calibrateBalance();
       this.jump = [];
@@ -1752,6 +1804,9 @@ export class SkaterSim {
       g.speed = -g.speed;
       g.dir = g.dir === 1 ? -1 : 1;
       s.heading = wrapAngle(s.heading + Math.PI);
+      // The board stays put: rolling back along it swaps forward and fakie.
+      g.boardOffset = wrapAngle(g.boardOffset + Math.PI);
+      g.fakie = !g.fakie;
     }
     g.s += g.dir * g.speed * dt;
 
@@ -1830,7 +1885,8 @@ export class SkaterSim {
     const g = s.grind;
     if (g) {
       s.lastLineId = g.line.id;
-      s.heading = wrapAngle(s.heading);
+      // Off a fakie grind you roll away fakie: the board's nose points back the way you came.
+      s.heading = wrapAngle(s.heading + (g.fakie && g.style !== "stall" ? Math.PI : 0));
     }
     s.regrindCooldown = PHYS.regrindCooldown;
     s.grind = null;

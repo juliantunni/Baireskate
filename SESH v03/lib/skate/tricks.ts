@@ -10,7 +10,13 @@ export type TrickId =
   | "nollie_kickflip"
   | "nollie_heelflip"
   | "nollie_tre_flip"
-  | "nollie_hardflip";
+  | "nollie_hardflip"
+  | "varial_kickflip"
+  | "varial_heelflip"
+  | "inward_heelflip"
+  | "nollie_varial_kickflip"
+  | "nollie_varial_heelflip"
+  | "nollie_inward_heelflip";
 
 export interface TrickDef {
   id: TrickId;
@@ -34,11 +40,19 @@ export const TRICKS: Readonly<Record<TrickId, TrickDef>> = {
   pop_shuvit: { id: "pop_shuvit", name: "Pop Shuvit", points: 250, roll: 0, yaw: 0.5, duration: 0.36, nose: false },
   fs_shuvit: { id: "fs_shuvit", name: "FS Pop Shuvit", points: 260, roll: 0, yaw: -0.5, duration: 0.36, nose: false },
   tre_flip: { id: "tre_flip", name: "360 Flip", points: 650, roll: 1, yaw: 1, duration: 0.52, nose: false },
-  hardflip: { id: "hardflip", name: "Hardflip", points: 520, roll: -1, yaw: -0.5, duration: 0.48, nose: false },
+  // Hardflip: a kickflip with a frontside shove-it (it flips the kickflip's way).
+  hardflip: { id: "hardflip", name: "Hardflip", points: 520, roll: 1, yaw: -0.5, duration: 0.48, nose: false },
+  // Varials: a flip and a 180 shove-it. Kickflip + BS shove; heelflip + FS shove; inward: heelflip + BS shove.
+  varial_kickflip: { id: "varial_kickflip", name: "Varial Kickflip", points: 450, roll: 1, yaw: 0.5, duration: 0.46, nose: false },
+  varial_heelflip: { id: "varial_heelflip", name: "Varial Heelflip", points: 470, roll: -1, yaw: -0.5, duration: 0.46, nose: false },
+  inward_heelflip: { id: "inward_heelflip", name: "Inward Heelflip", points: 560, roll: -1, yaw: 0.5, duration: 0.48, nose: false },
   nollie_kickflip: { id: "nollie_kickflip", name: "Nollie Kickflip", points: 420, roll: 1, yaw: 0, duration: 0.42, nose: true },
   nollie_heelflip: { id: "nollie_heelflip", name: "Nollie Heelflip", points: 420, roll: -1, yaw: 0, duration: 0.42, nose: true },
   nollie_tre_flip: { id: "nollie_tre_flip", name: "Nollie 360 Flip", points: 880, roll: 1, yaw: 1, duration: 0.54, nose: true },
-  nollie_hardflip: { id: "nollie_hardflip", name: "Nollie Hardflip", points: 700, roll: -1, yaw: -0.5, duration: 0.5, nose: true },
+  nollie_hardflip: { id: "nollie_hardflip", name: "Nollie Hardflip", points: 700, roll: 1, yaw: -0.5, duration: 0.5, nose: true },
+  nollie_varial_kickflip: { id: "nollie_varial_kickflip", name: "Nollie Varial Kickflip", points: 610, roll: 1, yaw: 0.5, duration: 0.48, nose: true },
+  nollie_varial_heelflip: { id: "nollie_varial_heelflip", name: "Nollie Varial Heelflip", points: 640, roll: -1, yaw: -0.5, duration: 0.48, nose: true },
+  nollie_inward_heelflip: { id: "nollie_inward_heelflip", name: "Nollie Inward Heelflip", points: 760, roll: -1, yaw: 0.5, duration: 0.5, nose: true },
 };
 
 /** Tricks that don't need a pop (you're already airborne) are every flip/shuv; the plain ollie only pops. */
@@ -74,25 +88,44 @@ export function recognize(tokens: readonly Token[]): TrickId | null {
   const viaRight = tokens.some((t, i) => i > 0 && i < tokens.length - 1 && (t === "R" || t === "UR" || t === "DR"));
 
   // The nollie side: the same gestures upside down (pull up, flick down).
+  // Round the left is a backside shove, round the right a frontside one; where it ends picks the flip:
+  // all the way round (D) the 360 flip / hardflip, short of it (DL / DR) the varials, past it the inward heelflip.
   if (isUp(first) && tokens.length > 1 && isDown(last)) {
+    const round = tokens.length >= 3;
     if (last === "D") {
-      if (viaLeft && tokens.length >= 3) return "nollie_tre_flip";
-      if (viaRight && tokens.length >= 3) return "nollie_hardflip";
+      if (viaLeft && round) return "nollie_tre_flip";
+      if (viaRight && round) return "nollie_hardflip";
       return "nollie";
     }
-    if (last === "DL") return viaLeft && tokens.length >= 3 ? "nollie_tre_flip" : "nollie_kickflip";
-    if (last === "DR") return viaRight && tokens.length >= 3 ? "nollie_hardflip" : "nollie_heelflip";
+    if (last === "DL") {
+      if (viaRight && round) return "nollie_inward_heelflip";
+      return viaLeft && round ? "nollie_varial_kickflip" : "nollie_kickflip";
+    }
+    if (last === "DR") {
+      if (viaLeft && round) return "nollie_inward_heelflip";
+      return viaRight && round ? "nollie_varial_heelflip" : "nollie_heelflip";
+    }
     return "nollie";
   }
 
+  // Pulled back (down) and flicked up: round the left side is a backside shove (pop shuvit), round the
+  // right a frontside one. Up to the top (U): 360 flip / hardflip; to the kickflip / heelflip corner on
+  // the same side: varial kickflip / varial heelflip; round the left and past the top to the heel corner:
+  // inward heelflip (backside shove, heelflip).
   if (isDown(first) && tokens.length > 1) {
+    const round = tokens.length >= 3;
     if (last === "U") {
-      if (viaLeft && tokens.length >= 3) return "tre_flip";
-      if (viaRight && tokens.length >= 3) return "hardflip";
+      if (viaLeft && round) return "tre_flip";
+      if (viaRight && round) return "hardflip";
       return "ollie";
     }
-    if (last === "UL") return viaLeft && tokens.length >= 3 ? "tre_flip" : "kickflip";
-    if (last === "UR") return viaRight && tokens.length >= 3 ? "hardflip" : "heelflip";
+    if (last === "UL") {
+      return viaLeft && round ? "varial_kickflip" : "kickflip";
+    }
+    if (last === "UR") {
+      if (viaLeft && round) return "inward_heelflip";
+      return viaRight && round ? "varial_heelflip" : "heelflip";
+    }
     if (last === "L" || last === "DL") return "pop_shuvit";
     if (last === "R" || last === "DR") return "fs_shuvit";
     return null;
@@ -122,6 +155,9 @@ export function recognize(tokens: readonly Token[]): TrickId | null {
   }
 }
 
+/** How long a swing round the side can rest at the top before it pops (a quick flick that goes on round doesn't). */
+export const SWING_REST_S = 0.07;
+
 /**
  * Collects one gesture from a virtual stick (-1..1 on each axis). Fires when
  * the stick is released, or as soon as a pulled-back stick reaches the nose
@@ -136,7 +172,11 @@ export class FlickRecognizer {
     this.tokens = [];
     this.active = true;
     this.fired = false;
+    this.waiting = -1;
   }
+
+  /** Seconds a swing round the side has rested at the top (it may still be going on round: see move). */
+  private waiting = -1;
 
   /** Returns a trick when the gesture completes mid-drag. */
   move(x: number, y: number): TrickId | null {
@@ -145,12 +185,32 @@ export class FlickRecognizer {
     if (!token || this.tokens[this.tokens.length - 1] === token) return null;
     this.tokens.push(token);
     const last = token;
-    // Pulled back and now at the nose: pop right away.
+    this.waiting = -1;
+    // Pulled back and now at the nose: pop right away, unless a swing round the side may still go on
+    // round (to UL a varial kickflip, on to U a 360 flip, on to UR an inward heelflip): then it pops
+    // when the stick stops there a moment (tick) or lets go.
     if (this.tokens.length >= 2 && isDown(this.tokens[0]) && isUp(last)) {
+      const round = this.tokens.length >= 3;
+      const viaLeft = round && this.tokens.slice(1, -1).some((t) => t === "L" || t === "UL" || t === "DL");
+      const viaRight = round && this.tokens.slice(1, -1).some((t) => t === "R" || t === "UR" || t === "DR");
+      const goingOn = (viaLeft && !viaRight && (last === "UL" || last === "U")) || (viaRight && !viaLeft && last === "UR");
+      if (goingOn) {
+        this.waiting = 0;
+        return null;
+      }
       this.fired = true;
       return recognize(this.tokens);
     }
     return null;
+  }
+
+  /** A swing that stopped at the top long enough pops what it is so far. */
+  tick(dt: number): TrickId | null {
+    if (!this.active || this.fired || this.waiting < 0) return null;
+    this.waiting += dt;
+    if (this.waiting < SWING_REST_S) return null;
+    this.fired = true;
+    return recognize(this.tokens);
   }
 
   end(): TrickId | null {
@@ -171,6 +231,9 @@ const NOLLIE_OF: Partial<Record<TrickId, TrickId>> = {
   heelflip: "nollie_heelflip",
   tre_flip: "nollie_tre_flip",
   hardflip: "nollie_hardflip",
+  varial_kickflip: "nollie_varial_kickflip",
+  varial_heelflip: "nollie_varial_heelflip",
+  inward_heelflip: "nollie_inward_heelflip",
 };
 
 /**

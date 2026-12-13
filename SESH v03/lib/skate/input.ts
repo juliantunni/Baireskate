@@ -53,6 +53,12 @@ const SLIDE_SIDE = 0.4;
 // --- Right stick: manual zone, grabs -------------------------------------------------
 /** A little up or down picks the board's end for grinds and stalls (tail / nose). */
 const END_MIN = 0.16;
+/** Swinging the right stick this far round (radians) as you lock on turns the board that way (FS / BS). */
+const SWEEP_MIN = 0.6;
+/** Only counted out from the middle (a wobble near the centre isn't a swing). */
+const SWEEP_RADIUS = 0.4;
+/** Without a swing, the stick this far to one side turns it. */
+const TURN_SIDE = 0.35;
 /** Pushed all the way down (manual) or up (nose manual), mostly straight: a manual. */
 const MANUAL_FULL = 0.85;
 const MANUAL_SIDEWAYS = 0.45;
@@ -129,6 +135,8 @@ class Controls {
   /** Advances gesture timing; called by the simulation at the start of each step. */
   tick(dt: number): void {
     this.clock += dt;
+    const swung = this.flick.tick(dt);
+    if (swung) this.trickQueue.push(swung);
     const inZone = this.rightDown && this.inManualZone();
     if (!inZone) this.manualZoneSince = null;
     else if (this.manualZoneSince === null) this.manualZoneSince = this.clock;
@@ -308,13 +316,50 @@ class Controls {
     return clamp(lean, -1, 1);
   }
 
-  /** Stall picked by the right stick as you lock onto the coping. */
+  /**
+   * Stall picked by the right stick as you lock onto the coping (lockEnd and
+   * lockTurn give the way you swung it; physics names it FS / BS from that):
+   * pulled back (tail loaded) a Tail Stall, pushed up (nose) a Nose Stall, or
+   * an Invert if it swings round too; to one side an Axle Stall; pressed and
+   * held still a Rock and Roll (a Disaster coming down from the air).
+   */
   stallName(): string {
-    const token = this.rightDown ? this.rightToken : null;
-    if (token === "L" || token === "UL" || token === "DL") return "Invert";
-    if (token === "R" || token === "UR" || token === "DR") return "Rock and Roll";
-    const end = this.boardEnd();
-    return end === "tail" ? "Tail Stall" : end === "nose" ? "Nose Stall" : "Axle Stall";
+    if (!this.rightDown) return "Axle Stall";
+    const end = this.lockEnd();
+    if (end === "tail") return "Tail Stall";
+    if (end === "nose") return this.lockTurn() !== null && Math.abs(this.rightSweep) >= SWEEP_MIN ? "Invert" : "Nose Stall";
+    return this.rightFirst === null ? "Rock and Roll" : "Axle Stall";
+  }
+
+  /**
+   * The end the gesture loaded first as you lock on (pulled back = tail,
+   * pushed up = nose, to the side or held still = neither): you load an end,
+   * then turn the board. Keys and taps: the end held now.
+   */
+  lockEnd(): BoardEnd {
+    if (!this.rightDown || this.rightFirst === null) return this.boardEnd();
+    const t = this.rightFirst;
+    const down = t === "D" || t === "DL" || t === "DR";
+    const up = t === "U" || t === "UL" || t === "UR";
+    if (down) return MANUAL_ON_DOWN ? "tail" : "nose";
+    if (up) return MANUAL_ON_DOWN ? "nose" : "tail";
+    return "center";
+  }
+
+  /**
+   * Which way the gesture turns the board as you lock on, rider-relative:
+   * true = backside (the nose swings to the toes), false = frontside (to the
+   * heels), null = it doesn't turn it. A swing round the stick says it
+   * (clockwise = backside); else where the loaded end is pushed: the nose (or
+   * the board, nothing loaded) to the right is backside, the tail to the right
+   * frontside (the nose goes the other way).
+   */
+  lockTurn(): boolean | null {
+    if (!this.rightDown) return null;
+    if (Math.abs(this.rightSweep) >= SWEEP_MIN) return this.rightSweep > 0;
+    const x = this.rightPos.x;
+    if (Math.abs(x) < TURN_SIDE) return null;
+    return this.lockEnd() === "tail" ? x < 0 : x > 0;
   }
 
   /** Which end the right stick is loading right now (picks 5-0 / tailslide vs nosegrind / noseslide). */
@@ -335,7 +380,15 @@ class Controls {
     this.rightPos = { x: 0, y: 0 };
     this.rightToken = null;
     this.rightTokenSince = this.clock;
+    this.rightFirst = null;
+    this.rightSweep = 0;
+    this.rightAngle = null;
   }
+
+  /** This press: the first direction it reached, and how far round it has swung (radians, clockwise +). */
+  private rightFirst: Token | null = null;
+  private rightSweep = 0;
+  private rightAngle: number | null = null;
 
   /** Walking (set by the game): Space jumps then. */
   onFoot = false;
@@ -351,7 +404,19 @@ class Controls {
   flickMove(x: number, y: number): void {
     if (this.goofy) x = -x;
     this.rightPos = { x, y };
+    // How far round the stick swings (screen y grows down, so clockwise is +), only out near the rim.
+    if (Math.hypot(x, y) >= SWEEP_RADIUS) {
+      const a = Math.atan2(y, x);
+      if (this.rightAngle !== null) {
+        let d = a - this.rightAngle;
+        if (d > Math.PI) d -= 2 * Math.PI;
+        else if (d < -Math.PI) d += 2 * Math.PI;
+        this.rightSweep += d;
+      }
+      this.rightAngle = a;
+    }
     const token = tokenFor(x, y);
+    if (token && this.rightFirst === null) this.rightFirst = token;
     if (token !== this.rightToken) {
       this.rightToken = token;
       this.rightTokenSince = this.clock;
