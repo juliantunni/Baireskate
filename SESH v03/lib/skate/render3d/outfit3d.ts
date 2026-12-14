@@ -124,6 +124,23 @@ function headwear(item: OutfitItem, fit: Fit): THREE.Group {
     // The turned-up fold.
     const fold = ring(r * 0.08, r * 1.12, r * 0.36, item.accent);
     g.add(fold);
+  } else if (item.style === "headphones") {
+    // The band over the top of the head, ear to ear, and a cup on each side (the head looks along +x).
+    g.rotation.z = 0;
+    const arc = mesh(new THREE.TorusGeometry(r * 1.1, 0.24, 8, 24, Math.PI), item.color);
+    arc.rotation.y = Math.PI / 2;
+    arc.position.set(-r * 0.05, r * 0.05, 0);
+    g.add(arc);
+    for (const side of [-1, 1]) {
+      const cup = mesh(new THREE.CylinderGeometry(r * 0.4, r * 0.4, 0.6, 18), item.color);
+      cup.rotation.x = Math.PI / 2;
+      cup.position.set(-r * 0.05, 0, side * r * 1.06);
+      g.add(cup);
+      const pad = mesh(new THREE.CylinderGeometry(r * 0.3, r * 0.3, 0.2, 18), item.accent);
+      pad.rotation.x = Math.PI / 2;
+      pad.position.set(-r * 0.05, 0, side * (r * 1.06 + 0.38));
+      g.add(pad);
+    }
   } else if (item.style === "bucket") {
     g.add(band(r * 1.06, 0, 0.44, item.color));
     // The brim all round, sloping down.
@@ -135,6 +152,7 @@ function headwear(item: OutfitItem, fit: Fit): THREE.Group {
 }
 
 function top(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): void {
+  if (item.style === "puffer") return puffer(item, fit, rig, add);
   const sleeves = item.style === "tee" ? "short" : item.style === "tank" ? null : "long";
   // Loose over the body, a collar at the neck and a hem that stands off it.
   const neck = item.style === "tank" ? 0.26 : 0.18;
@@ -169,6 +187,26 @@ function top(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Obj
   }
 }
 
+/** The puffer jacket: fat, in quilted rings round the body and the arms, a high collar, the zip down the front. */
+function puffer(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): void {
+  const L = LAYER.top + 0.1;
+  add(rig.body, torsoPiece(fit, L, 0.16, 0.78, item.color));
+  // The quilting: a ring every so often, a touch proud of it.
+  for (const at of [0.34, 0.48, 0.62]) add(rig.body, rim(fit, L + 0.01, at, 0.22, item.color));
+  add(rig.body, rim(fit, L, 0.16, 0.42, item.color));
+  add(rig.body, rim(fit, L + 0.02, 0.78, 0.26, item.accent));
+  const { r, y, s } = fit.torso;
+  const zip = mesh(new THREE.BoxGeometry(0.16, r * s[1] * 1.15, 0.12), item.accent);
+  zip.position.set(0, y - r * s[1] * 0.12, r * L * s[2] + 0.02);
+  add(rig.body, zip);
+  for (const arm of [rig.frontArm, rig.backArm]) {
+    const a = fit.arm;
+    add(arm, sleeve(0.35, -1.7, a + 0.55, a + 0.42, item.color));
+    for (const y of [-0.3, -0.95]) add(arm, ring(y, a + 0.6, 0.22, item.color));
+    add(arm, ring(-1.72, a + 0.3, 0.3, item.accent));
+  }
+}
+
 function bottoms(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void, tucked: boolean): void {
   // One piece round the hips: the seat over the pelvis the legs come out of, up to the waist.
   add(rig.body, torsoPiece(fit, LAYER.bottom, 0.62, 1, item.color));
@@ -188,6 +226,16 @@ function bottoms(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE
       pocket.position.set(0, -0.75, l + 0.42);
       add(leg, pocket);
     } else if (item.style === "shorts") add(leg, sleeve(0.7, -0.75, l + 0.3, l + 0.42, item.color));
+    else if (item.style === "track") {
+      // Track pants: slim, gathered at the ankle, a stripe down the outside of each leg.
+      add(leg, sleeve(0.7, -1.75, l + 0.26, l + 0.16, item.color));
+      add(leg, ring(-1.8, l + 0.2, 0.3, item.color));
+      const out = Math.sign(leg.position.x) || 1;
+      const stripe = mesh(new THREE.BoxGeometry(0.22, 2.4, 0.16), item.accent);
+      stripe.position.set(out * (l + 0.22), -0.5, 0);
+      stripe.rotation.z = out * 0.04;
+      add(leg, stripe);
+    }
     else {
       // Jogger: slim, gathered at the ankle.
       add(leg, sleeve(0.7, -1.75, l + 0.24, l + 0.14, item.color));

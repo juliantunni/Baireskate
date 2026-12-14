@@ -14,16 +14,19 @@ export type OutfitStyle =
   | "cap-back"
   | "beanie"
   | "bucket"
+  | "headphones"
   // remera
   | "tee"
   | "longsleeve"
   | "hoodie"
   | "tank"
+  | "puffer"
   // pantalón
   | "baggy"
   | "cargo"
   | "shorts"
   | "jogger"
+  | "track"
   // zapas
   | "lowtop"
   | "hightop"
@@ -36,6 +39,8 @@ export interface OutfitItem extends OutfitItemBase {
   color: number;
   /** Second colour: a cap's visor, a hoodie's strings, a shoe's sole or stripe. */
   accent: number;
+  /** Sold only in the week it rotates in (rotation.ts); yours for good once bought. */
+  weekly?: true;
 }
 
 const INK = 0x1c1a22;
@@ -61,12 +66,23 @@ export const OUTFIT_ITEMS: readonly OutfitItem[] = [
   { id: "fit:zapas-rojas", category: "zapas", name: "Caña alta rojas", price: 25, style: "hightop", color: 0xc8322e, accent: PAPER },
   { id: "fit:zapas-cuadros", category: "zapas", name: "Sin cordones", price: 20, style: "slipon", color: PAPER, accent: INK },
   { id: "fit:zapas-gordas", category: "zapas", name: "Gordas blancas", price: 30, style: "chunky", color: PAPER, accent: 0xe8781c },
+
+  // The week's pieces: dear ones to save up for (3 to 5 days of good sessions), three a week (rotation.ts).
+  { id: "fit:auris-negros", category: "gorra", name: "Auriculares", price: 350, style: "headphones", color: INK, accent: 0xe8781c, weekly: true },
+  { id: "fit:auris-blancos", category: "gorra", name: "Auriculares blancos", price: 350, style: "headphones", color: PAPER, accent: 0x2f3f6e, weekly: true },
+  { id: "fit:gorra-dorada", category: "gorra", name: "Gorra dorada", price: 300, style: "cap", color: 0xd8a62c, accent: INK, weekly: true },
+  { id: "fit:inflable-naranja", category: "remera", name: "Campera inflable", price: 450, style: "puffer", color: 0xe8781c, accent: INK, weekly: true },
+  { id: "fit:inflable-negra", category: "remera", name: "Inflable negra", price: 450, style: "puffer", color: 0x2c2a34, accent: 0xd8a62c, weekly: true },
+  { id: "fit:franjas-negro", category: "pantalon", name: "Deportivo con franjas", price: 350, style: "track", color: INK, accent: PAPER, weekly: true },
+  { id: "fit:franjas-rojo", category: "pantalon", name: "Deportivo rojo", price: 350, style: "track", color: 0xb02a2a, accent: PAPER, weekly: true },
+  { id: "fit:zapas-doradas", category: "zapas", name: "Doradas", price: 500, style: "chunky", color: 0xd8a62c, accent: INK, weekly: true },
 ];
 
 export const OUTFIT_BY_ID: ReadonlyMap<string, OutfitItem> = new Map(OUTFIT_ITEMS.map((item) => [item.id, item]));
 
-/** The shop's categories, top to bottom (the board opens the board editor). */
-export const SHOP_CATEGORIES: readonly { id: OutfitCategory | "tabla"; label: string }[] = [
+/** The shop's categories, top to bottom (the board opens the board editor; "semana", the week's pieces). */
+export const SHOP_CATEGORIES: readonly { id: OutfitCategory | "tabla" | "semana"; label: string }[] = [
+  { id: "semana", label: "Esta semana" },
   { id: "gorra", label: "Gorras" },
   { id: "remera", label: "Remeras" },
   { id: "pantalon", label: "Pantalones" },

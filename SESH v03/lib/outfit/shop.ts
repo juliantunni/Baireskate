@@ -1,3 +1,4 @@
+import { onSale } from "./rotation";
 import { diagEnabled } from "../skate/diag";
 import { questAction } from "../quests/action-event";
 import { account } from "../account";
@@ -15,7 +16,7 @@ import type { Outfit, OutfitCategory } from "./types";
  * calls the actions; "tabla" opens the board editor that already exists.
  */
 
-export type ShopCategory = OutfitCategory | "tabla";
+export type ShopCategory = OutfitCategory | "tabla" | "semana";
 
 export interface ShopView {
   open: boolean;
@@ -127,6 +128,10 @@ class Shop {
     if (this.owns(id)) return this.wear(id);
     if (this.view.guest) {
       this.refresh({ error: "Entrá con Google para comprar ropa" });
+      return;
+    }
+    if (!onSale(id)) {
+      this.refresh({ error: "Esa prenda ya no está esta semana" });
       return;
     }
     if ((this.view.coins ?? 0) < item.price) {

@@ -7,6 +7,7 @@ import { legacy } from "@/lib/legacy/client";
 import { BOARD_PRICE, MAX_BOARDS } from "@/lib/legacy/types";
 import { OUTFIT_BY_ID, OUTFIT_ITEMS, SHOP_CATEGORIES, type OutfitItem } from "@/lib/outfit/catalog";
 import { shop } from "@/lib/outfit/shop";
+import { timeLeft, weeklyItems } from "@/lib/outfit/rotation";
 import type { OutfitCategory } from "@/lib/outfit/types";
 import { cn } from "@/lib/utils";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
@@ -42,6 +43,8 @@ export function ShopPanel() {
   // "Tablas": the collection (tiles turning), or the editor for the one picked (the pencil).
   const [editing, setEditing] = useState(false);
   const [boardMessage, setBoardMessage] = useState<string | null>(null);
+  // In "Esta semana" (pieces of every kind): the last one picked, for the button below.
+  const [weekPick, setWeekPick] = useState<string | null>(null);
   const close = useRef(shop.close);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -57,8 +60,20 @@ export function ShopPanel() {
 
   const category = view.category;
   if (category !== "tabla" && editing) setEditing(false);
-  const pieces = category === "tabla" ? [] : OUTFIT_ITEMS.filter((i) => i.category === category);
-  const picked = category === "tabla" ? undefined : OUTFIT_BY_ID.get(view.trying[category] ?? "");
+  // "Esta semana": this week's three dear pieces. Elsewhere a weekly piece shows only once it's yours.
+  const week = weeklyItems();
+  const pieces =
+    category === "tabla"
+      ? []
+      : category === "semana"
+        ? week
+        : OUTFIT_ITEMS.filter((i) => i.category === category && (!i.weekly || owns(view.owned, i) || week.includes(i)));
+  const picked =
+    category === "tabla"
+      ? undefined
+      : category === "semana"
+        ? week.find((i) => i.id === weekPick && view.trying[i.category] === i.id)
+        : OUTFIT_BY_ID.get(view.trying[category] ?? "");
   const coins = view.coins ?? 0;
 
   let action: { label: React.ReactNode; run: () => void; disabled?: boolean; tone: "primary" | "paper" } | null = null;
@@ -82,6 +97,7 @@ export function ShopPanel() {
   // A piece of yours: picking it puts it on (picked = worn, nothing more to press); picking the one you wear takes it off.
   // One that isn't: picking it tries it on the big rider, and the button below buys it.
   const pick = (item: OutfitItem) => {
+    setWeekPick(item.id);
     if (!owns(view.owned, item)) return shop.tryOn(item.id);
     const c = item.category as OutfitCategory;
     if (view.worn[c] === item.id) void shop.takeOff(c);
@@ -115,7 +131,7 @@ export function ShopPanel() {
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 landscape:flex-row">
           {/* Categories: a row on a standing phone, a column lying down. */}
-          <div role="tablist" aria-label="Categorías" className="flex shrink-0 gap-1.5 landscape:flex-col landscape:overflow-y-auto">
+          <div role="tablist" aria-label="Categorías" className="flex shrink-0 gap-1.5 landscape:flex-col landscape:overflow-y-auto short:grid short:grid-cols-2 short:content-start">
             {SHOP_CATEGORIES.map((c) => {
               const on = c.id === category;
               return (
@@ -202,6 +218,13 @@ export function ShopPanel() {
                 </ul>
               )
             ) : (
+              <>
+              {category === "semana" ? (
+                <p className="flex items-center justify-between gap-2 font-display text-[11px] uppercase leading-tight">
+                  <span>Solo esta semana</span>
+                  <span className="rounded-md border-2 border-ink bg-primary px-1.5 py-0.5 tabular-nums text-ink">Se va en {timeLeft()}</span>
+                </p>
+              ) : null}
               <ul className="grid grid-cols-3 gap-2 short:grid-cols-4" aria-label={SHOP_CATEGORIES.find((c) => c.id === category)?.label}>
                 {pieces.map((item) => {
                   const on = picked?.id === item.id;
@@ -234,6 +257,7 @@ export function ShopPanel() {
                   );
                 })}
               </ul>
+              </>
             )}
             {view.error ? <p className="font-display text-[11px] leading-tight text-primary">{view.error}</p> : null}
             {category === "tabla" && boardMessage ? <p className="font-display text-[11px] leading-tight text-primary">{boardMessage}</p> : null}

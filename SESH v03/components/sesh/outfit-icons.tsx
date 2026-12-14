@@ -1,6 +1,6 @@
 "use client";
 
-import { BaseballCap, CoatHanger, Pants, Sneaker, TShirt } from "@phosphor-icons/react";
+import { BaseballCap, CalendarStar, CoatHanger, Pants, Sneaker, TShirt } from "@phosphor-icons/react";
 import type { OutfitCategory } from "@/lib/outfit/types";
 import { cn } from "@/lib/utils";
 
@@ -21,11 +21,12 @@ function Skateboard({ className }: { className?: string }) {
   );
 }
 
-export function CategoryIcon({ category, className }: { category: OutfitCategory | "tabla"; className?: string }) {
+export function CategoryIcon({ category, className }: { category: OutfitCategory | "tabla" | "semana"; className?: string }) {
   const cls = cn("size-7", className);
   if (category === "gorra") return <BaseballCap weight="bold" className={cls} aria-hidden="true" />;
   if (category === "remera") return <TShirt weight="bold" className={cls} aria-hidden="true" />;
   if (category === "pantalon") return <Pants weight="bold" className={cls} aria-hidden="true" />;
+  if (category === "semana") return <CalendarStar weight="bold" className={cls} aria-hidden="true" />;
   if (category === "zapas") return <Sneaker weight="bold" className={cls} aria-hidden="true" />;
   return <Skateboard className={cls} />;
 }
