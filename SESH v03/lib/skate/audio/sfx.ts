@@ -5,7 +5,7 @@
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement" | "questCheck";
+export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement" | "questCheck" | "emptyCan";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
@@ -15,8 +15,10 @@ const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: numbe
   concreteIn: { files: ["grind_gradas_in"], gain: 0.85, jitter: 0.07 },
   concreteOut: { files: ["grind_gradas_out"], gain: 0.8, jitter: 0.07 },
   // Graffiti: opening the mode, and a can running dry.
-  graffitiMode: { files: ["modo_graffiti"], gain: 0.7, jitter: 0 },
+  graffitiMode: { files: ["modo_graffiti"], gain: 1, jitter: 0 },
   sprayOut: { files: ["aerosol_out"], gain: 0.8, jitter: 0.05 },
+  // Shaken after the last sputter: the empty can's rattle.
+  emptyCan: { files: ["lata_vacia"], gain: 0.7, jitter: 0.04 },
   // The crew's "wooooo" (see cheers.ts): several takes, pitch varied, under the mix.
   wooo: { files: ["woo1", "woo2", "woo3", "woo4", "woo5", "woo6"], gain: 0.55, jitter: 0.06 },
   whistle: { files: ["chiflido1", "chiflido2", "chiflido3", "chiflido4"], gain: 0.4, jitter: 0.05 },
