@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MetricsSummary } from "@/lib/server/metrics";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
+import { METRICS_OFF_KEY } from "@/lib/metrics-off";
 
 const ENVS = [
   { id: "production", label: "Producción" },
@@ -18,6 +19,28 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [env, setEnv] = useState<string>("production");
   const [data, setData] = useState<MetricsSummary | null | "none">(null);
   const [error, setError] = useState(false);
+  // A device that opens /admin is the team's: its play doesn't count (it can be switched back on).
+  const [counted, setCounted] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(`${METRICS_OFF_KEY}-seen`) !== "1") {
+        localStorage.setItem(METRICS_OFF_KEY, "1");
+        localStorage.setItem(`${METRICS_OFF_KEY}-seen`, "1");
+      }
+      setCounted(localStorage.getItem(METRICS_OFF_KEY) !== "1");
+    } catch {
+      // No storage: nothing to switch.
+    }
+  }, []);
+  const toggleCounted = () => {
+    try {
+      if (counted) localStorage.setItem(METRICS_OFF_KEY, "1");
+      else localStorage.removeItem(METRICS_OFF_KEY);
+      setCounted(!counted);
+    } catch {
+      // No storage.
+    }
+  };
   const loggedOut = useRef(onLoggedOut);
   loggedOut.current = onLoggedOut;
 
@@ -55,6 +78,12 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
           Recargar
         </PixelButton>
       </div>
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        {counted ? "Lo que jugás en este dispositivo se cuenta en las métricas." : "Este dispositivo no se cuenta en las métricas (es del equipo)."}
+        <PixelButton tone="paper" className="px-2.5 py-1.5 text-[12px]" onClick={toggleCounted}>
+          {counted ? "No contar este dispositivo" : "Contarlo"}
+        </PixelButton>
+      </p>
       {error ? <p className="text-sm text-primary">No se pudieron cargar las métricas.</p> : null}
       {data === null && !error ? <p className="text-sm text-muted-foreground">Cargando…</p> : null}
       {data === "none" ? <p className="text-sm text-muted-foreground">Sin base de datos (falta DATABASE_URL): no hay métricas.</p> : null}

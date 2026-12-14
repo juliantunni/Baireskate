@@ -1,5 +1,6 @@
 import { legacy } from "./legacy/client";
 import { hud } from "./skate/hud-store";
+import { METRICS_OFF_KEY } from "./metrics-off";
 
 /**
  * Anonymous play metrics (see lib/server/metrics.ts): the browser's random
@@ -8,8 +9,20 @@ import { hud } from "./skate/hud-store";
  */
 export type MetricKind = "visit" | "skate" | "quest" | "clip_rec" | "clip_share" | "clip_download" | "achievement" | "shop_open" | "buy" | "chusmear";
 
+
+/** Robots and automated browsers (tests, previews of the link) aren't players. */
+function uncounted(): boolean {
+  try {
+    if (navigator.webdriver) return true;
+    if (/bot|crawl|spider|headless|lighthouse|preview/i.test(navigator.userAgent)) return true;
+    return localStorage.getItem(METRICS_OFF_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function track(kind: MetricKind, data?: Record<string, string | number>): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || uncounted()) return;
   try {
     const body = JSON.stringify({ player: legacy.player, kind, data });
     if (navigator.sendBeacon?.("/api/metrics", new Blob([body], { type: "application/json" }))) return;
