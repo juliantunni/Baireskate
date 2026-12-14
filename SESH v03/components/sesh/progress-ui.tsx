@@ -40,7 +40,7 @@ function PostIt({ label, on, tilt, onClick }: { label: string; on: boolean; tilt
       aria-selected={on}
       onClick={onClick}
       className="relative flex h-14 min-w-0 flex-1 items-center justify-center px-2 text-center leading-[0.95] transition-transform focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim sm:h-16"
-      style={{ color: INK, transform: `rotate(${tilt}deg) translateY(${on ? -2 : 4}px)`, fontFamily: "var(--font-marker)", filter: "drop-shadow(4px 4px 0 #2f2f2f)" }}
+      style={{ color: INK, transform: `rotate(${tilt}deg) translateY(${on ? -2 : 4}px)`, fontFamily: "var(--font-marker)", filter: "drop-shadow(4px 4px 0 var(--ink))" }}
     >
       <svg aria-hidden="true" viewBox="0 0 380.07 241.67" preserveAspectRatio="none" className="absolute inset-0 size-full">
         <polygon points="372.25 0 0 22.82 13.28 241.67 380.07 214.18 372.25 0" fill={on ? POSTIT_ON : POSTIT_OFF} stroke="#181820" strokeWidth={3} vectorEffect="non-scaling-stroke" />
@@ -96,7 +96,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
   return (
     <div
       data-pad-menu
-      className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-4"
+      className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -125,7 +125,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
             />
           ))}
         </div>
-        <div className="relative mt-4 flex min-h-0 flex-1 flex-col" style={{ filter: "drop-shadow(5px 5px 0 #2f2f2f)" }}>
+        <div className="relative mt-4 flex min-h-0 flex-1 flex-col" style={{ filter: "drop-shadow(5px 5px 0 var(--ink))" }}>
           <Holes />
           <div className="flex min-h-0 flex-1 flex-col rounded-b-2xl border-[3px] border-t-0 border-ink" style={{ background: PAPER }}>
           <p className="shrink-0 px-4 pb-3 pt-3 text-center text-[15px] lowercase text-[#5d5d5d]" style={{ fontFamily: "var(--font-marker)" }}>
@@ -133,7 +133,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
           </p>
           <div className="h-1 shrink-0" style={{ background: LINE }} />
           {/* Only this scrolls: from the blue line to the bottom of the page. */}
-          <ul role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
+          <ul role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
             {list.map((t) => {
               const known = have.has(t.id);
               const isOpen = known && open === t.id;

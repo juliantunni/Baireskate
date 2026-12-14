@@ -12,6 +12,10 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return new Response(null, { status: 400 });
   }
+  // Robots and automated browsers aren't players (the game skips them too; this catches the rest).
+  if (/bot|crawl|spider|headless|lighthouse|preview/i.test(request.headers.get("user-agent") ?? "")) {
+    return new Response(null, { status: 204 });
+  }
   const event = cleanEvent(body);
   if (!event) return new Response(null, { status: 400 });
   try {
