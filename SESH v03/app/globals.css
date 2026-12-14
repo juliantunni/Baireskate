@@ -272,6 +272,17 @@
   transform-origin: left center;
   animation: task-strike 0.35s cubic-bezier(0.6, 0, 0.3, 1) 0.05s both;
 }
+/* The big one in the middle: the line comes once the words have popped in, a little thicker. */
+.task-strike-big::after {
+  height: 0.13em;
+  background: var(--hp-warn);
+  box-shadow: 0 0 0 0.04em var(--ink), 0.06em 0.06em 0 var(--ink);
+  animation-duration: 0.45s;
+  animation-delay: 0.4s;
+}
+.task-out {
+  animation: logro-out 0.35s ease-in 1.9s 1 forwards;
+}
 .task-done {
   animation: task-done 0.4s ease-in 1.2s both;
 }

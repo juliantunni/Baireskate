@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
-import { OBJECTIVE_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
+import { OBJECTIVE_DONE, QUEST_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
 import { diagFlag } from "@/lib/skate/diag";
 import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, questGuide, radialMenu } from "@/lib/skate/screen-anchor";
@@ -85,11 +85,15 @@ export function QuestTracker() {
     };
     const onDone = (event: Event) => strike((event as CustomEvent<ObjectiveDoneEvent>).detail.label);
     window.addEventListener(OBJECTIVE_DONE, onDone);
-    // Preview (?diag&mision, local and preview only): a task struck out every 6 s.
-    const demo = diagFlag("mision") ? setInterval(() => strike("Hacé un ollie"), 6000) : null;
+    // Preview (?diag&mision, local and preview only): a task struck out every 8 s.
+    // (as an event, so the big one in the middle shows it too; then "Misión cumplida" follows, every 8 s)
+    const fake = () => window.dispatchEvent(new CustomEvent<ObjectiveDoneEvent>(OBJECTIVE_DONE, { detail: { quest: "demo", objective: "ollie", label: "Hacé un ollie" } }));
+    let demo: ReturnType<typeof setInterval> | null = null;
+    const start = diagFlag("mision") ? setTimeout(() => { fake(); demo = setInterval(fake, 8000); }, 700) : null;
     return () => {
       window.removeEventListener(OBJECTIVE_DONE, onDone);
       for (const t of timers) clearTimeout(t);
+      if (start) clearTimeout(start);
       if (demo) clearInterval(demo);
     };
   }, []);
@@ -186,14 +190,17 @@ export function MissionNotice() {
     const timer = setTimeout(() => setNotice(null), 4600);
     return () => clearTimeout(timer);
   }, [notice]);
-  // Preview (?diag&mision): a sample every 6 s, right after the demo task is struck.
+  // Preview (?diag&mision): a sample every 8 s, right after the demo task is struck.
   const playing = phase === "playing";
   useEffect(() => {
     if (!playing || !diagFlag("mision")) return;
     let id = -1;
     const show = () => setNotice({ id: id--, quest: "Primeros pasos", reward: "una lata de aerosol", giver: "christian", talk: true });
-    const first = setTimeout(show, 700);
-    const timer = setInterval(show, 6000);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const first = setTimeout(() => {
+      show();
+      timer = setInterval(show, 8000);
+    }, 3200);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
@@ -213,6 +220,40 @@ export function MissionNotice() {
           Ganaste {notice.reward}.{notice.talk ? ` Pasá a ver a ${npcName(notice.giver)}.` : ""}
         </p>
       </div>
+    </div>
+  );
+}
+
+/**
+ * A quest's task done: the task itself, big in the middle of the screen (where "Misión cumplida"
+ * shows), struck out by a line drawn across, then gone. The last one of a quest gives way to
+ * "Misión cumplida".
+ */
+export function TaskNotice() {
+  const { phase } = useHud();
+  const [notice, setNotice] = useState<{ key: number; label: string } | null>(null);
+  useEffect(() => {
+    let n = 0;
+    const onDone = (event: Event) => setNotice({ key: ++n, label: (event as CustomEvent<ObjectiveDoneEvent>).detail.label });
+    const onQuest = () => setNotice(null);
+    window.addEventListener(OBJECTIVE_DONE, onDone);
+    window.addEventListener(QUEST_DONE, onQuest);
+    return () => {
+      window.removeEventListener(OBJECTIVE_DONE, onDone);
+      window.removeEventListener(QUEST_DONE, onQuest);
+    };
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 2300);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  if (!notice || phase !== "playing") return null;
+  return (
+    <div key={notice.key} role="status" className="task-out flex max-w-[min(86vw,26rem)] justify-center text-center text-[clamp(18px,6.6vmin,38px)]">
+      <p className="combo-pop text-white italic leading-[1.05] [font-family:var(--font-display)] [font-weight:900] [paint-order:stroke_fill] [-webkit-text-stroke:0.12em_var(--ink)] [text-shadow:0.07em_0.07em_0_var(--ink)]">
+        <span className="task-strike task-strike-big">{notice.label}</span>
+      </p>
     </div>
   );
 }
