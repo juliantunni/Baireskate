@@ -416,7 +416,7 @@ export interface SkaterPoseInput {
   /** Turning at a crawl with the nose up (tic-tacs). */
   ticTac: boolean;
   /** Holding a stall: each one has its own body position. */
-  stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | null;
+  stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt" | null;
   /** Off the board, walking (pushClock is then the distance walked). */
   walking?: boolean;
   time: number;
@@ -491,7 +491,7 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
     body.position.y -= 0.7;
     frontArm.rotation.z = 1.5;
     backArm.rotation.z = -1.5;
-  } else if (p.stall === "blunt") {
+  } else if (p.stall === "blunt" || p.stall === "noseblunt") {
     // Back wheels on the coping, the board standing up over it: weight forward on the front foot, low.
     body.position.y -= 0.6;
     body.rotation.z = -0.3;

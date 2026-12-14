@@ -54,7 +54,7 @@ const HOLD_MAX_S: Record<HoldKind, number> = { grind: 30, stall: 13, manual: 30,
 const VARIANT_MAX = 1.35 * 1.25 * 1.15;
 
 const GRIND_NAMES = ["Nosegrind", "5-0 Grind", "50-50 Grind", "Crooked Grind", "Overcrook Grind", "Feeble Grind", "Smith Grind", "Noseslide", "Tailslide", "Lipslide", "Boardslide"];
-const STALL_NAMES = ["Invert", "Rock and Roll", "Disaster", "Blunt Stall", "Tail Stall", "Nose Stall", "Axle Stall"];
+const STALL_NAMES = ["Invert", "Rock and Roll", "Disaster", "Blunt Stall", "Nose Blunt", "Tail Stall", "Nose Stall", "Axle Stall"];
 
 /** Every trick family there is: flips, spins, grinds, stalls, manuals and grabs, with what each can pay. */
 const FAMILIES: ReadonlyMap<string, { max: number; hold?: HoldKind }> = (() => {
