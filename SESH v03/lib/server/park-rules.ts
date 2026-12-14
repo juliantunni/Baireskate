@@ -8,6 +8,7 @@ import { DAILY_COIN_CAP, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlo
 import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS } from "@/lib/achievements-rewards";
+import { TRICK_BY_ID } from "@/lib/progress/catalog";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { scoreLine, type LineReport } from "@/lib/skate/line";
 import {
@@ -252,8 +253,8 @@ export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math
 /** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
 const LINE_CLOCK_SLACK_S = 4;
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "guestCombo" | "daily" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "outfit" | "prestigeGrant" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "guestCombo", "daily", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "outfit", "prestigeGrant"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "guestCombo" | "daily" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "learn" | "outfit" | "prestigeGrant" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "guestCombo", "daily", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "learn", "outfit", "prestigeGrant"]);
 
 /** The most a guest can have waiting for their account (playing without signing in). */
 export const GUEST_PENDING_MAX = 150;
@@ -330,6 +331,7 @@ export function publicCardOf(profile: Partial<PlayerProfile> | undefined): Publi
     prestige: Math.max(0, profile.prestige ?? 0),
     achievements: Object.keys(profile.achievements ?? {}).filter((id) => ACHIEVEMENT_BY_ID.has(id)).length,
     compWins: profile.compWins ?? profile.prestigeComps?.length ?? 0,
+    tricks: (profile.learned ?? []).filter((id) => TRICK_BY_ID.has(id)).length,
     plaques,
   };
 }
@@ -387,6 +389,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.ranks ? { ranks: saved.ranks } : {}),
     ...(saved?.compWins ? { compWins: saved.compWins } : {}),
     ...(saved?.achievements ? { achievements: saved.achievements } : {}),
+    ...(saved?.learned?.length ? { learned: saved.learned } : {}),
     ...(saved?.outfit ? { outfit: saved.outfit } : {}),
     ...(saved?.pending ? { pending: saved.pending } : {}),
     ...(saved?.daily ? { daily: saved.daily } : {}),
@@ -479,6 +482,15 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       profile.achievements = { ...done, [id]: Date.now() };
       profile.coins += coins;
       return { profile, reply: { profile, coins }, dirty: true };
+    }
+    case "learn": {
+      // Tricks learned ("Progreso"): the ones in the catalog, added once each.
+      const ids = Array.isArray(op.ids) ? op.ids.map(String).filter((id) => TRICK_BY_ID.has(id)) : [];
+      const had = new Set(profile.learned ?? []);
+      const fresh = ids.filter((id) => !had.has(id));
+      if (!fresh.length) return { profile, reply: { profile: { ...profile, boards: [] } }, dirty };
+      profile.learned = [...had, ...new Set(fresh)];
+      return { profile, reply: { profile: { ...profile, boards: [] } }, dirty: true };
     }
     case "outfit": {
       // What they wear: each piece must exist, be in its own category, and be theirs (or free).

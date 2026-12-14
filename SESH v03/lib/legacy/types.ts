@@ -177,6 +177,8 @@ export interface PlayerProfile {
   compWins?: number;
   /** Park achievements unlocked (lib/achievements.ts), and when. */
   achievements?: Record<string, number>;
+  /** Tricks learned (lib/progress/catalog.ts ids): "Progreso". */
+  learned?: string[];
   /** What they wear (lib/outfit): one piece per category, each bought (or free). */
   outfit?: Outfit;
 }
@@ -189,6 +191,8 @@ export interface PublicCard {
   achievements: number;
   /** Competitions won. */
   compWins: number;
+  /** Tricks learned (of TRICK_TOTAL). */
+  tricks: number;
   /** Months you made the monthly podium, and where (newest first). */
   plaques: { month: string; place: number }[];
 }
@@ -232,6 +236,8 @@ export type ParkOp =
   | { op: "profile"; player: string }
   | { op: "quest"; player: string; quest: string }
   | { op: "achievement"; player: string; id: string }
+  /** Tricks learned (catalog ids): added to the ones already there. */
+  | { op: "learn"; player: string; ids: string[] }
   | { op: "outfit"; player: string; outfit: Outfit }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
   | { op: "prestige"; player: string; comp: string }

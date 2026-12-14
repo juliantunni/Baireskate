@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Award, Ban, Eye, MessageCircle, Star, Swords, Trophy, X } from "lucide-react";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
+import { TRICK_TOTAL, trickLevel } from "@/lib/progress/catalog";
 import { levelOf } from "@/lib/comp/prestige";
 import { monthName } from "@/lib/legacy/champion";
 import { track } from "@/lib/metrics";
@@ -200,6 +201,13 @@ export function ChusmearPanel() {
           <Stat icon={<Star className="size-5" aria-hidden="true" />} value={level} label="Nivel" />
           <Stat icon={<Award className="size-5" aria-hidden="true" />} value={loaded ? `${loaded.achievements}/${ACHIEVEMENTS.length}` : dash} label="Logros" />
           <Stat icon={<Swords className="size-5" aria-hidden="true" />} value={loaded ? loaded.compWins : dash} label="Compes ganadas" />
+        </div>
+        {/* Tricks learned, of all of them, and what that makes them. */}
+        <div className="flex items-center justify-between gap-2 rounded-lg border-[3px] border-ink bg-card px-3 py-2 shadow-[3px_3px_0_0_var(--ink)]">
+          <span className="text-sm font-semibold leading-tight">
+            Trucos aprendidos: <span className="font-display tabular-nums">{loaded ? `${loaded.tricks ?? 0}/${TRICK_TOTAL}` : dash}</span>
+          </span>
+          {loaded ? <span className="shrink-0 rounded-md border-2 border-ink bg-secondary px-1.5 py-0.5 font-display text-[11px] uppercase leading-none text-secondary-foreground">{trickLevel(loaded.tricks ?? 0)}</span> : null}
         </div>
         <section className="flex flex-col gap-1.5">
           <h3 className="font-display text-[11px] uppercase leading-none text-muted-foreground">Placas de ranking</h3>

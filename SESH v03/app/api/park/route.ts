@@ -6,7 +6,7 @@ import { isAdmin } from "@/lib/server/admin";
 import { accountOf, authConfigured } from "@/lib/server/account";
 
 /** What earns or spends: with the login on, only for a logged-in player and their own id (guests earn nothing). */
-const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "daily", "quest", "achievement", "outfit", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
+const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "daily", "quest", "achievement", "learn", "outfit", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
 
 /** One report per player every so often (kept in this server's memory). */
 const REPORT_GAP_MS = 8000;

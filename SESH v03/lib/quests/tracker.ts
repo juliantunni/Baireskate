@@ -6,6 +6,7 @@ import { dayNumber, parseDailyQuest } from "./daily-picks";
 import { QUEST_REWARDS } from "./rewards";
 import { track } from "../metrics";
 import { achievements } from "./achievements";
+import { learned } from "../progress/learned";
 import { sfx } from "../skate/audio/sfx";
 import { cameraMode } from "../skate/camera-mode";
 import { radialMenu } from "../skate/screen-anchor";
@@ -123,6 +124,7 @@ class QuestTracker {
     this.started = true;
     this.saved = load();
     achievements.start();
+    learned.start();
     this.lastBank = hud.getSnapshot().banked?.id ?? 0;
     // What the server says is done counts too (another device, or a cleared browser).
     legacy.subscribe(() => this.mergeServer());
@@ -282,6 +284,7 @@ class QuestTracker {
 
   event(input: Extract<QuestInput, { kind: "event" }>): void {
     achievements.feed(input);
+    learned.feed(input);
     if (this.saved.active) this.feed(input);
   }
 

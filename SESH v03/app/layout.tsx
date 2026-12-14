@@ -1,12 +1,14 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import { Barlow_Condensed, Rubik } from 'next/font/google'
+import { Barlow_Condensed, Permanent_Marker, Rubik } from 'next/font/google'
 import './globals.css'
 
 // Rubik, the variable font (every weight from 300 to 900 in one file): titles, labels and the HUD numbers.
 const rubik = Rubik({ subsets: ['latin'], style: ['normal', 'italic'], variable: '--font-rubik' })
 // Barlow Condensed: running text, dialogs and the lines over the game.
 const barlow = Barlow_Condensed({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-barlow' })
+// Permanent Marker: the handwriting in the trick notebook ("Progreso").
+const marker = Permanent_Marker({ subsets: ['latin'], weight: '400', variable: '--font-marker' })
 
 const TITLE = 'Sesh Play!'
 const DESCRIPTION = 'Multijugador online de skate para disfrutar con tus amigos y amigas. ¡Comparte tu mejor combo!'
@@ -62,7 +64,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="es" className={`${rubik.variable} ${barlow.variable} bg-background`}>
+    <html lang="es" className={`${rubik.variable} ${barlow.variable} ${marker.variable} bg-background`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: MOVE_SCRIPT }} />
       </head>
