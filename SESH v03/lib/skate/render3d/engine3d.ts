@@ -876,7 +876,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   const diag = diagEnabled();
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
-  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, puddles } });
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, puddles, sim, overlay } });
   let diagFrame = 0;
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;
@@ -991,8 +991,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     });
 
     if (playing) wear.track(s, horizontalSpeed(s), dtMs / 1000);
-    if (playing) puddles.update(s, dtMs / 1000);
-    else {
+    if (playing) {
+      puddles.update(s, dtMs / 1000);
+      // Through a puddle at some speed: drops off the wheels (a little at a cruise, a spray when flying).
+      const v = horizontalSpeed(s) / PHYS.pushTopSpeed;
+      if (v > 0.4 && puddles.inPuddle(s)) {
+        const fast = v > 0.85;
+        const n = (fast ? 6 : 2) * (dtMs / 16.7);
+        const count = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+        const dir = Math.atan2(s.vy, s.vx);
+        overlay.splash(s.x, s.y, s.z, Math.cos(dir), Math.sin(dir), count, fast ? 1.6 : 0.8);
+      }
+    } else {
       wear.settle();
       wear.upload(dtMs / 1000);
     }

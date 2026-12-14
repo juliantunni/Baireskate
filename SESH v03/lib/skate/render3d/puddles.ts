@@ -117,6 +117,11 @@ export class Puddles {
     this.group.traverse((o) => o.layers.set(NO_INK_LAYER));
   }
 
+  /** Rolling (or walking) through one right now. */
+  inPuddle(s: Skater): boolean {
+    return s.z < terrainAt(s.x, s.y) + 1 && !s.shell && this.puddles.some((p) => Math.hypot(s.x - p.x, s.y - p.y) < p.r);
+  }
+
   /** Every frame while playing: soak up water in a puddle, leave marks while wet, and dry the old ones. */
   update(s: Skater, dt: number): void {
     this.time += dt;

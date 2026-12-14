@@ -34,6 +34,7 @@ const GREEN = "#30b830";
 const RED = "#e83018";
 const SPARKS = ["#f8f8f0", "#f8e078", WARN, "#f88838"] as const;
 const DUST = ["#d8d0c0", "#b0a890"] as const;
+const DROPS = ["#e6f4ff", "#8fcaf4", "#4a98d8", "#2f78c0"] as const;
 const MAX_PARTICLES = 260;
 const LABEL_LIFE = 1.1;
 const BUBBLE_CHARS = 22;
@@ -129,6 +130,28 @@ export class Overlay2D {
         color: DUST[i % DUST.length] ?? DUST[0],
         size: 1.6,
         gravity: 60,
+      });
+    }
+  }
+
+  /** Water thrown up by the wheels in a puddle: drops flung out to the sides and back, higher the faster you go. */
+  splash(x: number, y: number, z: number, dirX: number, dirY: number, count: number, power: number): void {
+    for (let i = 0; i < count && this.particles.length < MAX_PARTICLES; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const out = (25 + Math.random() * 45) * power;
+      const back = (10 + Math.random() * 40) * power;
+      this.particles.push({
+        x: x - dirY * side * 1.4,
+        y: y + dirX * side * 1.4,
+        z: z + 0.3,
+        vx: -dirX * back - dirY * side * out,
+        vy: -dirY * back + dirX * side * out,
+        vz: (20 + Math.random() * 35) * power,
+        life: 0,
+        max: 0.25 + Math.random() * 0.25 * power,
+        color: DROPS[Math.floor(Math.random() * DROPS.length)] ?? DROPS[0],
+        size: 0.8,
+        gravity: 240,
       });
     }
   }
