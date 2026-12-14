@@ -26,19 +26,6 @@ import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
 import { useHud } from "./use-hud";
 import { WatchPanel } from "./watch-ui";
-import { diagFlag } from "@/lib/skate/diag";
-
-/**
- * ?diag&reset (local and preview only): start over as a brand-new guest. Quests, who you've met,
- * tricks learned and achievements are forgotten on this device; settings and the joystick stay.
- */
-const RESET_KEYS = ["sesh-quests", "sesh-npc-met", "sesh-profe-met", "sesh-learned", "sesh-achievements", "sesh-achievement-counts", "sesh-diogenes-streak"];
-if (typeof window !== "undefined" && diagFlag("reset")) {
-  for (const key of RESET_KEYS) localStorage.removeItem(key);
-  const url = new URL(window.location.href);
-  url.searchParams.delete("reset");
-  window.history.replaceState(null, "", url);
-}
 
 /**
  * Full-screen game: the 3D park underneath, the HUD on top. Clock and score

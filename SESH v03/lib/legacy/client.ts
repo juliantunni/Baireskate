@@ -1,3 +1,4 @@
+import "../diag-reset";
 import { decodeOutfit, encodeOutfit, type Outfit } from "../outfit/types";
 import { account } from "@/lib/account";
 import type { LineReport } from "@/lib/skate/line";
