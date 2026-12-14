@@ -133,7 +133,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
           </p>
           <div className="h-1 shrink-0" style={{ background: LINE }} />
           {/* Only this scrolls: from the blue line to the bottom of the page. */}
-          <ul role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
+          <ul role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
             {list.map((t) => {
               const known = have.has(t.id);
               const isOpen = known && open === t.id;
