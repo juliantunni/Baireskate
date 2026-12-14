@@ -7,7 +7,7 @@ import { METRICS_OFF_KEY } from "./metrics-off";
  * player id and what happened, nothing else. Fire and forget: a lost event
  * never bothers the player.
  */
-export type MetricKind = "visit" | "skate" | "quest" | "clip_rec" | "clip_share" | "clip_download" | "achievement" | "shop_open" | "buy" | "chusmear";
+export type MetricKind = "visit" | "skate" | "quest" | "clip_rec" | "clip_share" | "clip_download" | "achievement" | "shop_open" | "buy" | "chusmear" | "session";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */
@@ -47,4 +47,35 @@ export function startMetrics(): void {
   };
   hud.subscribe(follow);
   follow();
+  followSession();
+}
+
+/**
+ * How long a session lasts: minutes skating in the park (phase "playing", tab in front), sent when
+ * the page is hidden or closed. Coming back and hiding again sends the same session id with the new
+ * total, so the summary keeps each session's largest one: nothing is counted twice.
+ */
+function followSession(): void {
+  const sid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  let total = 0;
+  let since: number | null = null;
+  let sent = 0;
+  const tick = () => {
+    const on = hud.getSnapshot().phase === "playing" && document.visibilityState === "visible";
+    if (on && since === null) since = performance.now();
+    if (!on && since !== null) {
+      total += performance.now() - since;
+      since = null;
+    }
+  };
+  const flush = () => {
+    tick();
+    if (total < 5_000 || total === sent) return;
+    sent = total;
+    track("session", { sid, min: Math.round(total / 6_000) / 10 });
+  };
+  hud.subscribe(tick);
+  document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? flush() : tick()));
+  window.addEventListener("pagehide", flush);
+  tick();
 }

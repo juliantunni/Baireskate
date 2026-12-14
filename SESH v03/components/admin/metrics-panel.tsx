@@ -106,6 +106,7 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                     <th className={th}>Quests</th>
                     <th className={th}>Clips</th>
                     <th className={th}>Compartidos</th>
+                    <th className={th} title="Mediana de minutos patinando por sesión (cantidad de sesiones)">Sesión</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -118,6 +119,7 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                       <td className={td}>{d.quests}</td>
                       <td className={td}>{d.clips}</td>
                       <td className={td}>{d.shares}</td>
+                      <td className={td}>{d.sessionMin === null ? "—" : `${d.sessionMin} min (${d.sessions})`}</td>
                     </tr>
                   ))}
                 </tbody>
