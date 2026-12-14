@@ -5,7 +5,7 @@ import type { GraffitiTool } from "./types";
  * Coins: every combo you bank pays coins by tier: under 300 points nothing,
  * 300 → 1, 1,000 → 2, 2,500 → 4, 5,000 → 6, 10,000 → 9, 20,000 or more → 12.
  * They add up and stay with you between sessions (the server keeps them), but a
- * session pays at most SESSION_COIN_CAP.
+ * day (Buenos Aires) pays at most DAILY_COIN_CAP.
  * Coins buy paint colours and tools.
  */
 export function coinsFor(points: number): number {
@@ -13,13 +13,10 @@ export function coinsFor(points: number): number {
   return 0;
 }
 
-/** Most coins one session can earn. */
-export const SESSION_COIN_CAP = 50;
-/**
- * A new session starts its count from zero only if the last one started at
- * least this long ago (so reloading the page doesn't reset the cap).
- */
-export const SESSION_MIN_MS = 15 * 60_000;
+/** Most coins combos can earn in a day (Buenos Aires). */
+export const DAILY_COIN_CAP = 120;
+/** The day's count, as the profile keeps it (`session.id`). */
+export const coinDayKey = (day: number) => `day-${day}`;
 
 /** Coins per banked combo, by its points: [from, coins], biggest first. */
 const COIN_TIERS: readonly (readonly [number, number])[] = [

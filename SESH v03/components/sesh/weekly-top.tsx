@@ -33,7 +33,7 @@ function prizeText(p: MonthPrize): string {
   return p.prestige ? `$${p.coins} + ${p.prestige} prestigio` : `$${p.coins}`;
 }
 
-/** The week's five best skaters (biggest combo); it starts over every Monday. With a tab for the month's ten, and what each place wins. */
+/** The week's skaters by biggest combo (all of them, scrolling; the top 5 score points for the month); it starts over every Monday. With a tab for the month's five, and what the top 3 win. */
 /** `menu`: bare on the start screen's paper (no panel), each row its own card. */
 export function WeeklyTop({ className, variant = "panel" }: { className?: string; variant?: "panel" | "menu" }) {
   const menu = variant === "menu";
@@ -43,7 +43,7 @@ export function WeeklyTop({ className, variant = "panel" }: { className?: string
   const monthly = useSyncExternalStore(champion.subscribe, champion.get, () => null);
   const monthFailed = useSyncExternalStore(champion.subscribe, champion.error, () => false);
   const month = tab === "month";
-  const data: { endsAt: number; top: (WeeklyEntry & { prize?: MonthPrize | null })[] } | undefined = month ? (monthly ?? undefined) : week.data;
+  const data: { endsAt: number; total?: number; top: (WeeklyEntry & { prize?: MonthPrize | null; wins?: number })[] } | undefined = month ? (monthly ?? undefined) : week.data;
   const error = month ? monthFailed : week.error;
   const isLoading = month ? !monthly && !monthFailed : week.isLoading;
   // (re-read when the profile answers, so your own row lights up)
@@ -54,7 +54,7 @@ export function WeeklyTop({ className, variant = "panel" }: { className?: string
     <Frame className={cn("flex flex-col gap-3", !menu && "p-4", className)}>
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-xs uppercase leading-relaxed tracking-wide">{month ? "Top 10 del mes" : "Top 5 de la semana"}</h2>
+          <h2 className="font-display text-xs uppercase leading-relaxed tracking-wide">{month ? "Top 5 del mes" : "Top de la semana"}</h2>
           <div className="flex shrink-0 gap-1" role="tablist" aria-label="Ranking">
             {(["week", "month"] as const).map((t) => (
               <button
@@ -73,11 +73,11 @@ export function WeeklyTop({ className, variant = "panel" }: { className?: string
         <p className="text-xs leading-snug text-muted-foreground">
           {month
             ? data
-              ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. El 1º se lleva la placa de campeón; del 1º al 10º, premio.`
-              : "Cierra el último día del mes a las 24:00."
+              ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana. Premio para los 3 primeros; el 1º se lleva la placa de campeón.`
+              : "Se suman los puntos del top 5 de cada semana."
             : data
-              ? `Se reinicia en ${resetsIn(data.endsAt, Date.now())} (lunes 00:00).`
-              : "Se reinicia todos los lunes a las 00:00."}
+              ? `Se reinicia en ${resetsIn(data.endsAt, Date.now())} (lunes 00:00). El top 5 suma puntos para el mes.`
+              : "Se reinicia todos los lunes a las 00:00. El top 5 suma puntos para el mes."}
         </p>
         {month && monthly?.champion ? (
           <p className="flex items-center gap-1.5 text-xs font-semibold leading-snug">
@@ -94,7 +94,7 @@ export function WeeklyTop({ className, variant = "panel" }: { className?: string
       ) : !data || data.top.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted-foreground">{month ? "Nadie patinó este mes todavía." : "Nadie patinó esta semana todavía. El primer combo se lleva la corona."}</p>
       ) : (
-        <ol className={cn("flex flex-col", menu ? "gap-2.5" : "gap-1.5")} aria-label={month ? "Mejores skaters del mes" : "Mejores skaters de la semana"}>
+        <ol className={cn("flex flex-col overflow-y-auto", !month && "max-h-[22rem] pr-1", menu ? "gap-2.5" : "gap-1.5")} aria-label={month ? "Mejores skaters del mes" : "Mejores skaters de la semana"}>
           {data.top.map((entry, i) => {
             const self = mine !== "" && entry.tag === mine;
             return (
@@ -124,9 +124,10 @@ export function WeeklyTop({ className, variant = "panel" }: { className?: string
                   <span className="text-xs leading-snug text-muted-foreground">
                     {characterName(entry.char)}
                     {entry.prize ? ` · ${prizeText(entry.prize)}` : null}
+                    {!month && entry.points ? ` · +${entry.points} pts al mes` : null}
                   </span>
                 </span>
-                <span className="shrink-0 font-display text-[13px] leading-none tabular-nums">{formatPoints(entry.best)}</span>
+                <span className="shrink-0 font-display text-[13px] leading-none tabular-nums">{month ? `${entry.points ?? 0} pts` : formatPoints(entry.best)}</span>
               </li>
             );
           })}

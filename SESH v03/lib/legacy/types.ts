@@ -150,8 +150,14 @@ export interface PlayerProfile {
   customColor?: string;
   /** Quests done (their rewards paid), and when. */
   quests?: Record<string, number>;
-  /** Coins earned this session (capped at SESSION_COIN_CAP), and when it started. */
+  /** Coins from combos today (capped at DAILY_COIN_CAP): `id` is "day-<dayNumber>". */
   session?: { id: string; earned: number; since: number };
+  /** Coins earned playing as a guest on this device, not yours yet: they move to your account when you sign in. */
+  pending?: number;
+  /** Talking to Diógenes: the last day (dayNumber), the streak, and the longest one. */
+  daily?: { day: number; streak: number; best: number };
+  /** Competition modes won at least once ("skate", "race"…), for the achievements. */
+  wonModes?: string[];
   /** Prestige from competitions won (lib/comp/prestige.ts), and the last competitions it was paid for. */
   prestige?: number;
   prestigeComps?: string[];
@@ -212,6 +218,10 @@ export type ParkOp =
   | { op: "clearWear" }
   /** `line`: the line itself (lib/skate/line.ts); the server counts the points from it, `points` is only what the game showed. */
   | { op: "combo"; player: string; points: number; line?: LineReport; name?: string; char?: string; session?: string }
+  /** A guest's combo (not signed in): counted the same, but its coins wait in `pending` until they sign in. */
+  | { op: "guestCombo"; player: string; points: number; line?: LineReport; session?: string }
+  /** Talked to Diógenes today: the day's coins and the streak (once a day, the server's day). */
+  | { op: "daily"; player: string }
   | { op: "boardSave"; player: string; board: BoardDesign }
   | { op: "boardSelect"; player: string; id: string }
   | { op: "boardBuy"; player: string }
@@ -225,7 +235,7 @@ export type ParkOp =
   | { op: "outfit"; player: string; outfit: Outfit }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
   | { op: "prestige"; player: string; comp: string }
-  | { op: "prestigeGrant"; player: string; comp: string; points: number };
+  | { op: "prestigeGrant"; player: string; comp: string; points: number; mode?: string };
 
 /** One row of the weekly ranking (GET /api/park?top=1). `tag` is the player's public tag, never their id. */
 export interface WeeklyEntry {
@@ -233,18 +243,26 @@ export interface WeeklyEntry {
   name: string;
   char: string;
   best: number;
+  /** Weekly ranking: the points this place scores for the month (top 5 only). */
+  points?: number;
 }
 
-/** The week's top skaters; the ranking starts over every Monday at 00:00 (Buenos Aires). */
+/** The week's skaters by biggest combo (everyone, up to a long list); it starts over every Monday at 00:00 (Buenos Aires). The top 5 score points for the month. */
 export interface WeeklyTop {
   week: string;
   /** Milliseconds since 1970 when this week's ranking ends. */
   endsAt: number;
   top: WeeklyEntry[];
+  /** How many skated this week (the list may be cut). */
+  total?: number;
 }
 
-/** One row of the monthly ranking, with its place's prize. */
+/** One row of the monthly ranking, with its place's prize. `best`: biggest combo of its weeks. */
 export interface MonthlyEntry extends WeeklyEntry {
+  /** The month's points (from the weekly top 5s). */
+  points: number;
+  /** Weeks won. */
+  wins: number;
   prize: MonthPrize | null;
 }
 
@@ -256,7 +274,7 @@ export interface MonthPrize {
   plaque?: boolean;
 }
 
-/** The month's best (GET /api/park?top=month): top 10 by biggest combo; it closes on the 1st at 00:00 (Buenos Aires). */
+/** The month's best (GET /api/park?top=month): top 5 by points from the weekly top 5s; it closes the Monday after its last week (Buenos Aires). The top 3 win prizes. */
 export interface MonthlyTop {
   /** YYYY-MM */
   month: string;

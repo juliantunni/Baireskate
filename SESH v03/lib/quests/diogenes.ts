@@ -72,13 +72,8 @@ export const QUOTES: readonly Quote[] = [
   { text: "Toda la vida es sueño, y los sueños, sueños son.", author: "Pedro Calderón de la Barca, La vida es sueño", year: "1635" },
 ];
 
-const AR_OFFSET_MS = 3 * 3_600_000;
-const DAY_MS = 86_400_000;
-
-/** Days since 1970 in Buenos Aires (a new one at midnight there). */
-export function dayNumber(now = Date.now()): number {
-  return Math.floor((now - AR_OFFSET_MS) / DAY_MS);
-}
+export { dayNumber } from "./daily-picks";
+import { dayNumber } from "./daily-picks";
 
 /** A number from the day that jumps around (so tomorrow's spot isn't next to today's). */
 function hash(n: number): number {

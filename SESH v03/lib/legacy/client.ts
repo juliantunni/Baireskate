@@ -5,7 +5,8 @@ import { hud } from "../skate/hud-store";
 import { prefs } from "../skate/prefs";
 import { colorIdOf, paintOf, strokeInk } from "./paint";
 import { simplifyStroke } from "./simplify";
-import { SESSION_COIN_CAP, coinsFor } from "./unlocks";
+import { DAILY_COIN_CAP, coinDayKey, coinsFor } from "./unlocks";
+import { dayNumber } from "../quests/daily-picks";
 import { questAction } from "../quests/action-event";
 import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
 
@@ -46,8 +47,12 @@ export interface LegacyView {
   shared: boolean;
   /** Paint left in each colour's can (0..CAN_INK); empty until the server answers. */
   paint: Readonly<Record<string, number>>;
-  /** Coins earned this session (at most SESSION_COIN_CAP). */
+  /** Coins combos earned today (at most DAILY_COIN_CAP). */
   sessionCoins: number;
+  /** Coins earned as a guest on this device, waiting for an account (they move to it when you sign in). */
+  pending: number;
+  /** Talking to Diógenes: the streak as the server has it (0: none yet). */
+  streak: number;
   /** Quests the server has paid for (ids), see lib/quests. */
   quests: Readonly<Record<string, number>>;
   /** The last stroke was refused (an empty can, painted too far away…), and why. */
@@ -99,7 +104,7 @@ const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, champion: [], outfit: {} };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, champion: [], outfit: {} };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -175,6 +180,8 @@ class LegacyClient {
       if (!banked || banked.id === this.lastBank) return;
       this.lastBank = banked.id;
       if (banked.points > 0 && account.earns()) void this.bankCombo(banked.points, banked.line);
+      // A guest's coins wait on the server for an account (the same count and cap).
+      else if (banked.points > 0 && account.guestEarns()) void this.bankGuestCombo(banked.points, banked.line);
     });
     // Closing the tab or switching apps on the phone: what's still here goes up before the page sleeps.
     window.addEventListener("pagehide", this.leave);
@@ -275,10 +282,9 @@ class LegacyClient {
     return id ? (this.view.paint[id] ?? 0) : 0;
   }
 
-  /** Going skating: a new session (its coins start counting from zero, see the server's rules). */
+  /** Going skating: a new session (the coins' cap is the day's, so the count carries on). */
   newSession(): void {
     this.session = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    this.set({ sessionCoins: 0 });
   }
 
   erase(wanted: string[]): void {
@@ -473,7 +479,9 @@ class LegacyClient {
       // (a profile without cans comes from a server older than them: keep what we know rather than
       // showing every can full)
       paint: profile.paint || Object.keys(this.view.paint).length === 0 ? paintOf(profile) : this.view.paint,
-      ...(session && session.id === this.session ? { sessionCoins: session.earned } : {}),
+      sessionCoins: session && session.id === coinDayKey(dayNumber()) ? session.earned : 0,
+      pending: Math.max(0, profile.pending ?? 0),
+      ...(profile.daily ? { streak: profile.daily.day >= dayNumber() - 1 ? profile.daily.streak : 0 } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
       ...(profile.quests ? { quests: profile.quests } : {}),
       ...(profile.achievements ? { achievements: profile.achievements } : {}),
@@ -610,7 +618,7 @@ class LegacyClient {
 
   private async bankCombo(points: number, line: LineReport | undefined): Promise<void> {
     // Shown at once; the server's count wins when it answers.
-    const coins = Math.max(0, Math.min(coinsFor(points), SESSION_COIN_CAP - this.view.sessionCoins));
+    const coins = Math.max(0, Math.min(coinsFor(points), DAILY_COIN_CAP - this.view.sessionCoins));
     this.earnedId += 1;
     this.set({
       coins: (this.view.coins ?? 0) + coins,
@@ -635,6 +643,36 @@ class LegacyClient {
       // Refused (a line the server doesn't believe): the coins shown go back at the next profile load.
       if (error instanceof Refused) void this.loadProfile();
       else this.set({ online: false });
+    }
+  }
+
+  private async bankGuestCombo(points: number, line: LineReport | undefined): Promise<void> {
+    try {
+      const { profile, coins } = await post<{ profile?: PlayerProfile; coins?: number }>({ op: "guestCombo", player: this.player, points, line, session: this.session });
+      if (profile) this.set({ pending: Math.max(0, profile.pending ?? 0), sessionCoins: profile.session?.id === coinDayKey(dayNumber()) ? profile.session.earned : this.view.sessionCoins });
+      if (coins) {
+        this.earnedId += 1;
+        this.set({ earned: { coins, id: this.earnedId } });
+      }
+    } catch (error) {
+      if (!(error instanceof Refused)) this.set({ online: false });
+    }
+  }
+
+  /** Talked to Diógenes: the day's coins and the streak (the server pays once a day). Resolves to the streak, or null. */
+  async claimDaily(): Promise<number | null> {
+    if (!account.earns()) return null;
+    try {
+      const { profile, coins } = await post<{ profile?: PlayerProfile; coins?: number }>({ op: "daily", player: this.player });
+      this.takeProfile(profile);
+      if (coins) {
+        this.earnedId += 1;
+        this.set({ earned: { coins, id: this.earnedId } });
+      }
+      return profile?.daily?.streak ?? null;
+    } catch (error) {
+      if (!(error instanceof Refused)) this.set({ online: false });
+      return null;
     }
   }
 

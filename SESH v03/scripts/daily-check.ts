@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { applyProfileOp, movePending, GUEST_PENDING_MAX } from "../lib/server/park-rules";
+import { DAILY_COINS, DAILY_POOL, STREAK_BONUS, dailyPicks, dailyQuestId, dailyReward, dayNumber } from "../lib/quests/daily-picks";
+import { CHALLENGE_IDS, dailyQuest, dailyQuests } from "../lib/quests/daily";
+import { DIOGENES_BOARD } from "../lib/quests/rewards";
+import type { PlayerProfile } from "../lib/legacy/types";
+
+/** Diógenes' daily coins and streak, the day's challenges, and a guest's coins (npx tsx scripts/daily-check.ts). */
+let failures = 0;
+function check(name: string, fn: () => void): void {
+  try {
+    fn();
+    console.log(`  ok   ${name}`);
+  } catch (error) {
+    failures += 1;
+    console.log(`  FAIL ${name}\n       ${(error as Error).message.split("\n").join("\n       ")}`);
+  }
+}
+
+const P = "p_dailycheck000001";
+const fresh = () => applyProfileOp(undefined, { op: "profile", player: P }).profile;
+const today = dayNumber();
+
+console.log("Diógenes");
+check(`$${DAILY_COINS} una vez por día`, () => {
+  const first = applyProfileOp(fresh(), { op: "daily", player: P });
+  assert.equal(first.reply.coins, DAILY_COINS);
+  assert.deepEqual(first.profile.daily, { day: today, streak: 1, best: 1 });
+  const again = applyProfileOp(first.profile, { op: "daily", player: P });
+  assert.equal(again.reply.coins, 0);
+  assert.equal(again.profile.coins, first.profile.coins);
+});
+check("la racha sigue si viniste ayer y se corta si faltaste", () => {
+  const p: PlayerProfile = { ...fresh(), daily: { day: today - 1, streak: 3, best: 3 } };
+  assert.equal(applyProfileOp(p, { op: "daily", player: P }).profile.daily?.streak, 4);
+  const gone: PlayerProfile = { ...fresh(), daily: { day: today - 2, streak: 9, best: 9 } };
+  const r = applyProfileOp(gone, { op: "daily", player: P }).profile.daily!;
+  assert.equal(r.streak, 1);
+  assert.equal(r.best, 9);
+});
+check(`día 7: $${STREAK_BONUS} más y la tabla del tonel (una vez)`, () => {
+  const p: PlayerProfile = { ...fresh(), daily: { day: today - 1, streak: 6, best: 6 } };
+  const r = applyProfileOp(p, { op: "daily", player: P });
+  assert.equal(r.reply.coins, DAILY_COINS + STREAK_BONUS);
+  assert.ok(r.profile.boards.some((b) => b.id === DIOGENES_BOARD.id));
+  const day14: PlayerProfile = { ...r.profile, daily: { day: today - 1, streak: 13, best: 13 } };
+  const r2 = applyProfileOp(day14, { op: "daily", player: P });
+  assert.equal(r2.profile.boards.filter((b) => b.id === DIOGENES_BOARD.id).length, 1);
+});
+
+console.log("Retos del día");
+check("tres por día, uno de cada dificultad, todos existen en el juego", () => {
+  for (let d = today; d < today + 60; d++) {
+    const picks = dailyPicks(d);
+    assert.equal(new Set(picks).size, 3);
+    assert.deepEqual(
+      picks.map((id) => DAILY_POOL.find((p) => p.id === id)!.tier),
+      [1, 2, 3],
+    );
+  }
+  assert.deepEqual([...CHALLENGE_IDS].sort(), DAILY_POOL.map((p) => p.id).sort());
+  assert.equal(dailyQuests().length, 3);
+  for (const q of dailyQuests()) assert.ok(q.daily && q.objectives.length === 1, q.id);
+});
+check("el server paga los de hoy (y ayer) una vez; no los de otro día ni inventados", () => {
+  const id = dailyQuestId(today, dailyPicks(today)[2]!);
+  const r = applyProfileOp(fresh(), { op: "quest", player: P, quest: id });
+  assert.equal(r.reply.coins, dailyReward(id, today));
+  assert.ok((r.reply.coins ?? 0) >= 10);
+  assert.equal(applyProfileOp(r.profile, { op: "quest", player: P, quest: id }).profile.coins, r.profile.coins);
+  assert.throws(() => applyProfileOp(fresh(), { op: "quest", player: P, quest: dailyQuestId(today - 3, dailyPicks(today - 3)[0]!) }), /ya no está/);
+  const notToday = DAILY_POOL.find((p) => !dailyPicks(today).includes(p.id))!.id;
+  assert.throws(() => applyProfileOp(fresh(), { op: "quest", player: P, quest: dailyQuestId(today, notToday) }), /ya no está/);
+  assert.equal(dailyQuest(dailyQuestId(today, notToday)), null);
+});
+check("los retos viejos se borran del perfil", () => {
+  const old = dailyQuestId(today - 5, dailyPicks(today - 5)[0]!);
+  const p: PlayerProfile = { ...fresh(), quests: { [old]: 1, "c1-ollie": 1 } };
+  const r = applyProfileOp(p, { op: "quest", player: P, quest: dailyQuestId(today, dailyPicks(today)[0]!) });
+  assert.ok(!(old in r.profile.quests!));
+  assert.ok("c1-ollie" in r.profile.quests!);
+});
+
+console.log("Invitados");
+const BIG_LINE = {
+  s: 3,
+  pieces: ["Kickflip", "Heelflip", "360 Flip", "Hardflip", "Pop Shuvit", "FS Pop Shuvit", "Nollie 360 Flip", "Nollie Hardflip"].map((n) => ({ n, p: n.includes("Shuvit") ? 250 : 500 })),
+};
+check("el combo de un invitado no suma monedas: quedan pendientes (y no entra al ranking)", () => {
+  const op = { op: "guestCombo" as const, player: P, points: 25000, line: BIG_LINE, session: "s" };
+  const r = applyProfileOp(fresh(), op);
+  assert.equal(r.reply.coins, 12);
+  assert.equal(r.profile.pending, 12);
+  assert.equal(r.profile.coins, 0);
+  assert.equal(op.points, 0);
+});
+check(`al entrar pasan a la cuenta (hasta $${GUEST_PENDING_MAX}), una vez`, () => {
+  const device: PlayerProfile = { ...fresh(), pending: 40 };
+  const same = movePending(device, device)!;
+  assert.equal(same.account.coins, 40);
+  assert.equal(same.account.pending, 0);
+  const account: PlayerProfile = { ...fresh(), id: "p_otra", coins: 100 };
+  const other = movePending({ ...device, pending: 999 }, account)!;
+  assert.equal(other.moved, GUEST_PENDING_MAX);
+  assert.equal(other.account.coins, 100 + GUEST_PENDING_MAX);
+  assert.equal(other.device.pending, 0);
+  assert.equal(movePending(other.device, account), null);
+});
+
+if (failures) {
+  console.log(`\n${failures} fallaron`);
+  process.exit(1);
+}
+console.log("\ntodo ok");

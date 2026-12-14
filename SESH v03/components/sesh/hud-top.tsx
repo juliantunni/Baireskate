@@ -20,7 +20,7 @@ import { legacy } from "@/lib/legacy/client";
 import { net } from "@/lib/multiplayer/net";
 import { chatPanel } from "./chat-box";
 import { sfx } from "@/lib/skate/audio/sfx";
-import { SESSION_COIN_CAP } from "@/lib/legacy/unlocks";
+import { DAILY_COIN_CAP } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
 import { controls } from "@/lib/skate/input";
 import { formatPoints, useHud, useMuted } from "./use-hud";
@@ -39,16 +39,18 @@ const ROUND_BUTTON =
 export function HudClock() {
   const { bestLine } = useHud();
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  useSyncExternalStore(account.subscribe, account.get, account.get);
+  const guest = account.guestEarns();
   return (
     <div className="flex flex-col items-start gap-1.5">
       <div className="relative flex items-center gap-1.5">
         <CoinIcon className="size-[1.15rem] shrink-0" />
         <span className="hud-ink font-display text-lg leading-none tabular-nums text-[#7ad35a]">
-          {view.coins === null ? "…" : formatPoints(view.coins)}
+          {guest ? formatPoints(view.pending) : view.coins === null ? "…" : formatPoints(view.coins)}
         </span>
         <span className="sr-only">monedas</span>
-        {view.sessionCoins >= SESSION_COIN_CAP ? (
-          <span className="hud-ink font-display text-[10px] uppercase leading-none text-card" title={`Ya ganaste las ${SESSION_COIN_CAP} monedas de esta sesión`}>
+        {view.sessionCoins >= DAILY_COIN_CAP ? (
+          <span className="hud-ink font-display text-[10px] uppercase leading-none text-card" title={`Ya ganaste las ${DAILY_COIN_CAP} monedas de hoy con combos`}>
             máx
           </span>
         ) : null}
@@ -58,6 +60,11 @@ export function HudClock() {
           </span>
         ) : null}
       </div>
+      {guest && view.pending > 0 ? (
+        <button type="button" onClick={() => account.signIn()} className="pointer-events-auto hud-ink text-left font-display text-[11px] leading-tight text-card underline decoration-2 underline-offset-2">
+          ${formatPoints(view.pending)} sin guardar · Entrá con Google
+        </button>
+      ) : null}
       <div className="flex flex-col gap-1">
         <span className="hud-ink font-display text-[11px] uppercase leading-none text-secondary">Mejor combo</span>
         <span className="hud-ink font-display text-lg leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>

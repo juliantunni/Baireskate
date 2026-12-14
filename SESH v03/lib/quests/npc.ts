@@ -3,6 +3,9 @@ import { achievements } from "./achievements";
 import { diogenesToday } from "./diogenes";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
+import { legacy } from "../legacy/client";
+import { DAILY_COINS, STREAK_BONUS, STREAK_EVERY, dailyPay, dayNumber } from "./daily-picks";
+import { nextStreak } from "./achievements-watch";
 import type { NpcId, QuestDef, Tip } from "./types";
 
 /**
@@ -59,7 +62,7 @@ const TALK_RANGE = 26;
 const MET_KEY = "sesh-npc-met";
 
 export interface DialogOption {
-  id: "accept" | "how" | "later" | "close" | "learn" | "shop" | "tips" | "nope";
+  id: "accept" | "how" | "later" | "close" | "learn" | "shop" | "tips" | "nope" | "daily";
   label: string;
 }
 
@@ -163,8 +166,8 @@ class Npcs {
         near = n.id;
       }
     }
-    const active = quests.get().active;
-    const hasQuest = NPCS.filter((n) => quests.next(n.id) !== null && active?.def.giver !== n.id).map((n) => n.id);
+    const busy = new Set(quests.get().ongoing.map((o) => QUEST_BY_ID.get(o.id)?.giver));
+    const hasQuest = NPCS.filter((n) => quests.next(n.id) !== null && !busy.has(n.id)).map((n) => n.id);
     if (near !== this.view.near || hasQuest.join() !== this.view.hasQuest.join()) this.set({ near, hasQuest });
     if (this.view.dialog && this.view.dialog.npc !== near) this.set({ dialog: null });
   }
@@ -186,10 +189,33 @@ class Npcs {
       this.markMet(id);
     }
     if (id === "diogenes") {
-      // Today's line, and nothing else to offer.
+      // Today's line, the day's coins (once a day, with the streak) and his challenges.
       const { quote } = placeDiogenes();
+      const firstToday = achievements.get().diogenesDay !== dayNumber();
+      const streak = nextStreak({ day: achievements.get().diogenesDay, days: achievements.get().diogenes }, dayNumber()).days;
       achievements.talkedToDiogenes();
       lines.push({ text: `“${quote.text}”`, by: `${quote.author}, ${quote.year}` });
+      if (firstToday && account.earns()) {
+        void legacy.claimDaily();
+        const { coins, bonus } = dailyPay(streak);
+        lines.push(
+          say(
+            bonus
+              ? `${streak} días seguidos viniendo a verme. Tomá $${coins}.${streak === STREAK_EVERY ? " Y llevate mi tabla, la del tonel: está en la percha." : ""}`
+              : `Tomá $${DAILY_COINS}, por venir. Llevás ${streak} ${streak === 1 ? "día" : "días"} seguidos; a los ${STREAK_EVERY * Math.ceil(streak / STREAK_EVERY)}, $${STREAK_BONUS} más.`,
+          ),
+        );
+      } else if (firstToday) lines.push(say("Si entraras con Google te daría unas monedas por venir. Pero bueno, la riqueza es no desear."));
+      const offer = quests.dailyOffer();
+      const status = quests.dailyStatus();
+      if (offer.length) {
+        lines.push(say(offer.length === status.length ? "¿Te aburrís? Tengo tres retos para hoy:" : "Te quedan estos retos de hoy:"));
+        for (const q of offer) lines.push(say(`• ${q.objectives[0]?.label ?? q.name} (${q.rewardText})`));
+        this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "daily", label: "¡De una!" }, { id: "close", label: "Mmm…" }], offer: null } });
+        return;
+      }
+      if (status.length && status.every((d) => d.status === "completed")) lines.push(say("Los retos de hoy ya los hiciste. Mañana, otros. Y yo, en otro lado."));
+      else if (status.some((d) => d.status === "active")) lines.push(say("Tus retos de hoy los ves arriba a la izquierda. La flecha te lleva."));
       this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Mmm…" }], offer: null } });
       return;
     }
@@ -232,6 +258,9 @@ class Npcs {
       // (his board, handed over now)
       if (def.payOnTalk) quests.release(def.id);
     }
+    // Theirs in progress (followed or paused): how it's going, and it's the one followed now.
+    const theirs = quests.get().ongoing.find((o) => QUEST_BY_ID.get(o.id)?.giver === id);
+    for (let i = 0; theirs && quests.get().active?.def.id !== theirs.id && i < quests.get().ongoing.length; i++) quests.select(1);
     const active = quests.get().active;
     if (active && active.def.giver === id) {
       const left = (o: string) => (active.progress[o] ?? 0) < (active.def.objectives.find((x) => x.id === o)?.goal ?? 1);
@@ -246,7 +275,7 @@ class Npcs {
       lines.push(say(`${next.offer[0] ?? ""}`), ...next.offer.slice(1).map(say));
       if (id === "mosca" && quests.status("r1-graffiti") !== "completed") lines.push(say("Ah, y andá a ver a la Rata, al fondo a la izquierda. Te enseña a pintar y te regala una lata."));
       lines.push(say(`Si lo hacés, te llevás ${next.rewardText}.`));
-      if (active) lines.push(say(`(Dejás en pausa "${active.def.name}": lo retomás cuando quieras.)`));
+      if (active) lines.push(say(`("${active.def.name}" sigue en curso: cambiás de misión con las flechitas, arriba a la izquierda.)`));
       this.offer(id, lines, next.id, true);
       return;
     }
@@ -307,6 +336,8 @@ class Npcs {
       }
     }
     if (option === "accept" && d.offer) quests.accept(d.offer);
+    // Diógenes' challenges: all taken, the first one followed.
+    if (option === "daily") for (const q of quests.dailyOffer().reverse()) quests.accept(q.id);
     this.set({ dialog: null });
   }
 

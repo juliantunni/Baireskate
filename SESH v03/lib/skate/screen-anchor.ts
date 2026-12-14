@@ -41,6 +41,20 @@ class Anchors {
 export const anchors = new Anchors();
 
 /**
+ * The quest's arrow (the engine sets it every frame, with the anchors): where the step to do now is done.
+ * On screen: a pin over the spot (`x`, `y`); off it: an arrow at the screen's edge (`x`, `y`) turned
+ * `angle` radians from straight up towards it. `dist`: metres to it.
+ */
+export interface GuidePoint {
+  x: number;
+  y: number;
+  angle: number;
+  onScreen: boolean;
+  dist: number;
+}
+export const questGuide: { at: GuidePoint | null } = { at: null };
+
+/**
  * What a tap at this spot (CSS px, from the game view's top left) touches in
  * the game: yourself (your menu), the bubble or body of someone you're next to
  * (a talk), another player (a duel). The engine sets it; the gesture zone asks

@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
 import { OBJECTIVE_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
 import { diagFlag } from "@/lib/skate/diag";
 import type { QuestHighlight } from "@/lib/quests/types";
-import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
+import { anchors, questGuide, radialMenu } from "@/lib/skate/screen-anchor";
 import { BoardTuner } from "./board-tuner";
 import { StickTip } from "./stick-tip";
 import { TapAway } from "./ui/tap-away";
@@ -15,7 +15,7 @@ import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
 const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], shop: false };
-const QUEST_IDLE: QuestView = { active: null, done: [], finished: null };
+const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
 
 /**
  * What a regular says: one line at a time (with the moves drawn when they explain
@@ -63,6 +63,9 @@ export function NpcDialog() {
  * to do now bright, the rest faded). Its "?" opens how to do it, drawn; and a
  * notice when a quest is done.
  */
+const ARROW =
+  "flex size-6 shrink-0 items-center justify-center rounded-md border-2 border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none";
+
 export function QuestTracker() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
@@ -100,6 +103,20 @@ export function QuestTracker() {
     <>
       {(active && left.length) || struck.length ? (
         <div className="flex max-w-[min(15rem,60vw)] flex-col items-start gap-1.5">
+          {active && view.ongoing.length > 1 ? (
+            // Several in progress: the arrows pick the one to follow (only it moves forward).
+            <div className="pointer-events-auto flex items-center gap-1">
+              <button type="button" onClick={() => quests.select(-1)} className={ARROW} aria-label="Misión anterior">
+                <ChevronLeft className="size-4" aria-hidden="true" />
+              </button>
+              <span className="hud-ink min-w-0 truncate font-display text-[11px] uppercase leading-none text-secondary">
+                {active.def.name} <span className="tabular-nums">({view.ongoing.findIndex((o) => o.id === active.def.id) + 1}/{view.ongoing.length})</span>
+              </span>
+              <button type="button" onClick={() => quests.select(1)} className={ARROW} aria-label="Misión siguiente">
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
           <ul className="flex flex-col gap-0.5" aria-label={active ? `Misión: ${active.def.name}` : "Misión"}>
             {struck.map((s) => (
               <li key={s.key} className="task-done hud-ink text-base font-semibold leading-tight text-card">
@@ -174,7 +191,7 @@ export function MissionNotice() {
   useEffect(() => {
     if (!playing || !diagFlag("mision")) return;
     let id = -1;
-    const show = () => setNotice({ id: id--, quest: "Primeros pasos", reward: "una lata de aerosol", giver: "christian" });
+    const show = () => setNotice({ id: id--, quest: "Primeros pasos", reward: "una lata de aerosol", giver: "christian", talk: true });
     const first = setTimeout(show, 700);
     const timer = setInterval(show, 6000);
     return () => {
@@ -193,7 +210,7 @@ export function MissionNotice() {
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">{notice.quest}</p>
         <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">
-          Ganaste {notice.reward}. Pasá a ver a {npcName(notice.giver)}.
+          Ganaste {notice.reward}.{notice.talk ? ` Pasá a ver a ${npcName(notice.giver)}.` : ""}
         </p>
       </div>
     </div>
@@ -244,6 +261,56 @@ export function SkaterHint() {
       <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent" />
       <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent [animation-delay:0.6s]" />
       <span className="hud-ink absolute left-1/2 top-12 -translate-x-1/2 whitespace-nowrap font-display text-xs uppercase text-accent">Presioná sobre tu personaje</span>
+    </div>
+  );
+}
+
+/**
+ * Where to go for the quest step you're on, when it's done somewhere in particular: a pin with the
+ * distance over the spot while it's in view, an arrow at the screen's edge pointing to it when it isn't.
+ * Only the quest being followed (the HUD's arrows choose it).
+ */
+export function QuestGuide() {
+  const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
+  const { phase } = useHud();
+  const ref = useRef<HTMLDivElement>(null);
+  const arrow = useRef<HTMLDivElement>(null);
+  const pin = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
+  const on = phase === "playing" && quests.target() !== null;
+  // (re-placed every frame; React only mounts it)
+  void view;
+  useEffect(() => {
+    if (!on) return;
+    const place = () => {
+      const g = questGuide.at;
+      const el = ref.current;
+      if (!el || !arrow.current || !pin.current || !label.current) return;
+      el.style.visibility = g ? "visible" : "hidden";
+      if (!g) return;
+      el.style.transform = `translate(${g.x}px, ${g.y}px)`;
+      arrow.current.style.display = g.onScreen ? "none" : "block";
+      arrow.current.style.transform = `translate(-50%, -50%) rotate(${g.angle}rad)`;
+      pin.current.style.display = g.onScreen ? "flex" : "none";
+      label.current.textContent = g.dist < 1 ? "acá" : `${Math.round(g.dist)} m`;
+    };
+    place();
+    return anchors.subscribe(place);
+  }, [on]);
+  if (!on) return null;
+  return (
+    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[15]" style={{ visibility: "hidden" }}>
+      <div ref={arrow} className="absolute left-0 top-0">
+        <svg width="34" height="34" viewBox="0 0 34 34" className="drop-shadow-[2px_2px_0_var(--ink)]">
+          <path d="M17 2 L31 28 L17 21 L3 28 Z" fill="var(--accent)" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
+        </svg>
+      </div>
+      <div ref={pin} className="absolute left-0 top-0 -translate-x-1/2 -translate-y-full flex-col items-center">
+        <span ref={label} className="hud-ink whitespace-nowrap font-display text-[11px] leading-none text-accent" />
+        <svg width="22" height="24" viewBox="0 0 22 24" className="quest-bob">
+          <path d="M3 3 L19 3 L11 21 Z" fill="var(--accent)" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
+        </svg>
+      </div>
     </div>
   );
 }

@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { CAN_INK, CAN_PRICE, PAINT_HALF, inPaintZone, strokeInk } from "../lib/legacy/paint";
 import type { GraffitiStroke, PlayerProfile } from "../lib/legacy/types";
-import { SESSION_COIN_CAP, SESSION_MIN_MS } from "../lib/legacy/unlocks";
+import { DAILY_COIN_CAP, coinDayKey } from "../lib/legacy/unlocks";
+import { dayNumber } from "../lib/quests/daily-picks";
 import { applyProfileOp, cleanStroke, spendPaint } from "../lib/server/park-rules";
 
 let failures = 0;
@@ -92,37 +93,37 @@ check("the server refuses a line bigger than the box", () => {
   assert.throws(() => cleanStroke(line(PAINT_HALF * 2 + 5, 1)), /cerca tuyo/);
 });
 
-console.log(`Coins: at most ${SESSION_COIN_CAP} a session`);
+console.log(`Coins: at most ${DAILY_COIN_CAP} a day`);
 /** A big line (the server counts it: line.ts): eight different tricks, x8. */
 const BIG_LINE = {
   s: 3,
   pieces: ["Kickflip", "Heelflip", "360 Flip", "Hardflip", "Pop Shuvit", "FS Pop Shuvit", "Nollie 360 Flip", "Nollie Hardflip"].map((n) => ({ n, p: n.includes("Shuvit") ? 250 : 500 })),
 };
-const combo = (p: Partial<PlayerProfile>, session: string, points = 25000) => applyProfileOp(p, { op: "combo", player: PLAYER, points, session, line: BIG_LINE });
-check("12 coins a big combo, until the session's 50", () => {
+// (each line as if the last one was a minute ago, so the clock check lets it through)
+const combo = (p: Partial<PlayerProfile>, session: string, points = 25000) => applyProfileOp({ ...p, lineAt: p.lineAt ? Date.now() - 60_000 : undefined }, { op: "combo", player: PLAYER, points, session, line: BIG_LINE });
+check(`12 coins a big combo, until the day's ${DAILY_COIN_CAP}`, () => {
   let p = fresh();
   const got: number[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 11; i++) {
     const r = combo(p, "s-a");
     got.push(r.reply.coins ?? 0);
     p = r.profile;
   }
-  assert.deepEqual(got, [12, 12, 12, 12, 2, 0]);
-  assert.equal(p.coins, 50);
+  assert.deepEqual(got, [12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 0]);
+  assert.equal(p.coins, 120);
 });
-check("going skating again right away doesn't reset it", () => {
+check("a new session (reloading) doesn't reset it", () => {
   let p = fresh();
-  for (let i = 0; i < 5; i++) p = combo(p, "s-a").profile;
-  const again = combo(p, "s-b");
-  assert.equal(again.reply.coins, 0);
+  for (let i = 0; i < 10; i++) p = combo(p, `s-${i}`).profile;
+  assert.equal(combo(p, "s-otra").reply.coins, 0);
 });
-check(`a new session after ${SESSION_MIN_MS / 60000} minutes pays again; coins add up`, () => {
+check("a new day pays again; coins add up", () => {
   let p = fresh();
-  for (let i = 0; i < 5; i++) p = combo(p, "s-a").profile;
-  p = { ...p, session: { ...p.session!, since: Date.now() - SESSION_MIN_MS - 1 } };
+  for (let i = 0; i < 10; i++) p = combo(p, "s-a").profile;
+  p = { ...p, session: { ...p.session!, id: coinDayKey(dayNumber() - 1) } };
   const next = combo(p, "s-b");
   assert.equal(next.reply.coins, 12);
-  assert.equal(next.profile.coins, 62);
+  assert.equal(next.profile.coins, 132);
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");

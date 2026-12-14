@@ -1,4 +1,5 @@
 import { ORIGIN as O, PRINCIPIANTE, PRO } from "../skate/maps/villa-luro";
+import { GRIND_LINES } from "../skate/world";
 import type { TrickId } from "../skate/tricks";
 import { slopeAt, terrainAt } from "../skate/world";
 import type { BankedCombo, ObjectiveDef, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, StickMove, Tip } from "./types";
@@ -56,6 +57,13 @@ const onLine = (id: string, label: string, is: (line: string) => boolean): Objec
 
 /** An objective with how to do it. */
 const how = (o: ObjectiveDef, tip: Tip): ObjectiveDef => ({ ...o, tip });
+/** …and where it's done (the HUD's arrow). */
+const at = (o: ObjectiveDef, where: QuestMarker | undefined): ObjectiveDef => (where ? { ...o, where } : o);
+const centreOf = (poly: readonly Pt[]): QuestMarker => ({ x: poly.reduce((a, p) => a + p.x, 0) / poly.length, y: poly.reduce((a, p) => a + p.y, 0) / poly.length, r: 0 });
+const lineMid = (is: (id: string) => boolean): QuestMarker | undefined => {
+  const l = GRIND_LINES.find((g) => is(g.id));
+  return l ? { x: (l.ax + l.bx) / 2, y: (l.ay + l.by) / 2, r: 0 } : undefined;
+};
 
 // The stick moves, drawn in the HUD (x right, y down).
 const DIAG = 0.72;
@@ -72,7 +80,7 @@ const BALANCE: StickMove = { stick: "izq", path: [[-0.6, 0], [0.6, 0]], label: "
 // --- Places ------------------------------------------------------------------------
 
 /** The stairs down into the piletón alto: popping from the deck at their top, landing at their foot. */
-const STAIR_TOP = { x0: 975 + O, x1: 1008 + O, y0: 42 + O, y1: 102 + O };
+export const STAIR_TOP = { x0: 975 + O, x1: 1008 + O, y0: 42 + O, y1: 102 + O };
 const popAtStairs = (input: QuestInput, mem: Record<string, unknown>) => {
   if (input.kind !== "event") return;
   const { e, s } = input;
@@ -104,9 +112,9 @@ const ollieOnFlat = (input: QuestInput, mem: Record<string, unknown>): boolean =
 };
 
 /** "El cajón": the two steps by the Paloma's bowl (x595-704, y356-386), 30 and 60 cm. */
-const BOX = { x0: 595, x1: 704, y0: 356, y1: 386 };
+export const BOX = { x0: 595, x1: 704, y0: 356, y1: 386 };
 const BOX_MARK: QuestMarker = { x: (BOX.x0 + BOX.x1) / 2, y: (BOX.y0 + BOX.y1) / 2, r: 50 };
-const onBox = (s: QuestSample) => s.x >= BOX.x0 && s.x <= BOX.x1 && s.y >= BOX.y0 && s.y <= BOX.y1 && s.z >= 3;
+export const onBox = (s: QuestSample) => s.x >= BOX.x0 && s.x <= BOX.x1 && s.y >= BOX.y0 && s.y <= BOX.y1 && s.z >= 3;
 /** Up onto the box with an ollie, a manual on it, and off it (any way) without falling. */
 const ontoTheBox = (input: QuestInput, mem: Record<string, unknown>): boolean => {
   if (input.kind === "event") {
@@ -183,11 +191,11 @@ export const QUESTS: readonly QuestDef[] = [
         keys: "click izq.: arrastrá abajo y arriba",
         moves: [OLLIE],
       }),
-      how(once("stairs", "Ollie bajando las escaleras", downTheStairs), {
+      how(at(once("stairs", "Ollie bajando las escaleras", downTheStairs), { x: (STAIR_TOP.x0 + STAIR_TOP.x1) / 2, y: (STAIR_TOP.y0 + STAIR_TOP.y1) / 2, r: 0 }), {
         text: "Las escaleras que bajan al piletón alto: agarrá velocidad arriba y saltá justo antes del primer escalón.",
         moves: [OLLIE],
       }),
-      how(once("box", "Ollie al cajón, manual arriba y bajate", ontoTheBox, [BOX_MARK]), {
+      how(at(once("box", "Ollie al cajón, manual arriba y bajate", ontoTheBox, [BOX_MARK]), BOX_MARK), {
         text: "Llegá al cajón con velocidad, saltá arriba con un ollie y, apenas caés, manual: dedo para abajo y mantenelo. Bajate como quieras, pero sin caerte.",
         moves: [OLLIE, MANUAL],
       }),
@@ -235,16 +243,16 @@ export const QUESTS: readonly QuestDef[] = [
     done: ["¿Escuchaste ese ruidito? Eso es música, loco."],
     rewardText: "$5",
     objectives: [
-      how(onLine("circular", "Deslizá la baranda circular", (line) => line === "barra-circular"), {
+      how(at(onLine("circular", "Deslizá la baranda circular", (line) => line === "barra-circular"), lineMid((l) => l === "barra-circular")), {
         text: "Saltá hacia la baranda y, en el aire, tocá la zona derecha: la tabla se engancha sola. Cambiá cómo llegás y para dónde movés el dedo y vas a ver otros grinds.",
         keys: "click izq. en el aire",
         moves: [OLLIE, TAP],
       }),
-      how(onLine("hubba", "Deslizá el hubba que baja a la zona amateur", (line) => line.startsWith("hubba-bank")), {
+      how(at(onLine("hubba", "Deslizá el hubba que baja a la zona amateur", (line) => line.startsWith("hubba-bank")), lineMid((l) => l.startsWith("hubba-bank"))), {
         text: "El hubba que baja del deck al piletón alto. Engancháte arriba y dejate llevar. Equilibrá con el stick izquierdo.",
         moves: [TAP, BALANCE],
       }),
-      how(stallsAt("stalls", "Tres stalls distintos en el bowlsito de la Paloma", 3), {
+      how(at(stallsAt("stalls", "Tres stalls distintos en el bowlsito de la Paloma", 3), centreOf(PRINCIPIANTE)), {
         text: "Subí por la pared del bowl principiante y, al llegar al coping, tocá la zona derecha: te quedás clavado. Arrastrá el dedo para un lado o el otro y llegá distinto para sacar otros stalls.",
         moves: [TAP],
       }),
@@ -271,7 +279,7 @@ export const QUESTS: readonly QuestDef[] = [
         text: "Caé de un truco directo en manual (dedo abajo, mantené), saltá con otro truco, caé en nose manual (dedo arriba, mantené) y cerrá con un truco más.",
         moves: [KICKFLIP, MANUAL, SHOVE, NOSE_MANUAL, OLLIE],
       }),
-      how(bankedCombo("pro", "Un combo de más de 10.000 en el bowl pro", (c, s) => c.points > 10_000 && inPolygon(PRO, s.x, s.y)), {
+      how(at(bankedCombo("pro", "Un combo de más de 10.000 en el bowl pro", (c, s) => c.points > 10_000 && inPolygon(PRO, s.x, s.y)), centreOf(PRO)), {
         text: "Cada truco distinto suma al multiplicador y los grinds y manuals largos suman por segundo. No repitas: el mismo truco vale la mitad cada vez.",
       }),
     ],

@@ -23,6 +23,8 @@ export async function GET(request: Request): Promise<Response> {
     const player = await parkStore.link(sub, device);
     // This device's visits so far count as the account's (one player, not two).
     await mergeMetrics(device, player).catch(() => undefined);
+    // What this device earned as a guest ("sin guardar") is the account's now.
+    await parkStore.claimPending(device, player).catch((error: unknown) => console.error("[auth] pending", error));
     return back("ok", [sessionCookie({ sub, player, name }), clearDevice()]);
   } catch (error) {
     console.error("[auth]", error);

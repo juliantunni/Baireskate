@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { GbcPanel, PanelTitle } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
-const IDLE: AchievementView = { done: {}, fresh: null, diogenes: 0 };
+const IDLE: AchievementView = { done: {}, fresh: null, diogenes: 0, diogenesDay: -10 };
 
 /** Your board, grip side up, exactly as the board editor draws it (colour and your drawing). */
 function GripDeck() {

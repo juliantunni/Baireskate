@@ -7,7 +7,7 @@ import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthKey, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -225,31 +225,48 @@ export class NeonParkStore implements ParkStore {
 
   async weekly(): Promise<WeeklyTop> {
     const { week, endsAt } = weekOf();
+    const where = and(eq(parkWeekly.week, week), gt(parkWeekly.best, 0));
+    const [rows, [all]] = await Promise.all([
+      this.db
+        .select({ player: parkWeekly.player, name: parkWeekly.name, char: parkWeekly.char, best: parkWeekly.best })
+        .from(parkWeekly)
+        .where(where)
+        .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
+        .limit(WEEKLY_TOP),
+      this.db.select({ n: count() }).from(parkWeekly).where(where),
+    ]);
+    return {
+      week,
+      endsAt,
+      total: Number(all?.n ?? rows.length),
+      top: rows.map(({ player, ...r }, i) => ({ tag: authorTag(player), ...r, ...(weekPoints(i + 1) ? { points: weekPoints(i + 1) } : {}) })),
+    };
+  }
+
+  /** The weeks of a month (only those already started), each as its rows. */
+  private async monthWeeks(month: string): Promise<WeekRow[][]> {
+    const now = weekOf().week;
+    const weeks = weeksOfMonth(month).filter((w) => w <= now);
+    if (!weeks.length) return [];
     const rows = await this.db
-      .select({ player: parkWeekly.player, name: parkWeekly.name, char: parkWeekly.char, best: parkWeekly.best })
+      .select({ week: parkWeekly.week, player: parkWeekly.player, name: parkWeekly.name, char: parkWeekly.char, best: parkWeekly.best, reachedAt: parkWeekly.reachedAt })
       .from(parkWeekly)
-      .where(and(eq(parkWeekly.week, week), gt(parkWeekly.best, 0)))
-      .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
-      .limit(WEEKLY_TOP);
-    return { week, endsAt, top: rows.map(({ player, ...r }) => ({ tag: authorTag(player), ...r })) };
+      .where(and(inArray(parkWeekly.week, weeks), gt(parkWeekly.best, 0)));
+    return weeks.map((w) => rows.filter((r) => r.week === w).map((r) => ({ player: r.player, name: r.name, char: r.char, best: r.best, at: new Date(r.reachedAt).getTime() })));
   }
 
   async monthly(): Promise<MonthlyTop> {
     await this.ensure();
     const { month, endsAt, prev } = monthOf();
     await this.awardMonth(prev);
-    const ranked = (key: string, limit: number) =>
-      this.db
-        .select({ player: parkWeekly.player, name: parkWeekly.name, char: parkWeekly.char, best: parkWeekly.best })
-        .from(parkWeekly)
-        .where(and(eq(parkWeekly.week, monthKey(key)), gt(parkWeekly.best, 0)))
-        .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
-        .limit(limit);
-    const [rows, [first]] = await Promise.all([ranked(month, MONTHLY_TOP), ranked(prev, 1)]);
+    const [now, before] = await Promise.all([this.monthWeeks(month), this.monthWeeks(prev)]);
+    const [first] = rankMonth(before);
     return {
       month,
       endsAt,
-      top: rows.map(({ player, ...r }, i) => ({ tag: authorTag(player), ...r, prize: monthPrize(i + 1) })),
+      top: rankMonth(now)
+        .slice(0, MONTHLY_TOP)
+        .map(({ player, ...r }, i) => ({ tag: authorTag(player), ...r, prize: monthPrize(i + 1) })),
       champion: first ? { tag: authorTag(first.player), name: first.name, char: first.char, best: first.best, month: prev } : null,
     };
   }
@@ -259,26 +276,21 @@ export class NeonParkStore implements ParkStore {
 
   /**
    * The month that just closed pays its prizes, once for the whole park: whoever gets there first
-   * claims it in park_resets and pays the top 10 in the same transaction.
+   * claims it in park_resets and pays the top 3 in the same transaction.
    */
   private async awardMonth(month: string): Promise<void> {
     if (this.awarded.has(month)) return;
+    const ranked = rankMonth(await this.monthWeeks(month)).slice(0, MONTHLY_PAID);
     await this.db.transaction(async (tx) => {
       const claimed = await tx.execute(sql`insert into park_resets (id) values (${`month-award:${month}`}) on conflict do nothing returning id`);
       if (claimed.rows.length === 0) return;
-      const rows = await tx
-        .select({ player: parkWeekly.player })
-        .from(parkWeekly)
-        .where(and(eq(parkWeekly.week, monthKey(month)), gt(parkWeekly.best, 0)))
-        .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
-        .limit(MONTHLY_TOP);
-      for (const [i, { player }] of rows.entries()) {
+      for (const [i, { player }] of ranked.entries()) {
         const [row] = await tx.select({ data: parkProfiles.data }).from(parkProfiles).where(eq(parkProfiles.id, player)).for("update");
         if (!row) continue;
         const profile = { ...row.data };
         if (payMonthPrize(profile, month, i + 1)) await tx.update(parkProfiles).set({ data: profile, updatedAt: new Date() }).where(eq(parkProfiles.id, player));
       }
-      console.log(`[park] month ${month}: prizes paid to ${rows.length}`);
+      console.log(`[park] month ${month}: prizes paid to ${ranked.length}`);
     });
     this.awarded.add(month);
   }
@@ -438,6 +450,28 @@ export class NeonParkStore implements ParkStore {
     return String(linked.rows[0]?.player ?? player);
   }
 
+  async claimPending(device: string, player: string): Promise<number> {
+    await this.ensure();
+    if (!ID.test(device) || !ID.test(player)) return 0;
+    return this.db.transaction(async (tx) => {
+      const ids = [...new Set([device, player])];
+      const rows = await tx.select({ id: parkProfiles.id, data: parkProfiles.data }).from(parkProfiles).where(inArray(parkProfiles.id, ids)).for("update");
+      const of = (id: string) => rows.find((r) => r.id === id)?.data;
+      const deviceProfile = of(device);
+      const account = device === player ? deviceProfile : (of(player) ?? applyProfileOp(undefined, { op: "profile", player }).profile);
+      const done = movePending(deviceProfile, account);
+      if (!done) return 0;
+      const save = (id: string, data: Partial<PlayerProfile>) =>
+        tx
+          .insert(parkProfiles)
+          .values({ id, data: data as PlayerProfile })
+          .onConflictDoUpdate({ target: parkProfiles.id, set: { data: data as PlayerProfile, updatedAt: new Date() } });
+      await save(device, done.device);
+      if (device !== player) await save(player, done.account);
+      return done.moved;
+    });
+  }
+
   private profile(op: ProfileOp): Promise<ApplyResult> {
     if (!ID.test(op.player)) throw new Error("jugador inválido");
     return this.db.transaction(async (tx) => {
@@ -452,9 +486,8 @@ export class NeonParkStore implements ParkStore {
       const points = op.op === "combo" ? comboPoints(op.points) : 0;
       if (op.op === "combo" && points > 0) {
         // This week's best: only ever goes up (and keeps when it was first reached).
-        // The month's too: same table, under the month's key.
         const { name, char } = rankedAs(op);
-        for (const week of [weekOf().week, monthKey(monthOf().month)]) {
+        for (const week of [weekOf().week]) {
           await tx
             .insert(parkWeekly)
             .values({ week, player: op.player, name, char, best: points })

@@ -9,7 +9,9 @@ import { ALTO_AIR, AchievementWatch, MANUAL_DIST, TUBE_LOOPS, DIOGENES_DAYS, FAL
 import { dayNumber } from "../lib/quests/diogenes";
 import { inPolygon } from "../lib/quests/quests";
 import type { QuestInput, QuestSample } from "../lib/quests/types";
-import { applyProfileOp, monthOf, monthPrize, payMonthPrize, publicCardOf, MONTHLY_TOP } from "../lib/server/park-rules";
+import { applyProfileOp, monthOf, monthOfWeek, monthPrize, payMonthPrize, publicCardOf, rankMonth, weekPoints, weeksOfMonth, MONTHLY_TOP } from "../lib/server/park-rules";
+import { CURRENT_QUESTS } from "../lib/quests/rewards";
+import { QUESTS } from "../lib/quests/quests";
 import { PILETON_ALTO, PRO, PRINCIPIANTE } from "../lib/skate/maps/villa-luro";
 import { controls } from "../lib/skate/input";
 import { SkaterSim, type SkateEvent } from "../lib/skate/physics";
@@ -158,7 +160,8 @@ check("gradas: 2,5 s con velocidad; despacio no alcanza", () => {
 console.log("Logros: el server paga una vez");
 const P = "p_achievementcheck01";
 check("paga sus monedas una vez, y no existe uno inventado", () => {
-  const base = applyProfileOp(undefined, { op: "profile", player: P }).profile;
+  // (a S.K.A.T.E won, as the server records it from the live server)
+  const base = { ...applyProfileOp(undefined, { op: "profile", player: P }).profile, wonModes: ["skate"] };
   const first = applyProfileOp(base, { op: "achievement", player: P, id: "skate" });
   assert.equal(first.reply.coins, ACHIEVEMENT_COINS.skate);
   assert.equal(first.profile.coins, base.coins + ACHIEVEMENT_COINS.skate!);
@@ -172,20 +175,59 @@ check("paga sus monedas una vez, y no existe uno inventado", () => {
   assert.ok(later.achievements?.skate);
 });
 
-console.log("Top del mes");
-check("el mes es el de Buenos Aires (UTC-3)", () => {
-  assert.equal(monthOf(Date.UTC(2026, 11, 1, 2, 59)).month, "2026-11");
-  const dec = monthOf(Date.UTC(2026, 11, 1, 3, 0));
+console.log("Logros: lo que el server puede chequear, lo chequea");
+check("sin pruebas no paga: compe, S.K.A.T.E, pro-combo, misiones, Discípulo; los demás piden una línea contada", () => {
+  const base = applyProfileOp(undefined, { op: "profile", player: P }).profile;
+  for (const id of ["compe", "skate", "pro-combo", "misiones", "diogenes-30", "cuadrada", "tunel"]) assert.throws(() => applyProfileOp(base, { op: "achievement", player: P, id }), /todavía no/, id);
+  assert.ok(applyProfileOp({ ...base, compWins: 1 }, { op: "achievement", player: P, id: "compe" }).reply.coins);
+  assert.ok(applyProfileOp({ ...base, bestCombo: 2500 }, { op: "achievement", player: P, id: "pro-combo" }).reply.coins);
+  assert.ok(applyProfileOp({ ...base, daily: { day: 1, streak: 1, best: 30 } }, { op: "achievement", player: P, id: "diogenes-30" }).reply.coins);
+  assert.ok(applyProfileOp({ ...base, lineAt: Date.now() }, { op: "achievement", player: P, id: "cuadrada" }).reply.coins);
+  const all = Object.fromEntries(CURRENT_QUESTS.map((q) => [q, 1]));
+  assert.ok(applyProfileOp({ ...base, quests: all }, { op: "achievement", player: P, id: "misiones" }).reply.coins);
+  // The quests "Misión cumplida" checks are the park's quests now.
+  assert.deepEqual([...CURRENT_QUESTS].sort(), QUESTS.map((q) => q.id).sort());
+});
+check("ganar un S.K.A.T.E (verificado) anota el modo", () => {
+  const base = applyProfileOp(undefined, { op: "profile", player: P }).profile;
+  const won = applyProfileOp(base, { op: "prestigeGrant", player: P, comp: "c9", points: 20, mode: "skate" }).profile;
+  assert.deepEqual(won.wonModes, ["skate"]);
+  assert.ok(applyProfileOp(won, { op: "achievement", player: P, id: "skate" }).reply.coins);
+});
+
+console.log("Top semanal y mensual");
+check("el mes se arma con semanas (la del jueves), y cierra el lunes después de la última", () => {
+  assert.equal(monthOfWeek("2026-11-30"), "2026-12");
+  assert.equal(monthOfWeek("2026-12-28"), "2026-12");
+  assert.equal(monthOfWeek("2027-01-04"), "2027-01");
+  assert.deepEqual(weeksOfMonth("2026-12"), ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+  const dec = monthOf(Date.UTC(2026, 11, 14, 12));
   assert.equal(dec.month, "2026-12");
   assert.equal(dec.prev, "2026-11");
-  assert.equal(dec.endsAt, Date.UTC(2027, 0, 1, 3, 0));
+  assert.equal(dec.endsAt, Date.UTC(2027, 0, 4, 3, 0));
+  // Sunday Jan 3rd, 23:59 in Buenos Aires: still December's last week.
+  assert.equal(monthOf(Date.UTC(2027, 0, 4, 2, 59)).month, "2026-12");
+  assert.equal(monthOf(Date.UTC(2027, 0, 4, 3, 0)).month, "2027-01");
   assert.equal(monthOf(Date.UTC(2027, 0, 15)).prev, "2026-12");
 });
-check("premios: placa al 1º, prestigio al podio, monedas hasta el 10º", () => {
+check("el top 5 de cada semana suma puntos; empate: más semanas ganadas, después el mejor combo", () => {
+  const row = (player: string, best: number, at = 0) => ({ player, name: player, char: "rata", best, at });
+  const w1 = [row("a", 9000), row("b", 8000), row("c", 7000), row("d", 6000), row("e", 5000), row("f", 4000)];
+  const w2 = [row("b", 9500), row("a", 9000), row("f", 100)];
+  const month = rankMonth([w1, w2]);
+  // (a and b: 17 points and a week won each; b's best combo is bigger)
+  assert.deepEqual(month.map((r) => [r.player, r.points]), [["b", 17], ["a", 17], ["c", 5], ["f", 5], ["d", 3], ["e", 1]]);
+  assert.equal(month[0]!.wins, 1);
+  assert.equal(month[0]!.best, 9500);
+  assert.equal(weekPoints(1), 10);
+  assert.equal(weekPoints(6), 0);
+});
+check("premios: los 3 primeros (placa al 1º), nadie más", () => {
+  assert.equal(MONTHLY_TOP, 5);
   assert.ok(monthPrize(1)?.plaque);
   assert.ok((monthPrize(1)?.prestige ?? 0) > (monthPrize(2)?.prestige ?? 0) && (monthPrize(2)?.prestige ?? 0) > (monthPrize(3)?.prestige ?? 0));
-  for (let p = 2; p <= MONTHLY_TOP; p++) assert.ok(!monthPrize(p)?.plaque && (monthPrize(p)?.coins ?? 0) > 0, `${p}`);
-  assert.equal(monthPrize(MONTHLY_TOP + 1), null);
+  for (let p = 2; p <= 3; p++) assert.ok(!monthPrize(p)?.plaque && (monthPrize(p)?.coins ?? 0) > 0, `${p}`);
+  assert.equal(monthPrize(4), null);
   assert.equal(monthPrize(0), null);
 });
 check("se paga una sola vez por mes; la placa queda en el perfil", () => {
@@ -197,8 +239,9 @@ check("se paga una sola vez por mes; la placa queda en el perfil", () => {
   assert.deepEqual(profile.champion, ["2026-11"]);
   assert.ok(!payMonthPrize(profile, "2026-11", 1));
   assert.equal(profile.coins, coins + monthPrize(1)!.coins);
-  // Another month, 5th: coins, no plaque.
-  assert.ok(payMonthPrize(profile, "2026-12", 5));
+  // Another month, 3rd: coins, no plaque.
+  assert.ok(payMonthPrize(profile, "2026-12", 3));
+  assert.ok(!payMonthPrize(profile, "2027-01", 4), "4º no cobra");
   assert.deepEqual(profile.champion, ["2026-11"]);
   // The plaque survives the next op.
   const kept = applyProfileOp(profile, { op: "profile", player: P }).profile;
@@ -277,6 +320,7 @@ check(`"Equilibrista": un manual de ${MANUAL_DIST / 15} m (cortarlo empieza de n
 console.log("Chusmear: la ficha pública");
 check("logros, compes ganadas y placas del podio (con el puesto), sin monedas ni ids", () => {
   let profile = applyProfileOp(undefined, { op: "profile", player: P }).profile;
+  profile = { ...profile, wonModes: ["skate"] };
   profile = applyProfileOp(profile, { op: "achievement", player: P, id: "skate" } as never).profile;
   profile = applyProfileOp(profile, { op: "prestigeGrant", player: P, comp: "c1", points: 30 } as never).profile;
   profile = applyProfileOp(profile, { op: "prestigeGrant", player: P, comp: "c1", points: 30 } as never).profile;

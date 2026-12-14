@@ -82,6 +82,8 @@ export interface ObjectiveDef {
   /** How progress reads in the HUD ("2/3", "1,4 s"…); default "n/goal" (hidden when goal is 1). */
   format?: (progress: number) => string;
   markers?: readonly QuestMarker[];
+  /** Where in the park it's done: the HUD's arrow points there while it's the step to do (r unused). */
+  where?: QuestMarker;
   /** What to touch on screen for it (it pulses while this is the step to do). */
   highlight?: QuestHighlight;
   /** How to do it (Christian explains it, and the HUD draws it). */
@@ -104,6 +106,8 @@ export interface QuestDef {
   rewardText: string;
   /** The reward is handed over when you talk to them again (not the moment it's done). */
   payOnTalk?: boolean;
+  /** One of Diógenes' challenges of the day (daily.ts): gone at midnight, not one of the park's missions. */
+  daily?: boolean;
   objectives: readonly ObjectiveDef[];
 }
 

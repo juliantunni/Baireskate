@@ -7,7 +7,7 @@ import { ComboDisplay } from "./combo-display";
 import { CompPanel, NitroButton } from "./comp-ui";
 import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
-import { MissionNotice, NpcDialog, NpcShop, QuestTracker, SkaterHint } from "./quest-ui";
+import { MissionNotice, NpcDialog, NpcShop, QuestTracker, QuestGuide, SkaterHint } from "./quest-ui";
 import { ClipEditor } from "./clip-ui";
 import { GameCanvas } from "./game-canvas";
 import { GestureZone } from "./gesture-zone";
@@ -98,6 +98,7 @@ export function SeshApp() {
       <RadialMenu />
       <ClipEditor />
       <SkaterHint />
+      {painting ? null : <QuestGuide />}
       <NpcShop />
       <GamepadBadge />
       <CrtOverlay />
