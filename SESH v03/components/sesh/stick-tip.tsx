@@ -11,7 +11,7 @@ export function goofyMove(move: StickMove): StickMove {
 
 /** The words of a tip whose right-stick moves go to a side: "a la izquierda" and "a la derecha" swap for goofy. */
 function goofyText(text: string): string {
-  return text.replace(/(a|por) la (izquierda|derecha)/g, (_, pre: string, side: string) => `${pre} la ${side === "izquierda" ? "derecha" : "izquierda"}`);
+  return text.replace(/(a|por|desde) la (izquierda|derecha)/g, (_, pre: string, side: string) => `${pre} la ${side === "izquierda" ? "derecha" : "izquierda"}`);
 }
 
 const R = 24;
