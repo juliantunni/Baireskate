@@ -21,15 +21,16 @@ export interface AchievementView {
   done: Readonly<Record<string, number>>;
   /** Just unlocked: for the HUD's notice (`key` changes each time). */
   fresh: { key: number; id: string; name: string; coins: number } | null;
-  /** Days in a row you've talked to Diógenes (0 if the streak is over). */
+  /** Days in a row you've talked to Diógenes (0 if the streak is over), and the last day you did (dayNumber). */
   diogenes: number;
+  diogenesDay: number;
 }
 
 class Achievements {
   private watch = new AchievementWatch();
   private done: Record<string, number> = {};
   private listeners = new Set<() => void>();
-  private view: AchievementView = { done: {}, fresh: null, diogenes: 0 };
+  private view: AchievementView = { done: {}, fresh: null, diogenes: 0, diogenesDay: -10 };
   private streak: Streak = { day: -10, days: 0 };
   private started = false;
   private freshKey = 0;
@@ -140,7 +141,7 @@ class Achievements {
   }
 
   private emit(): void {
-    this.view = { ...this.view, done: { ...this.done }, diogenes: streakNow(this.streak, dayNumber()) };
+    this.view = { ...this.view, done: { ...this.done }, diogenes: streakNow(this.streak, dayNumber()), diogenesDay: this.streak.day };
     this.listeners.forEach((l) => l());
   }
 }

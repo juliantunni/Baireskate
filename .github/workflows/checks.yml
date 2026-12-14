@@ -44,6 +44,8 @@ jobs:
         run: npx tsx scripts/paint-check.ts
       - name: achievement-check (logros y top del mes)
         run: npx tsx scripts/achievement-check.ts
+      - name: progress-check (trucos aprendidos)
+        run: npx tsx scripts/progress-check.ts
       - name: outfit-check (ropa)
         run: npx tsx scripts/outfit-check.ts
       - name: skate-check

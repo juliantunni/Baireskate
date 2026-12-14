@@ -18,6 +18,12 @@ export interface QuestReward {
 /** The board the last of the first quests gives: Christian's colours. */
 export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla de Christian", deck: "#2b2420", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null };
 
+/** Diógenes' board: the first time a streak of visits reaches 7 days. */
+export const DIOGENES_BOARD: BoardDesign = { id: "b-diogenes", name: "Tabla del Tonel", deck: "#8b5a2b", grip: "#2b2420", wheels: "#d4a72c", top: null, bottom: null };
+
+/** The park's quests now (quests.ts), for "Misión cumplida": the retired ones and the day's challenges don't count. */
+export const CURRENT_QUESTS: readonly string[] = ["c1-ollie", "c2-flat", "c3-grinds", "c4-combos", "r1-graffiti", "m1-chat", "m2-tabla", "m3-comp", "p1-camara"];
+
 export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
   // Christian's lessons (v04).
   "c1-ollie": { requires: [], coins: 5 },

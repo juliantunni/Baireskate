@@ -40,6 +40,10 @@ export const account = {
     if (view.guest) return false;
     return !view.configured || view.status === "in";
   },
+  /** Playing without an account while the login is on: coins wait on the server for one ("sin guardar"). */
+  guestEarns(): boolean {
+    return view.configured && !this.earns();
+  },
   load(): Promise<void> {
     if (typeof window === "undefined") return Promise.resolve();
     loading ??= (async () => {

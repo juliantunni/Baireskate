@@ -1,9 +1,12 @@
 import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
 import { QUESTS, QUEST_BY_ID } from "./quests";
+import { dailyQuest, dailyQuests } from "./daily";
+import { dayNumber, parseDailyQuest } from "./daily-picks";
 import { QUEST_REWARDS } from "./rewards";
 import { track } from "../metrics";
 import { achievements } from "./achievements";
+import { learned } from "../progress/learned";
 import { sfx } from "../skate/audio/sfx";
 import { cameraMode } from "../skate/camera-mode";
 import { radialMenu } from "../skate/screen-anchor";
@@ -20,8 +23,14 @@ import type { NpcId, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMar
 
 const STORAGE = "sesh-quests";
 
+/** A quest by id: one of the park's, or a challenge of the day. */
+export const questDef = (id: string): QuestDef | undefined => QUEST_BY_ID.get(id) ?? dailyQuest(id) ?? undefined;
+
 interface Saved {
+  /** The one being followed now (only it moves forward); one of `ongoing`. */
   active: string | null;
+  /** Taken and not done yet, in the order they were taken (the HUD's arrows go through them). */
+  ongoing?: string[];
   progress: Record<string, Record<string, number>>;
   /** Done here (the server may not have heard yet, if it was offline). */
   done: string[];
@@ -31,26 +40,32 @@ interface Saved {
 
 export interface QuestView {
   active: { def: QuestDef; progress: Record<string, number> } | null;
+  /** Every quest taken and not done yet (the active one among them), for the HUD's arrows. */
+  ongoing: readonly { id: string; name: string }[];
   done: readonly string[];
   /** Just finished: for the HUD's notice (`id` changes each time). */
-  finished: { id: number; quest: string; reward: string; giver: NpcId } | null;
+  finished: { id: number; quest: string; reward: string; giver: NpcId; talk: boolean } | null;
 }
 
 function load(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(STORAGE) ?? "null") as Saved | null;
-    if (s && typeof s === "object") return { active: s.active ?? null, progress: s.progress ?? {}, done: Array.isArray(s.done) ? s.done : [], held: Array.isArray(s.held) ? s.held : [] };
+    if (s && typeof s === "object") {
+      const active = s.active ?? null;
+      const ongoing = Array.isArray(s.ongoing) ? s.ongoing.map(String) : active ? [active] : [];
+      return { active, ongoing, progress: s.progress ?? {}, done: Array.isArray(s.done) ? s.done : [], held: Array.isArray(s.held) ? s.held : [] };
+    }
   } catch {
     // Nothing saved.
   }
-  return { active: null, progress: {}, done: [] };
+  return { active: null, ongoing: [], progress: {}, done: [] };
 }
 
 class QuestTracker {
-  private saved: Saved = { active: null, progress: {}, done: [] };
+  private saved: Saved = { active: null, ongoing: [], progress: {}, done: [] };
   private mem: Record<string, Record<string, unknown>> = {};
   private listeners = new Set<() => void>();
-  private view: QuestView = { active: null, done: [], finished: null };
+  private view: QuestView = { active: null, ongoing: [], done: [], finished: null };
   private started = false;
   private lastBank = 0;
   private finishedId = 0;
@@ -62,10 +77,34 @@ class QuestTracker {
   };
   get = (): QuestView => this.view;
 
+  /** Drops what can't be followed any more: done, unknown, or a challenge from another day. */
+  private prune(): void {
+    const today = dayNumber();
+    const keep = (id: string) => {
+      const daily = parseDailyQuest(id);
+      if (daily && daily.day !== today) return false;
+      return !this.saved.done.includes(id) && questDef(id) !== undefined;
+    };
+    const ongoing = (this.saved.ongoing ?? []).filter(keep);
+    if (this.saved.active && !ongoing.includes(this.saved.active)) {
+      if (keep(this.saved.active)) ongoing.push(this.saved.active);
+      else this.saved.active = null;
+    }
+    this.saved.ongoing = ongoing;
+    this.saved.active ??= ongoing[0] ?? null;
+    // (old days' challenges: their progress goes too)
+    for (const id of Object.keys(this.saved.progress)) {
+      const daily = parseDailyQuest(id);
+      if (daily && daily.day !== today) delete this.saved.progress[id];
+    }
+  }
+
   private emit(): void {
-    const def = this.saved.active ? QUEST_BY_ID.get(this.saved.active) : undefined;
+    this.prune();
+    const def = this.saved.active ? questDef(this.saved.active) : undefined;
     this.view = {
       active: def ? { def, progress: { ...(this.saved.progress[def.id] ?? {}) } } : null,
+      ongoing: (this.saved.ongoing ?? []).map((id) => ({ id, name: questDef(id)?.name ?? id })),
       done: [...this.saved.done],
       finished: this.view.finished,
     };
@@ -85,6 +124,7 @@ class QuestTracker {
     this.started = true;
     this.saved = load();
     achievements.start();
+    learned.start();
     this.lastBank = hud.getSnapshot().banked?.id ?? 0;
     // What the server says is done counts too (another device, or a cleared browser).
     legacy.subscribe(() => this.mergeServer());
@@ -126,8 +166,9 @@ class QuestTracker {
         this.saved.done.push(id);
         changed = true;
       }
-      if (this.saved.active === id) {
-        this.saved.active = null;
+      if (this.saved.active === id || this.saved.ongoing?.includes(id)) {
+        if (this.saved.active === id) this.saved.active = null;
+        this.saved.ongoing = (this.saved.ongoing ?? []).filter((o) => o !== id);
         changed = true;
       }
     }
@@ -167,7 +208,9 @@ class QuestTracker {
 
   status(id: string): QuestStatus {
     if (this.saved.done.includes(id)) return "completed";
-    if (this.saved.active === id) return "active";
+    if (this.saved.active === id || this.saved.ongoing?.includes(id)) return "active";
+    const daily = parseDailyQuest(id);
+    if (daily) return daily.day === dayNumber() && dailyQuest(id) ? "available" : "locked";
     const reward = QUEST_REWARDS[id];
     return reward && reward.requires.every((r) => this.saved.done.includes(r)) ? "available" : "locked";
   }
@@ -177,13 +220,43 @@ class QuestTracker {
     return QUESTS.find((q) => q.giver === giver && this.status(q.id) === "available") ?? null;
   }
 
+  /** Taken: it joins the ones in progress and becomes the one followed (the others wait, paused). */
   accept(id: string): void {
     if (this.status(id) !== "available") return;
+    this.saved.ongoing = [...(this.saved.ongoing ?? []).filter((o) => o !== id), id];
     this.saved.active = id;
     this.saved.progress[id] ??= {};
     this.mem = {};
     this.persist();
     this.emit();
+  }
+
+  /** Today's challenges not taken or done yet (Diógenes offers them). */
+  dailyOffer(): QuestDef[] {
+    return dailyQuests().filter((q) => this.status(q.id) === "available");
+  }
+
+  /** Today's challenges, taken or not, with how each stands. */
+  dailyStatus(): { def: QuestDef; status: QuestStatus }[] {
+    return dailyQuests().map((def) => ({ def, status: this.status(def.id) }));
+  }
+
+  /** The HUD's arrows: follow the next (or previous) of the quests in progress; only that one moves forward. */
+  select(step: 1 | -1): void {
+    const list = this.saved.ongoing ?? [];
+    if (list.length < 2) return;
+    const i = Math.max(0, list.indexOf(this.saved.active ?? ""));
+    this.saved.active = list[(i + step + list.length) % list.length]!;
+    this.mem = {};
+    this.persist();
+    this.emit();
+  }
+
+  /** Where the step to do now is done, if it's somewhere in particular (the HUD's arrow points there). */
+  target(): QuestMarker | null {
+    const a = this.view.active;
+    if (!a) return null;
+    return a.def.objectives.find((o) => (a.progress[o.id] ?? 0) < o.goal)?.where ?? null;
   }
 
   /** The markers of what's left to do (checkpoints, landing zones). */
@@ -211,6 +284,7 @@ class QuestTracker {
 
   event(input: Extract<QuestInput, { kind: "event" }>): void {
     achievements.feed(input);
+    learned.feed(input);
     if (this.saved.active) this.feed(input);
   }
 
@@ -223,7 +297,7 @@ class QuestTracker {
 
   private feed(input: QuestInput): void {
     const id = this.saved.active;
-    const def = id ? QUEST_BY_ID.get(id) : undefined;
+    const def = id ? questDef(id) : undefined;
     if (!id || !def) return;
     const progress = (this.saved.progress[id] ??= {});
     let changed = false;
@@ -252,11 +326,14 @@ class QuestTracker {
   }
 
   private complete(def: QuestDef): void {
-    this.saved.active = null;
+    this.saved.ongoing = (this.saved.ongoing ?? []).filter((o) => o !== def.id);
+    // (the next one in progress, if any, is followed now)
+    this.saved.active = this.saved.ongoing[0] ?? null;
+    this.mem = {};
     if (!this.saved.done.includes(def.id)) this.saved.done.push(def.id);
     this.persist();
     this.finishedId += 1;
-    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver } };
+    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver, talk: !def.daily } };
     this.emit();
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<QuestDoneEvent>(QUEST_DONE, { detail: { quest: def.id, name: def.name } }));
     track("quest", { id: def.id });

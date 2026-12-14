@@ -6,7 +6,7 @@ import { isAdmin } from "@/lib/server/admin";
 import { accountOf, authConfigured } from "@/lib/server/account";
 
 /** What earns or spends: with the login on, only for a logged-in player and their own id (guests earn nothing). */
-const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "quest", "achievement", "outfit", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
+const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "daily", "quest", "achievement", "learn", "outfit", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
 
 /** One report per player every so often (kept in this server's memory). */
 const REPORT_GAP_MS = 8000;
@@ -73,9 +73,9 @@ export async function POST(request: Request): Promise<Response> {
       if (account.player !== (op as { player?: string }).player) return Response.json({ error: "esa no es tu cuenta" }, { status: 400 });
     }
     if (op.op === "prestige") {
-      const points = await verifyWin(String(op.comp ?? ""), authorTag(String(op.player ?? "")));
-      if (points === null) return Response.json({ error: "esa competencia no la ganaste" }, { status: 400 });
-      return Response.json(await parkStore.apply({ op: "prestigeGrant", player: op.player, comp: op.comp, points }));
+      const won = await verifyWin(String(op.comp ?? ""), authorTag(String(op.player ?? "")));
+      if (won === null) return Response.json({ error: "esa competencia no la ganaste" }, { status: 400 });
+      return Response.json(await parkStore.apply({ op: "prestigeGrant", player: op.player, comp: op.comp, points: won.points, ...(won.mode ? { mode: won.mode } : {}) }));
     }
     // Graffiti stays in the park: with the login on, only logged-in players paint, as themselves (moderators too).
     if (op.op === "stroke" && authConfigured() && !isAdmin(request)) {

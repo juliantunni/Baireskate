@@ -4,11 +4,13 @@ import { OUTFIT_CATEGORIES, type Outfit } from "@/lib/outfit/types";
 import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
-import { SESSION_COIN_CAP, SESSION_MIN_MS, coinsFor, priceOf } from "@/lib/legacy/unlocks";
-import { QUEST_REWARDS } from "@/lib/quests/rewards";
+import { DAILY_COIN_CAP, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
+import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS } from "@/lib/quests/rewards";
+import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS } from "@/lib/achievements-rewards";
+import { TRICK_BY_ID } from "@/lib/progress/catalog";
 import { simplifyStroke } from "@/lib/legacy/simplify";
-import { scoreLine } from "@/lib/skate/line";
+import { scoreLine, type LineReport } from "@/lib/skate/line";
 import {
   BOARD_PRICE,
   DEFAULT_BOARD,
@@ -114,8 +116,13 @@ export function cleanIds(ids: unknown): string[] {
 
 const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha"]);
 const AR_OFFSET_MS = 3 * 3600_000;
-const WEEK_MS = 7 * 86_400_000;
-export const WEEKLY_TOP = 5;
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+/** How many rows of the weekly ranking are sent (the ranking itself has everyone). */
+export const WEEKLY_TOP = 200;
+/** The weekly places that score points for the month, and how many. */
+export const WEEK_POINTS: readonly number[] = [10, 7, 5, 3, 1];
+export const weekPoints = (place: number): number => WEEK_POINTS[place - 1] ?? 0;
 
 /** This week's key (its Monday, as YYYY-MM-DD) and when it ends: Monday 00:00 in Buenos Aires (UTC-3, no summer time). */
 export function weekOf(now = Date.now()): { week: string; endsAt: number } {
@@ -125,29 +132,96 @@ export function weekOf(now = Date.now()): { week: string; endsAt: number } {
   return { week: new Date(monday).toISOString().slice(0, 10), endsAt: monday + WEEK_MS + AR_OFFSET_MS };
 }
 
-/** Months: their key (YYYY-MM), in Buenos Aires time, and when they end (the 1st of the next, 00:00 there). */
-export function monthOf(now = Date.now()): { month: string; endsAt: number; prev: string } {
-  const local = new Date(now - AR_OFFSET_MS);
-  const y = local.getUTCFullYear();
-  const m = local.getUTCMonth();
-  const key = (yy: number, mm: number) => {
-    const d = new Date(Date.UTC(yy, mm, 1));
-    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-  };
-  return { month: key(y, m), endsAt: Date.UTC(y, m + 1, 1) + AR_OFFSET_MS, prev: key(y, m - 1) };
+const monthKeyOf = (yy: number, mm: number) => {
+  const d = new Date(Date.UTC(yy, mm, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+
+/** The month a week counts for: the one its Thursday is in (so most of its days). */
+export function monthOfWeek(week: string): string {
+  const thursday = new Date(Date.parse(`${week}T00:00:00Z`) + 3 * DAY_MS);
+  return monthKeyOf(thursday.getUTCFullYear(), thursday.getUTCMonth());
 }
-/** The monthly ranking lives in the weekly table, under this "week" key. */
-export const monthKey = (month: string) => `M${month}`;
-export const MONTHLY_TOP = 10;
+
+/** The weeks (their Mondays) that count for a month (YYYY-MM), in order. */
+export function weeksOfMonth(month: string): string[] {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  // Its first Thursday, then every 7 days while still in the month.
+  const first = new Date(Date.UTC(y, m - 1, 1));
+  const toThursday = (4 - first.getUTCDay() + 7) % 7;
+  const weeks: string[] = [];
+  for (let t = Date.UTC(y, m - 1, 1 + toThursday); new Date(t).getUTCMonth() === m - 1; t += WEEK_MS) weeks.push(new Date(t - 3 * DAY_MS).toISOString().slice(0, 10));
+  return weeks;
+}
+
 /**
- * What each place pays when the month closes: the top 3 prestige (and the first the champion's plaque),
- * down to 10th some coins, so it isn't always the same one who gets something.
+ * The monthly ranking is made of weeks: the month (YYYY-MM) of the week we're in, when it ends (the
+ * Monday 00:00 after its last week, Buenos Aires) and the one before.
+ */
+export function monthOf(now = Date.now()): { month: string; endsAt: number; prev: string } {
+  const month = monthOfWeek(weekOf(now).week);
+  const weeks = weeksOfMonth(month);
+  const endsAt = Date.parse(`${weeks.at(-1)}T00:00:00Z`) + WEEK_MS + AR_OFFSET_MS;
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  return { month, endsAt, prev: monthKeyOf(y, m - 2) };
+}
+/** (Old monthly rankings by biggest combo lived in the weekly table under this key.) */
+export const monthKey = (month: string) => `M${month}`;
+
+/** One skater's row in a week, as the stores keep it. */
+export interface WeekRow {
+  player: string;
+  name: string;
+  char: string;
+  best: number;
+  /** When they reached it (the earlier one wins a tie). */
+  at: number;
+}
+export const rankWeek = <T extends WeekRow>(rows: readonly T[]): T[] => rows.filter((r) => r.best > 0).sort((a, b) => b.best - a.best || a.at - b.at);
+
+export interface MonthRow {
+  player: string;
+  name: string;
+  char: string;
+  /** The month's points (from the weekly top 5s). */
+  points: number;
+  /** Weeks won. */
+  wins: number;
+  /** Biggest combo of those weeks. */
+  best: number;
+}
+/** How many make the monthly ranking, and how many of those win something. */
+export const MONTHLY_TOP = 5;
+export const MONTHLY_PAID = 3;
+
+/**
+ * The month's ranking from its weeks: each week's top 5 score WEEK_POINTS (the week still going counts
+ * as it stands). Ties: more weeks won, then the biggest combo.
+ */
+export function rankMonth(weeks: readonly (readonly WeekRow[])[]): MonthRow[] {
+  const by = new Map<string, MonthRow>();
+  for (const week of weeks) {
+    for (const [i, r] of rankWeek(week).slice(0, WEEK_POINTS.length).entries()) {
+      const row = by.get(r.player) ?? { player: r.player, name: r.name, char: r.char, points: 0, wins: 0, best: 0 };
+      row.points += weekPoints(i + 1);
+      if (i === 0) row.wins += 1;
+      row.best = Math.max(row.best, r.best);
+      // (the name and character they used last)
+      row.name = r.name;
+      row.char = r.char;
+      by.set(r.player, row);
+    }
+  }
+  return [...by.values()].sort((a, b) => b.points - a.points || b.wins - a.wins || b.best - a.best);
+}
+
+/**
+ * What each place pays when the month closes: the top 3 coins and prestige, the first the champion's plaque.
  */
 export function monthPrize(place: number): MonthPrize | null {
   if (place === 1) return { coins: 120, prestige: 50, plaque: true };
   if (place === 2) return { coins: 80, prestige: 30 };
   if (place === 3) return { coins: 50, prestige: 20 };
-  if (place >= 4 && place <= MONTHLY_TOP) return { coins: 25, prestige: 0 };
   return null;
 }
 /** Pays a month's prize into a profile, once (false: already paid). */
@@ -179,8 +253,58 @@ export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math
 /** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
 const LINE_CLOCK_SLACK_S = 4;
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "outfit" | "prestigeGrant" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "outfit", "prestigeGrant"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "guestCombo" | "daily" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "learn" | "outfit" | "prestigeGrant" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "guestCombo", "daily", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "learn", "outfit", "prestigeGrant"]);
+
+/** The most a guest can have waiting for their account (playing without signing in). */
+export const GUEST_PENDING_MAX = 150;
+
+/**
+ * Achievements the server can check against what it knows itself, before paying. The rest (where you
+ * grinded, how long you flew) only the game sees: those need at least one line the server counted, so
+ * a fresh profile can't just ask for them all.
+ */
+const ACHIEVEMENT_PROOF: Readonly<Record<string, (p: PlayerProfile) => boolean>> = {
+  compe: (p) => (p.compWins ?? 0) > 0,
+  skate: (p) => p.wonModes?.includes("skate") ?? false,
+  "pro-combo": (p) => p.bestCombo >= 2000,
+  misiones: (p) => CURRENT_QUESTS.every((q) => p.quests?.[q] !== undefined),
+  "diogenes-30": (p) => (p.daily?.best ?? 0) >= DIOGENES_DAYS,
+};
+export function achievementProven(id: string, p: PlayerProfile): boolean {
+  const proof = ACHIEVEMENT_PROOF[id];
+  return proof ? proof(p) : p.lineAt !== undefined;
+}
+
+/** The coins a counted line pays today (at most DAILY_COIN_CAP a day, Buenos Aires), and the day's count after it. */
+function payLine(profile: PlayerProfile, points: number, now: number): number {
+  const id = coinDayKey(dayNumber(now));
+  const today = profile.session?.id === id ? profile.session : { id, earned: 0, since: now };
+  const coins = Math.max(0, Math.min(coinsFor(points), DAILY_COIN_CAP - today.earned));
+  profile.session = { ...today, earned: today.earned + coins };
+  return coins;
+}
+
+/** A line's points as the server counts them (and the clock check); 0 for a game from before lines. */
+function countLine(profile: PlayerProfile, line: LineReport | undefined, now: number): number {
+  if (line === undefined) return 0;
+  const points = comboPoints(scoreLine(line).points);
+  // A line can't have lasted longer than the time since the last one the server counted (a little slack for the network).
+  if (profile.lineAt && line.s > (now - profile.lineAt) / 1000 + LINE_CLOCK_SLACK_S) throw new Error("combo inválido");
+  profile.lineAt = now;
+  return points;
+}
+
+/** Signed in: what this device earned as a guest (its profile's `pending`) moves to the account. */
+export function movePending(device: Partial<PlayerProfile> | undefined, account: Partial<PlayerProfile> | undefined): { device: Partial<PlayerProfile>; account: Partial<PlayerProfile>; moved: number } | null {
+  const moved = Math.min(GUEST_PENDING_MAX, Math.max(0, Math.round(device?.pending ?? 0)));
+  if (!device || !moved) return null;
+  if (device === account) {
+    const p = { ...device, coins: (device.coins ?? 0) + moved, pending: 0 };
+    return { device: p, account: p, moved };
+  }
+  return { device: { ...device, pending: 0 }, account: { ...account, coins: (account?.coins ?? 0) + moved }, moved };
+}
 
 /** Someone's board as others may see it: the one they ride, if they show it. */
 export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): BoardDesign | null {
@@ -207,6 +331,7 @@ export function publicCardOf(profile: Partial<PlayerProfile> | undefined): Publi
     prestige: Math.max(0, profile.prestige ?? 0),
     achievements: Object.keys(profile.achievements ?? {}).filter((id) => ACHIEVEMENT_BY_ID.has(id)).length,
     compWins: profile.compWins ?? profile.prestigeComps?.length ?? 0,
+    tricks: (profile.learned ?? []).filter((id) => TRICK_BY_ID.has(id)).length,
     plaques,
   };
 }
@@ -264,7 +389,11 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.ranks ? { ranks: saved.ranks } : {}),
     ...(saved?.compWins ? { compWins: saved.compWins } : {}),
     ...(saved?.achievements ? { achievements: saved.achievements } : {}),
+    ...(saved?.learned?.length ? { learned: saved.learned } : {}),
     ...(saved?.outfit ? { outfit: saved.outfit } : {}),
+    ...(saved?.pending ? { pending: saved.pending } : {}),
+    ...(saved?.daily ? { daily: saved.daily } : {}),
+    ...(saved?.wonModes?.length ? { wonModes: saved.wonModes } : {}),
     tag: authorTag(op.player),
   };
   // (profiles from before tags get theirs the first time they're loaded)
@@ -281,33 +410,54 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       // The server counts the line itself (lib/skate/line.ts): the points the game says are only a hint.
       // A game from before this (no line) earns nothing until it reloads.
       const now = Date.now();
-      let points = 0;
-      if (op.line !== undefined) {
-        points = comboPoints(scoreLine(op.line).points);
-        // A line can't have lasted longer than the time since the last one the server counted (a little slack for the network).
-        if (profile.lineAt && op.line.s > (now - profile.lineAt) / 1000 + LINE_CLOCK_SLACK_S) throw new Error("combo inválido");
-        profile.lineAt = now;
-      }
+      const points = countLine(profile, op.line, now);
       // What the weekly ranking records (park-db / park-neon read it after this).
       op.points = points;
-      // At most SESSION_COIN_CAP a session. A new session only starts from zero if the last one
-      // began a while ago (reloading the page doesn't reset it).
-      const id = String(op.session ?? "").slice(0, 64) || "sin-sesion";
-      let session = profile.session ?? { id, earned: 0, since: now };
-      if (session.id !== id) session = now - session.since >= SESSION_MIN_MS ? { id, earned: 0, since: now } : { ...session, id };
-      const coins = Math.max(0, Math.min(coinsFor(points), SESSION_COIN_CAP - session.earned));
-      profile.session = { ...session, earned: session.earned + coins };
+      const coins = payLine(profile, points, now);
       profile.coins += coins;
       profile.bestCombo = Math.max(profile.bestCombo, points);
       // (without the boards: their drawings are heavy and haven't changed)
       return { profile, reply: { profile: { ...profile, boards: [] }, coins }, dirty: true };
     }
+    case "guestCombo": {
+      // Same count and the same day's cap, but the coins wait for an account (and aren't ranked).
+      const now = Date.now();
+      const points = countLine(profile, op.line, now);
+      op.points = 0;
+      const room = Math.max(0, GUEST_PENDING_MAX - (profile.pending ?? 0));
+      const coins = Math.min(room, payLine(profile, points, now));
+      profile.pending = (profile.pending ?? 0) + coins;
+      return { profile, reply: { profile: { ...profile, boards: [] }, coins }, dirty: true };
+    }
+    case "daily": {
+      // Diógenes, once a (server's) day: a few coins, and the streak (a bonus every 7 days, his board the first time).
+      const today = dayNumber();
+      const was = profile.daily;
+      if (was?.day === today) return { profile, reply: { profile, coins: 0 }, dirty };
+      const streak = was && was.day === today - 1 ? was.streak + 1 : 1;
+      const { coins } = dailyPay(streak);
+      profile.daily = { day: today, streak, best: Math.max(was?.best ?? 0, streak) };
+      profile.coins += coins;
+      if (streak >= STREAK_EVERY && !profile.boards.some((b) => b.id === DIOGENES_BOARD.id) && profile.boards.length < MAX_BOARDS) profile.boards = [...profile.boards, { ...DIOGENES_BOARD }];
+      return { profile, reply: { profile, coins }, dirty: true };
+    }
     case "quest": {
       // A quest done: its reward, once, and only after the ones it needs (quests.ts says what's done).
       const quest = String(op.quest);
+      const done = profile.quests ?? {};
+      // A challenge of the day (Diógenes): one of today's, paid once; older days' are let go.
+      if (parseDailyQuest(quest)) {
+        if (done[quest]) return { profile, reply: { profile }, dirty };
+        const today = dayNumber();
+        const coins = dailyReward(quest, today);
+        if (coins === null) throw new Error("ese reto ya no está");
+        const kept = Object.fromEntries(Object.entries(done).filter(([id]) => (parseDailyQuest(id)?.day ?? today) >= today - 1));
+        profile.quests = { ...kept, [quest]: Date.now() };
+        profile.coins += coins;
+        return { profile, reply: { profile, coins }, dirty: true };
+      }
       const reward = QUEST_REWARDS[quest];
       if (!reward) throw new Error("no existe esa misión");
-      const done = profile.quests ?? {};
       if (done[quest]) return { profile, reply: { profile }, dirty };
       if (reward.requires.some((r) => !done[r])) throw new Error("todavía no");
       profile.quests = { ...done, [quest]: Date.now() };
@@ -327,9 +477,20 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       if (coins === undefined) throw new Error("no existe ese logro");
       const done = profile.achievements ?? {};
       if (done[id]) return { profile, reply: { profile, coins: 0 }, dirty };
+      // (what the server can check, it checks; the game asks again later if it was too soon)
+      if (!achievementProven(id, profile)) throw new Error("todavía no");
       profile.achievements = { ...done, [id]: Date.now() };
       profile.coins += coins;
       return { profile, reply: { profile, coins }, dirty: true };
+    }
+    case "learn": {
+      // Tricks learned ("Progreso"): the ones in the catalog, added once each.
+      const ids = Array.isArray(op.ids) ? op.ids.map(String).filter((id) => TRICK_BY_ID.has(id)) : [];
+      const had = new Set(profile.learned ?? []);
+      const fresh = ids.filter((id) => !had.has(id));
+      if (!fresh.length) return { profile, reply: { profile: { ...profile, boards: [] } }, dirty };
+      profile.learned = [...had, ...new Set(fresh)];
+      return { profile, reply: { profile: { ...profile, boards: [] } }, dirty: true };
     }
     case "outfit": {
       // What they wear: each piece must exist, be in its own category, and be theirs (or free).
@@ -355,6 +516,8 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       profile.prestige = (profile.prestige ?? 0) + points;
       profile.prestigeComps = [...paid, comp].slice(-30);
       if (points > 0) profile.compWins = (profile.compWins ?? paid.length) + 1;
+      const mode = op.mode ? String(op.mode).slice(0, 16) : "";
+      if (points > 0 && mode && !profile.wonModes?.includes(mode)) profile.wonModes = [...(profile.wonModes ?? []), mode];
       return { profile, reply: { profile, prestige: points }, dirty: true };
     }
     case "boardBuy": {

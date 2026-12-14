@@ -39,7 +39,7 @@ import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
-import { anchors, radialMenu, tapTargets } from "../screen-anchor";
+import { anchors, questGuide, radialMenu, tapTargets } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
 import { buildFountains } from "./fountains";
@@ -1179,6 +1179,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {
       anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55) : null);
+      // The quest's arrow: a pin over the spot when it's in view, an arrow at the edge pointing to it when not.
+      const target = shown ? quests.target() : null;
+      if (target) {
+        const h = heightAt(target.x, target.y) + 10;
+        const dist = Math.hypot(target.x - s.x, target.y - s.y) / 15;
+        const p = project(target.x, target.y, h);
+        const margin = 36;
+        if (p && p.x > margin && p.x < viewW - margin && p.y > margin + 40 && p.y < viewH - margin) questGuide.at = { x: p.x, y: p.y, angle: 0, onScreen: true, dist };
+        else {
+          v.set(target.x, h, target.y).applyMatrix4(camera3.matrixWorldInverse);
+          const angle = Math.atan2(v.x, -v.z);
+          const rx = viewW / 2 - 44;
+          const ry = viewH / 2 - 70;
+          questGuide.at = { x: viewW / 2 + Math.sin(angle) * rx, y: viewH / 2 - Math.cos(angle) * ry, angle, onScreen: false, dist };
+        }
+      } else questGuide.at = null;
       anchors.flush();
     }
   };

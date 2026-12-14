@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, MONTHLY_TOP, type ProfileOp } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -33,6 +33,8 @@ export interface ParkStore {
    * unless another account already has that one: then a new id.
    */
   link(sub: string, device: string): Promise<string>;
+  /** Signed in on this device: what it earned as a guest moves to the account (coins moved). */
+  claimPending(device: string, player: string): Promise<number>;
   /** Moderation (the admin page, lib/server/admin.ts): erases these strokes whoever painted them. */
   moderate(ids: string[]): Promise<{ rev: number; erased: number }>;
   /** The board someone rides, by their public tag, if they show it. */
@@ -66,18 +68,16 @@ interface Saved {
   /** How far the park's contents have been moved in (v04's bigger park: PARK_SHIFT). */
   shifted?: number;
   reports?: StoredReport[];
-  /** The monthly rankings (YYYY-MM: entries), the last two kept. */
-  months?: Record<string, Record<string, { name: string; char: string; best: number; at: number }>>;
+  /** Past weeks (their Monday: entries), the last ten kept: the monthly ranking is made of them. */
+  weeks?: Record<string, Ranked>;
+  /** (old monthly rankings by biggest combo; no longer used) */
+  months?: Record<string, Ranked>;
   /** Months whose prizes are paid. */
   monthAwards?: string[];
 }
 
 type Ranked = Record<string, { name: string; char: string; best: number; at: number }>;
-const rankedList = (entries: Ranked | undefined, limit: number) =>
-  Object.entries(entries ?? {})
-    .filter(([, e]) => e.best > 0)
-    .sort(([, a], [, b]) => b.best - a.best || a.at - b.at)
-    .slice(0, limit);
+const rowsOf = (entries: Ranked | undefined): WeekRow[] => Object.entries(entries ?? {}).map(([player, e]) => ({ player, ...e }));
 
 const EMPTY: Saved = { rev: 1, strokes: [], wear: { upto: 0, marks: [], epoch: 1, nextSeq: 1 }, profiles: {}, weekly: { week: "", entries: {} }, shifted: PARK_SHIFT };
 
@@ -159,31 +159,44 @@ class FileParkStore implements ParkStore {
     return { epoch: s.wear.epoch, upto: s.wear.upto, base: null, marks: s.wear.marks };
   }
 
+  /** A week's entries (this one or a past one). */
+  private weekEntries(s: Saved, week: string): Ranked | undefined {
+    return s.weekly.week === week ? s.weekly.entries : s.weeks?.[week];
+  }
+
   async weekly(): Promise<WeeklyTop> {
     const s = await this.load();
     const { week, endsAt } = weekOf();
-    const entries = s.weekly.week === week ? Object.entries(s.weekly.entries) : [];
-    const top = entries
-      .sort(([, a], [, b]) => b.best - a.best || a.at - b.at)
-      .slice(0, WEEKLY_TOP)
-      .map(([player, e]) => ({ tag: authorTag(player), name: e.name, char: e.char, best: e.best }));
-    return { week, endsAt, top };
+    const ranked = rankWeek(rowsOf(this.weekEntries(s, week)));
+    const top = ranked.slice(0, WEEKLY_TOP).map((r, i) => ({ tag: authorTag(r.player), name: r.name, char: r.char, best: r.best, ...(weekPoints(i + 1) ? { points: weekPoints(i + 1) } : {}) }));
+    return { week, endsAt, top, total: ranked.length };
+  }
+
+  private monthRanking(s: Saved, month: string) {
+    const now = weekOf().week;
+    return rankMonth(
+      weeksOfMonth(month)
+        .filter((w) => w <= now)
+        .map((w) => rowsOf(this.weekEntries(s, w))),
+    );
   }
 
   async monthly(): Promise<MonthlyTop> {
     const { month, endsAt, prev } = monthOf();
     await this.serial(async () => this.awardMonth(await this.load(), prev));
     const s = await this.load();
-    const top = rankedList(s.months?.[month], MONTHLY_TOP).map(([player, e], i) => ({ tag: authorTag(player), name: e.name, char: e.char, best: e.best, prize: monthPrize(i + 1) }));
-    const [first] = rankedList(s.months?.[prev], 1);
-    return { month, endsAt, top, champion: first ? { tag: authorTag(first[0]), name: first[1].name, char: first[1].char, best: first[1].best, month: prev } : null };
+    const top = this.monthRanking(s, month)
+      .slice(0, MONTHLY_TOP)
+      .map(({ player, ...r }, i) => ({ tag: authorTag(player), ...r, prize: monthPrize(i + 1) }));
+    const [first] = this.monthRanking(s, prev);
+    return { month, endsAt, top, champion: first ? { tag: authorTag(first.player), name: first.name, char: first.char, best: first.best, month: prev } : null };
   }
 
   /** Last month's prizes, once (inside serial). */
   private awardMonth(s: Saved, month: string): void {
     if (s.monthAwards?.includes(month)) return;
     s.monthAwards = [...(s.monthAwards ?? []), month].slice(-24);
-    for (const [i, [player]] of rankedList(s.months?.[month], MONTHLY_TOP).entries()) {
+    for (const [i, { player }] of this.monthRanking(s, month).slice(0, MONTHLY_PAID).entries()) {
       const profile = s.profiles[player];
       if (profile) payMonthPrize(profile, month, i + 1);
     }
@@ -239,6 +252,20 @@ class FileParkStore implements ParkStore {
     });
   }
 
+  claimPending(device: string, player: string): Promise<number> {
+    return this.serial(async () => {
+      const s = await this.load();
+      if (!ID.test(device) || !ID.test(player)) return 0;
+      const account = s.profiles[player] ?? applyProfileOp(undefined, { op: "profile", player }).profile;
+      const done = movePending(s.profiles[device], device === player ? s.profiles[device] : account);
+      if (!done) return 0;
+      s.profiles[device] = done.device as PlayerProfile;
+      s.profiles[player] = done.account as PlayerProfile;
+      this.scheduleSave();
+      return done.moved;
+    });
+  }
+
   link(sub: string, device: string): Promise<string> {
     return this.serial(async () => {
       const s = await this.load();
@@ -267,7 +294,15 @@ class FileParkStore implements ParkStore {
         s.profiles[p.player] = result.profile;
         if (p.op === "combo" && comboPoints(p.points) > 0) {
           const { week } = weekOf();
-          if (s.weekly.week !== week) s.weekly = { week, entries: {} };
+          if (s.weekly.week !== week) {
+            // The week that ended goes into the past ones (the month counts them).
+            if (s.weekly.week) {
+              const weeks = (s.weeks ??= {});
+              weeks[s.weekly.week] = s.weekly.entries;
+              for (const key of Object.keys(weeks).sort().slice(0, -10)) delete weeks[key];
+            }
+            s.weekly = { week, entries: {} };
+          }
           const points = comboPoints(p.points);
           const prev = s.weekly.entries[p.player];
           s.weekly.entries[p.player] = {
@@ -275,12 +310,7 @@ class FileParkStore implements ParkStore {
             best: Math.max(prev?.best ?? 0, points),
             at: prev && prev.best >= points ? prev.at : Date.now(),
           };
-          const { month } = monthOf();
-          const months = (s.months ??= {});
-          const inMonth = (months[month] ??= {});
-          const had = inMonth[p.player];
-          inMonth[p.player] = { ...rankedAs(p), best: Math.max(had?.best ?? 0, points), at: had && had.best >= points ? had.at : Date.now() };
-          for (const key of Object.keys(months).sort().slice(0, -2)) delete months[key];
+          delete s.months;
         }
         if (result.dirty) this.scheduleSave();
         return { rev: s.rev, ...result.reply };
