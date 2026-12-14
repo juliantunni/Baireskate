@@ -209,6 +209,8 @@ export class ToonPost {
   private readonly inked: THREE.WebGLRenderTarget | null;
   private readonly fxaaMaterial: THREE.ShaderMaterial | null;
   private readonly fxaaScene = new THREE.Scene();
+  /** FXAA on or off right now (the graphics setting; only if it was built with it). */
+  fxaaOn = true;
 
   constructor(options: { fxaa?: boolean } = {}) {
     if (options.fxaa ?? true) {
@@ -298,7 +300,7 @@ export class ToonPost {
     scene.background = background;
     scene.fog = fog;
 
-    if (this.inked) {
+    if (this.inked && this.fxaaOn) {
       renderer.setRenderTarget(this.inked);
       renderer.render(this.quadScene, this.quadCamera);
       renderer.setRenderTarget(null);

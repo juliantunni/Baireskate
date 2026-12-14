@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { legacy } from "@/lib/legacy/client";
 import { parkClock } from "@/lib/skate/clock";
 import { TIMES } from "@/lib/skate/prefs";
+import { GRAPHICS, graphics } from "@/lib/skate/graphics";
 import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
 import { GamepadSettings } from "./gamepad-ui";
@@ -26,6 +27,9 @@ export function PauseMenu() {
   const [logros, setLogros] = useState(false);
   const [progreso, setProgreso] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [gfx, setGfx] = useState(false);
+  const gfxChoice = useSyncExternalStore(graphics.subscribe, graphics.choice, () => "auto" as const);
+  const gfxLevel = useSyncExternalStore(graphics.subscribe, graphics.level, () => "alta" as const);
   const [confirm, setConfirm] = useState<Clean | null>(null);
   // Online the park is everyone's: you can only take your own graffiti down, and the floor stays as ridden.
   const { shared, admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
@@ -46,9 +50,9 @@ export function PauseMenu() {
         if (event.target === event.currentTarget) session.resume();
       }}
     >
-      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="flex w-full max-w-xs flex-col gap-4 p-5">
+      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-4 overflow-y-auto overscroll-contain p-5 short:max-w-lg short:gap-2 short:p-3">
         <PanelTitle id="pause-title" className="text-center">
-          {confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : "Pausa"}
+          {confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : gfx ? "Gráficos" : "Pausa"}
         </PanelTitle>
         {confirm ? (
           <div className="flex flex-col gap-3">
@@ -60,6 +64,34 @@ export function PauseMenu() {
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setConfirm(null)}>
               No
+            </PixelButton>
+          </div>
+        ) : gfx ? (
+          // Quality: the choice applies at once (the game shows behind the menu), kept on this device.
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Calidad de los gráficos">
+              {GRAPHICS.map((g) => {
+                const on = gfxChoice === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => graphics.set(g.id)}
+                    className={cn("rounded-lg border-[3px] border-ink px-2 py-2 font-display text-sm uppercase leading-none", on ? "bg-primary text-ink" : "bg-card")}
+                  >
+                    {g.name}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="min-h-[3lh] text-xs leading-snug text-muted-foreground">
+              {GRAPHICS.find((g) => g.id === gfxChoice)?.text}
+              {gfxChoice === "auto" ? ` Ahora: ${GRAPHICS.find((g) => g.id === gfxLevel)?.name.toLowerCase()}.` : ""}
+            </p>
+            <PixelButton autoFocus onClick={() => setGfx(false)}>
+              Volver
             </PixelButton>
           </div>
         ) : cleaning ? (
@@ -84,8 +116,9 @@ export function PauseMenu() {
             </PixelButton>
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
-            <PixelButton autoFocus onClick={() => session.resume()}>
+          // (a phone lying down: two columns, so it all fits)
+          <div className="flex flex-col gap-2 short:grid short:grid-cols-2">
+            <PixelButton autoFocus onClick={() => session.resume()} className="short:col-span-2">
               Seguir
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setHelp(true)}>
@@ -103,9 +136,12 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => setPad(true)}>
               Joystick
             </PixelButton>
+            <PixelButton tone="paper" onClick={() => setGfx(true)}>
+              Gráficos
+            </PixelButton>
             {admin ? (
               // Moderators: the park's light by hand (it follows the clock where you are otherwise).
-              <div className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2" role="group" aria-label="Momento del día (moderación)">
+              <div className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2 short:col-span-2" role="group" aria-label="Momento del día (moderación)">
                 <span className="font-display text-[11px] uppercase leading-none text-muted-foreground">Momento del día</span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {[{ id: null, name: "Según la hora" } as const, ...TIMES].map((t) => {
