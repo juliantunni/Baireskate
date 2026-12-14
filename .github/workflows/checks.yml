@@ -60,6 +60,14 @@ jobs:
         run: npx tsx scripts/sim-check.ts > /dev/null
       - name: hubba-check
         run: npx tsx scripts/hubba-check.ts
+      - name: daily-check
+        run: npx tsx scripts/daily-check.ts
+      - name: lock-check
+        run: npx tsx scripts/lock-check.ts
+      - name: nitro-check
+        run: npx tsx scripts/nitro-check.ts
+      - name: stall-check
+        run: npx tsx scripts/stall-check.ts
       # defrag-check needs a recorded clip as input (scripts/defrag-check.mts <in> <out>): run it by hand.
       - name: Build
         run: pnpm build
