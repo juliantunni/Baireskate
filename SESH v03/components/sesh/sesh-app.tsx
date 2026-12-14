@@ -7,7 +7,7 @@ import { ComboDisplay } from "./combo-display";
 import { CompPanel, NitroButton } from "./comp-ui";
 import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
-import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestTracker, QuestGuide, SkaterHint } from "./quest-ui";
+import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestGesture, QuestTracker, QuestGuide, SkaterHint } from "./quest-ui";
 import { ClipEditor } from "./clip-ui";
 import { GameCanvas } from "./game-canvas";
 import { GestureZone } from "./gesture-zone";
@@ -77,6 +77,8 @@ export function SeshApp() {
           <ChatInput />
         </div>
 
+        {/* (with a joystick too: the same moves, as a reference) */}
+        {watching ? null : <QuestGesture />}
         {pad || watching ? null : <GestureZone active={playing} />}
         <div className="absolute bottom-[42%] right-3">
           <NitroButton />

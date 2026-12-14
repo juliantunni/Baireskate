@@ -70,8 +70,8 @@ function Check({ done }: { done: boolean }) {
 }
 
 /**
- * "Progreso" (pause menu): a spiral notebook with every trick, a tick for the ones you've learned and a "?"
- * for how each is done. Post-its on top for the three lists; the list scrolls between the blue line and
+ * "Progreso" (pause menu): a spiral notebook with every trick, a tick for the ones you've learned and, for
+ * those only, a "?" with how it's done (the others are yours to discover). Post-its on top for the three lists; the list scrolls between the blue line and
  * the bottom of the page.
  */
 export function ProgressPanel({ onClose }: { onClose: () => void }) {
@@ -135,12 +135,15 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
           {/* Only this scrolls: from the blue line to the bottom of the page. */}
           <ul role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
             {list.map((t) => {
-              const isOpen = open === t.id;
+              const known = have.has(t.id);
+              const isOpen = known && open === t.id;
               return (
                 <li key={t.id} className="border-b-[3px] border-[#e2e2dc]">
                   <div className="flex items-center gap-2 px-4 py-2.5" style={{ color: INK, fontFamily: "var(--font-marker)" }}>
                     <span className="min-w-0 flex-1 truncate text-[clamp(17px,5vw,22px)] leading-tight">• {t.name}</span>
-                    <Check done={have.has(t.id)} />
+                    <Check done={known} />
+{/* How it's done: only for the ones you've found (the rest you discover riding). */}
+                    {known ? (
                     <button
                       type="button"
                       aria-expanded={isOpen}
@@ -150,6 +153,9 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
                     >
                       ?
                     </button>
+                    ) : (
+                      <span aria-hidden="true" className="size-8 shrink-0" />
+                    )}
                   </div>
                   {isOpen ? (
                     <div className="px-4 pb-3 text-sm leading-snug text-ink">
