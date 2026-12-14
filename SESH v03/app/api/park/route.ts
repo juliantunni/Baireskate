@@ -30,15 +30,20 @@ const failure = (error: unknown, status: number) => {
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
   try {
-    if (params.get("wear")) return Response.json(await parkStore.wearBase());
+    // Neon bills what leaves the database: what's the same for everyone is served from Vercel's cache
+    // for a little while (the game catches up on the next poll, which asks for what's newer).
+    const shared = (seconds: number) => ({ headers: { "cache-control": `public, s-maxage=${seconds}, stale-while-revalidate=${seconds * 10}` } });
+    if (params.get("wear")) return Response.json(await parkStore.wearBase(), shared(30));
     const tag = params.get("board");
     const card = params.get("card");
-    if (card !== null) return Response.json({ card: await parkStore.publicCard(card) }, { headers: { "cache-control": "no-store" } });
-    if (tag !== null) return Response.json({ board: await parkStore.publicBoard(tag) }, { headers: { "cache-control": "no-store" } });
-    if (params.get("top") === "month") return Response.json(await parkStore.monthly(), { headers: { "cache-control": "no-store" } });
-    if (params.get("top")) return Response.json(await parkStore.weekly(), { headers: { "cache-control": "no-store" } });
+    if (card !== null) return Response.json({ card: await parkStore.publicCard(card) }, shared(30));
+    if (tag !== null) return Response.json({ board: await parkStore.publicBoard(tag) }, shared(30));
+    if (params.get("top") === "month") return Response.json(await parkStore.monthly(), shared(60));
+    if (params.get("top")) return Response.json(await parkStore.weekly(), shared(20));
     const since = Math.max(0, Number(params.get("since")) || 0);
     const seq = Math.max(0, Number(params.get("seq")) || 0);
+    // (the whole park, for a game that's starting: the same answer for everyone)
+    if (since === 0 && seq === 0) return Response.json(await parkStore.sync(0, 0), shared(30));
     return Response.json(await parkStore.sync(since, seq));
   } catch (error) {
     return failure(error, 500);

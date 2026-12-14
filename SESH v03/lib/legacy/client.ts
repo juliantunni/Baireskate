@@ -175,7 +175,8 @@ class LegacyClient {
     void this.poll(true);
     void this.loadProfile();
     void this.checkAdmin();
-    this.timers.push(setInterval(() => void this.poll(false), POLL_MS));
+    // (not while the tab is hidden: a phone with the game left open shouldn't keep asking the database)
+    this.timers.push(setInterval(() => document.visibilityState === "visible" && void this.poll(false), POLL_MS));
     this.timers.push(setInterval(() => void this.flush(), FLUSH_MS));
     // Banked combos pay coins.
     hud.subscribe(() => {
@@ -190,6 +191,7 @@ class LegacyClient {
     window.addEventListener("pagehide", this.leave);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") this.leave();
+      else void this.poll(false);
     });
   }
 

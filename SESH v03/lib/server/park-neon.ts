@@ -29,6 +29,23 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * its transaction; that locks the park's row, so changes land one after another
  * and a client asking "what's newer than revision N?" never misses one.
  */
+/**
+ * Neon bills what leaves the database, and a profile's board drawings (up to 12 boards, two PNGs
+ * each) are most of it. Ops that never touch the boards read the profile with the drawings left
+ * in the database (LIGHT_DATA) and write it back keeping the boards that are stored (KEEP_BOARDS).
+ */
+const LIGHT_OPS = new Set<string>(["combo", "guestCombo", "buy", "achievement", "learn", "outfit", "prestigeGrant"]);
+const LIGHT_DATA = sql<PlayerProfile>`case when jsonb_typeof(${parkProfiles.data}->'boards') = 'array'
+  then jsonb_set(${parkProfiles.data}, '{boards}', coalesce((select jsonb_agg(b || '{"top":null,"bottom":null}'::jsonb order by i)
+    from jsonb_array_elements(${parkProfiles.data}->'boards') with ordinality as t(b, i)), '[]'::jsonb))
+  else ${parkProfiles.data} end`;
+/** What others may see of a profile, with only the board they ride (the rest of the collection stays in the database). */
+const PUBLIC_DATA = sql<PlayerProfile>`(${parkProfiles.data} - 'boards') || jsonb_build_object('boards', coalesce((select jsonb_agg(b)
+  from jsonb_array_elements(case when jsonb_typeof(${parkProfiles.data}->'boards') = 'array' then ${parkProfiles.data}->'boards' else '[]'::jsonb end) b
+  where b->>'id' = coalesce(${parkProfiles.data}->>'activeBoard', ${parkProfiles.data}->'boards'->0->>'id')), '[]'::jsonb))`;
+const keepBoards = (data: PlayerProfile) =>
+  sql`(${JSON.stringify(data)}::jsonb - 'boards') || jsonb_build_object('boards', coalesce(${parkProfiles.data}->'boards', ${JSON.stringify(data.boards ?? [])}::jsonb))`;
+
 export class NeonParkStore implements ParkStore {
   readonly shared = true;
   private ready: Promise<unknown> | null = null;
@@ -120,6 +137,7 @@ export class NeonParkStore implements ParkStore {
     this.upgraded = true;
     try {
       await this.db.execute(sql`create index if not exists park_strokes_rev_idx on park_strokes (rev)`);
+      await this.db.execute(sql`create index if not exists park_profiles_tag_idx on park_profiles ((data->>'tag'))`);
     } catch (error) {
       console.error("[park] index", error);
     }
@@ -315,13 +333,13 @@ export class NeonParkStore implements ParkStore {
           if (inserted.length === 0) return { rev };
           // Its paint comes out of the painter's can (refused, and nothing saved, if it's empty).
           if (!ID.test(stroke.author)) throw new Error("jugador inválido");
-          const [row] = await tx.select({ data: parkProfiles.data }).from(parkProfiles).where(eq(parkProfiles.id, stroke.author)).for("update");
+          const [row] = await tx.select({ data: LIGHT_DATA }).from(parkProfiles).where(eq(parkProfiles.id, stroke.author)).for("update");
           const spent = spendPaint(row?.data, stroke);
           const data = spent.profile as PlayerProfile;
           await tx
             .insert(parkProfiles)
             .values({ id: stroke.author, data })
-            .onConflictDoUpdate({ target: parkProfiles.id, set: { data, updatedAt: new Date() } });
+            .onConflictDoUpdate({ target: parkProfiles.id, set: { data: keepBoards(data), updatedAt: new Date() } });
           await tx.delete(parkErased).where(eq(parkErased.id, stroke.id));
           // The oldest pieces go first if the park ever fills up.
           const [total] = await tx.select({ n: count() }).from(parkStrokes);
@@ -385,14 +403,14 @@ export class NeonParkStore implements ParkStore {
   async publicBoard(tag: string): Promise<BoardDesign | null> {
     if (!/^[0-9a-f]{16}$/.test(tag)) return null;
     await this.ensure();
-    const rows = await this.db.select({ data: parkProfiles.data }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
+    const rows = await this.db.select({ data: PUBLIC_DATA }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
     return publicBoardOf(rows[0]?.data);
   }
 
   async publicCard(tag: string): Promise<PublicCard | null> {
     if (!/^[0-9a-f]{16}$/.test(tag)) return null;
     await this.ensure();
-    const rows = await this.db.select({ data: parkProfiles.data }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
+    const rows = await this.db.select({ data: PUBLIC_DATA }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
     return publicCardOf(rows[0]?.data);
   }
 
@@ -493,14 +511,21 @@ export class NeonParkStore implements ParkStore {
   private profile(op: ProfileOp): Promise<ApplyResult> {
     if (!ID.test(op.player)) throw new Error("jugador inválido");
     return this.db.transaction(async (tx) => {
-      const [row] = await tx.select({ data: parkProfiles.data }).from(parkProfiles).where(eq(parkProfiles.id, op.player)).for("update");
+      const light = LIGHT_OPS.has(op.op);
+      const [row] = await tx
+        .select({ data: light ? LIGHT_DATA : parkProfiles.data })
+        .from(parkProfiles)
+        .where(eq(parkProfiles.id, op.player))
+        .for("update");
       const result = applyProfileOp(row?.data, op);
       if (result.dirty) {
         await tx
           .insert(parkProfiles)
           .values({ id: op.player, data: result.profile })
-          .onConflictDoUpdate({ target: parkProfiles.id, set: { data: result.profile, updatedAt: new Date() } });
+          .onConflictDoUpdate({ target: parkProfiles.id, set: { data: light ? keepBoards(result.profile) : result.profile, updatedAt: new Date() } });
       }
+      // (a light read has no drawings to send back: the game keeps the boards it has)
+      if (light && result.reply.profile) result.reply = { ...result.reply, profile: { ...result.reply.profile, boards: [] } };
       const points = op.op === "combo" ? comboPoints(op.points) : 0;
       if (op.op === "combo" && points > 0) {
         // This week's best: only ever goes up (and keeps when it was first reached).

@@ -10,7 +10,7 @@ const holder = globalThis as unknown as { __seshDb?: Db };
 export function getDb(): Db | null {
   if (!process.env.DATABASE_URL) return null;
   if (!holder.__seshDb) {
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 5000, query_timeout: 10000 });
     holder.__seshDb = drizzle(pool, { schema });
   }
   return holder.__seshDb;
