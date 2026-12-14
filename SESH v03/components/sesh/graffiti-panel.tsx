@@ -6,6 +6,7 @@ import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { graffitiMode, type GraffitiAction } from "@/lib/legacy/graffiti-mode";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR } from "@/lib/legacy/paint";
+import { sfx } from "@/lib/skate/audio/sfx";
 import { BRUSHES, COLORS, DAILY_COIN_CAP, owns } from "@/lib/legacy/unlocks";
 import { quests } from "@/lib/quests/tracker";
 import { session } from "@/lib/skate/session";
@@ -167,6 +168,8 @@ export function GraffitiPanel() {
       setRefusal(why);
       return;
     }
+    // A can (new or refilled) rattles like opening the graffiti mode.
+    if (item.hex || COLORS.some((c) => c.id === item.id)) sfx.playSample("graffitiMode");
     item.pick();
     setOffer(null);
   };
@@ -179,6 +182,7 @@ export function GraffitiPanel() {
     const why = await legacy.buy(selectedColor.id);
     setBuying(false);
     if (why) setRefillNote(why);
+    else sfx.playSample("graffitiMode");
   };
 
   const ask = (item: ShopItem) => {

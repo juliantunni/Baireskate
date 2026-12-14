@@ -1,4 +1,5 @@
 import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
+import { onSale } from "@/lib/outfit/rotation";
 import { OUTFIT_CATEGORIES, type Outfit } from "@/lib/outfit/types";
 import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
@@ -577,6 +578,8 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
         return { profile, reply: { profile }, dirty: true };
       }
       if (price > 0 && !profile.owned.includes(op.item)) {
+        // The week's pieces only while they're on sale (rotation.ts: the same date maths as the shop).
+        if (String(op.item).startsWith("fit:") && !onSale(String(op.item))) throw new Error("esa prenda ya no está esta semana");
         if (profile.coins < price) throw new Error("no alcanzan las monedas");
         profile.coins -= price;
         profile.owned = [...profile.owned, op.item];
