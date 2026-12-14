@@ -89,7 +89,8 @@ export function SeshApp() {
           <ChatInput />
         </div>
 
-        {pad || watching ? null : <QuestGesture />}
+        {/* (with a joystick too: the same moves, as a reference) */}
+        {watching ? null : <QuestGesture />}
         {pad || watching ? null : <GestureZone active={playing} />}
         <div className="absolute bottom-[42%] right-3">
           <NitroButton />
