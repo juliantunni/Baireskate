@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { controls } from "../lib/skate/input";
-import { SkaterSim } from "../lib/skate/physics";
+import { SkaterSim, boardPose } from "../lib/skate/physics";
 import { holdKind, scoreLine } from "../lib/skate/line";
 import { FlickRecognizer, recognize, TRICKS, type Token } from "../lib/skate/tricks";
 import { GRIND_LINE_BY_ID, heightAt } from "../lib/skate/world";
@@ -95,6 +95,14 @@ check("across, tail over, edge on toes: FS lipslide", name(grind([[-1, 0]], { an
 check("across, nose over, edge on heels: FS boardslide", name(grind([[-1, 0]], { angle: 1.4, frontside: false })), "FS Boardslide");
 check("tailslide by the side it's on", name(grind([[0, 1]], { angle: 1.4 })), "FS Tailslide");
 {
+  const sim = grind([[0, 1]], { angle: 1.4 });
+  const pose = boardPose(sim.s);
+  const ox = Math.cos(pose.yaw) * pose.along, oy = Math.sin(pose.yaw) * pose.along;
+  // the board's middle out on the side you came from (the edge's normal points to the toes, frontside here)
+  const out = ox * -ledge.dy + oy * ledge.dx;
+  check("tailslide: the board's middle off the edge, back where you came from", pose.along > 0 && out < -3, true);
+}
+{
   const sim = grind(null, { fakie: true });
   check("rolling tail first: fakie grind", name(sim), "Fakie BS 50-50 Grind");
   const travel = Math.atan2(sim.s.vy, sim.s.vx);
@@ -132,11 +140,13 @@ check("tail diagonal (rolling onto a ledge): feeble / smith", `${name(grind([[-0
 check("to the right: BS axle stall", stall([[1, 0]]), "BS Axle Stall");
 check("to the left: FS axle stall", stall([[-1, 0]]), "FS Axle Stall");
 check("nose up: nose stall", stall([[0, -1]]), "Nose Stall");
+check("nose up after a backside spin in the air: BS nose blunt", stall([[0, -1]], true, 2.6), "BS Nose Blunt");
+check("…frontside spin: FS nose blunt", stall([[0, -1]], true, -2.6), "FS Nose Blunt");
 check("nose up swung round: invert", stall(arc(-D, -D + 1.4)), "BS Invert");
 check("tap / key: axle stall", stall(null), "Axle Stall");
 
 // --- No comply: left stick back + a shove-it flick, landing fakie ----------------
-for (const [trick, want] of [["pop_shuvit", "BS No Comply 180"], ["fs_shuvit", "FS No Comply 180"]] as const) {
+for (const [trick, want] of [["pop_shuvit", "BS No Comply 180"], ["fs_shuvit", "FS No Comply 180"], ["ollie", "Boneless"]] as const) {
   const sim = new SkaterSim();
   controls.releaseAll();
   const flat = { x: 640, y: 120 };
@@ -160,7 +170,7 @@ for (const [trick, want] of [["pop_shuvit", "BS No Comply 180"], ["fs_shuvit", "
     }
   }
   check(`left back + ${trick}: ${want}`, names[0], want);
-  check(`…lands fakie, no bail`, landedFakie && !bailed, true);
+  check(`…lands ${trick === "ollie" ? "forward" : "fakie"}, no bail`, landedFakie === (trick !== "ollie") && !bailed, true);
 }
 
 // --- Doubles: the same flick again quickly, one motion ---------------------------------
@@ -226,7 +236,7 @@ for (const n of ["BS No Comply 180", "Fakie FS No Comply 180", "Varial Kickflip"
   }
   check(`server counts ${n}`, ok, true);
 }
-for (const n of ["FS Overcrook Grind", "BS Tail Stall", "FS Disaster", "Blunt Stall", "BS Invert", "Fakie FS 5-0 Grind", "BS Boardslide", "FS Lipslide"]) check(`server counts ${n}`, holdKind(n) !== null, true);
+for (const n of ["FS Overcrook Grind", "BS Tail Stall", "FS Disaster", "Blunt Stall", "BS Nose Blunt", "BS Invert", "Fakie FS 5-0 Grind", "BS Boardslide", "FS Lipslide"]) check(`server counts ${n}`, holdKind(n) !== null, true);
 
 console.log(fails ? `\n${fails} failed` : "\nall passed");
 process.exit(fails ? 1 : 0);

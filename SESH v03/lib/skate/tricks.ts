@@ -18,7 +18,8 @@ export type TrickId =
   | "nollie_varial_heelflip"
   | "nollie_inward_heelflip"
   | "no_comply"
-  | "fs_no_comply";
+  | "fs_no_comply"
+  | "boneless";
 
 export interface TrickDef {
   id: TrickId;
@@ -56,15 +57,19 @@ export const TRICKS: Readonly<Record<TrickId, TrickDef>> = {
   // board turn round together (backside or frontside): you land rolling fakie. Low, quick.
   no_comply: { id: "no_comply", name: "BS No Comply 180", points: 280, roll: 0, yaw: 0, duration: 0.25, nose: false },
   fs_no_comply: { id: "fs_no_comply", name: "FS No Comply 180", points: 280, roll: 0, yaw: 0, duration: 0.25, nose: false },
+  // Boneless: the front foot off onto the ground, the hand grabs the board and you jump up with it.
+  boneless: { id: "boneless", name: "Boneless", points: 240, roll: 0, yaw: 0, duration: 0.3, nose: false },
   nollie_varial_kickflip: { id: "nollie_varial_kickflip", name: "Nollie Varial Kickflip", points: 610, roll: 1, yaw: 0.5, duration: 0.48, nose: true },
   nollie_varial_heelflip: { id: "nollie_varial_heelflip", name: "Nollie Varial Heelflip", points: 640, roll: -1, yaw: -0.5, duration: 0.48, nose: true },
   nollie_inward_heelflip: { id: "nollie_inward_heelflip", name: "Nollie Inward Heelflip", points: 760, roll: -1, yaw: 0.5, duration: 0.5, nose: true },
 };
 
 /** Tricks that don't need a pop (you're already airborne) are every flip/shuv; the plain ollie only pops (and a no comply, a foot on the ground). */
-export const POP_ONLY: ReadonlySet<TrickId> = new Set(["ollie", "nollie", "no_comply", "fs_no_comply"]);
+export const POP_ONLY: ReadonlySet<TrickId> = new Set(["ollie", "nollie", "no_comply", "fs_no_comply", "boneless"]);
 /** Popped with the left stick pulled back, a shove-it flick is a no comply that way round. */
 export const NO_COMPLY_OF: Partial<Record<TrickId, TrickId>> = { pop_shuvit: "no_comply", fs_shuvit: "fs_no_comply" };
+/** ...and an ollie flick (straight up) a boneless. */
+export const BONELESS_OF: Partial<Record<TrickId, TrickId>> = { ollie: "boneless" };
 
 /** Stick positions, quantized to 8 directions (screen space: up is forward). */
 export type Token = "U" | "UR" | "R" | "DR" | "D" | "DL" | "L" | "UL";
@@ -290,7 +295,7 @@ export function splitStance(name: string): { stance: string; base: string } {
 
 /** The tricks a spin, a late flick or a second flick can combine with (not wallrides, airs…). */
 export const COMBO_BASES: readonly string[] = [
-  ...new Set(Object.values(TRICKS).filter((d) => !/No Comply/.test(d.name)).map((d) => splitStance(d.name).base)),
+  ...new Set(Object.values(TRICKS).filter((d) => !/No Comply|Boneless/.test(d.name)).map((d) => splitStance(d.name).base)),
 ];
 
 /** A late flick's name (popped as an ollie, flicked once already up). */

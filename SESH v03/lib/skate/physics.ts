@@ -2,7 +2,7 @@ import { PHYS } from "./constants";
 import { prefs } from "./prefs";
 import { controls, type BoardEnd, type Stance } from "./input";
 import { TAU, angleDiff, clamp, lerp, projectOnSegment, wrapAngle } from "./math";
-import { GRABS, NO_COMPLY_OF, POP_ONLY, TRICKS, airCombo, inNollieStance, spinCombo, type TrickDef, type TrickId } from "./tricks";
+import { BONELESS_OF, GRABS, NO_COMPLY_OF, POP_ONLY, TRICKS, airCombo, inNollieStance, spinCombo, type TrickDef, type TrickId } from "./tricks";
 import {
   GRIND_LINES,
   lineHeight,
@@ -225,24 +225,32 @@ const SHELL_FLOOR = -12;
 const TIC_TAC_MAX_SPEED = 55;
 const TIC_TAC_GAIN = 13;
 
-export type StallKind = "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt";
+export type StallKind = "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt";
 
 /** Which stall you're holding, if any (from its name: the right stick picked it as you locked on). */
 export function stallKind(s: Skater): StallKind | null {
   if (s.mode !== "grind" || !s.grind || s.grind.style !== "stall") return null;
   const n = s.grind.name;
-  return n.includes("Invert") ? "invert" : n.includes("Disaster") ? "disaster" : n.includes("Blunt") ? "blunt" : n.includes("Rock") ? "rock" : n.includes("Tail") ? "tail" : n.includes("Nose") ? "nose" : "axle";
+  return n.includes("Invert") ? "invert" : n.includes("Disaster") ? "disaster" : n.includes("Nose Blunt") ? "noseblunt" : n.includes("Blunt") ? "blunt" : n.includes("Rock") ? "rock" : n.includes("Tail") ? "tail" : n.includes("Nose") ? "nose" : "axle";
 }
 
 /** Board yaw/roll for the renderer, including the trick rotations in progress. */
 export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number; lift: number; pitch: number; along: number } {
   let yaw = s.heading + s.turnLag;
-  /** Board (and rider) moved along the heading: a tail stall sits forward of its tail. */
+  /** Board (and rider) moved along the board (its yaw): a tail stall sits forward of its tail. */
   let along = 0;
   let roll = 0;
   let lift = 0;
   let pitch = 0;
-  if (s.mode === "grind" && s.grind) yaw += s.grind.boardOffset;
+  if (s.mode === "grind" && s.grind) {
+    yaw += s.grind.boardOffset;
+    // Tail or noseslide: only that end on the edge, the board's middle out on the side you came from.
+    if (s.grind.style === "slide" && /Tailslide|Noseslide/.test(s.grind.name)) {
+      const tailslide = s.grind.name.includes("Tailslide");
+      along = tailslide ? END_SLIDE_SHIFT : -END_SLIDE_SHIFT;
+      pitch = tailslide ? 0.45 : -0.45;
+    }
+  }
   if (s.mode === "ride" && s.powerslide) yaw += Math.PI / 2;
   if (s.mode === "ride" && s.manual) pitch = s.manual.nose ? -1 : 1;
   // Tic-tac: nose up, pivoting on the back wheels.
@@ -257,7 +265,13 @@ export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number
     lift = 2.5;
   }
   else if (stall === "nose") pitch = -1.7;
-  else if (stall === "blunt") {
+  else if (stall === "noseblunt") {
+    // Front wheels over the coping, the nose down on the deck, the board stood up tail to the sky
+    // (the rider faces back down into the ramp: engine3d turns them round).
+    pitch = -2.2;
+    along = 2.5;
+    lift = 4;
+  } else if (stall === "blunt") {
     // Back wheels over the coping, the board stood up nose to the sky, its tail down on the deck behind.
     pitch = 2.2;
     along = -2.5;
@@ -356,8 +370,12 @@ const VERT_LAUNCH_SLOPE = 3;
 const TURNAROUND_S = 0.22;
 /** Spun this far in the air (radians) onto a coping, a Disaster is named by the spin (FS / BS). */
 const DISASTER_SPIN = 1.2;
+/** Tail and noseslides: the board's middle this far out from the edge (its end on it). */
+const END_SLIDE_SHIFT = 4.5;
 /** A no comply pops off one foot: this share of an ollie's pop. */
 const NO_COMPLY_POP = 0.62;
+/** A boneless jumps off the planted foot: nearly an ollie's height. */
+const BONELESS_POP = 0.9;
 /** A small flick's pop: this share of the full one's speed (about half the height). */
 const LOW_POP = 0.72;
 /** For this long after the pop, the flick going further out still adds to it. */
@@ -1210,6 +1228,12 @@ export class SkaterSim {
       picked = "Disaster";
       turn = this.spinBS(s.airSpin > 0);
     }
+    // Nose loaded coming down from a spin in the air (turned round to face back into the ramp): a Nose
+    // Blunt, FS / BS by the spin.
+    if ((picked === "Nose Stall" || picked === "Invert") && fromAir && Math.abs(s.airSpin) >= DISASTER_SPIN) {
+      picked = "Nose Blunt";
+      turn = this.spinBS(s.airSpin > 0);
+    }
     // Tail loaded but not turned: straight up onto the back wheels, a Blunt (back in fakie).
     if (picked === "Tail Stall" && turn === null) picked = "Blunt Stall";
     const lineAngle = Math.atan2(line.dy, line.dx);
@@ -1351,6 +1375,16 @@ export class SkaterSim {
     const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPulledBack() ? NO_COMPLY_OF[id] : undefined;
     if (noComply) {
       this.noComply(noComply);
+      return;
+    }
+    // Left stick pulled back with a flick straight up: a boneless (a foot plant, the board grabbed up).
+    if (this.acceptInput && s.stance !== "nollie" && BONELESS_OF[id] && controls.leftPulledBack()) {
+      const def = this.stanced(TRICKS[BONELESS_OF[id]!]);
+      this.enterAir(PHYS.ollieSpeed * BONELESS_POP);
+      s.trick = { def, t: 0 };
+      this.events.push({ type: "pop", nose: false });
+      this.jump = [];
+      this.trickEvent(def);
       return;
     }
     const base = s.stance === "nollie" ? inNollieStance(TRICKS[id]) : TRICKS[id];
@@ -1784,7 +1818,9 @@ export class SkaterSim {
       const baseAngle = travelAngle + (fakie ? Math.PI : 0);
       const towardEdge = Math.sign(Math.cos(baseAngle) * oy - Math.sin(baseAngle) * ox) || 1;
       const hang = style === "slide" ? Math.PI / 2 : style === "crooked" ? 0.55 : 0;
-      const tilt = noseOver === null ? (style === "slide" ? 1 : 0) : noseOver ? 1 : -1;
+      // (a noseslide has its nose over the edge, a tailslide its tail: the nose points back where you came from)
+      const tilt =
+        style === "slide" && end !== "center" ? (end === "nose" ? 1 : -1) : noseOver === null ? (style === "slide" ? 1 : 0) : noseOver ? 1 : -1;
       const boardOffset = (fakie ? Math.PI : 0) + towardEdge * tilt * hang;
       const speed = style === "slide" ? Math.max(Math.abs(alongSpeed), hs * 0.7) : Math.abs(alongSpeed);
 

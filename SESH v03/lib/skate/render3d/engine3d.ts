@@ -724,12 +724,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     wasBailing = bailing;
 
     const input = {
-        x: s.x + Math.cos(s.heading) * pose.along,
-        y: s.y + Math.sin(s.heading) * pose.along,
+        x: s.x + Math.cos(pose.yaw) * pose.along,
+        y: s.y + Math.sin(pose.yaw) * pose.along,
         z: s.z,
         // (plus the board still swinging round after a turnaround from fakie; grinding fakie the rider
         // stands the board's way round, going backwards, while the sim's heading follows the travel)
-        heading: s.heading + s.turnLag + (s.mode === "grind" && s.grind?.fakie && s.grind.style !== "stall" ? Math.PI : 0),
+        heading:
+          s.heading +
+          s.turnLag +
+          ((s.mode === "grind" && s.grind?.fakie && s.grind.style !== "stall") || stall === "noseblunt" ? Math.PI : 0),
         // Goofy riders stand the other way round (mirrored), like riding switch for a regular.
         switchStance: s.switchStance !== prefs.goofy(),
         crouch: s.crouch,
@@ -753,8 +756,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     lastPose = input;
     poseSkater(rig, input, s.onFoot ? WALK_STANDOFF : (BOARD_STANDOFF - 1.2) * BOARD_SCALE, SKATER_SCALE);
 
-    const ax = Math.cos(s.heading) * pose.along;
-    const ay = Math.sin(s.heading) * pose.along;
+    const ax = Math.cos(pose.yaw) * pose.along;
+    const ay = Math.sin(pose.yaw) * pose.along;
     board.position.set(s.x + ax, s.z + 1.3 * BOARD_SCALE + pose.lift, s.y + ay);
     board.rotation.set(0, -pose.yaw, 0);
     // Roll around the board's long axis (kickflips): the deck's length runs along local x.

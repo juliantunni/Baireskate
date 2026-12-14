@@ -897,6 +897,7 @@ export class GraffitiPainter {
     const left = legacy.paintLeft(color);
     if (left <= 0) {
       sfx.playSample("sprayOut");
+      sfx.playSample("emptyCan", { delay: 0.25 });
       return;
     }
     // The spray hisses while the nozzle's held (markers are silent).
@@ -965,6 +966,7 @@ export class GraffitiPainter {
             if (draw.left >= 0) {
               this.sprayOff();
               sfx.playSample("sprayOut");
+              sfx.playSample("emptyCan", { delay: 0.25 });
             }
             draw.left = -1;
             return;
