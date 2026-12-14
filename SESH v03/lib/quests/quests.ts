@@ -67,10 +67,10 @@ const lineMid = (is: (id: string) => boolean): QuestMarker | undefined => {
 
 // The stick moves, drawn in the HUD (x right, y down).
 const DIAG = 0.72;
-// (the right stick loads the tail first, down, then flicks: up is the ollie, up-left the kickflip, to the side a shove-it)
-const OLLIE: StickMove = { stick: "der", path: [[0, 0], [0, 1], [0, -1]], label: "Ollie" };
-const KICKFLIP: StickMove = { stick: "der", path: [[0, 0], [0, 1], [-DIAG, -DIAG]], label: "Kickflip" };
-const SHOVE: StickMove = { stick: "der", path: [[0, 0], [0, 1], [-1, 0]], label: "Shove-it" };
+// (one flick of the right stick: up the ollie, up-left the kickflip, to the side a shove-it)
+const OLLIE: StickMove = { stick: "der", path: [[0, 0], [0, -1]], label: "Ollie" };
+const KICKFLIP: StickMove = { stick: "der", path: [[0, 0], [-DIAG, -DIAG]], label: "Kickflip" };
+const SHOVE: StickMove = { stick: "der", path: [[0, 0], [-1, 0]], label: "Shove-it" };
 const MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, 1]], hold: true, label: "Manual" };
 const NOSE_MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, -1]], hold: true, label: "Nose manual" };
 const TAP: StickMove = { stick: "der", path: [[0, 0]], tap: true, label: "Tocá" };
@@ -187,8 +187,8 @@ export const QUESTS: readonly QuestDef[] = [
     rewardText: "$5",
     objectives: [
       how(once("flat", "Ollie en el flat", ollieOnFlat), {
-        text: "El ollie: en la zona derecha, tirá el dedo para abajo y subilo de un tirón. Cuanto más arriba lo llevás, más alto saltás. Hacelo en una parte plana del park.",
-        keys: "click izq.: arrastrá abajo y arriba",
+        text: "El ollie: en la zona derecha, llevá el dedo para arriba de un tirón. Cuanto más lo subís, más alto saltás. Hacelo en una parte plana del park.",
+        keys: "click izq. y arrastrá para arriba",
         moves: [OLLIE],
       }),
       how(at(once("stairs", "Ollie bajando las escaleras", downTheStairs), { x: (STAIR_TOP.x0 + STAIR_TOP.x1) / 2, y: (STAIR_TOP.y0 + STAIR_TOP.y1) / 2, r: 0 }), {
@@ -214,18 +214,18 @@ export const QUESTS: readonly QuestDef[] = [
     rewardText: "$5",
     objectives: [
       how(landed("shove", "Shove-it", (id) => id === "pop_shuvit" || id === "fs_shuvit"), {
-        text: "Shove-it: dedo para abajo y llevalo para un costado. La tabla gira abajo tuyo sin dar vuelta.",
-        keys: "click izq.: abajo y al costado",
+        text: "Shove-it: llevá el dedo para un costado. La tabla gira abajo tuyo sin dar vuelta.",
+        keys: "click izq. y arrastrá al costado",
         moves: [SHOVE],
       }),
       how(landed("kickflip", "Kickflip", (id) => id === "kickflip"), {
-        text: "Kickflip: dedo para abajo y subilo en diagonal, para arriba a la izquierda.",
-        keys: "click izq.: abajo y arriba a la izquierda",
+        text: "Kickflip: llevá el dedo en diagonal, para arriba a la izquierda.",
+        keys: "click izq. y arrastrá arriba a la izquierda",
         moves: [KICKFLIP],
       }),
       how(landed("nocomply", "No comply", (id) => id === "no_comply" || id === "fs_no_comply"), {
         text: "No comply: tirá el stick izquierdo para atrás (el pie al piso) y hacé un shove-it con el derecho. Caés de fakie.",
-        keys: "S + click izq.: abajo y al costado",
+        keys: "S + click izq. y arrastrá al costado",
         moves: [BRAKE, SHOVE],
       }),
     ],
