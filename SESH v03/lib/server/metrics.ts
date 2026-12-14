@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -109,6 +109,9 @@ export interface MetricsDay {
   quests: number;
   clips: number;
   shares: number;
+  /** Median minutes skated per session (null: no sessions that day). */
+  sessionMin: number | null;
+  sessions: number;
 }
 
 export interface MetricsCohort {
@@ -149,6 +152,20 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       left join metrics_events e on e.env = ${env} and e.day = d.day::date
       group by d.day order by d.day desc`),
   );
+  // A session is sent again with a bigger total when the tab comes back: keep each one's largest.
+  const sessions = rows<Record<string, unknown>>(
+    await db.execute(sql`
+      with s as (
+        select day, player, data->>'sid' as sid, max((data->>'min')::numeric) as min
+        from metrics_events
+        where env = ${env} and kind = 'session' and day > ${today} - ${days}::int and data->>'min' ~ '^[0-9.]+$'
+        group by day, player, data->>'sid'
+      )
+      select to_char(day, 'YYYY-MM-DD') as day, count(*) as sessions,
+        percentile_cont(0.5) within group (order by min) as median
+      from s group by day`),
+  );
+  const byDay = new Map(sessions.map((r) => [String(r.day), r]));
   const cohorts = rows<Record<string, unknown>>(
     await db.execute(sql`
       with firsts as (
@@ -183,6 +200,8 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       quests: n(r.quests),
       clips: n(r.clips),
       shares: n(r.shares),
+      sessionMin: byDay.has(String(r.day)) ? Math.round(n(byDay.get(String(r.day))?.median) * 10) / 10 : null,
+      sessions: n(byDay.get(String(r.day))?.sessions),
     })),
     cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7) })),
     totals: { players: n(tot.players), skaters: n(tot.skaters), quests: n(tot.quests), clips: n(tot.clips), shares: n(tot.shares) },

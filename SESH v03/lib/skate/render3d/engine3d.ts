@@ -6,6 +6,7 @@ import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx
 import { remoteAudio } from "../audio/remote-audio";
 import { BIG_COMBO, HUGE_COMBO, cheer } from "../audio/cheers";
 import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
+import { LEVELS, graphics } from "../graphics";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
 import { hud } from "../hud-store";
@@ -87,7 +88,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   // Full resolution (capped so phones stay fluid): the toon look wants clean edges.
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+  // (set by the graphics setting: applyGraphics below)
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, LEVELS[graphics.level()].maxPixelRatio);
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
   // (PCFSoftShadowMap is gone in three r18x; PCF with the light's radius is what it fell back to anyway.)
@@ -299,6 +301,33 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     overlay.resize(viewW, viewH);
   };
   resize();
+  // Graphics (the pause menu): resolution, the sun's shadows and FXAA, changed as you play.
+  const applyGraphics = () => {
+    const level = LEVELS[graphics.level()];
+    pixelRatio = Math.min(window.devicePixelRatio || 1, level.maxPixelRatio);
+    renderer.setPixelRatio(pixelRatio);
+    resize();
+    post.fxaaOn = level.fxaa && !diagFlag("nofxaa");
+    const shadows = level.shadows > 0 && !diagFlag("noshadow");
+    if (renderer.shadowMap.enabled !== shadows) {
+      renderer.shadowMap.enabled = shadows;
+      // (the materials' shaders are built with or without shadows)
+      scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : []) mat.needsUpdate = true;
+      });
+    }
+    if (shadows && lights.sun.shadow.mapSize.x !== level.shadows) {
+      lights.sun.shadow.mapSize.set(level.shadows, level.shadows);
+      lights.sun.shadow.map?.dispose();
+      lights.sun.shadow.map = null;
+    }
+  };
+  applyGraphics();
+  const unsubscribeGraphics = graphics.subscribe(applyGraphics);
+  // Auto: a slow stretch while playing (under ~35 fps for 4 s) takes it one level down.
+  let slowFor = 0;
+  let frameAvg = 16.7;
   const observer = new ResizeObserver(resize);
   observer.observe(container);
 
@@ -990,6 +1019,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       switchStance: s.switchStance,
     });
 
+    if (playing && document.visibilityState === "visible") {
+      frameAvg += (dtMs - frameAvg) * 0.05;
+      slowFor = frameAvg > 28 ? slowFor + dtMs : 0;
+      if (slowFor > 4000) {
+        slowFor = 0;
+        frameAvg = 16.7;
+        if (graphics.stepDown() && diag) diagLog(`graficos: auto -> ${graphics.level()}`);
+      }
+    }
     if (playing) wear.track(s, horizontalSpeed(s), dtMs / 1000);
     if (playing) {
       puddles.update(s, dtMs / 1000);
@@ -1212,6 +1250,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       unsubscribeCheer();
       boardModel.dispose();
       unsubscribePrefs();
+      unsubscribeGraphics();
       unsubscribeOutfit();
       window.removeEventListener("sesh:teleport", onTeleport);
       window.removeEventListener("sesh:dump", onDump);
