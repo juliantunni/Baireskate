@@ -5,7 +5,7 @@ import type { StickMove, Tip } from "@/lib/quests/types";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 
 /** A goofy rider does the right stick's moves mirrored (the game reads it so): left and right swap. */
-function goofyMove(move: StickMove): StickMove {
+export function goofyMove(move: StickMove): StickMove {
   return move.stick === "der" ? { ...move, path: move.path.map(([x, y]) => [-x, y] as const) } : move;
 }
 

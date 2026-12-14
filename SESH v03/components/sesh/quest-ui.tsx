@@ -6,10 +6,11 @@ import { cn } from "@/lib/utils";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
 import { OBJECTIVE_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
 import { diagFlag } from "@/lib/skate/diag";
+import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, questGuide, radialMenu } from "@/lib/skate/screen-anchor";
 import { BoardTuner } from "./board-tuner";
-import { StickTip } from "./stick-tip";
+import { StickDrawing, StickTip, goofyMove } from "./stick-tip";
 import { TapAway } from "./ui/tap-away";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
@@ -264,6 +265,47 @@ export function SkaterHint() {
     </div>
   );
 }
+
+/**
+ * The move to copy, drawn big over where you do it: the step you're on's stick moves (the right ones over
+ * the trick zone, the left ones over the left stick), a thumb doing them over and over, one after the other.
+ * Without opening its "?".
+ */
+export function QuestGesture() {
+  const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
+  const talk = useSyncExternalStore(npc.subscribe, npc.get, npc.get);
+  const goofy = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS).stance === "goofy";
+  const { phase } = useHud();
+  const [beat, setBeat] = useState(0);
+  const active = view.active;
+  const current = active?.def.objectives.find((o) => (active.progress[o.id] ?? 0) < o.goal);
+  const moves = (current?.tip?.moves ?? []).map((m) => (goofy ? goofyMove(m) : m));
+  const on = phase === "playing" && !talk.dialog && moves.length > 0;
+  useEffect(() => {
+    if (!on) return;
+    const timer = setInterval(() => setBeat((b) => b + 1), GESTURE_EACH_S * 1000);
+    return () => clearInterval(timer);
+  }, [on]);
+  if (!on) return null;
+  const move = moves[beat % moves.length]!;
+  return (
+    <div
+      aria-hidden="true"
+      key={`${current?.id}-${beat % moves.length}`}
+      className={cn(
+        "pointer-events-none absolute z-[5] opacity-80",
+        move.stick === "der" ? "bottom-[30%] right-[12%]" : "bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+11rem)] left-[max(1.5rem,9vw)]",
+      )}
+    >
+      <div className="flex flex-col items-center gap-1">
+        <StickDrawing move={move} size="size-28" caption={false} />
+        {move.label ? <span className="hud-ink font-display text-[12px] uppercase leading-none text-card">{move.label}</span> : null}
+      </div>
+    </div>
+  );
+}
+/** Seconds each move of a step is shown before the next (two loops of the thumb). */
+const GESTURE_EACH_S = 3.6;
 
 /**
  * Where to go for the quest step you're on, when it's done somewhere in particular: a pin with the
