@@ -47,6 +47,12 @@ export interface ParkStore {
   reports(): Promise<StoredReport[]>;
   /** Done with these reports (moderators). */
   dismissReports(ids: number[]): Promise<void>;
+  /**
+   * "Borrar mi cuenta": the player's profile (coins, purchases, boards, quests,
+   * achievements), their place in every ranking, their graffiti and the link
+   * to their Google account, all gone. Reports stay for the moderators.
+   */
+  deleteAccount(player: string): Promise<void>;
 }
 
 export interface StoredReport extends ParkReport {
@@ -252,6 +258,20 @@ class FileParkStore implements ParkStore {
     });
   }
 
+  deleteAccount(player: string): Promise<void> {
+    return this.serial(async () => {
+      if (!ID.test(player)) throw new Error("jugador inválido");
+      const s = await this.load();
+      delete s.profiles[player];
+      delete s.weekly.entries[player];
+      for (const ranked of [...Object.values(s.weeks ?? {}), ...Object.values(s.months ?? {})]) delete ranked[player];
+      for (const [sub, a] of Object.entries(s.accounts ?? {})) if (a.player === player) delete s.accounts![sub];
+      s.strokes = s.strokes.filter((k) => k.author !== player);
+      s.rev += 1;
+      this.scheduleSave();
+    });
+  }
+
   claimPending(device: string, player: string): Promise<number> {
     return this.serial(async () => {
       const s = await this.load();
@@ -369,7 +389,7 @@ class FileParkStore implements ParkStore {
 
 // One store per server process, kept across hot reloads in development (bump the version when
 // the store's code changes, so a reload swaps in the new one).
-const STORE_VERSION = 10;
+const STORE_VERSION = 11;
 const holder = globalThis as unknown as { __seshParkStore?: { version: number; store: ParkStore } };
 if (holder.__seshParkStore?.version !== STORE_VERSION) {
   const db = getDb();

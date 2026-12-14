@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { createComps } from "./comp.mjs";
 import { createDuels } from "./duel.mjs";
+import { censor, cleanName } from "./profanity.mjs";
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 32);
@@ -42,7 +43,8 @@ const ART = /^[\w-]{1,32}$/;
 /** What they wear: "g=fit:x,r=fit:y,…" (the game checks each piece; here only its shape). */
 const FIT = /^([grpz]=fit:[a-z0-9-]{1,32})(,[grpz]=fit:[a-z0-9-]{1,32}){0,3}$/;
 const cleanLook = (msg) => ({
-  name: cleanText(msg.name, 16) || "Skater",
+  // A name with an insult isn't shown: they ride as "Skater".
+  name: cleanName(cleanText(msg.name, 16)) || "Skater",
   // The board's drawings: shown to others only when public (`art` changes whenever they do; the
   // drawings themselves come from the game's server).
   pub: msg.pub === true,
@@ -115,7 +117,7 @@ function directMessage(me, msg) {
   const key = dmKey(me.id, other.id);
   switch (msg.op) {
     case "text": {
-      const text = cleanText(msg.text, CHAT_MAX);
+      const text = censor(cleanText(msg.text, CHAT_MAX));
       const now = Date.now();
       if (!text || now - me.chatAt < CHAT_GAP_MS) return;
       me.chatAt = now;
@@ -245,7 +247,7 @@ wss.on("connection", (ws) => {
         return;
       }
       case "chat": {
-        const text = cleanText(msg.text, CHAT_MAX);
+        const text = censor(cleanText(msg.text, CHAT_MAX));
         const now = Date.now();
         if (!text || now - me.chatAt < CHAT_GAP_MS) return;
         me.chatAt = now;

@@ -429,16 +429,34 @@ export class NeonParkStore implements ParkStore {
     await this.db.execute(sql`delete from park_reports where id in (${sql.join(clean.map((n) => sql`${n}`), sql`, `)})`);
   }
 
+  async deleteAccount(player: string): Promise<void> {
+    if (!ID.test(player)) throw new Error("jugador inválido");
+    await this.ensure();
+    // Their graffiti, as when they erase it themselves (everyone's game drops it).
+    await this.apply({ op: "clearGraffiti", player });
+    await this.accountsTable();
+    await this.db.transaction(async (tx) => {
+      await tx.delete(parkProfiles).where(eq(parkProfiles.id, player));
+      // Every week's ranking (the monthly one is made of them).
+      await tx.delete(parkWeekly).where(eq(parkWeekly.player, player));
+      await tx.execute(sql`delete from park_accounts where player = ${player}`);
+    });
+  }
+
   private accountsReady: Promise<unknown> | null = null;
 
-  async link(sub: string, device: string): Promise<string> {
+  private accountsTable(): Promise<unknown> {
     this.accountsReady ??= this.db
       .execute(sql`create table if not exists park_accounts (sub text primary key, player text not null unique, created_at timestamptz not null default now())`)
       .catch((error: unknown) => {
         this.accountsReady = null;
         throw error;
       });
-    await this.accountsReady;
+    return this.accountsReady;
+  }
+
+  async link(sub: string, device: string): Promise<string> {
+    await this.accountsTable();
     const known = await this.db.execute(sql`select player from park_accounts where sub = ${sub}`);
     if (known.rows[0]) return String(known.rows[0].player);
     // This device's id, unless another account already plays as it (then a new one). A race with

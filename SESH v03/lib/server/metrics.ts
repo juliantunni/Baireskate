@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/lib/db";
 
@@ -84,6 +85,17 @@ export async function mergeMetrics(from: string, to: string): Promise<void> {
   if (!db || !from || !to || from === to || !/^[\w-]{4,64}$/.test(from)) return;
   await ensure(db);
   await db.execute(sql`update metrics_events set player = ${to} where player = ${from}`);
+}
+
+/**
+ * "Borrar mi cuenta": the player's events stay counted (daily players,
+ * retention) but under a fresh random id that leads back to nobody.
+ */
+export async function anonymizeMetrics(player: string): Promise<void> {
+  const db = getDb();
+  if (!db || !/^[\w-]{4,64}$/.test(player)) return;
+  await ensure(db);
+  await db.execute(sql`update metrics_events set player = ${`anon-${randomBytes(12).toString("hex")}`} where player = ${player}`);
 }
 
 export interface MetricsDay {

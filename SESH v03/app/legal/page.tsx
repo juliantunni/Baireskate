@@ -149,14 +149,24 @@ export default function LegalPage() {
 
           <Item title="Cuánto tiempo">
             <p>
-              Guardamos tu cuenta y tu progreso mientras el juego exista o hasta que nos pidas borrarlos. Los graffitis pueden
-              borrarse en cualquier momento, cuando se limpia el park o por moderación.
+              Guardamos tu cuenta y tu progreso mientras el juego exista o hasta que los borres. Los graffitis pueden borrarse en
+              cualquier momento, cuando se limpia el park o por moderación.
+            </p>
+          </Item>
+
+          <Item title="Borrar tu cuenta">
+            <p>
+              En el menú de pausa está <strong>&quot;Borrar mi cuenta&quot;</strong> (con doble confirmación). Borra al instante y
+              para siempre tu perfil, tus monedas, compras, tablas, ropa, quests y logros, tu lugar en todos los rankings, tus
+              graffitis y el vínculo con tu cuenta de Google, además de todo lo que el juego guardó en tu navegador. Tus métricas de
+              uso quedan contadas pero bajo un código nuevo al azar que ya no lleva a vos. Los reportes que hiciste o que te
+              hicieron se mantienen hasta que un moderador los revise.
             </p>
           </Item>
 
           <Item title="Tus derechos">
             <p>
-              Podés pedir ver, corregir o borrar tus datos escribiendo a {contact}. Te respondemos dentro de los plazos de la Ley
+              Podés borrar todo vos mismo desde el juego, o pedir ver, corregir o borrar tus datos escribiendo a {contact}. Te respondemos dentro de los plazos de la Ley
               25.326 (10 días corridos para el acceso, 5 días hábiles para corregir o borrar). Si no te respondemos bien, podés
               reclamar ante la <strong>Agencia de Acceso a la Información Pública</strong> (AAIP), que es la autoridad de
               control de la Ley 25.326 de Protección de los Datos Personales. Si vivís en la Unión Europea, tenés además los
@@ -203,7 +213,9 @@ export default function LegalPage() {
               <li>Hacer spam o publicidad.</li>
             </ul>
             <p>
-              Podemos borrar contenido y suspender o bloquear jugadores que rompan estas reglas, sin aviso previo. Para reportar un
+              El juego tapa automáticamente los insultos del chat y los mensajes privados, y no muestra nombres de jugador ni de
+              tabla con insultos. Podemos borrar contenido y suspender o bloquear jugadores que rompan estas reglas, sin aviso
+              previo. Para reportar un
               mensaje o un graffiti usá el botón de reportar del juego; para cualquier otra cosa escribí a {contact}. Si alguien te
               molesta, podés bloquearlo desde su menú.
             </p>
@@ -229,7 +241,7 @@ export default function LegalPage() {
           <Item title="Cuenta">
             <p>
               Entrás con tu cuenta de Google. Cuidala: lo que pase con tu sesión es tu responsabilidad. Podés dejar de jugar
-              cuando quieras y pedirnos que borremos tu cuenta escribiendo a {contact}.
+              cuando quieras y borrar tu cuenta desde el menú de pausa (&quot;Borrar mi cuenta&quot;).
             </p>
           </Item>
 

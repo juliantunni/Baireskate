@@ -18,6 +18,8 @@ export interface AccountView {
   result: string | null;
 }
 
+import { DELETE_CONFIRM } from "./legal";
+
 const PLAYER_KEY = "sesh-player";
 /** What guests are told when they try to paint (graffiti needs an account). */
 export const GRAFFITI_NEEDS_LOGIN = "Para dejar tu marca tenés que entrar con Google";
@@ -82,7 +84,26 @@ export const account = {
     localStorage.removeItem(PLAYER_KEY);
     window.location.reload();
   },
-  playAsGuest(): void {
+  /**
+   * "Borrar mi cuenta": the server deletes the account's (or this device's)
+   * profile, rankings, graffiti and link to Google; then everything this
+   * browser kept (sesh-*) goes, and the game starts over. Throws with a
+   * message to show when the server couldn't.
+   */
+  async deleteEverything(): Promise<void> {
+    const res = await fetch("/api/account", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirm: DELETE_CONFIRM, player: localStorage.getItem(PLAYER_KEY) ?? "" }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      const body = (await res?.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(body?.error ?? "No se pudo borrar. Probá de nuevo en un rato.");
+    }
+    for (const key of Object.keys(localStorage)) if (key.startsWith("sesh")) localStorage.removeItem(key);
+    window.location.replace("/");
+  },
+    playAsGuest(): void {
     set({ guest: true });
   },
   /** Back to the choice on the home screen. */

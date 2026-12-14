@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
 import { parkClock } from "@/lib/skate/clock";
 import { TIMES } from "@/lib/skate/prefs";
@@ -27,6 +28,21 @@ export function PauseMenu() {
   const [progreso, setProgreso] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [confirm, setConfirm] = useState<Clean | null>(null);
+  // "Borrar mi cuenta": 1 explains what goes, 2 is the last chance.
+  const [wipe, setWipe] = useState<0 | 1 | 2>(0);
+  const [wiping, setWiping] = useState(false);
+  const [wipeError, setWipeError] = useState<string | null>(null);
+  const me = useSyncExternalStore(account.subscribe, account.get, account.get);
+  const deleteEverything = async () => {
+    setWiping(true);
+    setWipeError(null);
+    try {
+      await account.deleteEverything();
+    } catch (error) {
+      setWipeError(error instanceof Error ? error.message : "No se pudo borrar.");
+      setWiping(false);
+    }
+  };
   // Online the park is everyone's: you can only take your own graffiti down, and the floor stays as ridden.
   const { shared, admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
@@ -48,9 +64,38 @@ export function PauseMenu() {
     >
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="flex w-full max-w-xs flex-col gap-4 p-5">
         <PanelTitle id="pause-title" className="text-center">
-          {confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : "Pausa"}
+          {wipe ? "Borrar mi cuenta" : confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : "Pausa"}
         </PanelTitle>
-        {confirm ? (
+        {wipe === 1 ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm leading-snug">
+              Se borran para siempre {me.status === "in" ? "tu cuenta y " : ""}todo tu progreso: monedas, compras, tablas, ropa, quests, logros, tu lugar en
+              los rankings y tus graffitis{me.status === "in" ? ", y se desvincula tu cuenta de Google" : ""}. También lo que este navegador guardó de vos.
+            </p>
+            <p className="text-sm leading-snug">No se puede deshacer.</p>
+            <PixelButton tone="paper" onClick={() => setWipe(2)}>
+              Sí, quiero borrar todo
+            </PixelButton>
+            <PixelButton autoFocus onClick={() => setWipe(0)}>
+              No, volver
+            </PixelButton>
+          </div>
+        ) : wipe === 2 ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm font-semibold leading-snug">¿Última palabra? Después de esto empezás de cero, como un jugador nuevo.</p>
+            <PixelButton tone="paper" disabled={wiping} onClick={() => void deleteEverything()} className="text-destructive">
+              {wiping ? "Borrando…" : "Borrar para siempre"}
+            </PixelButton>
+            <PixelButton autoFocus disabled={wiping} onClick={() => setWipe(0)}>
+              Mejor no
+            </PixelButton>
+            {wipeError ? (
+              <p role="alert" className="text-sm leading-snug text-destructive">
+                {wipeError}
+              </p>
+            ) : null}
+          </div>
+        ) : confirm ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm leading-snug">
               {shared ? "Se borran todos los graffitis que pintaste vos. Los de los demás quedan. No se puede deshacer." : `${CLEAN_TEXT[confirm]} Es para todos los que juegan este parque y no se puede deshacer.`}
@@ -131,6 +176,14 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => session.quit()}>
               Menú
             </PixelButton>
+            <div className="mt-1 flex justify-center gap-3 text-[11px] text-muted-foreground">
+              <a href="/legal" target="_blank" rel="noopener" className="underline">
+                Privacidad y términos
+              </a>
+              <button type="button" onClick={() => setWipe(1)} className="underline">
+                Borrar mi cuenta
+              </button>
+            </div>
           </div>
         )}
       </GbcPanel>

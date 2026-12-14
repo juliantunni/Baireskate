@@ -1,4 +1,5 @@
 import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
+import { cleanName } from "@/lib/profanity.mjs";
 import { onSale } from "@/lib/outfit/rotation";
 import { OUTFIT_CATEGORIES, type Outfit } from "@/lib/outfit/types";
 import { createHash } from "node:crypto";
@@ -244,7 +245,8 @@ export function rankedAs(op: { name?: unknown; char?: unknown }): { name: string
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 16);
-  return { name: name || "Skater", char: CHARACTERS.has(String(op.char)) ? String(op.char) : "ardilla" };
+  // A name with an insult isn't ranked as such (lib/profanity.mjs).
+  return { name: cleanName(name) || "Skater", char: CHARACTERS.has(String(op.char)) ? String(op.char) : "ardilla" };
 }
 
 /** A combo's points as the server counts them (a combo can't be worth more than this, to keep typos out). */
@@ -550,7 +552,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
         j === i
           ? {
               id: b.id,
-              name: String(b.name ?? "").slice(0, 24) || o.name,
+              name: cleanName(String(b.name ?? "").slice(0, 24)) || o.name,
               deck: b.deck.toLowerCase(),
               grip: b.grip.toLowerCase(),
               wheels: b.wheels.toLowerCase(),

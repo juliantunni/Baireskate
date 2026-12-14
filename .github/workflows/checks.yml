@@ -68,6 +68,8 @@ jobs:
         run: npx tsx scripts/nitro-check.ts
       - name: stall-check
         run: npx tsx scripts/stall-check.ts
+      - name: account-check (borrar mi cuenta y filtro de insultos)
+        run: npx tsx scripts/account-check.mts
       # defrag-check needs a recorded clip as input (scripts/defrag-check.mts <in> <out>): run it by hand.
       - name: Build
         run: pnpm build
@@ -89,6 +91,9 @@ jobs:
       - run: npm ci
       - run: node comp-check.mjs
       - run: node duel-check.mjs
+      - run: node dm-check.mjs
+      - name: profanity-check (filtro de insultos, igual en los dos servers)
+        run: node profanity-check.mjs
       - name: Server starts
         run: |
           PORT=8099 node server.mjs & pid=$!
