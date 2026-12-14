@@ -301,6 +301,7 @@ class QuestTracker {
     if (!id || !def) return;
     const progress = (this.saved.progress[id] ??= {});
     let changed = false;
+    let crossed = false;
     for (const o of def.objectives) {
       const before = progress[o.id] ?? 0;
       if (before >= o.goal) continue;
@@ -309,13 +310,15 @@ class QuestTracker {
       // (time-based ones tick every step: save them as they cross a tenth of a second)
       if (after !== before) {
         progress[o.id] = after;
-        // A task crossed off: its "ting".
-        if (after >= o.goal) sfx.playSample("questCheck");
+        if (after >= o.goal) crossed = true;
         if (after >= o.goal) objectiveDone(id, o.id, o.label);
         if (after >= o.goal || Math.floor(after * 10) !== Math.floor(before * 10)) changed = true;
       }
     }
-    if (def.objectives.every((o) => (progress[o.id] ?? 0) >= o.goal)) {
+    const allDone = def.objectives.every((o) => (progress[o.id] ?? 0) >= o.goal);
+    // A task crossed off: its "yesh"; the last one, "Misión cumplida" instead.
+    if (crossed) sfx.playSample(allDone ? "questDone" : "questCheck");
+    if (allDone) {
       this.complete(def);
       return;
     }
