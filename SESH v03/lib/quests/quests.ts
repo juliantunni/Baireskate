@@ -366,7 +366,7 @@ export const QUESTS: readonly QuestDef[] = [
     description: "Cambiar la cámara.",
     offer: [
       "Gru gru. Yo veo todo desde arriba, ¿sabés? Vos también podés.",
-      "Arriba a la derecha, el botón de las tres rayitas: ahí está la cámara. Cambiala y mirá el park de otra forma.",
+      "Arriba a la derecha, debajo de la pantalla completa, está el botón de la cámara. Cambiala y mirá el park de otra forma.",
     ],
     done: [
       "Gru. Ahora ves como una paloma. Volvé a la otra cuando quieras, desde el mismo botón.",
@@ -374,8 +374,7 @@ export const QUESTS: readonly QuestDef[] = [
     ],
     rewardText: "$5",
     objectives: [
-      did("settings", "Abrí los ajustes (☰ arriba a la derecha)", "settings", "burger", "Tocá el botón de las tres rayitas, arriba a la derecha, debajo del engranaje."),
-      did("camera", "Cambiá la cámara", "camera", "camera", "En los ajustes, tocá el botón de la cámara."),
+      did("camera", "Cambiá la cámara", "camera", "camera", "Arriba a la derecha, el último botón de la columna (debajo del volumen y la pantalla completa)."),
     ],
   },
 ];

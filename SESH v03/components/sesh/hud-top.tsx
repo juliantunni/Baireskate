@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CoinIcon } from "./coin-icon";
-import { Footprints, Maximize, Menu, MessageCircle, Minimize, Settings, SprayCan, SwitchCamera, Volume2, VolumeX, X } from "lucide-react";
+import { Footprints, Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { account } from "@/lib/account";
 import { quests } from "@/lib/quests/tracker";
 import type { QuestHighlight } from "@/lib/quests/types";
@@ -100,8 +100,8 @@ function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void 
 }
 
 /**
- * Top right: the gear (pause and the menu) and, under it, the burger that opens
- * the in-game settings downwards: sound, camera, full screen. The rest (graffiti,
+ * Top right, always there from the top down: pause (the three lines), sound, full screen and the
+ * camera. The rest (graffiti,
  * chat, voice, competitions) is in the menu round your skater (tap them).
  */
 export function HudButtons() {
@@ -109,62 +109,45 @@ export function HudButtons() {
   const muted = useMuted();
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
   const fullscreen = useFullscreen();
-  const [open, setOpen] = useState(false);
   const pending = usePendingHighlights();
   const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   return (
     <div className="flex flex-col items-end gap-2">
       <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
-        <Settings className="size-5" aria-hidden="true" />
+        <Menu className="size-5" aria-hidden="true" />
       </button>
       <button
         type="button"
-        className={cn(SQUARE_BUTTON, open && "bg-secondary", !open && (pending.has("burger") || pending.has("camera")) && "quest-pulse")}
+        className={SQUARE_BUTTON}
         onClick={() => {
-          if (!open) quests.action("settings");
-          setOpen(!open);
+          sfx.unlock();
+          sfx.setMuted(!muted);
         }}
-        aria-label={open ? "Cerrar ajustes" : "Ajustes: sonido, cámara, pantalla completa"}
-        aria-expanded={open}
+        aria-label={muted ? "Activar sonido" : "Silenciar"}
+        aria-pressed={muted}
       >
-        {open ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-5" aria-hidden="true" />}
+        {muted ? <VolumeX className="size-5" aria-hidden="true" /> : <Volume2 className="size-5" aria-hidden="true" />}
       </button>
-      {open ? (
-        <div className="flex flex-col items-end gap-2">
-          <button
-            type="button"
-            className={SQUARE_BUTTON}
-            onClick={() => {
-              sfx.unlock();
-              sfx.setMuted(!muted);
-            }}
-            aria-label={muted ? "Activar sonido" : "Silenciar"}
-            aria-pressed={muted}
-          >
-            {muted ? <VolumeX className="size-5" aria-hidden="true" /> : <Volume2 className="size-5" aria-hidden="true" />}
-          </button>
-          <button
-            type="button"
-            className={cn(SQUARE_BUTTON, flag("camera"))}
-            onClick={() => cameraMode.toggle()}
-            aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
-            title={`Cámara ${CAMERA_NAMES[view]}`}
-          >
-            <SwitchCamera className="size-5" aria-hidden="true" />
-          </button>
-          {fullscreen.supported ? (
-            <button
-              type="button"
-              className={SQUARE_BUTTON}
-              onClick={fullscreen.toggle}
-              aria-label={fullscreen.on ? "Salir de pantalla completa" : "Pantalla completa"}
-              aria-pressed={fullscreen.on}
-            >
-              {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
-            </button>
-          ) : null}
-        </div>
+      {fullscreen.supported ? (
+        <button
+          type="button"
+          className={SQUARE_BUTTON}
+          onClick={fullscreen.toggle}
+          aria-label={fullscreen.on ? "Salir de pantalla completa" : "Pantalla completa"}
+          aria-pressed={fullscreen.on}
+        >
+          {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
+        </button>
       ) : null}
+      <button
+        type="button"
+        className={cn(SQUARE_BUTTON, flag("camera"))}
+        onClick={() => cameraMode.toggle()}
+        aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
+        title={`Cámara ${CAMERA_NAMES[view]}`}
+      >
+        <SwitchCamera className="size-5" aria-hidden="true" />
+      </button>
       <ClipRecording />
     </div>
   );
