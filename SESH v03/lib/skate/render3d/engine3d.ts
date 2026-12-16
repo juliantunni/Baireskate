@@ -62,6 +62,12 @@ const WATCH_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDow
 const LOOK_AHEAD_S = 0.22;
 /** The feet stand this far above the floor (board + wheels). */
 const BOARD_STANDOFF = 3;
+/** The board's centre above the floor (model units): its wheels (bottom at -1.9) sink in just a little. */
+const BOARD_RIDE = 1.8;
+/** On a rail, ledge or coping the trucks sit on it (the axle at -1.3), as before. */
+const BOARD_GRIND = 1.3;
+/** Where the rider's feet go: on the deck, raised with the board. */
+const deckStand = (ride: number) => BOARD_STANDOFF - 1.2 + (ride - BOARD_GRIND);
 
 export interface SkateEngine {
   destroy(): void;
@@ -867,11 +873,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
     }
     lastPose = input;
-    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF : (BOARD_STANDOFF - 1.2) * BOARD_SCALE, SKATER_SCALE);
+    const ride = s.grind ? BOARD_GRIND : BOARD_RIDE;
+    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF : deckStand(ride) * BOARD_SCALE, SKATER_SCALE);
 
     const ax = Math.cos(pose.yaw) * pose.along;
     const ay = Math.sin(pose.yaw) * pose.along;
-    board.position.set(s.x + ax, s.z + 1.3 * BOARD_SCALE + pose.lift, s.y + ay);
+    board.position.set(s.x + ax, s.z + ride * BOARD_SCALE + pose.lift, s.y + ay);
     board.rotation.set(0, -pose.yaw, 0);
     // Roll around the board's long axis (kickflips): the deck's length runs along local x.
     board.rotateX(pose.roll);
@@ -919,14 +926,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       shellSide.crossVectors(shellFwd, shellUp);
       shellBasis.makeBasis(shellFwd, shellUp, shellSide);
       shellQuat.setFromRotationMatrix(shellBasis);
-      const lift = (BOARD_STANDOFF - 1.2) * BOARD_SCALE + pose.lift * 0.4;
+      const lift = deckStand(BOARD_RIDE) * BOARD_SCALE + pose.lift * 0.4;
       rig.root.quaternion.copy(shellQuat);
       rig.root.position.set(s.x + f.ux * lift, s.z + f.uz * lift, s.y + f.uy * lift);
       board.quaternion.copy(shellQuat);
       // Powersliding round the wall: the board goes sideways.
       if (s.powerslide) board.rotateY(Math.PI / 2);
       board.rotateX(pose.roll);
-      const up = 1.3 * BOARD_SCALE + pose.lift;
+      const up = BOARD_RIDE * BOARD_SCALE + pose.lift;
       board.position.set(s.x + f.ux * up, s.z + f.uz * up, s.y + f.uy * up);
     }
   };

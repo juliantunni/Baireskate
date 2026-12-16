@@ -82,7 +82,8 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   shadow.position.y = 0.02;
   stage.add(shadow);
   let goofy = options.goofy ?? false;
-  const DECK = (3 - 1.2) * 0.85;
+  // (as in the game, engine3d.ts: BOARD_RIDE 1.8, the rider on its deck)
+  const DECK = (3 - 1.2 + 0.5) * 0.85;
   const BOARD_SCALE = 0.85;
 
   let outfit: Outfit = options.outfit ?? {};
@@ -136,7 +137,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     }
     if (boardModel) {
       boardModel.group.scale.setScalar(BOARD_SCALE);
-      boardModel.group.position.set(0, 1.3 * BOARD_SCALE, 0);
+      boardModel.group.position.set(0, 1.8 * BOARD_SCALE, 0);
       boardModel.group.rotation.set(0, -heading, 0);
     }
     // Turn the lot so the rider's face looks at us (every character's head looks along its own +x),
