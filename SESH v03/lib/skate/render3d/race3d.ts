@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import { RACE_PASSES, RACE_RINGS, RING_R, ringCentre, ringFacing, ringOfPass } from "../../comp/course";
-import { heightAt } from "../world";
+import { terrainAt } from "../world";
 import { noInk } from "./toon";
 
 /**
  * The race on screen (Carrera): the course as a faint track painted on the
- * floor, the start / finish line, and the ring you're going for (the next one
+ * floor (down into the bowls too: it follows the floor, never the columns or ledges), the start / finish line, and the ring you're going for (the next one
  * after it fainter, to see where the course turns). Shown only while you race.
  */
 
-const TRACK_W = 18;
+/** Narrow, so it stays on the floor round the columns instead of running up them. */
+const TRACK_W = 8;
 const TRACK_COLOR = 0xf8b800;
 const RING_COLOR = 0xf8b800;
 const HIGH_COLOR = 0xe83c3c;
@@ -49,7 +50,7 @@ function buildTrack(): THREE.Mesh {
     for (const side of [-1, 1]) {
       const x = p.x + nx * side * (TRACK_W / 2);
       const y = p.y + ny * side * (TRACK_W / 2);
-      pos.push(x, Math.max(0, heightAt(x, y)) + TRACK_LIFT, y);
+      pos.push(x, terrainAt(x, y) + TRACK_LIFT, y);
     }
     const j = i * 2;
     const k = ((i + 1) % n) * 2;
@@ -82,7 +83,7 @@ function buildLine(): THREE.Mesh {
   mesh.rotation.order = "YXZ";
   mesh.rotation.y = Math.atan2(f.x, f.y);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(ring.x, Math.max(0, heightAt(ring.x, ring.y)) + TRACK_LIFT + 0.05, ring.y);
+  mesh.position.set(ring.x, terrainAt(ring.x, ring.y) + TRACK_LIFT + 0.05, ring.y);
   mesh.renderOrder = 3;
   return mesh;
 }
@@ -114,7 +115,7 @@ export function buildRace(scene: THREE.Scene): { update(view: RaceView, elapsed:
     const ring = ringOfPass(pass);
     const i = RACE_RINGS.indexOf(ring);
     const f = ringFacing(i);
-    mesh.position.set(ring.x, Math.max(0, heightAt(ring.x, ring.y)) + ringCentre(ring), ring.y);
+    mesh.position.set(ring.x, terrainAt(ring.x, ring.y) + ringCentre(ring), ring.y);
     mesh.rotation.set(0, Math.atan2(f.x, f.y), 0);
     (mesh.material as THREE.MeshBasicMaterial).color.setHex(ring.high ? HIGH_COLOR : RING_COLOR);
     mesh.visible = true;
