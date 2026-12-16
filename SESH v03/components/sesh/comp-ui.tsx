@@ -368,31 +368,34 @@ function SkateBoard({ skate, players, me }: { skate: SkateState; players: readon
 }
 
 /**
- * Carrera: the nitro bar (combos fill it, the better the more) and, full, the
- * Nitro button (also N, or Y on a joystick): a few seconds faster than you can push.
+ * Carrera: the nitro bar. Combos fill it in yellow (and it drains slowly between them); full, it
+ * turns white, glows and the nitro fires by itself; while it burns the bar empties, blinking.
  */
 export function NitroButton() {
   useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
   const { phase } = useHud();
   if (phase !== "playing" || !comp.racing) return null;
-  const full = comp.nitro >= 1;
+  const burning = comp.burn > 0;
+  const level = burning ? comp.burn : comp.nitro;
+  // Yellow, whiter as it nears the top.
+  const white = burning ? 1 : Math.max(0, (comp.nitro - 0.7) / 0.3);
+  const color = `color-mix(in oklab, #ffd23f ${Math.round((1 - white) * 100)}%, #ffffff)`;
   return (
-    <button
-      type="button"
-      disabled={!full}
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        comp.fireNitro();
-      }}
-      aria-label={full ? "Nitro (N)" : `Nitro: ${Math.round(comp.nitro * 100)}%. Hacé trucos para cargarlo`}
-      title={full ? "Nitro (N)" : "Hacé trucos y combos para cargar el nitro"}
-      className={cn(
-        "pointer-events-auto relative flex h-28 w-14 flex-col items-center justify-end overflow-hidden rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]",
-        full && "animate-pulse",
-      )}
+    <div
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(level * 100)}
+      aria-label={burning ? "Nitro encendido" : `Nitro: ${Math.round(comp.nitro * 100)}%. Hacé trucos y combos para cargarlo`}
+      className="pointer-events-none flex flex-col items-center gap-1.5"
     >
-      <span aria-hidden="true" className={cn("absolute inset-x-0 bottom-0 transition-[height]", full ? "bg-accent" : "bg-secondary")} style={{ height: `${Math.round(comp.nitro * 100)}%` }} />
-      <span className="relative mb-1.5 font-display text-[11px] uppercase leading-none">Nitro</span>
-    </button>
+      <div
+        className={cn("relative h-32 w-5 overflow-hidden rounded-full border-[3px] border-ink bg-ink/60", burning && "animate-[nitro-blink_0.22s_steps(2,jump-none)_infinite]")}
+        style={burning || white >= 1 ? { boxShadow: "0 0 10px 3px rgba(255,255,255,0.85), 0 0 22px 6px rgba(255,210,63,0.55)" } : undefined}
+      >
+        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 rounded-full" style={{ height: `${Math.round(level * 100)}%`, background: color }} />
+      </div>
+      <span className="hud-ink font-display text-[11px] uppercase leading-none text-white">Nitro</span>
+    </div>
   );
 }

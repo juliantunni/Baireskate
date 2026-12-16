@@ -420,10 +420,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       npc.interact();
       return;
     }
-    if (event.code === "KeyN" && !event.repeat && phase === "playing") {
-      comp.fireNitro();
-      return;
-    }
     if (event.code === "KeyR" && phase === "playing") {
       camera.recenter(sim.s.heading);
       return;
@@ -1022,6 +1018,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
       overlay.canvas.style.visibility = photoing ? "hidden" : "";
     }
+    comp.tickNitro(dtMs / 1000, hud.getSnapshot().combo !== null, PHYS.nitroSeconds);
     duelCommands();
     const watching = phase === "watching";
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.

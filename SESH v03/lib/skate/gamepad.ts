@@ -404,12 +404,6 @@ class Gamepads {
       if (!this.r3Moved && performance.now() - this.r3At <= R3_TAP_MS) controls.tap();
     }
 
-    // Y: nitro in a race (N), unless it's been given another action.
-    if (!Object.values(st.buttons).includes(3) && justDown(3)) {
-      key("keydown", "KeyN", "n");
-      key("keyup", "KeyN", "n");
-    }
-
     // On foot, A jumps (Space); on the board it does nothing.
     const footJump = !!hud.getSnapshot().onFoot && down(0);
     if (footJump && !this.heldCodes.has("Space")) {

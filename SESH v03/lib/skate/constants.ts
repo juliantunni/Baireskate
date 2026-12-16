@@ -48,8 +48,9 @@ export const PHYS = {
   maxSpeed: 152,
   /** Nitro (races): seconds it lasts, how fast it can take you and how hard it pushes; after it, the extra speed fades over nitroFade s. */
   nitroSeconds: 3,
-  nitroTopSpeed: 215,
-  nitroAccel: 220,
+  // (40% less of a push than it used to be: 215 and 220)
+  nitroTopSpeed: 190,
+  nitroAccel: 132,
   nitroFade: 1.2,
   /** Smooth floor tiles: speed holds a good while and bleeds off gently. */
   rollFriction: 10,

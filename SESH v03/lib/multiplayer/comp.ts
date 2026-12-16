@@ -126,11 +126,13 @@ export interface CompCommands {
   discard: boolean;
   /** Combo battle over: bank the line if it's clean. */
   finish: boolean;
-  /** Carrera: fire the nitro now. */
+  /** Carrera: the nitro fires now (the bar filled up). */
   nitro: boolean;
 }
 
 /** How much a combo fills the nitro bar (0..1): a lone ollie a little, a good line all of it. */
+/** Carrera: a full bar left alone (no combos) empties in this many seconds. */
+export const NITRO_DRAIN_S = 25;
 export const nitroFill = (points: number): number => Math.min(1, Math.sqrt(Math.max(0, points)) / 50);
 
 const RESULT_MS = 9000;
@@ -148,7 +150,7 @@ class Comp {
   passes = 0;
   note: { text: string; until: number } | null = null;
   readonly commands: CompCommands = { teleport: null, discard: false, finish: false, nitro: false };
-  /** Carrera: the nitro bar (0..1); full, the Nitro button fires it. */
+  /** Carrera: the nitro bar (0..1); full, it fires by itself. */
   nitro = 0;
   /** S.K.A.T.E: your go in progress (which one), and whether the line so far was all on flat. */
   private skateGo = 0;
@@ -232,12 +234,30 @@ class Comp {
     const v = this.view;
     return v.phase === "live" && v.mode === "race" && v.in && !v.finished.includes(this.selfId());
   }
-  /** Fires the nitro (only with the bar full, racing). */
-  fireNitro(): void {
-    if (!this.racing || this.nitro < 1) return;
-    this.nitro = 0;
-    this.commands.nitro = true;
-    this.listeners.forEach((l) => l());
+  /** Carrera: the nitro going, 1 → 0 over its seconds (the bar empties as it burns). */
+  burn = 0;
+  private shown = "";
+  /**
+   * Carrera, every frame: full, the nitro fires by itself; while it burns the bar empties; otherwise
+   * it drains slowly whenever you're not in the middle of a combo.
+   */
+  tickNitro(dt: number, comboOn: boolean, seconds: number): void {
+    if (!this.racing) {
+      this.burn = 0;
+      return;
+    }
+    if (this.burn > 0) this.burn = Math.max(0, this.burn - dt / seconds);
+    else if (this.nitro >= 1) {
+      this.nitro = 0;
+      this.burn = 1;
+      this.commands.nitro = true;
+    } else if (!comboOn && this.nitro > 0) this.nitro = Math.max(0, this.nitro - dt / NITRO_DRAIN_S);
+    // (the bar redraws when it moves a visible step, not every frame)
+    const shown = `${Math.round(this.nitro * 200)}:${Math.round(this.burn * 200)}`;
+    if (shown !== this.shown) {
+      this.shown = shown;
+      this.listeners.forEach((l) => l());
+    }
   }
 
   /** S.K.A.T.E: it's your go right now (to set or to match). */
@@ -377,6 +397,7 @@ class Comp {
         this.clearTimers();
         this.passes = 0;
         this.nitro = 0;
+        this.burn = 0;
         const startsAt = Date.now() + Number(msg.countdownMs ?? 4000);
         const endsAt = startsAt + Number(msg.durationMs ?? 30_000);
         const spot = msg.spot as { x?: number; y?: number; heading?: number | null } | undefined;

@@ -134,6 +134,11 @@
 }
 
 /* The REC dot while a clip is recording (clip-ui.tsx). */
+/* The race's nitro bar while it burns. */
+@keyframes nitro-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
 @keyframes rec-blink {
   0% { opacity: 1; }
   50% { opacity: 0; }
