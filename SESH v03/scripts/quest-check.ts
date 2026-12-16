@@ -219,16 +219,16 @@ check("Christian's four: $15 and his board in the collection", () => {
   assert.equal(p.coins, 15);
   assert.ok(p.boards.some((b) => b.id === PROFE_BOARD.id));
 });
-check("every quest: $40 and the rat's can of your own colour, full; its colour free to change while full, a refill otherwise", () => {
+check("every quest: $45 and the rat's can of your own colour, full; its colour free to change while full, a refill otherwise", () => {
   let p = base;
   for (const q of QUESTS) p = applyProfileOp(p, { op: "quest", player: P, quest: q.id }).profile;
-  assert.equal(p.coins, 40);
+  assert.equal(p.coins, 45);
   assert.equal(Object.keys(p.quests ?? {}).length, QUESTS.length);
   assert.ok(p.customColor);
   assert.equal(p.paint?.["color:custom"], 816);
   p = applyProfileOp(p, { op: "buy", player: P, item: "color:custom", hex: "#123456" }).profile;
   assert.equal(p.customColor, "#123456");
-  assert.equal(p.coins, 40);
+  assert.equal(p.coins, 45);
   // Paint with it (its colour is the can's), then refill in another colour.
   const stroke = { id: "k1", author: "x", color: "#123456", width: 2, pts: [0, 0, 0, 0, 1, 0, 100, 0, 0, 0, 1, 0], breaks: [] } as never;
   p = spendPaint(p, stroke).profile as typeof p;
@@ -236,7 +236,7 @@ check("every quest: $40 and the rat's can of your own colour, full; its colour f
   p = applyProfileOp(p, { op: "buy", player: P, item: "color:custom", hex: "#abcdef" }).profile;
   assert.equal(p.customColor, "#abcdef");
   assert.equal(p.paint?.["color:custom"], 816);
-  assert.equal(p.coins, 25);
+  assert.equal(p.coins, 30);
   assert.throws(() => applyProfileOp(base, { op: "buy", player: P, item: "color:custom", hex: "#abcdef" }));
 });
 check("every quest has a reward (the retired ones' rewards stay, for whoever finished them)", () => {

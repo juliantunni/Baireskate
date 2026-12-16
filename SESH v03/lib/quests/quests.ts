@@ -377,6 +377,24 @@ export const QUESTS: readonly QuestDef[] = [
       did("camera", "Cambiá la cámara", "camera", "camera", "Arriba a la derecha, el último botón de la columna (debajo del volumen y la pantalla completa)."),
     ],
   },
+  {
+    id: "p2-foto",
+    giver: "paloma",
+    name: "Sonría",
+    description: "Sacar una foto en el modo foto.",
+    offer: [
+      "Gru gru. Ahora que ves como paloma, sacale una foto al park. O a vos.",
+      "Presioná tu personaje y tocá la cámara: entrás al modo foto. Ahí el park se queda quieto, movés la cámara como quieras y sacás con el botón redondo.",
+    ],
+    done: [
+      "Gru. Linda foto. La podés bajar o compartir, y si le ponés el marco de polaroid queda más linda todavía.",
+    ],
+    rewardText: "$5",
+    objectives: [
+      did("photo", "Entrá al modo foto", "photo", "photo", "Presioná tu personaje y tocá la cámara."),
+      did("shot", "Sacá una foto", "photoShot", "photo", "Encuadrá y tocá el botón redondo de abajo."),
+    ],
+  },
 ];
 
 export const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));

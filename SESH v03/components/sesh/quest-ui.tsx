@@ -284,7 +284,7 @@ export function SkaterHint() {
   const { phase } = useHud();
   const ref = useRef<HTMLDivElement>(null);
   // (anything in your menu: open it first)
-  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("chat") || pending.has("comp")) && !open && phase === "playing";
+  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("chat") || pending.has("comp") || pending.has("photo")) && !open && phase === "playing";
   useEffect(() => {
     if (!on) return;
     const place = () => {

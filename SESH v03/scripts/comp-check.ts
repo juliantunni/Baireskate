@@ -15,7 +15,7 @@ import { applyProfileOp } from "../lib/server/park-rules";
 import { hud } from "../lib/skate/hud-store";
 import { controls } from "../lib/skate/input";
 import { SkaterSim } from "../lib/skate/physics";
-import { heightAt, isBlocked } from "../lib/skate/world";
+import { heightAt, isBlocked, slopeAt } from "../lib/skate/world";
 
 /** The live server's copy of the course: next to the game in the repo, or inside it in a local copy. */
 type Live = typeof import("../../realtime/race-course.mjs");
@@ -40,6 +40,12 @@ const check = (label: string, fn: () => void) => {
 };
 
 const open = (x: number, y: number) => Math.abs(heightAt(x, y)) < 0.5 && !isBlocked(x - 1, y, x, y, 0) && !isBlocked(x + 1, y, x, y, 0);
+/** A ring may hang over a bowl's floor too (the course runs through the piletones), but never on a wall. */
+const level = (x: number, y: number) => {
+  const g = slopeAt(x, y);
+  const z = heightAt(x, y);
+  return Math.hypot(g.x, g.y) < 0.05 && !isBlocked(x - 1, y, x, y, z) && !isBlocked(x + 1, y, x, y, z);
+};
 
 console.log("Course");
 check("the same rings, laps and starts as the live server", () => {
@@ -54,10 +60,10 @@ check("racers start facing the first ring", () => {
   }
 });
 check("every ring and every start stands on open floor", () => {
-  for (const r of RACE_RINGS) assert.ok(open(r.x, r.y), `ring at ${r.x},${r.y}`);
+  for (const r of RACE_RINGS) assert.ok(level(r.x, r.y), `ring at ${r.x},${r.y}`);
   for (const p of [...live.RACE_GRID, live.ZOMBIE_START, ...live.HUMAN_STARTS]) assert.ok(open(p.x, p.y), `start at ${p.x},${p.y}`);
 });
-check("two laps: rings 1…20 then the line, twice", () => {
+check("two laps: every ring then the line, twice", () => {
   assert.equal(RACE_PASSES, RACE_RINGS.length * 2);
   assert.equal(ringOfPass(0), RACE_RINGS[1]);
   assert.equal(ringOfPass(RACE_RINGS.length - 1), RACE_RINGS[0]);

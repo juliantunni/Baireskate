@@ -22,7 +22,7 @@ export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla de Christi
 export const DIOGENES_BOARD: BoardDesign = { id: "b-diogenes", name: "Tabla del Tonel", deck: "#8b5a2b", grip: "#2b2420", wheels: "#d4a72c", top: null, bottom: null };
 
 /** The park's quests now (quests.ts), for "Misión cumplida": the retired ones and the day's challenges don't count. */
-export const CURRENT_QUESTS: readonly string[] = ["c1-ollie", "c2-flat", "c3-grinds", "c4-combos", "r1-graffiti", "m1-chat", "m2-tabla", "m3-comp", "p1-camara"];
+export const CURRENT_QUESTS: readonly string[] = ["c1-ollie", "c2-flat", "c3-grinds", "c4-combos", "r1-graffiti", "m1-chat", "m2-tabla", "m3-comp", "p1-camara", "p2-foto"];
 
 export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
   // Christian's lessons (v04).
@@ -43,4 +43,5 @@ export const QUEST_REWARDS: Readonly<Record<string, QuestReward>> = {
   "m2-tabla": { requires: ["m1-chat"], coins: 5 },
   "m3-comp": { requires: ["m2-tabla"], coins: 10 },
   "p1-camara": { requires: [], coins: 5 },
+  "p2-foto": { requires: ["p1-camara"], coins: 5 },
 };

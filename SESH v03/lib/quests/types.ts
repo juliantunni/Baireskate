@@ -35,10 +35,10 @@ export type QuestInput =
   | { kind: "action"; action: QuestAction };
 
 /** What the HUD reports (tracker.action). */
-export type QuestAction = "menu" | "camera" | "graffiti" | "paint" | "chat" | "shop" | "boardSave" | "comp";
+export type QuestAction = "menu" | "camera" | "graffiti" | "paint" | "chat" | "shop" | "boardSave" | "comp" | "photo" | "photoShot";
 
 /** A part of the HUD to make pulse while it's what you have to touch next. */
-export type QuestHighlight = "skater" | "camera" | "graffiti" | "shop" | "chat" | "comp";
+export type QuestHighlight = "skater" | "camera" | "graffiti" | "shop" | "chat" | "comp" | "photo";
 
 /** A spot in the park the HUD points out (a checkpoint, a landing zone): park x, y and a radius. */
 export interface QuestMarker {

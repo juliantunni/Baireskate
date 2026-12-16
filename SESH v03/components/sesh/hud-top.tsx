@@ -5,6 +5,7 @@ import { CoinIcon } from "./coin-icon";
 import { Footprints, Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { account } from "@/lib/account";
 import { quests } from "@/lib/quests/tracker";
+import { questAction } from "@/lib/quests/action-event";
 import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
@@ -260,10 +261,11 @@ export function RadialMenu() {
       node: (
         <button
           type="button"
-          className={ROUND_BUTTON}
+          className={cn(ROUND_BUTTON, pending.has("photo") && "quest-pulse")}
           onClick={() => {
             radialMenu.set(false);
             session.photo();
+            questAction("photo");
           }}
           aria-label="Modo foto"
           title="Modo foto"

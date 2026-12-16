@@ -130,7 +130,7 @@ const ALL_DONE: Record<NpcId, string> = {
   rata: "Seguí pintando, que el gris aburre. Las latas se recargan en el modo graffiti.",
   mosca: "Acordate: presionás sobre tu personaje y tenés todo a mano, de la percha al chat. Y si presionás sobre otro, lo desafiás o lo chusmeás. Filmá tus mejores combos con el play y compartilos, que el park se entere.",
   diogenes: "Mañana estoy en otro lado. O no.",
-  paloma: "Gru. Probá las dos cámaras patinando: cada una sirve para algo. Y si se te tuerce, doble tap al lado de tu personaje o del stick de movimiento (fuera de la zona de trucos) y vuelve detrás tuyo.",
+  paloma: "Gru. Probá las dos cámaras patinando: cada una sirve para algo, y cuando te salga algo lindo, congelalo en el modo foto. Y si se te tuerce, doble tap al lado de tu personaje o del stick de movimiento (fuera de la zona de trucos) y vuelve detrás tuyo.",
 };
 
 class Npcs {

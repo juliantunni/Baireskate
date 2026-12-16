@@ -1,6 +1,6 @@
 /**
  * The race course round the park (Carrera): rings in order, the first being
- * the start / finish line by the entrance. Every lap goes ring 1, 2, … and
+ * the start / finish line (x1248 y160, by the entrance). Every lap goes ring 1, 2, … and
  * back over the line. `high` rings hang in the air: ollie through them.
  *
  * The live server keeps the same list (realtime/race-course.mjs) to check each
@@ -13,27 +13,27 @@ export interface Ring {
 }
 
 export const RACE_RINGS: readonly Ring[] = [
-  { x: 1280, y: 225, high: false },
-  { x: 1242, y: 118, high: false },
-  { x: 1180, y: 40, high: false },
-  { x: 1080, y: 38, high: true },
-  { x: 990, y: 29, high: false },
-  { x: 850, y: 27, high: false },
-  { x: 705, y: 36, high: false },
-  { x: 565, y: 52, high: true },
-  { x: 420, y: 62, high: false },
-  { x: 255, y: 72, high: false },
-  { x: 150, y: 124, high: false },
-  { x: 75, y: 200, high: false },
-  { x: 140, y: 300, high: false },
-  { x: 275, y: 455, high: false },
-  { x: 410, y: 516, high: false },
-  { x: 520, y: 516, high: true },
-  { x: 720, y: 505, high: false },
-  { x: 920, y: 497, high: true },
-  { x: 1090, y: 452, high: false },
-  { x: 1160, y: 410, high: false },
-  { x: 1205, y: 300, high: false },
+  { x: 1248, y: 160, high: false },
+  { x: 1188, y: 35, high: false },
+  { x: 1065, y: 108, high: false },
+  { x: 1077, y: 375, high: false },
+  { x: 1046, y: 459, high: true },
+  { x: 857, y: 500, high: false },
+  { x: 713, y: 441, high: false },
+  { x: 531, y: 457, high: false },
+  { x: 402, y: 506, high: false },
+  { x: 264, y: 454, high: false },
+  { x: 184, y: 360, high: false },
+  { x: 102, y: 244, high: false },
+  { x: 159, y: 113, high: false },
+  { x: 312, y: 49, high: false },
+  { x: 485, y: 49, high: false },
+  { x: 627, y: 56, high: false },
+  { x: 771, y: 95, high: false },
+  { x: 843, y: 126, high: true },
+  { x: 928, y: 153, high: false },
+  { x: 1029, y: 178, high: false },
+  { x: 1179, y: 199, high: false },
 ];
 export const RACE_LAPS = 2;
 export const RACE_PASSES = RACE_RINGS.length * RACE_LAPS;

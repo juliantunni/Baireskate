@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
@@ -16,7 +16,6 @@ import { GamepadBadge, usePadActive } from "./gamepad-ui";
 import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock, RadialMenu } from "./hud-top";
 import { MoveStick } from "./move-stick";
-import { Speedometer } from "./speedometer";
 import { PauseMenu } from "./pause-menu";
 import { ShopPanel } from "./shop-ui";
 import { shop } from "@/lib/outfit/shop";
@@ -46,8 +45,6 @@ export function SeshApp() {
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
   const pad = usePadActive();
-  // On a phone the stick is all there is down there (no speedometer: room for the thumb).
-  const [touch] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches);
   const shopOpen = useSyncExternalStore(shop.subscribe, () => shop.get().open, () => false);
   useEffect(startMetrics, []);
 
@@ -85,9 +82,8 @@ export function SeshApp() {
         {/* (with a joystick too: the same moves, as a reference) */}
         {watching ? null : <QuestGesture />}
         {pad || watching ? null : <GestureZone active={playing} />}
-        {/* The speedometer arcs over the left stick (with a joystick, or a mouse); on a phone, the stick alone. */}
+        {/* The left stick (kept in its place, invisible, with a joystick). */}
         <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
-          {playing && (pad || !touch) ? <Speedometer /> : null}
           <div className={pad ? "invisible" : undefined}>
             <MoveStick active={playing || watching} />
           </div>

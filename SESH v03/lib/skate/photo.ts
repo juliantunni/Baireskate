@@ -9,6 +9,7 @@
  * marker (nothing says you can), download, share, edit again or throw away. Nothing is uploaded.
  */
 
+import { questAction } from "../quests/action-event";
 import { diagEnabled } from "./diag";
 
 export type PhotoView = "orbit" | "first";
@@ -113,6 +114,7 @@ class Photo {
     this.shot = (canvas) => {
       this.shot = null;
       this.set({ kind: "result", image: develop(canvas, polaroid ? frame : null, polaroid), polaroid, at: Date.now() });
+      questAction("photoShot");
     };
   }
   get wantsShot(): boolean {
