@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserSquare, X } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
 import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
@@ -236,8 +236,8 @@ function loadConcrete(): Promise<HTMLImageElement | null> {
   return concrete;
 }
 
-/** The card's tilt on the concrete (degrees). */
-const TILT = -2.5;
+/** A new slight tilt for each card on the concrete (degrees): 1 to 4, either way. */
+const randomTilt = () => (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 3);
 /** The marker's width, of the card's width. */
 const MARKER = 0.014;
 
@@ -253,6 +253,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   const { w, h } = useViewport();
   const polaroid = state.polaroid;
   const img = state.image;
+  const TILT = useMemo(() => randomTilt(), [img]);
   const guard = useDiscardGuard(photo.polaroidPaid, "la Polaroid", () => session.closePhoto());
 
   // The card's size on screen: as big as fits above the buttons.
@@ -327,7 +328,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
 
   const exportBlob = async (): Promise<Blob | null> => {
     const logo = await loadLogo();
-    const canvas = polaroid ? await composePolaroid(img, strokes.current) : plainWithMark(img);
+    const canvas = polaroid ? await composePolaroid(img, strokes.current, TILT) : plainWithMark(img);
     if (logo) stampLogo(canvas.getContext("2d")!, logo, canvas.width, canvas.height);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   };
@@ -454,7 +455,7 @@ function drawStrokes(ctx: CanvasRenderingContext2D, strokes: Stroke[], w: number
 }
 
 /** The download of a Polaroid: the card (with the marker) tilted on the concrete, 1080 x 1350. */
-async function composePolaroid(img: HTMLCanvasElement, strokes: Stroke[]): Promise<HTMLCanvasElement> {
+async function composePolaroid(img: HTMLCanvasElement, strokes: Stroke[], TILT: number): Promise<HTMLCanvasElement> {
   const W = 1080;
   const H = 1350;
   const c = document.createElement("canvas");
