@@ -8,16 +8,16 @@ export type GraphicsLevel = Exclude<GraphicsChoice, "auto">;
 
 export const GRAPHICS: readonly { id: GraphicsChoice; name: string; text: string }[] = [
   { id: "auto", name: "Auto", text: "Elige según tu celu o compu, y baja sola si el juego anda lento." },
-  { id: "alta", name: "Alta", text: "Máxima nitidez, sombras finas y bordes suavizados." },
+  { id: "alta", name: "Alta", text: "Máxima nitidez, sombras finas, bordes suavizados y fondo desenfocado en pausa y clips." },
   { id: "media", name: "Media", text: "Un poco menos nítido y sombras más simples. Para la mayoría de los celus." },
   { id: "baja", name: "Baja", text: "Menos resolución, sin sombras ni suavizado. Para celus que se traban." },
 ];
 
-/** What each level sets: render resolution (most of the cost), the sun's shadows and the anti-aliasing. */
-export const LEVELS: Record<GraphicsLevel, { maxPixelRatio: number; shadows: number; fxaa: boolean }> = {
-  alta: { maxPixelRatio: 1.75, shadows: 2048, fxaa: true },
-  media: { maxPixelRatio: 1.25, shadows: 1024, fxaa: true },
-  baja: { maxPixelRatio: 0.8, shadows: 0, fxaa: false },
+/** What each level sets: render resolution (most of the cost), the sun's shadows, the anti-aliasing and the depth of field (pause and clips only). */
+export const LEVELS: Record<GraphicsLevel, { maxPixelRatio: number; shadows: number; fxaa: boolean; dof: boolean }> = {
+  alta: { maxPixelRatio: 1.75, shadows: 2048, fxaa: true, dof: true },
+  media: { maxPixelRatio: 1.25, shadows: 1024, fxaa: true, dof: false },
+  baja: { maxPixelRatio: 0.8, shadows: 0, fxaa: false, dof: false },
 };
 
 const KEY = "sesh-graphics";

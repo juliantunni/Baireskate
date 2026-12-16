@@ -325,6 +325,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   applyGraphics();
   const unsubscribeGraphics = graphics.subscribe(applyGraphics);
+  // Depth of field: how much now (eases in and out), the strong look (pause, clip editor) or the soft one (filming).
+  let dofAmount = 0;
+  let dofStrong = true;
+  const dofFocusAt = new THREE.Vector3();
   // Auto: a slow stretch while playing (under ~35 fps for 4 s) takes it one level down.
   let slowFor = 0;
   let frameAvg = 16.7;
@@ -1184,6 +1188,21 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (diag) {
       renderer.info.autoReset = false;
       renderer.info.reset();
+    }
+    // Depth of field ("Alta" only): the park blurred behind the pause menu and the clip editor, and a soft
+    // background while filming (only far behind, so what's coming up stays sharp to skate).
+    {
+      const dofOn = LEVELS[graphics.level()].dof && !diagFlag("nodof");
+      const target = !dofOn ? 0 : phase === "paused" || reviewing ? 1 : clips.recording ? 0.7 : 0;
+      const ease = Math.min(1, dtMs / 250);
+      dofAmount += (target - dofAmount) * ease;
+      if (target === 0 && dofAmount < 0.01) dofAmount = 0;
+      if (target > 0) dofStrong = target >= 1;
+      dofFocusAt.set(s.x, s.z + SKATER_HEIGHT * SKATER_SCALE * 0.5, s.y).applyMatrix4(camera3.matrixWorldInverse);
+      const focus = Math.max(10, -dofFocusAt.z);
+      post.dof = dofStrong
+        ? { amount: dofAmount, focus, sharpNear: 25, sharpFar: 20, fade: 160 }
+        : { amount: dofAmount, focus, sharpNear: focus, sharpFar: 120, fade: 400 };
     }
     if (diagNoPost) {
       renderer.setRenderTarget(null);

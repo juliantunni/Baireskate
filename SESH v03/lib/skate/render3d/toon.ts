@@ -125,6 +125,20 @@ void main() {
 }
 `;
 
+/** Where the fisheye takes a screen point from (the ink pass and the depth of field must agree). */
+const fisheyeGlsl = /* glsl */ `
+vec2 fisheyeUv(vec2 uv, float strength, float aspectX) {
+  if (strength <= 0.0) return uv;
+  vec2 aspect = vec2(aspectX, 1.0);
+  float diag = length(aspect);
+  vec2 q = (uv - 0.5) * 2.0;
+  float r2 = dot(q * aspect, q * aspect) / (diag * diag);
+  float edge = max(aspect.x, aspect.y) / diag;
+  vec2 src = q * (1.0 + strength * r2) / (1.0 + strength * edge * edge);
+  return src * 0.5 + 0.5;
+}
+`;
+
 const fragmentShader = /* glsl */ `
 precision highp float;
 uniform sampler2D tColor;
@@ -192,6 +206,72 @@ void main() {
 `;
 
 /**
+ * Depth of field (pause and clips, graphics "Alta"): the inked picture blurred by how far each point is
+ * from the focus (the skater). A gather over a golden-angle disc; a tap only counts if it is at least
+ * about as blurred as the point, so the sharp skater doesn't smear a halo onto the background behind.
+ */
+const dofFragmentShader = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+uniform vec2 uTexel;
+uniform float uNear;
+uniform float uFar;
+uniform float uFisheye;
+uniform float uAspect;
+uniform float uFocus;
+uniform float uSharpNear;
+uniform float uSharpFar;
+uniform float uFade;
+uniform float uMaxBlur;
+varying vec2 vUv;
+${fisheyeGlsl}
+float viewZ(vec2 uv) {
+  float d = texture2D(tDepth, fisheyeUv(uv, uFisheye, uAspect)).x;
+  float z = d * 2.0 - 1.0;
+  return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
+}
+float coc(vec2 uv) {
+  float z = viewZ(uv);
+  float far = (z - uFocus - uSharpFar) / uFade;
+  float near = (uFocus - uSharpNear - z) / (uFade * 0.5);
+  return clamp(max(far, near), 0.0, 1.0);
+}
+void main() {
+  float c = coc(vUv);
+  vec3 sum = texture2D(tColor, vUv).rgb;
+  float total = 1.0;
+  if (c > 0.01) {
+    float radius = c * uMaxBlur;
+    for (int i = 1; i < 25; i++) {
+      float fi = float(i);
+      float r = sqrt(fi / 24.0);
+      float a = fi * 2.39996;
+      vec2 uv = vUv + vec2(cos(a), sin(a)) * r * radius * uTexel;
+      float w = smoothstep(c * 0.4, c * 0.8, coc(uv));
+      sum += texture2D(tColor, uv).rgb * w;
+      total += w;
+    }
+  }
+  gl_FragColor = vec4(sum / total, 1.0);
+}
+`;
+
+/** How the depth of field is set this frame (all in the game's units, 15 = 1 m). */
+export interface DofSettings {
+  /** 0 = off, 1 = full blur (the pause); in between while it eases. */
+  amount: number;
+  /** The distance in focus (camera to skater). */
+  focus: number;
+  /** Sharp this far nearer than the focus. */
+  sharpNear: number;
+  /** Sharp this far beyond the focus. */
+  sharpFar: number;
+  /** From sharp to fully blurred over this distance. */
+  fade: number;
+}
+
+/**
  * Draws the scene, then its normals, then a full-screen pass that inks the
  * edges (same interface as the old pixel-art PostPass).
  */
@@ -211,6 +291,14 @@ export class ToonPost {
   private readonly fxaaScene = new THREE.Scene();
   /** FXAA on or off right now (the graphics setting; only if it was built with it). */
   fxaaOn = true;
+  /** Depth of field: the inked picture, then blurred (into `dofOut` when FXAA goes after it). */
+  private readonly dofIn = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  private readonly dofOut = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  private readonly dofMaterial: THREE.ShaderMaterial;
+  private readonly dofScene = new THREE.Scene();
+  private height = 1;
+  /** Set by the engine each frame (amount 0 = off: no extra passes at all). */
+  dof: DofSettings = { amount: 0, focus: 100, sharpNear: 30, sharpFar: 30, fade: 200 };
 
   constructor(options: { fxaa?: boolean } = {}) {
     if (options.fxaa ?? true) {
@@ -250,6 +338,27 @@ export class ToonPost {
       depthWrite: false,
     });
     this.quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material));
+    this.dofMaterial = new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader: dofFragmentShader,
+      uniforms: {
+        tColor: { value: this.dofIn.texture },
+        tDepth: { value: depth },
+        uTexel: { value: new THREE.Vector2(1, 1) },
+        uNear: { value: 3 },
+        uFar: { value: 4000 },
+        uFisheye: { value: 0 },
+        uAspect: { value: 1 },
+        uFocus: { value: 100 },
+        uSharpNear: { value: 30 },
+        uSharpFar: { value: 30 },
+        uFade: { value: 200 },
+        uMaxBlur: { value: 0 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.dofScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.dofMaterial));
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
@@ -258,6 +367,11 @@ export class ToonPost {
     this.color.setSize(w, h);
     this.normal.setSize(w, h);
     this.inked?.setSize(w, h);
+    this.dofIn.setSize(w, h);
+    this.dofOut.setSize(w, h);
+    this.height = h;
+    (this.dofMaterial.uniforms.uTexel?.value as THREE.Vector2).set(1 / w, 1 / h);
+    if (this.dofMaterial.uniforms.uAspect) this.dofMaterial.uniforms.uAspect.value = w / h;
     (this.fxaaMaterial?.uniforms.resolution?.value as THREE.Vector2 | undefined)?.set(1 / w, 1 / h);
     (this.material.uniforms.uTexel?.value as THREE.Vector2).set(1 / w, 1 / h);
     if (this.material.uniforms.uAspect) this.material.uniforms.uAspect.value = w / h;
@@ -266,6 +380,7 @@ export class ToonPost {
   /** The lens: off (0), or how strong its barrel is (the chase cams look through a fisheye; the close one more). */
   setFisheye(strength: number): void {
     if (this.material.uniforms.uFisheye) this.material.uniforms.uFisheye.value = Math.max(0, strength);
+    if (this.dofMaterial.uniforms.uFisheye) this.dofMaterial.uniforms.uFisheye.value = Math.max(0, strength);
   }
 
   hit(now: number): void {
@@ -300,7 +415,32 @@ export class ToonPost {
     scene.background = background;
     scene.fog = fog;
 
-    if (this.inked && this.fxaaOn) {
+    if (this.dof.amount > 0.01) {
+      const d = this.dofMaterial.uniforms;
+      const set = (k: string, v: number) => {
+        if (d[k]) d[k].value = v;
+      };
+      set("uNear", camera.near);
+      set("uFar", camera.far);
+      set("uFocus", this.dof.focus);
+      set("uSharpNear", this.dof.sharpNear);
+      set("uSharpFar", this.dof.sharpFar);
+      set("uFade", Math.max(1, this.dof.fade));
+      // Up to 10 px of blur on a 1080-high picture, the same look at any resolution.
+      set("uMaxBlur", this.dof.amount * 10 * (this.height / 1080));
+      renderer.setRenderTarget(this.dofIn);
+      renderer.render(this.quadScene, this.quadCamera);
+      const fxaa = this.inked && this.fxaaOn && this.fxaaMaterial;
+      renderer.setRenderTarget(fxaa ? this.dofOut : null);
+      renderer.render(this.dofScene, this.quadCamera);
+      if (fxaa) {
+        const t = this.fxaaMaterial.uniforms.tDiffuse as THREE.IUniform;
+        t.value = this.dofOut.texture;
+        renderer.setRenderTarget(null);
+        renderer.render(this.fxaaScene, this.quadCamera);
+        t.value = this.inked!.texture;
+      }
+    } else if (this.inked && this.fxaaOn) {
       renderer.setRenderTarget(this.inked);
       renderer.render(this.quadScene, this.quadCamera);
       renderer.setRenderTarget(null);
@@ -318,5 +458,8 @@ export class ToonPost {
     this.normalMaterial.dispose();
     this.inked?.dispose();
     this.fxaaMaterial?.dispose();
+    this.dofIn.dispose();
+    this.dofOut.dispose();
+    this.dofMaterial.dispose();
   }
 }
