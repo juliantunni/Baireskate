@@ -442,7 +442,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       return;
     }
     if (phase === "photo") {
-      if (event.code === "Escape") session.closePhoto();
+      // (with the Polaroid paid for, the screen's own X asks first)
+      if (event.code === "Escape" && !photo.polaroidPaid) session.closePhoto();
       return;
     }
     // Watching: Esc back to the menu, Tab / N the next player, WASD or arrows fly the free camera, Q / E turn it.
