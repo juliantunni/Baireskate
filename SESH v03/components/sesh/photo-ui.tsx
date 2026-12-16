@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Aperture, CameraRotate, Fish, UserSquare, X } from "@phosphor-icons/react";
+import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserSquare, X } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
 import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
 import { session } from "@/lib/skate/session";
@@ -248,6 +248,8 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   const strokes = useRef<Stroke[]>([]);
   const drawing = useRef<Stroke | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** How many marker strokes are on it (the undo button shows once there's one). */
+  const [drawn, setDrawn] = useState(0);
   const { w, h } = useViewport();
   const polaroid = state.polaroid;
   const img = state.image;
@@ -268,6 +270,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   }, [img]);
   useEffect(() => {
     strokes.current = [];
+    setDrawn(0);
   }, [img]);
   // The marker's layer, at the card's size in device pixels.
   useEffect(() => {
@@ -300,6 +303,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     drawing.current = [p];
     strokes.current.push(drawing.current);
+    setDrawn(strokes.current.length);
     paint();
   };
   const move = (e: React.PointerEvent) => {
@@ -310,6 +314,11 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   };
   const up = () => {
     drawing.current = null;
+  };
+  const undo = () => {
+    strokes.current.pop();
+    setDrawn(strokes.current.length);
+    paint();
   };
   const paint = () => {
     const c = ink.current;
@@ -351,10 +360,10 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
 
   return (
     <div data-pad-menu role="dialog" aria-modal="true" aria-label="Tu foto" className="pointer-events-auto fixed inset-0 z-40 flex flex-col items-center justify-between overflow-hidden bg-[#5e5a57] bg-[url(/concrete.png)] bg-[length:400px_400px] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]">
-      <div className="flex min-h-0 flex-1 items-center justify-center">
+      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
         <div
           ref={card}
-          className={cn("relative touch-none", polaroid ? "bg-[#fbf7ef] shadow-[6px_10px_18px_rgba(0,0,0,0.45)]" : "shadow-[4px_8px_16px_rgba(0,0,0,0.5)]")}
+          className={cn("relative touch-none", polaroid ? "bg-[#fbf7ef] shadow-[3px_4px_3px_rgba(0,0,0,0.55)]" : "shadow-[3px_4px_3px_rgba(0,0,0,0.55)]")}
           style={{ width: cardW, height: cardH, transform: polaroid ? `rotate(${TILT}deg)` : undefined }}
           onPointerDown={down}
           onPointerMove={move}
@@ -370,6 +379,18 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
           </div>
           {polaroid ? <canvas ref={ink} className="pointer-events-none absolute inset-0 size-full" aria-hidden="true" /> : null}
         </div>
+        {drawn > 0 ? (
+          <button
+            type="button"
+            onClick={undo}
+            className="absolute flex size-11 items-center justify-center rounded-full border-[3px] border-ink bg-[#f6f4ea] text-ink shadow-[2px_2px_0_0_var(--ink)] active:scale-95"
+            style={{ left: `calc(50% + ${cardW / 2}px - 1.25rem)`, top: `calc(50% - ${cardH / 2}px - 1.75rem)` }}
+            aria-label="Deshacer el último trazo"
+            title="Deshacer"
+          >
+            <ArrowCounterClockwise className="size-6" weight="bold" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
       <div className="grid w-full max-w-md shrink-0 grid-cols-2 gap-2 pt-4">
         <PixelButton onClick={() => void download()} className="flex-row gap-2">
@@ -456,10 +477,11 @@ async function composePolaroid(img: HTMLCanvasElement, strokes: Stroke[]): Promi
   ctx.save();
   ctx.translate(W / 2, H * 0.46);
   ctx.rotate((TILT * Math.PI) / 180);
-  ctx.shadowColor = "rgba(0,0,0,0.45)";
-  ctx.shadowBlur = 30;
-  ctx.shadowOffsetX = 10;
-  ctx.shadowOffsetY = 16;
+  // A short, hard shadow: the card lying on the concrete, not floating over it.
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetX = 6;
+  ctx.shadowOffsetY = 8;
   ctx.fillStyle = "#fbf7ef";
   ctx.fillRect(-cardW / 2, -cardH / 2, cardW, cardH);
   ctx.shadowColor = "transparent";
