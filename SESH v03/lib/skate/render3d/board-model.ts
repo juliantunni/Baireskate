@@ -34,19 +34,30 @@ function part(geometry: THREE.BufferGeometry, material: THREE.Material, pos: [nu
 }
 const cylinderZ = () => new THREE.CylinderGeometry(0.5, 0.5, 1, 10).rotateX(Math.PI / 2);
 
-/** The tail's truck (x < 0), from skate.glb (Blender, converted to the board's frame: 15 = 1 m). */
+/**
+ * The tail's truck (x < 0), Julián's model (SKATE01.blend, converted to the board's frame: 15 = 1 m):
+ * the baseplate under the deck and the hanger, a wedge slanting out and down to the axle, as he made
+ * them (vertices as they are); the axle across and the bushing, round.
+ */
+const PLATE_AND_HANGER = {
+  pos: [-2.22, -0.355, 0.693, -2.22, -0.355, -0.68, -2.22, -0.707, 0.693, -2.22, -0.707, -0.68, -3.328, -0.355, -0.68, -3.328, -0.355, 0.693, -3.328, -0.707, -0.68, -3.328, -0.707, 0.693, -2.288, -0.662, 0.155, -2.288, -0.662, -0.16, -3.437, -1.233, 0.684, -3.437, -1.233, -0.689, -3.304, -0.643, -0.316, -3.304, -0.643, 0.311, -3.663, -1.122, -0.689, -3.663, -1.122, 0.684],
+  index: [0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5, 4, 5, 1, 5, 0, 1, 7, 6, 2, 6, 3, 2, 5, 7, 0, 7, 2, 0, 1, 3, 4, 3, 6, 4, 8, 10, 9, 10, 11, 9, 12, 14, 13, 14, 15, 13, 12, 13, 9, 13, 8, 9, 15, 14, 10, 14, 11, 10, 13, 15, 8, 15, 10, 8, 9, 11, 12, 11, 14, 12],
+};
 function truckModel(material: THREE.Material): THREE.Group {
   const g = new THREE.Group();
-  const box = () => new THREE.BoxGeometry(1, 1, 1);
+  const shell = new THREE.BufferGeometry();
+  shell.setAttribute("position", new THREE.Float32BufferAttribute(PLATE_AND_HANGER.pos, 3));
+  shell.setIndex(PLATE_AND_HANGER.index);
+  // (flat faces, like the model)
+  const flat = shell.toNonIndexed();
+  shell.dispose();
+  flat.computeVertexNormals();
   g.add(
-    // Baseplate, under the deck.
-    part(box(), material, [-2.77, -0.531, 0], [-0.7071, 0, 0, 0.7071], [1.108, 1.373, 0.352]),
-    // Hanger, slanting out and down to the axle.
-    part(box(), material, [-2.97, -0.892, 0], [-0.6889, 0.1592, -0.1592, 0.6889], [1.034, 1.373, 1.017]),
+    new THREE.Mesh(flat, material),
     // Axle, across the board.
     part(cylinderZ(), material, [-3.6, -1.305, 0], [0, 0, 0, 1], [0.417, 0.438, 2.041]),
-    // Bushing.
-    part(cylinderZ(), material, [-2.69, -0.852, 0], [0.7071, 0, 0, 0.7071], [0.694, 0.73, 0.372]),
+    // Bushing, upright between the baseplate and the hanger.
+    part(new THREE.CylinderGeometry(0.5, 0.5, 1, 10), material, [-2.692, -0.852, 0], [0, 0, 0, 1], [0.729, 0.373, 0.729]),
   );
   return g;
 }

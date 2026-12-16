@@ -156,10 +156,10 @@ export function ShopPanel() {
 
           {/* You, in what you're trying on: on top standing up, on the right lying down. */}
           {category !== "tabla" ? (
-            <OutfitPreview outfit={view.trying} className="h-52 shrink-0 rounded-lg border-[3px] border-ink bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48" />
+            <OutfitPreview outfit={view.trying} className="h-52 shrink-0 rounded-lg bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48" />
           ) : editing ? null : (
             // The board you ride, big, turning slowly; drag to turn it. The pencil opens the editor.
-            <div className="relative h-52 shrink-0 rounded-lg border-[3px] border-ink bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48">
+            <div className="relative h-52 shrink-0 rounded-lg bg-card landscape:order-last landscape:h-auto landscape:w-64 short:w-48">
               <RiderPreview character={null} board={legacy.activeBoard()} spinBoard className="absolute inset-0 size-full" />
               <button
                 type="button"
