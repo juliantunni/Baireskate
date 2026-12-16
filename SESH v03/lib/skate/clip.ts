@@ -352,7 +352,7 @@ class Clips {
         this.record(new MediaStream(tracks), mime, (blob) => resolve(blob));
         const draw = () => {
           ctx.drawImage(filter ? filter.render(video, video.currentTime - from) : video, 0, 0, canvas.width, canvas.height);
-          if (logo) stampLogo(ctx, logo, canvas.width, canvas.height);
+          if (logo) stampLogo(ctx, logo, canvas.width, canvas.height, 0.5);
           this.set({ kind: "trimming", progress: Math.min(1, (video.currentTime - from) / Math.max(0.1, to - from)) });
           if (video.currentTime >= to || video.ended) {
             video.pause();

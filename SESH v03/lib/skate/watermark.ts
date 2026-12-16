@@ -18,13 +18,14 @@ export function loadLogo(): Promise<HTMLImageElement | null> {
 }
 
 /** The logo as a white sticker bottom left, and the address to its right. */
-export function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, w: number, h: number): void {
+/** `urlSize`: the address's letters, of the logo's height (photos 0.4; clips, watched smaller, 0.5). */
+export function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, w: number, h: number, urlSize = 0.4): void {
   const lw = Math.round(Math.min(w, h * 1.6) * 0.22);
   const lh = Math.round(lw * (208.88 / 623.04));
   const m = Math.round(Math.min(w, h) * 0.04);
   ctx.save();
   ctx.drawImage(whiteLogo(logo, lw, lh), m, h - lh - m);
-  const size = Math.max(9, Math.round(lh * 0.3));
+  const size = Math.max(10, Math.round(lh * urlSize));
   const font = getComputedStyle(document.documentElement).getPropertyValue("--font-barlow").trim() || "'Barlow Condensed', sans-serif";
   ctx.font = `700 ${size}px ${font}`;
   ctx.textBaseline = "alphabetic";

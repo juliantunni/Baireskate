@@ -1331,8 +1331,14 @@ function buildFloorPaint(): THREE.Mesh | null {
         // Only on the deck (never floating over a bowl next to it).
         if ([a, b].some((p) => offsets.some((off) => terrainAt(clamp(p.x + nx * off, 0, WORLD_W - 1), clamp(p.y + ny * off, 0, WORLD_H - 1)) < -0.4))) continue;
         const base = positions.length / 3;
+        // Each end pushed out along the normal at that point (not the segment's own): the next
+        // segment shares the very same edge, so round a curve the band runs on with no wedge gaps.
         for (const p of [a, b]) {
-          for (const off of offsets) positions.push(p.x + nx * off, 0.25, p.y + ny * off);
+          const pc = lobeDistance(l, p.x, p.y);
+          const pl = Math.hypot(p.x - pc.cx, p.y - pc.cy) || 1;
+          const px = (p.x - pc.cx) / pl;
+          const py = (p.y - pc.cy) / pl;
+          for (const off of offsets) positions.push(p.x + px * off, 0.25, p.y + py * off);
         }
         for (let k = 0; k < 4; k++) colors.push(color.r, color.g, color.b);
         indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
@@ -2020,28 +2026,17 @@ function underpassScenery(): THREE.Group {
 }
 
 /**
- * Round the park, between it and the buildings: trees and street lamps on the pavements, and clouds
+ * Round the park, between it and the buildings: street lamps on the pavements (no trees: they didn't fit the look), and clouds
  * in the sky (the world outside is blurred while you play: toon.ts, the park mask). One mesh per
  * material, so it's a handful of draws.
  */
 function outskirts(): THREE.Group {
   const g = new THREE.Group();
   const rand = mulberry32(0x7ee5);
-  const trunks: THREE.BufferGeometry[] = [];
-  const leaves: THREE.BufferGeometry[] = [];
   const poles: THREE.BufferGeometry[] = [];
   const heads: THREE.BufferGeometry[] = [];
   const at = (geo: THREE.BufferGeometry, x: number, z: number, y: number, sx = 1, sy = 1, sz = 1, yaw = 0) =>
     geo.scale(sx, sy, sz).rotateY(yaw).translate(x, z, y);
-  const tree = (x: number, y: number) => {
-    const h = 55 + rand() * 35;
-    trunks.push(at(new THREE.CylinderGeometry(2.2, 3, h * 0.55, 6), x, (h * 0.55) / 2, y));
-    const blobs = 2 + Math.floor(rand() * 2);
-    for (let i = 0; i < blobs; i++) {
-      const r = h * (0.28 + rand() * 0.1);
-      leaves.push(at(new THREE.IcosahedronGeometry(r, 1), x + (rand() - 0.5) * r * 0.9, h * 0.62 + i * r * 0.45, y + (rand() - 0.5) * r * 0.9));
-    }
-  };
   const lamp = (x: number, y: number, yaw: number) => {
     const H = 90;
     poles.push(at(new THREE.CylinderGeometry(1, 1.4, H, 6), x, H / 2, y));
@@ -2049,7 +2044,7 @@ function outskirts(): THREE.Group {
     poles.push(at(new THREE.BoxGeometry(22, 1.4, 1.4), x, H - 1, y, 1, 1, 1, yaw).translate(Math.cos(yaw) * 10, 0, -Math.sin(yaw) * 10));
     heads.push(at(new THREE.BoxGeometry(9, 2.5, 4), x + Math.cos(yaw) * 21, H - 2.5, y - Math.sin(yaw) * 21, 1, 1, 1, yaw));
   };
-  // The pavements all round, just outside the park's block, and the rows of trees further out.
+  // The pavements all round, just outside the park's block.
   const sides: { from: [number, number]; to: [number, number]; out: [number, number] }[] = [
     { from: [-60, -40], to: [WORLD_W + 60, -40], out: [0, -1] },
     { from: [-60, WORLD_H + 40], to: [WORLD_W + 60, WORLD_H + 40], out: [0, 1] },
@@ -2064,12 +2059,6 @@ function outskirts(): THREE.Group {
     // (the arm points out over the street, away from the park)
     const yaw = Math.atan2(-oy, ox);
     for (let d = 40; d < len; d += 140) lamp(ax + ((bx - ax) * d) / len, ay + ((by - ay) * d) / len, yaw);
-    for (const row of [70, 250]) {
-      for (let d = 20 + rand() * 40; d < len; d += 55 + rand() * 50) {
-        const off = row + (rand() - 0.5) * 30;
-        tree(ax + ((bx - ax) * d) / len + ox * off, ay + ((by - ay) * d) / len + oy * off);
-      }
-    }
   }
   const merged = (list: THREE.BufferGeometry[], material: THREE.Material) => {
     const geo = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)), false);
@@ -2079,8 +2068,6 @@ function outskirts(): THREE.Group {
     mesh.receiveShadow = false;
     return mesh;
   };
-  g.add(merged(trunks, toonMaterial(0x7a5a3e)));
-  g.add(merged(leaves, toonMaterial(0x6cae5a)));
   g.add(merged(poles, toonMaterial(0x5a5e66)));
   g.add(merged(heads, new THREE.MeshBasicMaterial({ color: 0xfff1c8 })));
   // Clouds: puffs of white, high up and far out (no fog on them: they're the sky).
