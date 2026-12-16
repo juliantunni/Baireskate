@@ -5,9 +5,8 @@ import { sfx } from "@/lib/skate/audio/sfx";
 import { controls } from "@/lib/skate/input";
 import { cn } from "@/lib/utils";
 
-/** How far the knob travels from the center, in CSS px. */
-/** Knob travel, in CSS px: a big stick gives fine control for manuals and grinds. */
-const TRAVEL = 54;
+/** Knob travel, in CSS px: a big stick gives fine control over how hard you turn (closer to a joystick's). */
+const TRAVEL = 68;
 const DEAD_ZONE = 0.18;
 
 /**
@@ -64,15 +63,14 @@ export function MoveStick({ active }: { active: boolean }) {
       onPointerUp={release}
       onPointerCancel={release}
       className={cn(
-        "pointer-events-auto relative flex size-38 shrink-0 touch-none items-center justify-center rounded-full border-[3px] border-ink bg-muted",
+        "pointer-events-auto relative flex size-[11.875rem] shrink-0 touch-none items-center justify-center rounded-full border-[3px] border-ink bg-muted",
         // Half see-through, so the park shows behind them (fainter still while not riding).
         active ? "opacity-50" : "opacity-25",
       )}
     >
-      <span aria-hidden="true" className="absolute inset-4 rounded-full border-2 border-dashed border-ink/30" />
       <span
         aria-hidden="true"
-        className="relative size-16 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
+        className="relative size-20 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
       <span className="sr-only">Stick izquierdo: a los lados gira, atrás frena, adelante sale de una transición</span>

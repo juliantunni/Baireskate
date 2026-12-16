@@ -1,5 +1,4 @@
-import { PARK } from "../skate/maps/villa-luro";
-import { GRIND_LINES, SPAWN, heightAt, isBlocked } from "../skate/world";
+import { SPAWN } from "../skate/world";
 
 /**
  * Diógenes: the only human in the park, a splinter of the skater plague. He sleeps somewhere new every
@@ -92,57 +91,23 @@ export function quoteOf(day: number): Quote {
 }
 
 type Pt = { x: number; y: number };
-function inPolygon(poly: readonly Pt[], x: number, y: number): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]!;
-    const b = poly[j]!;
-    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
 
-/** Room he needs all round: flat street level this far out. */
-const CLEAR_R = 18;
-/** How far from any rail, ledge or coping. */
-const LINE_CLEAR = 25;
-/** How far from the other regulars and from where everyone starts. */
-const PEOPLE_CLEAR = 40;
+/** Where he may sleep (Julián's picks, in park coordinates): one a day. */
+export const DIOGENES_SPOTS: readonly Pt[] = [
+  { x: 559, y: 345 },
+  { x: 1094, y: 519 },
+  { x: 1139, y: 363 },
+  { x: 441, y: 93 },
+  { x: 264, y: 482 },
+  { x: 249, y: 380 },
+  { x: 134, y: 259 },
+  { x: 35, y: 193 },
+  { x: 41, y: 194 },
+];
 
-let cached: Pt[] | null = null;
-
-/** Where he may sleep: flat street-level spots in the park, clear of everything that's ridden. */
-export function diogenesSpots(others: readonly Pt[]): readonly Pt[] {
-  if (cached) return cached;
-  const spots: Pt[] = [];
-  const xs = PARK.map((p) => p.x);
-  const ys = PARK.map((p) => p.y);
-  const lineDist = (l: (typeof GRIND_LINES)[number], x: number, y: number) => {
-    const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (y - l.ay) * l.dy));
-    return Math.hypot(l.ax + l.dx * t - x, l.ay + l.dy * t - y);
-  };
-  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 10) {
-    for (let y = Math.min(...ys); y <= Math.max(...ys); y += 10) {
-      if (!inPolygon(PARK, x, y) || Math.abs(heightAt(x, y)) > 0.05) continue;
-      let flat = true;
-      for (let a = 0; a < 8 && flat; a++) {
-        for (const r of [6, 12, CLEAR_R]) {
-          const px = x + Math.cos((a * Math.PI) / 4) * r;
-          const py = y + Math.sin((a * Math.PI) / 4) * r;
-          if (!inPolygon(PARK, px, py) || Math.abs(heightAt(px, py)) > 0.05) {
-            flat = false;
-            break;
-          }
-        }
-      }
-      if (!flat || isBlocked(x, y, x, y, 1, 6)) continue;
-      if (GRIND_LINES.some((l) => lineDist(l, x, y) < LINE_CLEAR)) continue;
-      if ([...others, SPAWN].some((o) => Math.hypot(o.x - x, o.y - y) < PEOPLE_CLEAR)) continue;
-      spots.push({ x, y });
-    }
-  }
-  cached = spots;
-  return spots;
+/** Where he may sleep (the others are no longer looked at: the spots are hand-picked). */
+export function diogenesSpots(_others: readonly Pt[]): readonly Pt[] {
+  return DIOGENES_SPOTS;
 }
 
 /** Where he is today, which way he faces, and what he has to say. */

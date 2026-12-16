@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
@@ -46,6 +46,8 @@ export function SeshApp() {
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
   const pad = usePadActive();
+  // On a phone the stick is all there is down there (no speedometer: room for the thumb).
+  const [touch] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches);
   const shopOpen = useSyncExternalStore(shop.subscribe, () => shop.get().open, () => false);
   useEffect(startMetrics, []);
 
@@ -86,9 +88,9 @@ export function SeshApp() {
         <div className="absolute bottom-[42%] right-3">
           <NitroButton />
         </div>
-        {/* The speedometer arcs over the left stick (and stays in its place with a joystick). */}
+        {/* The speedometer arcs over the left stick (with a joystick, or a mouse); on a phone, the stick alone. */}
         <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
-          {playing ? <Speedometer /> : null}
+          {playing && (pad || !touch) ? <Speedometer /> : null}
           <div className={pad ? "invisible" : undefined}>
             <MoveStick active={playing || watching} />
           </div>
