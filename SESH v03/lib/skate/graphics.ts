@@ -13,11 +13,11 @@ export const GRAPHICS: readonly { id: GraphicsChoice; name: string; text: string
   { id: "baja", name: "Baja", text: "Menos resolución, sin sombras ni suavizado. Para celus que se traban." },
 ];
 
-/** What each level sets: render resolution (most of the cost), the sun's shadows, the anti-aliasing and the depth of field (pause and clips only). */
-export const LEVELS: Record<GraphicsLevel, { maxPixelRatio: number; shadows: number; fxaa: boolean; dof: boolean }> = {
-  alta: { maxPixelRatio: 1.75, shadows: 2048, fxaa: true, dof: true },
-  media: { maxPixelRatio: 1.25, shadows: 1024, fxaa: true, dof: false },
-  baja: { maxPixelRatio: 0.8, shadows: 0, fxaa: false, dof: false },
+/** What each level sets: render resolution (most of the cost), the sun's shadows, the anti-aliasing and the depth of field (pause and clips only) and the blur on the world outside the park while you play. */
+export const LEVELS: Record<GraphicsLevel, { maxPixelRatio: number; shadows: number; fxaa: boolean; dof: boolean; outsideBlur: boolean }> = {
+  alta: { maxPixelRatio: 1.75, shadows: 2048, fxaa: true, dof: true, outsideBlur: true },
+  media: { maxPixelRatio: 1.25, shadows: 1024, fxaa: true, dof: false, outsideBlur: true },
+  baja: { maxPixelRatio: 0.8, shadows: 0, fxaa: false, dof: false, outsideBlur: false },
 };
 
 const KEY = "sesh-graphics";

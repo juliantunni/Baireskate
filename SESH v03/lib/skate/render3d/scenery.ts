@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, mulberry32 } from "../math";
 import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
@@ -2016,6 +2017,88 @@ function underpassScenery(): THREE.Group {
   return g;
 }
 
+/**
+ * Round the park, between it and the buildings: trees and street lamps on the pavements, and clouds
+ * in the sky (the world outside is blurred while you play: toon.ts, the park mask). One mesh per
+ * material, so it's a handful of draws.
+ */
+function outskirts(): THREE.Group {
+  const g = new THREE.Group();
+  const rand = mulberry32(0x7ee5);
+  const trunks: THREE.BufferGeometry[] = [];
+  const leaves: THREE.BufferGeometry[] = [];
+  const poles: THREE.BufferGeometry[] = [];
+  const heads: THREE.BufferGeometry[] = [];
+  const at = (geo: THREE.BufferGeometry, x: number, z: number, y: number, sx = 1, sy = 1, sz = 1, yaw = 0) =>
+    geo.scale(sx, sy, sz).rotateY(yaw).translate(x, z, y);
+  const tree = (x: number, y: number) => {
+    const h = 55 + rand() * 35;
+    trunks.push(at(new THREE.CylinderGeometry(2.2, 3, h * 0.55, 6), x, (h * 0.55) / 2, y));
+    const blobs = 2 + Math.floor(rand() * 2);
+    for (let i = 0; i < blobs; i++) {
+      const r = h * (0.28 + rand() * 0.1);
+      leaves.push(at(new THREE.IcosahedronGeometry(r, 1), x + (rand() - 0.5) * r * 0.9, h * 0.62 + i * r * 0.45, y + (rand() - 0.5) * r * 0.9));
+    }
+  };
+  const lamp = (x: number, y: number, yaw: number) => {
+    const H = 90;
+    poles.push(at(new THREE.CylinderGeometry(1, 1.4, H, 6), x, H / 2, y));
+    // The arm out over the street, and the lamp at its end.
+    poles.push(at(new THREE.BoxGeometry(22, 1.4, 1.4), x, H - 1, y, 1, 1, 1, yaw).translate(Math.cos(yaw) * 10, 0, -Math.sin(yaw) * 10));
+    heads.push(at(new THREE.BoxGeometry(9, 2.5, 4), x + Math.cos(yaw) * 21, H - 2.5, y - Math.sin(yaw) * 21, 1, 1, 1, yaw));
+  };
+  // The pavements all round, just outside the park's block, and the rows of trees further out.
+  const sides: { from: [number, number]; to: [number, number]; out: [number, number] }[] = [
+    { from: [-60, -40], to: [WORLD_W + 60, -40], out: [0, -1] },
+    { from: [-60, WORLD_H + 40], to: [WORLD_W + 60, WORLD_H + 40], out: [0, 1] },
+    { from: [-40, -60], to: [-40, WORLD_H + 60], out: [-1, 0] },
+    { from: [WORLD_W + 40, -60], to: [WORLD_W + 40, WORLD_H + 60], out: [1, 0] },
+  ];
+  for (const side of sides) {
+    const [ax, ay] = side.from;
+    const [bx, by] = side.to;
+    const len = Math.hypot(bx - ax, by - ay);
+    const [ox, oy] = side.out;
+    // (the arm points out over the street, away from the park)
+    const yaw = Math.atan2(-oy, ox);
+    for (let d = 40; d < len; d += 140) lamp(ax + ((bx - ax) * d) / len, ay + ((by - ay) * d) / len, yaw);
+    for (const row of [70, 250]) {
+      for (let d = 20 + rand() * 40; d < len; d += 55 + rand() * 50) {
+        const off = row + (rand() - 0.5) * 30;
+        tree(ax + ((bx - ax) * d) / len + ox * off, ay + ((by - ay) * d) / len + oy * off);
+      }
+    }
+  }
+  const merged = (list: THREE.BufferGeometry[], material: THREE.Material) => {
+    const geo = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)), false);
+    list.forEach((x) => x.dispose());
+    const mesh = new THREE.Mesh(geo!, material);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    return mesh;
+  };
+  g.add(merged(trunks, toonMaterial(0x7a5a3e)));
+  g.add(merged(leaves, toonMaterial(0x6cae5a)));
+  g.add(merged(poles, toonMaterial(0x5a5e66)));
+  g.add(merged(heads, new THREE.MeshBasicMaterial({ color: 0xfff1c8 })));
+  // Clouds: puffs of white, high up and far out (no fog on them: they're the sky).
+  const puffs: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rand() * 0.3;
+    const dist = 1300 + rand() * 900;
+    const cx = WORLD_W / 2 + Math.cos(a) * dist;
+    const cy = WORLD_H / 2 + Math.sin(a) * dist;
+    const cz = 700 + rand() * 400;
+    const n = 4 + Math.floor(rand() * 3);
+    for (let k = 0; k < n; k++) {
+      const r = 50 + rand() * 50;
+      puffs.push(at(new THREE.IcosahedronGeometry(r, 1), cx + (k - n / 2) * r * 0.9, cz + rand() * r * 0.4, cy + (rand() - 0.5) * r, 1, 0.6, 1));
+    }
+  }
+  g.add(noInk(merged(puffs, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }))));
+  return g;
+}
+
 /** The highway over the park: its deck's underside and beams. Only shown from the low chase cam (the high one looks down through it). */
 const ceiling = new THREE.Group();
 export function setCeilingVisible(on: boolean): void {
@@ -2052,6 +2135,7 @@ function buildCeiling(): THREE.Group {
 export function buildScenery(): THREE.Group {
   const g = underpassScenery();
   if (THEME === "underpass") {
+    g.add(outskirts());
     g.add(underpassWalls());
     g.add(buildCeiling());
   }

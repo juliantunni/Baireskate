@@ -20,6 +20,7 @@ import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, focusDistance, focusSlider, photo } from "../photo";
+import { PARK as PARK_OUTLINE } from "../maps/villa-luro";
 import { AREAS, SHELLS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -77,6 +78,44 @@ const BOARD_SCALE = 0.85;
 const WALK_STANDOFF = 0.4;
 const CARRY_SIDE = 3.1;
 const CARRY_HEIGHT = 4.6;
+
+/** How much the world outside the park is blurred while you play (1 = as much as the pause). */
+const OUTSIDE_BLUR = 0.55;
+/** The park seen from above, white inside (a little past its walls) fading out: the blur leaves it sharp. */
+function parkMask(): { texture: THREE.Texture; rect: THREE.Vector4 } | null {
+  if (typeof document === "undefined" || PARK_OUTLINE.length < 3) return null;
+  const PAD = 80;
+  const SCALE = 0.4;
+  const rect = new THREE.Vector4(-PAD, -PAD, WORLD_W + PAD * 2, WORLD_H + PAD * 2);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(rect.z * SCALE);
+  canvas.height = Math.ceil(rect.w * SCALE);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.filter = "blur(6px)";
+  ctx.fillStyle = "#fff";
+  ctx.strokeStyle = "#fff";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 30 * SCALE;
+  ctx.beginPath();
+  PARK_OUTLINE.forEach((p, i) => {
+    const x = (p.x - rect.x) * SCALE;
+    const y = (p.y - rect.y) * SCALE;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return { texture, rect };
+}
 
 /**
  * The 3D engine, toon version (v03): same game (physics, input, score, HUD,
@@ -288,6 +327,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   camera3.layers.enable(NO_INK_LAYER);
   const post = new ToonPost({ fxaa: !diagFlag("nofxaa") });
+  post.park = parkMask();
   let viewW = 1;
   let viewH = 1;
   const resize = () => {
@@ -1262,6 +1302,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         : dofStrong
         ? { amount: dofAmount, focus, sharpNear: 25, sharpFar: 20, fade: 160 }
         : { amount: dofAmount, focus, sharpNear: focus, sharpFar: 120, fade: 400 };
+    }
+    // The world outside the park, blurred while you ride (so the eye stays on the park).
+    {
+      const on = LEVELS[graphics.level()].outsideBlur && !diagFlag("nodof") && !photoing && (phase === "playing" || phase === "watching" || phase === "paused");
+      post.outside += ((on ? OUTSIDE_BLUR : 0) - post.outside) * Math.min(1, dtMs / 400);
+      if (!on && post.outside < 0.01) post.outside = 0;
     }
     if (diagNoPost) {
       renderer.setRenderTarget(null);

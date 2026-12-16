@@ -224,6 +224,13 @@ uniform float uSharpNear;
 uniform float uSharpFar;
 uniform float uFade;
 uniform float uMaxBlur;
+uniform float uAmount;
+uniform float uOutside;
+uniform float uTaps;
+uniform sampler2D tPark;
+uniform vec4 uParkRect;
+uniform mat4 uInvProj;
+uniform mat4 uCamWorld;
 varying vec2 vUv;
 ${fisheyeGlsl}
 float viewZ(vec2 uv) {
@@ -231,11 +238,24 @@ float viewZ(vec2 uv) {
   float z = d * 2.0 - 1.0;
   return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
 }
+/** How far outside the park this point of the picture is (0 in it, 1 well out; the sky is out). */
+float outside(vec2 uv) {
+  vec2 fuv = fisheyeUv(uv, uFisheye, uAspect);
+  float d = texture2D(tDepth, fuv).x;
+  if (d >= 0.9999) return 1.0;
+  vec4 v = uInvProj * vec4(fuv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  vec3 w = (uCamWorld * vec4(v.xyz / v.w, 1.0)).xyz;
+  vec2 m = (w.xz - uParkRect.xy) / uParkRect.zw;
+  if (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) return 1.0;
+  return 1.0 - texture2D(tPark, m).r;
+}
 float coc(vec2 uv) {
   float z = viewZ(uv);
   float far = (z - uFocus - uSharpFar) / uFade;
   float near = (uFocus - uSharpNear - z) / (uFade * 0.5);
-  return clamp(max(far, near), 0.0, 1.0);
+  float c = clamp(max(far, near), 0.0, 1.0) * uAmount;
+  if (uOutside > 0.0) c = max(c, outside(uv) * uOutside);
+  return c;
 }
 void main() {
   float c = coc(vUv);
@@ -245,7 +265,8 @@ void main() {
     float radius = c * uMaxBlur;
     for (int i = 1; i < 25; i++) {
       float fi = float(i);
-      float r = sqrt(fi / 24.0);
+      if (fi >= uTaps) break;
+      float r = sqrt(fi / (uTaps - 1.0));
       float a = fi * 2.39996;
       vec2 uv = vUv + vec2(cos(a), sin(a)) * r * radius * uTexel;
       float w = smoothstep(c * 0.4, c * 0.8, coc(uv));
@@ -299,6 +320,10 @@ export class ToonPost {
   private height = 1;
   /** Set by the engine each frame (amount 0 = off: no extra passes at all). */
   dof: DofSettings = { amount: 0, focus: 100, sharpNear: 30, sharpFar: 30, fade: 200 };
+  /** The world outside the park, blurred this much while you play (0..1; the park mask must be set). */
+  outside = 0;
+  /** Where the park is, seen from above: white in it (game x, y → the texture over `rect`: x, y, width, height). */
+  park: { texture: THREE.Texture; rect: THREE.Vector4 } | null = null;
 
   constructor(options: { fxaa?: boolean } = {}) {
     if (options.fxaa ?? true) {
@@ -354,6 +379,13 @@ export class ToonPost {
         uSharpFar: { value: 30 },
         uFade: { value: 200 },
         uMaxBlur: { value: 0 },
+        uAmount: { value: 0 },
+        uOutside: { value: 0 },
+        uTaps: { value: 25 },
+        tPark: { value: null },
+        uParkRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uInvProj: { value: new THREE.Matrix4() },
+        uCamWorld: { value: new THREE.Matrix4() },
       },
       depthTest: false,
       depthWrite: false,
@@ -415,7 +447,7 @@ export class ToonPost {
     scene.background = background;
     scene.fog = fog;
 
-    if (this.dof.amount > 0.01) {
+    if (this.dof.amount > 0.01 || (this.outside > 0.01 && this.park)) {
       const d = this.dofMaterial.uniforms;
       const set = (k: string, v: number) => {
         if (d[k]) d[k].value = v;
@@ -427,7 +459,17 @@ export class ToonPost {
       set("uSharpFar", this.dof.sharpFar);
       set("uFade", Math.max(1, this.dof.fade));
       // Up to 10 px of blur on a 1080-high picture, the same look at any resolution.
-      set("uMaxBlur", this.dof.amount * 10 * (this.height / 1080));
+      set("uMaxBlur", 10 * (this.height / 1080));
+      set("uAmount", this.dof.amount);
+      set("uOutside", this.park ? this.outside : 0);
+      // (only the outside blurred: a lighter gather does, it's soft anyway)
+      set("uTaps", this.dof.amount > 0.01 ? 25 : 13);
+      if (this.park) {
+        d.tPark!.value = this.park.texture;
+        (d.uParkRect!.value as THREE.Vector4).copy(this.park.rect);
+        (d.uInvProj!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+        (d.uCamWorld!.value as THREE.Matrix4).copy(camera.matrixWorld);
+      }
       renderer.setRenderTarget(this.dofIn);
       renderer.render(this.quadScene, this.quadCamera);
       const fxaa = this.inked && this.fxaaOn && this.fxaaMaterial;
