@@ -2026,13 +2026,12 @@ function underpassScenery(): THREE.Group {
 }
 
 /**
- * Round the park, between it and the buildings: street lamps on the pavements (no trees: they didn't fit the look), and clouds
- * in the sky (the world outside is blurred while you play: toon.ts, the park mask). One mesh per
+ * Round the park, between it and the buildings: street lamps on the pavements (no trees or clouds: they
+ * didn't fit the look; the world outside is blurred while you play: toon.ts, the park mask). One mesh per
  * material, so it's a handful of draws.
  */
 function outskirts(): THREE.Group {
   const g = new THREE.Group();
-  const rand = mulberry32(0x7ee5);
   const poles: THREE.BufferGeometry[] = [];
   const heads: THREE.BufferGeometry[] = [];
   const at = (geo: THREE.BufferGeometry, x: number, z: number, y: number, sx = 1, sy = 1, sz = 1, yaw = 0) =>
@@ -2070,21 +2069,6 @@ function outskirts(): THREE.Group {
   };
   g.add(merged(poles, toonMaterial(0x5a5e66)));
   g.add(merged(heads, new THREE.MeshBasicMaterial({ color: 0xfff1c8 })));
-  // Clouds: puffs of white, high up and far out (no fog on them: they're the sky).
-  const puffs: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + rand() * 0.3;
-    const dist = 1300 + rand() * 900;
-    const cx = WORLD_W / 2 + Math.cos(a) * dist;
-    const cy = WORLD_H / 2 + Math.sin(a) * dist;
-    const cz = 700 + rand() * 400;
-    const n = 4 + Math.floor(rand() * 3);
-    for (let k = 0; k < n; k++) {
-      const r = 50 + rand() * 50;
-      puffs.push(at(new THREE.IcosahedronGeometry(r, 1), cx + (k - n / 2) * r * 0.9, cz + rand() * r * 0.4, cy + (rand() - 0.5) * r, 1, 0.6, 1));
-    }
-  }
-  g.add(noInk(merged(puffs, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }))));
   return g;
 }
 
