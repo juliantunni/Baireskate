@@ -606,8 +606,10 @@ export class SkaterSim {
     // Manual: push the right stick all the way down on the ground (all the way up: nose manual), or
     // land with it there (see land). Then ease it back and balance with it, up and down.
     const intent = acceptInput ? controls.manual() : null;
-    const hold = acceptInput ? controls.manualHold() : null;
     if (!s.manual && intent) this.startManual(intent.nose);
+    // (only while in one: asking marks the press as a manual's, and a manual's press lets go without a trick,
+    // which ate every nollie flick: down and let go at once)
+    const hold = acceptInput && s.manual ? controls.manualHold() : null;
     if (s.manual && !intent && !(hold && hold.held)) {
       s.manual = null;
       this.events.push({ type: "manualEnd" });
@@ -1233,6 +1235,9 @@ export class SkaterSim {
     if ((picked === "Nose Stall" || picked === "Invert") && fromAir && Math.abs(s.airSpin) >= DISASTER_SPIN) {
       picked = "Nose Blunt";
       turn = this.spinBS(s.airSpin > 0);
+    } else if (picked === "Nose Stall" && s.fakie) {
+      // Rolling up it fakie (already facing back into the ramp), nose loaded: a Nose Blunt too, no spin needed.
+      picked = "Nose Blunt";
     }
     // Tail loaded but not turned: straight up onto the back wheels, a Blunt (back in fakie).
     if (picked === "Tail Stall" && turn === null) picked = "Blunt Stall";

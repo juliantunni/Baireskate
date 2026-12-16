@@ -111,9 +111,10 @@ check("tailslide by the side it's on", name(grind([[0, 1]], { angle: 1.4 })), "F
 }
 
 // --- Stalls on a coping --------------------------------------------------------
-function stall(path: [number, number][] | null, air = false, airSpin = 0) {
+function stall(path: [number, number][] | null, air = false, airSpin = 0, fakie = false) {
   const sim = new SkaterSim();
   const along = coping.length / 2;
+  sim.s.fakie = fakie;
   sim.s.mode = air ? "air" : "ride";
   sim.s.airSpin = airSpin;
   sim.s.heading = Math.atan2(coping.out!.y, coping.out!.x);
@@ -142,6 +143,7 @@ check("to the left: FS axle stall", stall([[-1, 0]]), "FS Axle Stall");
 check("nose up: nose stall", stall([[0, -1]]), "Nose Stall");
 check("nose up after a backside spin in the air: BS nose blunt", stall([[0, -1]], true, 2.6), "BS Nose Blunt");
 check("…frontside spin: FS nose blunt", stall([[0, -1]], true, -2.6), "FS Nose Blunt");
+check("rolling up fakie, nose up: nose blunt", stall([[0, -1]], false, 0, true), "Nose Blunt");
 check("nose up swung round: invert", stall(arc(-D, -D + 1.4)), "BS Invert");
 check("tap / key: axle stall", stall(null), "Axle Stall");
 
@@ -171,6 +173,23 @@ for (const [trick, want] of [["pop_shuvit", "BS No Comply 180"], ["fs_shuvit", "
   }
   check(`left back + ${trick}: ${want}`, names[0], want);
   check(`…lands ${trick === "ollie" ? "forward" : "fakie"}, no bail`, landedFakie === (trick !== "ollie") && !bailed, true);
+}
+
+// --- Nollie: flicked down and let go at once (a press used to count as a manual's and ate it) ---
+{
+  const sim = new SkaterSim();
+  controls.releaseAll();
+  Object.assign(sim.s, { x: 640, y: 120, heading: 0, vx: 60, vy: 0, mode: "ride" });
+  sim.s.z = heightAt(640, 120);
+  controls.flickBegin();
+  const names: string[] = [];
+  for (let i = 0; i < 120; i++) {
+    if (i < 8) controls.flickMove(0, Math.min(1, (i + 1) / 3));
+    if (i === 8) controls.flickEnd();
+    sim.step(1 / 120, true);
+    for (const e of sim.drain()) if (e.type === "trick") names.push(e.trick.name);
+  }
+  check("down and let go at once: nollie", names[0], "Nollie");
 }
 
 // --- Doubles: the same flick again quickly, one motion ---------------------------------
