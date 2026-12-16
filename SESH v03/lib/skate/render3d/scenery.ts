@@ -1869,6 +1869,8 @@ function worldUVs(mesh: THREE.Mesh): void {
 function underpassWalls(): THREE.Group {
   const g = new THREE.Group();
   const glass = toonMaterial(0xcfe8f6, { transparent: true, opacity: 0.25, side: THREE.DoubleSide });
+  // (no depth: what's seen through it is what's out there, so the blur outside the park reaches it)
+  glass.depthWrite = false;
   const steel: Piece[] = [];
   const dark: Piece[] = [];
   const TOP = 108;
