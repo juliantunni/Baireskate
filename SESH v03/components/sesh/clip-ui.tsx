@@ -9,7 +9,7 @@ import { track } from "@/lib/metrics";
 import { achievements } from "@/lib/quests/achievements";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { CassetteTape, VideoCamera } from "@phosphor-icons/react";
-import { FilterBuy } from "./filter-buy";
+import { FilterBuy, useDiscardGuard } from "./filter-buy";
 
 const IDLE: ClipState = { kind: "idle" };
 const useClip = () => useSyncExternalStore(clips.subscribe, clips.get, () => IDLE);
@@ -125,6 +125,7 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
   range.current = { from, to };
   const canVhs = useState(() => vhsSupported())[0];
   const vhsPaid = useVhsPaid();
+  const guard = useDiscardGuard(vhsPaid, "el VHS", () => clips.discard());
   /** Tapped "listo" with the VHS look on but not bought: the buy button shakes (each tap again). */
   const [nudge, setNudge] = useState(0);
 
@@ -223,7 +224,7 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
   return (
     <div data-pad-menu role="dialog" aria-modal="true" aria-label="Editar tu clip" className="pointer-events-auto fixed inset-0 z-40 flex flex-col bg-black text-white">
       <div className="flex items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
-        <button type="button" onClick={() => clips.discard()} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Descartar el clip">
+        <button type="button" onClick={guard.ask} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Descartar el clip">
           <X className="size-6" aria-hidden="true" />
         </button>
         {canVhs ? (
@@ -358,12 +359,14 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
           <p className="text-xs text-white/60">Arrastrá los extremos para recortar. El clip no se sube a ningún lado.</p>
         )}
       </div>
+      {guard.dialog}
     </div>
   );
 }
 
 function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
   const [note, setNote] = useState<string | null>(null);
+  const guard = useDiscardGuard(useVhsPaid(), "el VHS", () => clips.discard());
   const file = () => new File([state.blob], state.name, { type: state.blob.type || state.mime.split(";")[0] });
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file()] });
   const share = async () => {
@@ -402,12 +405,13 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
           <Scissors className="size-4" aria-hidden="true" />
           Recortar
         </PixelButton>
-        <PixelButton tone="paper" onClick={() => clips.discard()} className="flex-row gap-2">
+        <PixelButton tone="paper" onClick={guard.ask} className="flex-row gap-2">
           <Trash2 className="size-4" aria-hidden="true" />
           Descartar
         </PixelButton>
       </div>
       <p className="text-xs text-muted-foreground">Al cerrar sin bajarlo, el clip se pierde.</p>
+      {guard.dialog}
     </div>
   );
 }

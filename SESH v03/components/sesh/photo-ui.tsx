@@ -8,7 +8,7 @@ import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
-import { FilterBuy } from "./filter-buy";
+import { FilterBuy, useDiscardGuard } from "./filter-buy";
 import { PixelButton } from "./ui/pixel";
 
 const IDLE: PhotoState = { kind: "idle" };
@@ -67,6 +67,7 @@ function Framing() {
   const pinch = useRef<number | null>(null);
   const preview = photo.polaroid;
   const rect = polaroidRect(w, h);
+  const guard = useDiscardGuard(photo.polaroidPaid, "la Polaroid", () => session.closePhoto());
 
   // The slider starts where the engine put the focus (on the skater) once it placed the camera.
   useEffect(() => setFocus(photo.camera.focus), [cam.placed]);
@@ -154,7 +155,7 @@ function Framing() {
 
       <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex w-full max-w-md items-center gap-2">
-          <button type="button" onClick={() => session.closePhoto()} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink/40" aria-label="Salir del modo foto">
+          <button type="button" onClick={guard.ask} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink/40" aria-label="Salir del modo foto">
             <X className="size-5" weight="bold" aria-hidden="true" />
           </button>
           <div className="flex flex-1 items-center justify-center gap-1.5" role="radiogroup" aria-label="Filtro">
@@ -165,7 +166,7 @@ function Framing() {
               <UserSquare className="size-4" weight="bold" aria-hidden="true" />
               Polaroid
             </Chip>
-            {preview && !photo.polaroidPaid ? <FilterBuy item="filter:polaroid" once nudge={nudge} onPaid={() => photo.paidPolaroid()} /> : null}
+            {preview && !photo.polaroidPaid ? <FilterBuy item="filter:polaroid" nudge={nudge} onPaid={() => photo.paidPolaroid()} /> : null}
           </div>
         </div>
         <Slider icon={<Aperture className="size-5" weight="bold" aria-hidden="true" />} label="Foco" value={focus} onChange={(v) => { setFocus(v); cam.focus = v; }} />
@@ -188,6 +189,7 @@ function Framing() {
           <CameraRotate className="size-9" weight="bold" aria-hidden="true" />
         </button>
       </div>
+      {guard.dialog}
     </div>
   );
 }
@@ -249,6 +251,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   const { w, h } = useViewport();
   const polaroid = state.polaroid;
   const img = state.image;
+  const guard = useDiscardGuard(photo.polaroidPaid, "la Polaroid", () => session.closePhoto());
 
   // The card's size on screen: as big as fits above the buttons.
   const room = { w: w * 0.86, h: h - 240 };
@@ -385,12 +388,13 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
           <Pencil className="size-4" aria-hidden="true" />
           Editar
         </PixelButton>
-        <PixelButton tone="paper" onClick={() => session.closePhoto()} className="flex-row gap-2">
+        <PixelButton tone="paper" onClick={guard.ask} className="flex-row gap-2">
           <Trash2 className="size-4" aria-hidden="true" />
           Descartar
         </PixelButton>
         {note ? <p className="col-span-2 text-sm text-[#ffd0c8]">{note}</p> : null}
       </div>
+      {guard.dialog}
     </div>
   );
 }
