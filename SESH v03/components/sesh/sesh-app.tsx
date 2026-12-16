@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
-import { CompPanel, NitroButton } from "./comp-ui";
+import { CompPanel } from "./comp-ui";
 import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
 import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestGesture, QuestTracker, QuestGuide, SkaterHint } from "./quest-ui";
@@ -85,9 +85,6 @@ export function SeshApp() {
         {/* (with a joystick too: the same moves, as a reference) */}
         {watching ? null : <QuestGesture />}
         {pad || watching ? null : <GestureZone active={playing} />}
-        <div className="absolute bottom-[42%] right-3">
-          <NitroButton />
-        </div>
         {/* The speedometer arcs over the left stick (with a joystick, or a mouse); on a phone, the stick alone. */}
         <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
           {playing && (pad || !touch) ? <Speedometer /> : null}
