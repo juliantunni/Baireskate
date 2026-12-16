@@ -1,0 +1,175 @@
+/**
+ * The riders' postures as data: for each one, how every piece of the rig is turned (degrees), moved
+ * (game units: 15 to the metre) and stretched. skater3d.ts mixes them each frame by what the rider is
+ * doing (crouching, pushing, in the air, a stall…), so changing a posture here changes the animation.
+ * They can be edited live in /admin (Posturas), which hands back this table as JSON.
+ *
+ * Pieces' positions: the body's is where it sits (0 = standing on the board); every other piece's is
+ * how far it's moved from where the character has it.
+ */
+
+export const PIECES = ["body", "head", "tail", "frontArm", "backArm", "frontLeg", "backLeg"] as const;
+export type PieceId = (typeof PIECES)[number];
+
+export interface Joint {
+  /** Turns, in degrees, about the piece's x, y and z. */
+  rx: number;
+  ry: number;
+  rz: number;
+  /** Moved (game units). */
+  px: number;
+  py: number;
+  pz: number;
+  /** Stretched along its length (legs: knee bend). */
+  sy: number;
+}
+
+export type Posture = Record<PieceId, Joint>;
+
+export const POSTURE_IDS = [
+  "stand",
+  "crouch",
+  "pushStart",
+  "pushKick",
+  "air",
+  "grab",
+  "lean",
+  "ticTac",
+  "stallTail",
+  "stallNose",
+  "stallRock",
+  "stallDisaster",
+  "stallBlunt",
+  "stallInvert",
+  "stallAxle",
+  "bail",
+  "walkA",
+  "walkB",
+  "walkAir",
+] as const;
+export type PostureId = (typeof POSTURE_IDS)[number];
+
+/** What each posture is and which pieces the game takes from it (the rest come from the others). */
+export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses: readonly PieceId[] | "all" }> = {
+  stand: { name: "Parado", text: "Rodando derecho, sin agacharse. Es la base de todas.", uses: "all" },
+  crouch: { name: "Agachado", text: "Agachado del todo, antes de un ollie. Entre parado y agachado se mezcla según cuánto apretás.", uses: "all" },
+  pushStart: { name: "Empuje: inicio", text: "El pie de atrás bajando a empujar.", uses: ["backLeg"] },
+  pushKick: { name: "Empuje: patada", text: "El pie de atrás en el punto más fuerte de la patada. Va y viene entre inicio y patada.", uses: ["backLeg"] },
+  air: { name: "En el aire", text: "Brazos y cola en el aire.", uses: ["frontArm", "backArm", "tail"] },
+  grab: { name: "Grab", text: "Brazos agarrando la tabla (el cuerpo va agachado).", uses: ["frontArm", "backArm"] },
+  lean: { name: "Curva", text: "Inclinado del todo en una curva hacia el pecho. Para el otro lado se invierte.", uses: ["body", "head"] },
+  ticTac: { name: "Tic-tac", text: "El peso atrás haciendo tic-tacs. Se suma a la pose de ese momento.", uses: ["body"] },
+  stallTail: { name: "Stall: tail", text: "Parado sobre la cola en el borde. Se suma a la pose de ese momento.", uses: "all" },
+  stallNose: { name: "Stall: nose", text: "Sobre la nariz.", uses: "all" },
+  stallRock: { name: "Stall: rock", text: "Rock to fakie: a caballo del borde.", uses: "all" },
+  stallDisaster: { name: "Stall: disaster", text: "La tabla cruzada en el coping.", uses: "all" },
+  stallBlunt: { name: "Stall: blunt", text: "Blunt y noseblunt: la tabla parada sobre el coping.", uses: "all" },
+  stallInvert: { name: "Stall: invert", text: "Handplant: cabeza abajo sobre una mano.", uses: "all" },
+  stallAxle: { name: "Stall: axle", text: "50-50 en el borde.", uses: "all" },
+  bail: { name: "Caída", text: "Tirado en el piso después de caerse. Se llega de a poco.", uses: ["body"] },
+  walkA: { name: "Caminando: paso A", text: "Un extremo del paso. Camina yendo de A a B.", uses: "all" },
+  walkB: { name: "Caminando: paso B", text: "El otro extremo del paso.", uses: "all" },
+  walkAir: { name: "Caminando: salto", text: "Saltando a pie.", uses: "all" },
+};
+
+const J = (j: Partial<Joint> = {}): Joint => ({ rx: 0, ry: 0, rz: 0, px: 0, py: 0, pz: 0, sy: 1, ...j });
+const deg = (rad: number) => Math.round(((rad * 180) / Math.PI) * 10) / 10;
+
+const STAND: Posture = {
+  body: J(),
+  head: J({ ry: deg(-0.45) }),
+  tail: J({ rx: deg(0.15) }),
+  frontArm: J({ rz: deg(0.9) }),
+  backArm: J({ rz: deg(-0.9) }),
+  frontLeg: J(),
+  backLeg: J(),
+};
+
+const like = (base: Posture, changes: Partial<Record<PieceId, Partial<Joint>>>): Posture => {
+  const out = {} as Posture;
+  for (const p of PIECES) out[p] = { ...base[p], ...changes[p] };
+  return out;
+};
+
+const walk = (swing: number): Posture => ({
+  body: J({ ry: 90 }),
+  head: J({ ry: -90 }),
+  tail: J({ rx: deg(0.15 + swing * 0.08) }),
+  frontArm: J({ rz: deg(0.25), rx: deg(swing * 0.3) }),
+  backArm: J({ rz: deg(-0.3), rx: deg(-swing * 0.8) }),
+  frontLeg: J({ rx: deg(-swing), px: -0.95 }),
+  backLeg: J({ rx: deg(swing), px: 0.95 }),
+});
+
+/** The postures as the game had them by code (the starting point; "Restablecer" in the editor). */
+export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
+  stand: STAND,
+  crouch: like(STAND, { body: { py: -1.3 }, frontLeg: { rz: deg(0.5), sy: 0.65 }, backLeg: { rz: deg(-0.5), sy: 0.65 } }),
+  pushStart: like(STAND, { backLeg: { rz: deg(-0.2), pz: 1.4, sy: 1.15 } }),
+  pushKick: like(STAND, { backLeg: { rz: deg(-0.8), pz: 1.4, sy: 1.15 } }),
+  air: like(STAND, { frontArm: { rz: deg(1.25) }, backArm: { rz: deg(-1.25) }, tail: { rx: deg(0.35) } }),
+  grab: like(STAND, { frontArm: { rz: deg(-0.3) }, backArm: { rz: deg(0.2) } }),
+  lean: like(STAND, { body: { rx: deg(-0.28) }, head: { rx: deg(0.15) } }),
+  ticTac: like(STAND, { body: { rz: deg(0.14) } }),
+  stallTail: like(STAND, { body: { rz: deg(0.42), px: -1.2 }, frontArm: { rz: deg(1.7) } }),
+  stallNose: like(STAND, { body: { rz: deg(-0.32), px: 0.8 }, backArm: { rz: deg(-2.1) } }),
+  stallRock: like(STAND, { body: { py: -0.7 }, frontArm: { rz: deg(1.6) }, backArm: { rz: deg(-1.6) } }),
+  stallDisaster: like(STAND, { body: { py: -0.7 }, frontArm: { rz: deg(1.5) }, backArm: { rz: deg(-1.5) } }),
+  stallBlunt: like(STAND, { body: { py: -0.6, rz: deg(-0.3), px: 0.6 }, frontArm: { rz: deg(1.4) }, backArm: { rz: deg(-1.9) } }),
+  stallInvert: like(STAND, {
+    body: { rz: deg(Math.PI * 0.94), py: 12, px: 0.6 },
+    frontArm: { rz: deg(0.15) },
+    backArm: { rz: deg(-2.6) },
+    frontLeg: { rz: deg(0.25) },
+    backLeg: { rz: deg(-0.25) },
+  }),
+  stallAxle: like(STAND, { body: { py: -0.5 }, frontArm: { rz: deg(1.35) }, backArm: { rz: deg(-1.35) } }),
+  bail: like(STAND, { body: { rx: deg(1.5), py: -3 } }),
+  walkA: walk(0.75),
+  walkB: walk(-0.75),
+  walkAir: {
+    body: J({ ry: 90, py: -0.4 }),
+    head: J({ ry: -90 }),
+    tail: J({ rx: deg(0.15) }),
+    frontArm: J({ rz: deg(0.25) }),
+    backArm: J({ rz: deg(-1.2) }),
+    frontLeg: J({ rx: deg(-0.5), px: -0.95 }),
+    backLeg: J({ rx: deg(0.3), px: 0.95 }),
+  },
+};
+
+const clone = (all: Record<PostureId, Posture>) => JSON.parse(JSON.stringify(all)) as Record<PostureId, Posture>;
+
+/** The postures the game uses right now (the defaults, or the editor's while you try them). */
+let current: Record<PostureId, Posture> = clone(DEFAULT_POSTURES);
+
+export const postures = {
+  get: () => current,
+  /** Replace some (missing ones and missing fields keep the defaults). */
+  set(next: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>>) {
+    const all = clone(DEFAULT_POSTURES);
+    for (const id of POSTURE_IDS) {
+      const p = next[id];
+      if (!p) continue;
+      for (const piece of PIECES) if (p[piece]) all[id][piece] = { ...all[id][piece], ...p[piece] };
+    }
+    current = all;
+  },
+  reset() {
+    current = clone(DEFAULT_POSTURES);
+  },
+};
+
+/** The editor's postures, kept on this device for trying them in the park (/?poses). */
+export const POSES_KEY = "sesh-poses";
+
+/** In the game: the editor's postures when opened with ?poses (only you see them). */
+export function loadTriedPostures(): void {
+  if (typeof window === "undefined" || !new URLSearchParams(window.location.search).has("poses")) return;
+  try {
+    const raw = localStorage.getItem(POSES_KEY);
+    if (raw) postures.set(JSON.parse(raw));
+  } catch {
+    // Nothing stored, or not readable: the game's own.
+  }
+}

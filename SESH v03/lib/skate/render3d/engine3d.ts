@@ -28,6 +28,7 @@ import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, bui
 import { buildSkater, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
+import { loadTriedPostures } from "../poses";
 import { encodeOutfit } from "../../outfit/types";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 import { WearLayer } from "./wear";
@@ -214,6 +215,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
   };
 
+  // Postures being tried in the editor (/admin → ?poses): only on this device.
+  loadTriedPostures();
   let rig = buildSkater(prefs.get().character);
   scene.add(rig.root);
   // A model being tried (/admin → ?pj): your rider, only on this device, without clothes.

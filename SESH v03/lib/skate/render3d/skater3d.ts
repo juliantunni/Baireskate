@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
+import { PIECES as POSE_PIECES, POSTURE_INFO, postures, type Joint, type PieceId, type Posture, type PostureId } from "../poses";
 
 /**
  * The squirrel as a little 3D toon figure, built from simple shapes (no model
@@ -32,8 +33,6 @@ export interface SkaterRig {
   frontArm: THREE.Group;
   backArm: THREE.Group;
   tail: THREE.Group;
-  /** Where the legs hang from (a model made by hand: custom-rider.ts); the code-built ones use x ±1.9, z 0.2. */
-  legRest?: { front: THREE.Vector3; back: THREE.Vector3 };
 }
 
 const mat = (color: number) => toonMaterial(color);
@@ -426,142 +425,117 @@ export interface SkaterPoseInput {
 
 /** Poses the rig for this frame. Board standoff (deck top above the ground) is `deck`. */
 export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, scale: number): void {
-  const { root, body, frontLeg, backLeg, frontArm, backArm, tail, head } = rig;
+  const { root } = rig;
   root.position.set(p.x, p.z + deck + p.lift, p.y);
   root.rotation.set(0, -p.heading, 0);
   root.scale.set(scale, scale, p.switchStance && !p.walking ? -scale : scale);
-  // (walking turns the body round to face ahead and brings the feet together: put back for riding)
-  body.rotation.y = 0;
-  const legs = legPlaces(rig);
-  frontLeg.position.x = legs.fx;
-  backLeg.position.x = legs.bx;
-  frontLeg.rotation.x = backLeg.rotation.x = frontArm.rotation.x = backArm.rotation.x = 0;
-  if (p.walking) {
-    walkPose(rig, p);
-    return;
-  }
-
-  // Crouch: the body sinks and the knees bend.
-  const crouch = p.grabbing ? 1 : p.crouch;
-  body.position.y = -crouch * 1.3;
-  frontLeg.rotation.z = crouch * 0.5;
-  backLeg.rotation.z = -crouch * 0.5;
-  frontLeg.scale.y = 1 - crouch * 0.35;
-  backLeg.scale.y = 1 - crouch * 0.35;
-
-  // Push: the back foot swings down and back, the body comes up square.
-  if (p.pushing && !p.airborne) {
-    const phase = Math.sin(p.pushClock * 11);
-    backLeg.rotation.z = -0.2 - Math.max(0, phase) * 0.6;
-    backLeg.position.z = legs.bz + 1.4;
-    backLeg.scale.y = 1.15;
-  } else {
-    backLeg.position.z = legs.bz;
-  }
-  frontLeg.position.z = legs.fz;
-
-  // Arms: out for balance, up in the air, down to the board on a grab.
-  const armUp = p.airborne ? 0.35 : 0;
-  frontArm.rotation.z = p.grabbing ? -0.3 : 0.9 + armUp + Math.sin(p.time * 2.1) * 0.05;
-  backArm.rotation.z = p.grabbing ? 0.2 : -0.9 - armUp - Math.sin(p.time * 2.1) * 0.05;
-
-  // Lean into turns (toward the chest or the back).
-  body.rotation.x = -p.lean * 0.28;
-  // Head keeps looking ahead.
-  head.rotation.x = p.lean * 0.15;
-  head.rotation.y = -0.45;
-  tail.rotation.x = 0.15 + Math.sin(p.time * 3) * 0.06 + (p.airborne ? 0.2 : 0);
-
-  // Stalls (and tic-tacs: weight back over the tail).
-  body.rotation.z = p.ticTac ? 0.14 : 0;
-  body.position.x = 0;
-  if (p.stall === "tail") {
-    // Standing on the tipped-up board, weight back over the tail on the edge, arms forward.
-    body.rotation.z = 0.42;
-    body.position.x = -1.2;
-    frontArm.rotation.z = 1.7;
-  } else if (p.stall === "nose") {
-    // Leaning over the nose, back arm up behind.
-    body.rotation.z = -0.32;
-    body.position.x = 0.8;
-    backArm.rotation.z = -2.1;
-  } else if (p.stall === "rock") {
-    // Straddling the edge like a boardslide: centred, knees bent, arms out wide.
-    body.position.y -= 0.7;
-    frontArm.rotation.z = 1.6;
-    backArm.rotation.z = -1.6;
-  } else if (p.stall === "disaster") {
-    // Board across the coping, its middle on it, facing down into the ramp (physics lockStall): low, arms out.
-    body.position.y -= 0.7;
-    frontArm.rotation.z = 1.5;
-    backArm.rotation.z = -1.5;
-  } else if (p.stall === "blunt" || p.stall === "noseblunt") {
-    // Back wheels on the coping, the board standing up over it: weight forward on the front foot, low.
-    body.position.y -= 0.6;
-    body.rotation.z = -0.3;
-    body.position.x = 0.6;
-    frontArm.rotation.z = 1.4;
-    backArm.rotation.z = -1.9;
-  } else if (p.stall === "invert") {
-    // Handplant: upside down on one hand, the board held up over the feet.
-    body.rotation.z = Math.PI * 0.94;
-    body.position.y = 12;
-    body.position.x = 0.6;
-    frontArm.rotation.z = 0.15;
-    backArm.rotation.z = -2.6;
-    frontLeg.rotation.z = 0.25;
-    backLeg.rotation.z = -0.25;
-  } else if (p.stall === "axle") {
-    // Like a 50-50: centred over both trucks on the edge, knees bent, arms out.
-    body.position.y -= 0.5;
-    frontArm.rotation.z = 1.35;
-    backArm.rotation.z = -1.35;
-  }
-
-  if (p.bail !== null) {
-    // Topple sideways, then lie there.
-    const t = Math.min(1, p.bail / 0.3);
-    body.rotation.x = t * 1.5;
-    body.position.y = -t * 3;
-  }
+  writePose(rig, p.walking ? walkPose(p) : ridePose(p));
 }
 
-const legPlaces = (rig: SkaterRig) =>
-  rig.legRest ? { fx: rig.legRest.front.x, bx: rig.legRest.back.x, fz: rig.legRest.front.z, bz: rig.legRest.back.z } : { fx: 1.9, bx: -1.9, fz: 0.2, bz: 0.2 };
+/** The postures (lib/skate/poses.ts) mixed for what the rider is doing. */
+function ridePose(p: SkaterPoseInput): Posture {
+  const P = postures.get();
+  // Crouch: from standing to all the way down.
+  const crouch = p.grabbing ? 1 : p.crouch;
+  const acc = mixPosture(P.stand, P.crouch, crouch);
+  // Push: the back foot swings between going down and the kick.
+  if (p.pushing && !p.airborne) acc.backLeg = mixJoint(P.pushStart.backLeg, P.pushKick.backLeg, Math.max(0, Math.sin(p.pushClock * 11)));
+  // Arms: out for balance (a little sway), up in the air, down to the board on a grab.
+  if (p.grabbing) take(acc, P.grab, "grab");
+  else {
+    if (p.airborne) take(acc, P.air, "air");
+    const sway = Math.sin(p.time * 2.1) * 2.9;
+    acc.frontArm.rz += sway;
+    acc.backArm.rz -= sway;
+  }
+  if (p.airborne && p.grabbing) acc.tail = { ...P.air.tail };
+  acc.tail.rx += Math.sin(p.time * 3) * 3.4;
+  // Lean into turns (toward the chest or the back), tic-tacs and stalls: each on top of the rest.
+  add(acc, P.lean, P.stand, p.lean, POSTURE_INFO.lean.uses);
+  if (p.ticTac) add(acc, P.ticTac, P.stand, 1, POSTURE_INFO.ticTac.uses);
+  const stall = p.stall ? STALLS[p.stall] : null;
+  if (stall) add(acc, P[stall], P.stand, 1, "all");
+  // Bail: topple, then lie there.
+  if (p.bail !== null) acc.body = mixJoint(acc.body, P.bail.body, Math.min(1, p.bail / 0.3));
+  return acc;
+}
+
+const STALLS: Record<NonNullable<SkaterPoseInput["stall"]>, PostureId> = {
+  tail: "stallTail",
+  nose: "stallNose",
+  rock: "stallRock",
+  disaster: "stallDisaster",
+  blunt: "stallBlunt",
+  noseblunt: "stallBlunt",
+  invert: "stallInvert",
+  axle: "stallAxle",
+};
 
 /** Distance walked per stride (in park units, both feet). */
 const STRIDE = 14;
 
-/** On foot: facing ahead, legs and arms swinging with the stride, a little bob; tucked up in a jump. */
-function walkPose(rig: SkaterRig, p: SkaterPoseInput): void {
-  const { body, frontLeg, backLeg, frontArm, backArm, tail, head } = rig;
-  // Chest (local +z) round to face ahead (+x), the head with it.
-  body.rotation.set(0, Math.PI / 2, 0);
-  head.rotation.set(0, -Math.PI / 2, 0);
+/** On foot: facing ahead, going from one end of the stride to the other, a little bob; tucked up in a jump. */
+function walkPose(p: SkaterPoseInput): Posture {
+  const P = postures.get();
   const amp = Math.min(1, p.speed / 35);
   const phase = (p.pushClock / STRIDE) * Math.PI * 2;
-  const swing = Math.sin(phase) * 0.75 * amp;
-  body.position.set(0, p.airborne ? -0.4 : Math.abs(Math.cos(phase)) * 0.35 * amp, 0);
-  const legs = legPlaces(rig);
-  frontLeg.position.z = legs.fz;
-  backLeg.position.z = legs.bz;
-  for (const leg of [frontLeg, backLeg]) {
-    leg.rotation.z = 0;
-    leg.scale.y = 1;
+  const acc = p.airborne ? mixPosture(P.walkAir, P.walkAir, 0) : mixPosture(P.walkA, P.walkB, 0.5 - 0.5 * Math.sin(phase) * amp);
+  if (!p.airborne) acc.body.py += Math.abs(Math.cos(phase)) * 0.35 * amp;
+  acc.tail.rx += Math.sin(p.time * 3) * 3.4;
+  return acc;
+}
+
+const RAD = Math.PI / 180;
+
+function mixJoint(a: Joint, b: Joint, t: number): Joint {
+  return {
+    rx: a.rx + (b.rx - a.rx) * t,
+    ry: a.ry + (b.ry - a.ry) * t,
+    rz: a.rz + (b.rz - a.rz) * t,
+    px: a.px + (b.px - a.px) * t,
+    py: a.py + (b.py - a.py) * t,
+    pz: a.pz + (b.pz - a.pz) * t,
+    sy: a.sy + (b.sy - a.sy) * t,
+  };
+}
+
+function mixPosture(a: Posture, b: Posture, t: number): Posture {
+  const out = {} as Posture;
+  for (const piece of POSE_PIECES) out[piece] = mixJoint(a[piece], b[piece], t);
+  return out;
+}
+
+/** The pieces a posture is for, taken from it as they are. */
+function take(acc: Posture, from: Posture, id: PostureId): void {
+  const uses = POSTURE_INFO[id].uses;
+  for (const piece of uses === "all" ? POSE_PIECES : uses) acc[piece] = { ...from[piece] };
+}
+
+/** How far `pose` is from `base`, times `k`, added on (for the pieces in `uses`). */
+function add(acc: Posture, pose: Posture, base: Posture, k: number, uses: readonly PieceId[] | "all"): void {
+  if (k === 0) return;
+  for (const piece of uses === "all" ? POSE_PIECES : uses) {
+    const a = acc[piece];
+    const d = pose[piece];
+    const b = base[piece];
+    a.rx += (d.rx - b.rx) * k;
+    a.ry += (d.ry - b.ry) * k;
+    a.rz += (d.rz - b.rz) * k;
+    a.px += (d.px - b.px) * k;
+    a.py += (d.py - b.py) * k;
+    a.pz += (d.pz - b.pz) * k;
+    a.sy += (d.sy - b.sy) * k;
   }
-  frontLeg.position.x = legs.fx / 2;
-  backLeg.position.x = legs.bx / 2;
-  if (p.airborne) {
-    frontLeg.rotation.x = -0.5;
-    backLeg.rotation.x = 0.3;
-  } else {
-    frontLeg.rotation.x = -swing;
-    backLeg.rotation.x = swing;
+}
+
+/** Puts every piece where the posture says (positions from where the character has each piece). */
+export function writePose(rig: SkaterRig, pose: Posture): void {
+  for (const piece of POSE_PIECES) {
+    const o = rig[piece];
+    const rest = (o.userData.rest as THREE.Vector3 | undefined) ?? (o.userData.rest = o.position.clone());
+    const j = pose[piece];
+    o.rotation.set(j.rx * RAD, j.ry * RAD, j.rz * RAD);
+    o.position.set(rest.x + j.px, rest.y + j.py, rest.z + j.pz);
+    o.scale.y = j.sy;
   }
-  // Arms: down at the sides (the front one holds the board), swinging against the legs.
-  frontArm.rotation.z = 0.25;
-  backArm.rotation.z = p.airborne ? -1.2 : -0.3;
-  frontArm.rotation.x = p.airborne ? 0 : swing * 0.3;
-  backArm.rotation.x = p.airborne ? 0 : -swing * 0.8;
-  tail.rotation.x = 0.15 + Math.sin(p.time * 3) * 0.06 + swing * 0.08;
 }

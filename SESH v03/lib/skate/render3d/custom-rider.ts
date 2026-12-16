@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
+import { writePose, type SkaterRig } from "./skater3d";
+import { DEFAULT_POSTURES } from "../poses";
 import { toonMaterial } from "./toon";
 
 /**
@@ -19,7 +20,6 @@ import { toonMaterial } from "./toon";
  */
 
 const UNITS_PER_METER = 15;
-const STILL: SkaterPoseInput = { x: 0, y: 0, z: 0, heading: 0, switchStance: false, crouch: 0, pushing: false, pushClock: 0, lean: 0, grabbing: false, airborne: false, bail: null, lift: 0, speed: 0, ticTac: false, stall: null, time: 0 };
 
 type Piece = "body" | "head" | "tail" | "frontLeg" | "backLeg" | "frontArm" | "backArm";
 const PIECES: readonly Piece[] = ["body", "head", "tail", "frontLeg", "backLeg", "frontArm", "backArm"];
@@ -186,14 +186,9 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
     return own;
   };
 
-  const rest = {
-    frontLeg: pivot(nodes.get("frontLeg")!),
-    backLeg: pivot(nodes.get("backLeg")!),
-  };
-
   const build = (): SkaterRig => {
     const g = () => new THREE.Group();
-    const rig: SkaterRig = { root: g(), body: g(), head: g(), tail: g(), frontLeg: g(), backLeg: g(), frontArm: g(), backArm: g(), legRest: { front: rest.frontLeg.clone(), back: rest.backLeg.clone() } };
+    const rig: SkaterRig = { root: g(), body: g(), head: g(), tail: g(), frontLeg: g(), backLeg: g(), frontArm: g(), backArm: g() };
     rig.root.add(rig.body);
     for (const piece of PIECES) {
       if (piece === "body") continue;
@@ -201,8 +196,9 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
       if (node) rig[piece].position.copy(pivot(node));
       rig.body.add(rig[piece]);
     }
-    // The standing pose's turns, then each piece's meshes put back where they are in the file.
-    poseSkater(rig, STILL, 0, 1);
+    // The standing pose's turns (the game's own, not one being edited), then each piece's meshes put back
+    // where they are in the file.
+    writePose(rig, DEFAULT_POSTURES.stand);
     rig.root.updateMatrixWorld(true);
     for (const piece of PIECES) {
       const node = nodes.get(piece);

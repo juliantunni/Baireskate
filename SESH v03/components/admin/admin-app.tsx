@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { MetricsPanel } from "./metrics-panel";
 import { ReportsPanel } from "./reports-panel";
 import { RiderTestPanel } from "./rider-test-panel";
+import { PoseEditorPanel } from "./pose-editor-panel";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 
 /**
@@ -316,7 +317,10 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
         </GbcPanel>
         {tools ? (
           <div className="w-full max-w-6xl">
-            <RiderTestPanel />
+            <div className="flex flex-col gap-4">
+              <RiderTestPanel />
+              <PoseEditorPanel />
+            </div>
           </div>
         ) : null}
       </main>
@@ -341,7 +345,12 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
             Salir
           </PixelButton>
         </header>
-        {tools ? <RiderTestPanel /> : null}
+        {tools ? (
+          <>
+            <RiderTestPanel />
+            <PoseEditorPanel />
+          </>
+        ) : null}
         <ReportsPanel onLoggedOut={() => setStatus("login")} erase={erase} />
         <MetricsPanel onLoggedOut={() => setStatus("login")} />
         <p className="text-base leading-snug text-muted-foreground">

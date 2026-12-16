@@ -1,0 +1,453 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
+import { cn } from "@/lib/utils";
+import { CHARACTERS, type CharacterId } from "@/lib/skate/prefs";
+import {
+  DEFAULT_POSTURES,
+  PIECES,
+  POSES_KEY,
+  POSTURE_IDS,
+  POSTURE_INFO,
+  postures,
+  type Joint,
+  type PieceId,
+  type Posture,
+  type PostureId,
+} from "@/lib/skate/poses";
+import type { SkaterPoseInput, SkaterRig } from "@/lib/skate/render3d/skater3d";
+
+/**
+ * The postures editor (only on your computer and the previews): pick a posture and a piece (or click
+ * it on the rider), turn and move it with the sliders and see it live, on any rider or the model being
+ * tried. "Ver en movimiento" plays the game's own mixing around it. The edits stay in this browser;
+ * "Probar en el park" opens the game with them (only you see them), and "Copiar JSON" hands them over.
+ */
+
+type Table = Record<PostureId, Posture>;
+const PIECE_NAMES: Record<PieceId, string> = {
+  body: "Cuerpo",
+  head: "Cabeza",
+  tail: "Cola",
+  frontArm: "Brazo adelante",
+  backArm: "Brazo atrás",
+  frontLeg: "Pierna adelante",
+  backLeg: "Pierna atrás",
+};
+const FIELDS: { k: keyof Joint; name: string; min: number; max: number; step: number }[] = [
+  { k: "rx", name: "Giro X°", min: -180, max: 180, step: 1 },
+  { k: "ry", name: "Giro Y°", min: -180, max: 180, step: 1 },
+  { k: "rz", name: "Giro Z°", min: -180, max: 180, step: 1 },
+  { k: "px", name: "Mover X", min: -8, max: 8, step: 0.05 },
+  { k: "py", name: "Mover Y", min: -8, max: 14, step: 0.05 },
+  { k: "pz", name: "Mover Z", min: -8, max: 8, step: 0.05 },
+  { k: "sy", name: "Estirar", min: 0.3, max: 1.8, step: 0.01 },
+];
+const STRIDE = 14;
+const BASE: SkaterPoseInput = { x: 0, y: 0, z: 0, heading: 0, switchStance: false, crouch: 0, pushing: false, pushClock: 0, lean: 0, grabbing: false, airborne: false, bail: null, lift: 0, speed: 0, ticTac: false, stall: null, time: 0 };
+const STALL_OF: Partial<Record<PostureId, SkaterPoseInput["stall"]>> = {
+  stallTail: "tail",
+  stallNose: "nose",
+  stallRock: "rock",
+  stallDisaster: "disaster",
+  stallBlunt: "blunt",
+  stallInvert: "invert",
+  stallAxle: "axle",
+};
+
+/** What the game would be doing to show this posture alone (still), or around it (moving, at time t). */
+function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
+  const w = moving ? t : 0;
+  const input: SkaterPoseInput = { ...BASE, time: w };
+  const wave = (Math.sin(t * 2) + 1) / 2;
+  switch (id) {
+    case "crouch":
+      return { ...input, crouch: moving ? wave : 1 };
+    case "pushStart":
+    case "pushKick":
+      return { ...input, pushing: true, pushClock: moving ? t * 0.6 : id === "pushKick" ? Math.PI / 22 : 0 };
+    case "air":
+      return { ...input, airborne: true, crouch: moving ? wave * 0.5 : 0 };
+    case "grab":
+      return { ...input, grabbing: true, airborne: true };
+    case "lean":
+      return { ...input, lean: moving ? Math.sin(t * 1.5) : 1 };
+    case "ticTac":
+      return { ...input, ticTac: true };
+    case "bail":
+      return { ...input, bail: moving ? (t % 2) * 0.3 : 1 };
+    case "walkA":
+    case "walkB":
+      return { ...input, walking: true, speed: 35, pushClock: moving ? t * 20 : id === "walkA" ? STRIDE / 4 : (3 * STRIDE) / 4 };
+    case "walkAir":
+      return { ...input, walking: true, airborne: true };
+    default: {
+      const stall = STALL_OF[id];
+      return stall ? { ...input, stall, crouch: moving ? wave * 0.4 : 0 } : input;
+    }
+  }
+}
+
+const clone = (t: Table) => JSON.parse(JSON.stringify(t)) as Table;
+const round = (v: number) => Math.round(v * 100) / 100;
+
+/** Only what differs from the game's postures (what to hand over). */
+function changes(t: Table) {
+  const out: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>> = {};
+  for (const id of POSTURE_IDS)
+    for (const piece of PIECES)
+      for (const f of FIELDS) {
+        const v = t[id][piece][f.k];
+        if (Math.abs(v - DEFAULT_POSTURES[id][piece][f.k]) > 1e-6) ((out[id] ??= {})[piece] ??= {})[f.k] = round(v);
+      }
+  return out;
+}
+
+export function PoseEditorPanel() {
+  const [table, setTable] = useState<Table>(() => clone(DEFAULT_POSTURES));
+  const [id, setId] = useState<PostureId>("stand");
+  const [piece, setPiece] = useState<PieceId>("frontArm");
+  const [kind, setKind] = useState<CharacterId | "pj">("gato");
+  const [hasPj, setHasPj] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const live = useRef({ id, piece, moving, table });
+  live.current = { id, piece, moving, table };
+
+  // The edits kept in this browser, and whether there's a model being tried.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(POSES_KEY);
+      if (raw) {
+        postures.set(JSON.parse(raw));
+        setTable(clone(postures.get()));
+      }
+    } catch {
+      // Nothing kept.
+    }
+    void import("@/lib/skate/render3d/custom-rider").then(async ({ loadTestRider }) => setHasPj(!!(await loadTestRider())));
+    return () => postures.reset();
+  }, []);
+  useEffect(() => {
+    postures.set(table);
+    try {
+      localStorage.setItem(POSES_KEY, JSON.stringify(changes(table)));
+    } catch {
+      // No storage: only for now.
+    }
+  }, [table]);
+
+  // The stage: the rider on its board, dragged to turn, a click picks the piece under it.
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    let stop = false;
+    let cleanup = () => {};
+    void (async () => {
+      const [{ buildSkater, poseSkater }, { buildBoardModel }, { ToonPost }, custom] = await Promise.all([
+        import("@/lib/skate/render3d/skater3d"),
+        import("@/lib/skate/render3d/board-model"),
+        import("@/lib/skate/render3d/toon"),
+        import("@/lib/skate/render3d/custom-rider"),
+      ]);
+      let rig: SkaterRig = buildSkater(kind === "pj" ? "gato" : kind);
+      if (kind === "pj") {
+        const stored = await custom.loadTestRider();
+        const parsed = stored ? await custom.parseRider(stored.data) : null;
+        if (parsed && !parsed.report.error) rig = parsed.build();
+      }
+      if (stop) return;
+      THREE.ColorManagement.enabled = false;
+      const renderer = new THREE.WebGLRenderer({ canvas: c, antialias: false });
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const size = () => ({ w: c.clientWidth || 640, h: c.clientHeight || 480 });
+      let { w: W, h: H } = size();
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(W, H, false);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xf8f8f0);
+      scene.add(new THREE.AmbientLight(0xcfd0da, Math.PI * 0.6));
+      const sun = new THREE.DirectionalLight(0xfff4e6, Math.PI * 0.55);
+      sun.position.set(-8, 14, 12);
+      scene.add(sun);
+      const fill = new THREE.DirectionalLight(0xc4d2ff, Math.PI * 0.2);
+      fill.position.set(10, 6, -6);
+      scene.add(fill);
+      // The floor: a soft round shadow (a grid would be inked into a mess).
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.12, depthWrite: false }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = 0.02;
+      scene.add(floor);
+      const camera = new THREE.PerspectiveCamera(30, W / H, 1, 300);
+      const post = new ToonPost({ fxaa: true });
+      post.resize(W, H, dpr);
+      const BOARD_SCALE = 0.85;
+      const DECK = (3 - 1.2 + 0.5) * BOARD_SCALE;
+      const stage = new THREE.Group();
+      scene.add(stage);
+      stage.add(rig.root);
+      const board = buildBoardModel();
+      board.group.scale.setScalar(BOARD_SCALE);
+      board.group.position.y = 1.8 * BOARD_SCALE;
+      stage.add(board.group);
+      // The picked piece glows orange (its own meshes, not the pieces hung under it).
+      let lit: PieceId | null = null;
+      const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+      const own = (p: PieceId) => {
+        const out: THREE.Mesh[] = [];
+        const others = new Set(PIECES.filter((q) => q !== p).map((q) => rig[q] as THREE.Object3D));
+        const walk = (o: THREE.Object3D) => {
+          if (others.has(o)) return;
+          if (o instanceof THREE.Mesh) out.push(o);
+          o.children.forEach(walk);
+        };
+        walk(rig[p]);
+        return out;
+      };
+      const light = (p: PieceId) => {
+        if (p === lit) return;
+        for (const [m, mat] of originals) m.material = mat;
+        originals.clear();
+        for (const m of own(p)) {
+          originals.set(m, m.material);
+          const tint = (mat: THREE.Material) => {
+            const c = mat.clone() as THREE.MeshToonMaterial;
+            if (c.emissive) c.emissive.setHex(0xc05000);
+            return c;
+          };
+          m.material = Array.isArray(m.material) ? m.material.map(tint) : tint(m.material);
+        }
+        lit = p;
+      };
+      let yaw = 0.5;
+      let pitch = 0.18;
+      let dist = 46;
+      const place = () => {
+        camera.aspect = W / H;
+        camera.updateProjectionMatrix();
+        camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, 7 + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist);
+        camera.lookAt(0, 7, 0);
+      };
+      place();
+      // Drag to turn round, wheel to zoom, a click (no drag) picks a piece.
+      let drag: { x: number; y: number; moved: boolean } | null = null;
+      const down = (e: PointerEvent) => {
+        drag = { x: e.clientX, y: e.clientY, moved: false };
+        c.setPointerCapture(e.pointerId);
+      };
+      const move = (e: PointerEvent) => {
+        if (!drag) return;
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+        yaw -= dx * 0.01;
+        pitch = Math.max(-0.4, Math.min(1.3, pitch + dy * 0.01));
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        place();
+      };
+      const up = (e: PointerEvent) => {
+        if (drag && !drag.moved) {
+          const r = c.getBoundingClientRect();
+          const ray = new THREE.Raycaster();
+          ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+          const hit = ray.intersectObject(rig.root, true)[0];
+          for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) {
+            const found = PIECES.find((p) => rig[p] === o);
+            if (found) {
+              setPiece(found);
+              break;
+            }
+          }
+        }
+        drag = null;
+      };
+      const wheel = (e: WheelEvent) => {
+        e.preventDefault();
+        dist = Math.max(18, Math.min(90, dist * (1 + Math.sign(e.deltaY) * 0.1)));
+        place();
+      };
+      c.addEventListener("pointerdown", down);
+      c.addEventListener("pointermove", move);
+      c.addEventListener("pointerup", up);
+      c.addEventListener("wheel", wheel, { passive: false });
+      const observer = new ResizeObserver(() => {
+        ({ w: W, h: H } = size());
+        renderer.setSize(W, H, false);
+        post.resize(W, H, dpr);
+        place();
+      });
+      observer.observe(c);
+      let raf = 0;
+      const frame = (now: number) => {
+        const { id: pid, piece: pp, moving: mv } = live.current;
+        const input = inputFor(pid, mv, now / 1000);
+        poseSkater(rig, input, input.walking ? 0 : DECK, 1);
+        board.group.visible = !input.walking;
+        light(pp);
+        post.render(renderer, scene, camera, now / 1000);
+        raf = requestAnimationFrame(frame);
+      };
+      raf = requestAnimationFrame(frame);
+      cleanup = () => {
+        cancelAnimationFrame(raf);
+        observer.disconnect();
+        c.removeEventListener("pointerdown", down);
+        c.removeEventListener("pointermove", move);
+        c.removeEventListener("pointerup", up);
+        c.removeEventListener("wheel", wheel);
+        board.dispose();
+        post.dispose();
+        renderer.dispose();
+      };
+    })();
+    return () => {
+      stop = true;
+      cleanup();
+    };
+  }, [kind]);
+
+  const info = POSTURE_INFO[id];
+  const usable = info.uses === "all" || info.uses.includes(piece);
+  const joint = table[id][piece];
+  const edited = useMemo(() => changes(table), [table]);
+  const set = (k: keyof Joint, v: number) =>
+    setTable((t) => {
+      const next = clone(t);
+      next[id][piece][k] = v;
+      return next;
+    });
+  const resetThis = () =>
+    setTable((t) => {
+      const next = clone(t);
+      next[id] = JSON.parse(JSON.stringify(DEFAULT_POSTURES[id]));
+      return next;
+    });
+  const json = JSON.stringify(edited, null, 1);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(json);
+      setNote("JSON copiado: pegalo en el chat.");
+    } catch {
+      setNote("No pude copiar: usá Descargar.");
+    }
+  };
+  const download = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    a.download = "posturas.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <GbcPanel className="flex flex-col gap-3 p-4">
+      <header className="flex flex-wrap items-center gap-3">
+        <h2 className="font-display text-xl uppercase leading-none">Posturas</h2>
+        <span className="text-sm text-muted-foreground">Arrastrá para girar la vista, rueda para zoom, click en una pieza para elegirla.</span>
+        <span className="flex-1" />
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as CharacterId | "pj")}
+          className="rounded-lg border-[3px] border-ink bg-card px-2 py-1.5 font-display text-[13px] uppercase text-card-foreground"
+          aria-label="Personaje"
+        >
+          {CHARACTERS.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+          {hasPj ? <option value="pj">Tu modelo</option> : null}
+        </select>
+      </header>
+      <div className="flex flex-col gap-3 lg:flex-row">
+        <ul className="flex flex-row flex-wrap gap-1 lg:w-48 lg:flex-col">
+          {POSTURE_IDS.map((p) => (
+            <li key={p}>
+              <button
+                type="button"
+                onClick={() => setId(p)}
+                className={cn(
+                  "w-full rounded-md border-2 border-ink px-2 py-1 text-left text-sm leading-tight",
+                  p === id ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
+                )}
+              >
+                {POSTURE_INFO[p].name}
+                {edited[p] ? " •" : ""}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-1 flex-col gap-2">
+          <canvas ref={canvas} className="aspect-[4/3] w-full touch-none rounded-lg border-[3px] border-ink" />
+          <p className="text-sm leading-snug">
+            <b>{info.name}.</b> {info.text}
+            {info.uses === "all" ? "" : ` Usa: ${info.uses.map((u) => PIECE_NAMES[u].toLowerCase()).join(", ")}.`}
+          </p>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={moving} onChange={(e) => setMoving(e.target.checked)} />
+            Ver en movimiento (como la mezcla el juego)
+          </label>
+        </div>
+        <div className="flex flex-col gap-2 lg:w-80">
+          <div className="flex flex-wrap gap-1">
+            {PIECES.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPiece(p)}
+                className={cn("rounded-md border-2 border-ink px-2 py-1 text-sm", p === piece ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground")}
+              >
+                {PIECE_NAMES[p]}
+              </button>
+            ))}
+          </div>
+          {usable ? null : <p className="text-sm text-primary">Esta postura no usa esta pieza: en el juego la toma de otra postura.</p>}
+          {FIELDS.map((f) => (
+            <label key={f.k} className={cn("flex items-center gap-2 text-sm", !usable && "opacity-50")}>
+              <span className="w-20 shrink-0">{f.name}</span>
+              <input type="range" min={f.min} max={f.max} step={f.step} value={joint[f.k]} onChange={(e) => set(f.k, Number(e.target.value))} className="min-w-0 flex-1" />
+              <input
+                type="number"
+                step={f.step}
+                value={round(joint[f.k])}
+                onChange={(e) => set(f.k, Number(e.target.value))}
+                className="w-16 rounded border-2 border-ink bg-card px-1 text-right text-card-foreground"
+              />
+            </label>
+          ))}
+          <div className="mt-1 flex flex-wrap gap-2">
+            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={resetThis}>
+              Restablecer esta
+            </PixelButton>
+            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={() => setTable(clone(DEFAULT_POSTURES))}>
+              Restablecer todas
+            </PixelButton>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={kind === "pj" ? "/?poses&pj" : "/?poses"}
+              className="rounded-lg border-[3px] border-ink bg-primary px-3 py-2 font-display text-[13px] uppercase text-primary-foreground shadow-[3px_3px_0_0_var(--ink)]"
+            >
+              Probar en el park
+            </a>
+            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={() => void copy()} disabled={!Object.keys(edited).length}>
+              Copiar JSON
+            </PixelButton>
+            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={download} disabled={!Object.keys(edited).length}>
+              Descargar
+            </PixelButton>
+          </div>
+          {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
+          <p className="text-sm text-muted-foreground">
+            Los cambios quedan en este navegador. En el park los ves solo vos; para que queden en el juego, pasame el JSON.
+          </p>
+        </div>
+      </div>
+    </GbcPanel>
+  );
+}
