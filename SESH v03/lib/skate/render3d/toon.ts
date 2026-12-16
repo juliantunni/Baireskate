@@ -151,6 +151,7 @@ uniform vec3 uInk;
 uniform float uHit;
 uniform float uFisheye;
 uniform float uAspect;
+uniform float uInkScale;
 varying vec2 vUv;
 
 float viewZ(vec2 uv) {
@@ -184,7 +185,7 @@ void main() {
   float depthEdge = 0.0;
   float normalEdge = 0.0;
   // Thicker lines up close, thinner far away.
-  float w = mix(1.4, 0.8, smoothstep(150.0, 900.0, z));
+  float w = mix(1.4, 0.8, smoothstep(150.0, 900.0, z)) * uInkScale;
   for (int i = 0; i < 4; i++) {
     vec2 o = i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
     vec2 uv = suv + o * uTexel * w;
@@ -310,6 +311,10 @@ export class ToonPost {
   private readonly inked: THREE.WebGLRenderTarget | null;
   private readonly fxaaMaterial: THREE.ShaderMaterial | null;
   private readonly fxaaScene = new THREE.Scene();
+  /** Ink line width multiplier (supersampled "ultra": the drawn pixels per screen pixel). */
+  set inkScale(v: number) {
+    if (this.material.uniforms.uInkScale) this.material.uniforms.uInkScale.value = v;
+  }
   /** FXAA on or off right now (the graphics setting; only if it was built with it). */
   fxaaOn = true;
   /** Depth of field: the inked picture, then blurred (into `dofOut` when FXAA goes after it). */
@@ -358,6 +363,7 @@ export class ToonPost {
         uHit: { value: 0 },
         uFisheye: { value: 0 },
         uAspect: { value: 1 },
+        uInkScale: { value: 1 },
       },
       depthTest: false,
       depthWrite: false,

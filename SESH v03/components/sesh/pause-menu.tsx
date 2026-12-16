@@ -5,7 +5,7 @@ import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
 import { parkClock } from "@/lib/skate/clock";
 import { TIMES } from "@/lib/skate/prefs";
-import { GRAPHICS, graphics } from "@/lib/skate/graphics";
+import { GRAPHICS, graphics, graphicsChoices } from "@/lib/skate/graphics";
 import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
 import { GamepadSettings } from "./gamepad-ui";
@@ -115,7 +115,7 @@ export function PauseMenu() {
           // Quality: the choice applies at once (the game shows behind the menu), kept on this device.
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Calidad de los gráficos">
-              {GRAPHICS.map((g) => {
+              {graphicsChoices().map((g) => {
                 const on = gfxChoice === g.id;
                 return (
                   <button

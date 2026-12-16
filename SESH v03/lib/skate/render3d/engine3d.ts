@@ -6,7 +6,7 @@ import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx
 import { remoteAudio } from "../audio/remote-audio";
 import { BIG_COMBO, HUGE_COMBO, cheer } from "../audio/cheers";
 import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
-import { LEVELS, graphics } from "../graphics";
+import { LEVELS, graphics, pixelRatioFor, supersampleFor } from "../graphics";
 import { cameraMode, type CameraMode } from "../camera-mode";
 import { prefs, type TimeOfDay } from "../prefs";
 import { hud } from "../hud-store";
@@ -135,7 +135,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   // Full resolution (capped so phones stay fluid): the toon look wants clean edges.
   // (set by the graphics setting: applyGraphics below)
-  let pixelRatio = Math.min(window.devicePixelRatio || 1, LEVELS[graphics.level()].maxPixelRatio);
+  let pixelRatio = pixelRatioFor(graphics.level());
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
   // (PCFSoftShadowMap is gone in three r18x; PCF with the light's radius is what it fell back to anyway.)
@@ -351,8 +351,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Graphics (the pause menu): resolution, the sun's shadows and FXAA, changed as you play.
   const applyGraphics = () => {
     const level = LEVELS[graphics.level()];
-    pixelRatio = Math.min(window.devicePixelRatio || 1, level.maxPixelRatio);
+    pixelRatio = pixelRatioFor(graphics.level());
     renderer.setPixelRatio(pixelRatio);
+    // (supersampled, the ink samples as far in screen pixels as it does at 1x: the same line, smoother)
+    post.inkScale = supersampleFor(graphics.level());
     resize();
     post.fxaaOn = level.fxaa && !diagFlag("nofxaa");
     const shadows = level.shadows > 0 && !diagFlag("noshadow");
