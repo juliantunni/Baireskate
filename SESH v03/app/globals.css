@@ -317,3 +317,99 @@
 @media (prefers-reduced-motion: reduce) {
   .quest-bob { animation: none; }
 }
+
+/* The buy button of a filter (clip VHS, photo Polaroid): a sweep of light across it every 3 s. */
+.buy-shine {
+  position: relative;
+  overflow: hidden;
+}
+.buy-shine::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.75) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: buy-shine 3s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes buy-shine {
+  0% {
+    transform: translateX(-120%);
+  }
+  25%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+/* The photo: the white flash on the shutter, then the polaroid developing from white. */
+.photo-flash {
+  animation: photo-flash 0.7s ease-out 1 forwards;
+}
+@keyframes photo-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.photo-develop {
+  animation: photo-develop 5s ease-in 0.3s 1 both;
+}
+@keyframes photo-develop {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buy-shine::after {
+    animation: none;
+  }
+  .photo-develop {
+    animation-duration: 1.2s;
+  }
+}
+
+/* Photo mode: the Polaroid's look over the live view while it's being looked at (photo-ui.tsx). */
+[data-photo-vintage] [data-game-canvas] > canvas:first-child {
+  filter: saturate(0.8) contrast(0.88) brightness(1.06) sepia(0.12);
+}
+/* Photo mode's sliders: a white line and a white knob with an ink rim. */
+.photo-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  height: 28px;
+}
+.photo-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.photo-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: #fff;
+}
+.photo-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--ink);
+}
+.photo-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--ink);
+}

@@ -1,0 +1,201 @@
+/**
+ * Photo mode: from the menu round the skater the park stands still (like graffiti mode) and the
+ * camera is yours: orbit round your skater and zoom, or look through their eyes (first person: the
+ * skater hidden, the camera turning on itself). Two sliders: the focus (how far is sharp) and the
+ * fisheye. The Polaroid filter (one use, paid) frames it and gives it an old analogue look.
+ *
+ * The shutter asks the engine for the next frame as it's drawn (`take`); the result is then
+ * developed here (cropped to the frame, the filter) and shown on the concrete, to draw on with a
+ * marker (nothing says you can), download, share, edit again or throw away. Nothing is uploaded.
+ */
+
+import { diagEnabled } from "./diag";
+
+export type PhotoView = "orbit" | "first";
+
+export type PhotoState =
+  | { kind: "idle" }
+  /** Framing the shot (the park still, the camera yours). */
+  | { kind: "framing" }
+  /** The shot, developed: `image` the picture as it goes in the frame (filter on, if Polaroid). */
+  | { kind: "result"; image: HTMLCanvasElement; polaroid: boolean; at: number };
+
+/** The camera's settings while framing (read by the engine every frame; not React state). */
+export interface PhotoCamera {
+  view: PhotoView;
+  /** Orbit: round the skater (radians), how high (radians over the horizon), how far (game units). */
+  yaw: number;
+  pitch: number;
+  dist: number;
+  /** First person: where it looks (radians), and the zoom as a field of view (degrees). */
+  lookYaw: number;
+  lookPitch: number;
+  fov: number;
+  /** Sliders, 0..1: the focus (0 = all sharp; then from near to far) and the fisheye. */
+  focus: number;
+  fisheye: number;
+  /** Set when the engine places the camera for the first time (from the chase cam it was on). */
+  placed: boolean;
+}
+
+export const ORBIT_DIST = { min: 18, max: 260 };
+export const FOV = { min: 22, max: 80, base: 55 };
+/** The focus slider's distances (game units: 15 = 1 m), on a log scale. */
+const FOCUS_NEAR = 6;
+const FOCUS_FAR = 900;
+
+/** The slider's 0..1 as the distance in focus (null = all sharp). */
+export function focusDistance(v: number): number | null {
+  if (v < 0.04) return null;
+  const k = (v - 0.04) / 0.96;
+  return FOCUS_NEAR * Math.pow(FOCUS_FAR / FOCUS_NEAR, k);
+}
+/** A distance as the slider's 0..1. */
+export function focusSlider(d: number): number {
+  const k = Math.log(Math.max(FOCUS_NEAR, Math.min(FOCUS_FAR, d)) / FOCUS_NEAR) / Math.log(FOCUS_FAR / FOCUS_NEAR);
+  return 0.04 + k * 0.96;
+}
+
+const freshCamera = (): PhotoCamera => ({ view: "orbit", yaw: 0, pitch: 0.35, dist: 70, lookYaw: 0, lookPitch: 0, fov: FOV.base, focus: 0, fisheye: 0, placed: false });
+
+class Photo {
+  private state: PhotoState = { kind: "idle" };
+  private listeners = new Set<() => void>();
+  camera: PhotoCamera = freshCamera();
+  /** Polaroid: being looked at (the frame over the view), and bought for this photo (one use). */
+  polaroid = false;
+  polaroidPaid = false;
+  /** The frame's window on the screen (0..1 of the view), while the Polaroid is on: what the photo keeps. */
+  frame: { x: number; y: number; w: number; h: number } | null = null;
+  private shot: ((canvas: HTMLCanvasElement) => void) | null = null;
+
+  get = (): PhotoState => this.state;
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  private set(state: PhotoState): void {
+    this.state = state;
+    this.changed();
+  }
+  changed(): void {
+    for (const l of this.listeners) l();
+  }
+
+  open(): void {
+    this.camera = freshCamera();
+    this.polaroid = false;
+    this.polaroidPaid = false;
+    this.set({ kind: "framing" });
+  }
+  close(): void {
+    this.shot = null;
+    this.set({ kind: "idle" });
+  }
+  /** Back from the result to framing, the same camera and the filter as it was (still paid). */
+  edit(): void {
+    if (this.state.kind === "result") this.set({ kind: "framing" });
+  }
+  setPolaroid(on: boolean): void {
+    this.polaroid = on;
+    this.changed();
+  }
+  paidPolaroid(): void {
+    this.polaroidPaid = true;
+    this.changed();
+  }
+
+  /** The shutter: the engine's next frame becomes the photo. */
+  shoot(): void {
+    if (this.state.kind !== "framing" || this.shot) return;
+    const polaroid = this.polaroid;
+    const frame = this.frame;
+    this.shot = (canvas) => {
+      this.shot = null;
+      this.set({ kind: "result", image: develop(canvas, polaroid ? frame : null, polaroid), polaroid, at: Date.now() });
+    };
+  }
+  get wantsShot(): boolean {
+    return this.shot !== null;
+  }
+  /** The engine, right after drawing a frame (the WebGL picture still there to copy). */
+  take(canvas: HTMLCanvasElement): void {
+    this.shot?.(canvas);
+  }
+}
+
+/** Longest side of a photo (px). */
+const MAX_SIDE = 2048;
+
+/**
+ * The frame as a picture: the whole view, or (Polaroid) the window's square cropped out and given
+ * the instant-film look: lifted blacks, cooled shadows and warm highlights, a little washed out,
+ * soft, darker in the corners, and grain.
+ */
+function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: number; h: number } | null, polaroid: boolean): HTMLCanvasElement {
+  const sx = frame ? frame.x * view.width : 0;
+  const sy = frame ? frame.y * view.height : 0;
+  const sw = frame ? frame.w * view.width : view.width;
+  const sh = frame ? frame.h * view.height : view.height;
+  const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+  const w = Math.max(2, Math.round(sw * scale));
+  const h = Math.max(2, Math.round(sh * scale));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  if (!ctx) return c;
+  if (polaroid) ctx.filter = "blur(0.6px)";
+  ctx.drawImage(view, sx, sy, sw, sh, 0, 0, w, h);
+  ctx.filter = "none";
+  if (polaroid) instantFilm(ctx, w, h);
+  return c;
+}
+
+function instantFilm(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const cx = w / 2;
+  const cy = h / 2;
+  const maxR = Math.hypot(cx, cy);
+  let seed = 1234567;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      let r = d[i]! / 255;
+      let g = d[i + 1]! / 255;
+      let b = d[i + 2]! / 255;
+      const l = 0.3 * r + 0.59 * g + 0.11 * b;
+      // A little washed out.
+      r = l + (r - l) * 0.78;
+      g = l + (g - l) * 0.78;
+      b = l + (b - l) * 0.78;
+      // Shadows to teal, highlights to cream.
+      const sh = 1 - l;
+      r += -0.035 * sh + 0.05 * l;
+      g += 0.025 * sh + 0.03 * l;
+      b += 0.05 * sh - 0.03 * l;
+      // Soft contrast: blacks lifted, whites a touch down.
+      r = 0.08 + r * 0.86;
+      g = 0.08 + g * 0.86;
+      b = 0.09 + b * 0.84;
+      // Darker towards the corners.
+      const v = 1 - 0.32 * Math.pow(Math.hypot(x - cx, y - cy) / maxR, 2.2);
+      const n = (rand() - 0.5) * 0.06;
+      d[i] = clamp255((r * v + n) * 255);
+      d[i + 1] = clamp255((g * v + n) * 255);
+      d[i + 2] = clamp255((b * v + n) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+const clamp255 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+export const photo = new Photo();
+// Diag (?diag, local and preview only): on window, for tests.
+if (diagEnabled()) Object.assign(window as unknown as Record<string, unknown>, { __photo: photo });

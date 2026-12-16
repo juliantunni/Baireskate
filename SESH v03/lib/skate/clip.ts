@@ -3,6 +3,7 @@ import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
 import { defragmentMp4, isFragmentedMp4 } from "./mp4-defrag";
 import { track } from "../metrics";
+import { loadLogo, stampLogo } from "./watermark";
 
 /**
  * Clips: up to 30 seconds of the game as you play (the 3D view with the names
@@ -62,6 +63,13 @@ class Clips {
     return typeof window !== "undefined" && pickMime() !== null && typeof HTMLCanvasElement.prototype.captureStream === "function";
   }
 
+  /** The VHS filter bought for this clip (one use: kept while you re-trim it, gone with the clip). */
+  vhsPaid = false;
+  paidVhs(): void {
+    this.vhsPaid = true;
+    for (const l of this.listeners) l();
+  }
+
   /** When the clip being edited was recorded (wall clock, ms): the VHS date. */
   recordedAt = Date.now();
 
@@ -78,6 +86,7 @@ class Clips {
       return;
     }
     track("clip_rec");
+    this.vhsPaid = false;
     // Only what happens from now on pops up in the clip.
     const st = hud.getSnapshot();
     this.seen = { banked: st.banked?.id ?? -1, bail: st.bail?.id ?? -1 };
@@ -277,6 +286,7 @@ class Clips {
     if ("url" in s) URL.revokeObjectURL(s.url);
     if (s.kind === "ready" && s.original) URL.revokeObjectURL(s.original.url);
     this.recorder = null;
+    this.vhsPaid = false;
     this.set({ kind: "idle" });
   }
 
@@ -370,47 +380,6 @@ function newAudioContext(): AudioContext | null {
   } catch {
     return null;
   }
-}
-
-let logoImage: Promise<HTMLImageElement | null> | null = null;
-/** The SESH logo (public/sesh-logo.svg), loaded once. */
-function loadLogo(): Promise<HTMLImageElement | null> {
-  logoImage ??= new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = "/sesh-logo.svg";
-  });
-  return logoImage;
-}
-
-/** The logo as a sticker, bottom right: white inside its pill so it reads over any picture. */
-function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, w: number, h: number): void {
-  const lw = Math.round(w * 0.24);
-  const lh = Math.round(lw * (208.88 / 623.04));
-  const m = Math.round(w * 0.04);
-  ctx.save();
-  ctx.globalAlpha = 0.32;
-  ctx.drawImage(whiteLogo(logo, lw, lh), m, h - lh - m);
-  ctx.restore();
-}
-
-let whiteCache: HTMLCanvasElement | null = null;
-/** The logo as a plain white silhouette at this size (made once per size). */
-function whiteLogo(logo: HTMLImageElement, w: number, h: number): HTMLCanvasElement {
-  if (whiteCache?.width === w && whiteCache.height === h) return whiteCache;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const g = c.getContext("2d");
-  if (g) {
-    g.drawImage(logo, 0, 0, w, h);
-    g.globalCompositeOperation = "source-in";
-    g.fillStyle = "#fff";
-    g.fillRect(0, 0, w, h);
-  }
-  whiteCache = c;
-  return c;
 }
 
 /**

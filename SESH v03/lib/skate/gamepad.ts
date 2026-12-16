@@ -314,7 +314,7 @@ class Gamepads {
     }
 
     const phase = hud.getSnapshot().phase;
-    const inGame = phase === "playing" || phase === "watching" || phase === "graffiti";
+    const inGame = phase === "playing" || phase === "watching" || phase === "graffiti" || phase === "photo";
     // A dialog over the game (how to play…) is a menu too.
     const overlay = typeof document !== "undefined" && !!document.querySelector("[data-pad-menu]");
 
@@ -364,7 +364,7 @@ class Gamepads {
       if (justDown(st.buttons.pause) || justDown(1)) key("keydown", "Escape", "Escape");
       return;
     }
-    if (phase === "graffiti") {
+    if (phase === "graffiti" || phase === "photo") {
       if (justDown(st.buttons.pause) || justDown(st.buttons.interact)) key("keydown", "Escape", "Escape");
       return;
     }

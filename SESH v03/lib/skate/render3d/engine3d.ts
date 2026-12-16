@@ -19,6 +19,7 @@ import { spectate } from "../spectate";
 import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
+import { ORBIT_DIST, focusDistance, focusSlider, photo } from "../photo";
 import { AREAS, SHELLS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -326,6 +327,44 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   applyGraphics();
   const unsubscribeGraphics = graphics.subscribe(applyGraphics);
   // Depth of field: how much now (eases in and out), the strong look (pause, clip editor) or the soft one (filming).
+  // Photo mode (photo.ts): on, and the camera placed from its settings each frame.
+  let photoing = false;
+  const photoPivot = new THREE.Vector3();
+  const placePhotoCamera = () => {
+    const pc = photo.camera;
+    const s = sim.s;
+    const tall = SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF;
+    photoPivot.set(s.x, s.z + tall * 0.55, s.y);
+    if (!pc.placed) {
+      // It starts where the chase cam was: that angle round the skater, that far.
+      const off = camera3.position.clone().sub(photoPivot);
+      pc.yaw = Math.atan2(off.z, off.x);
+      pc.dist = Math.min(ORBIT_DIST.max, Math.max(ORBIT_DIST.min, off.length()));
+      pc.pitch = Math.min(1.45, Math.max(-0.15, Math.asin(Math.min(1, Math.max(-1, off.y / (off.length() || 1))))));
+      pc.lookYaw = pc.yaw + Math.PI;
+      pc.lookPitch = -0.05;
+      pc.focus = focusSlider(pc.dist);
+      pc.placed = true;
+      photo.changed();
+    }
+    if (pc.view === "orbit") {
+      const cp = Math.cos(pc.pitch);
+      camera3.position.set(photoPivot.x + Math.cos(pc.yaw) * cp * pc.dist, photoPivot.y + Math.sin(pc.pitch) * pc.dist, photoPivot.z + Math.sin(pc.yaw) * cp * pc.dist);
+      // (not under the floor)
+      camera3.position.y = Math.max(camera3.position.y, heightAt(s.x, s.y) + 1.5);
+      camera3.lookAt(photoPivot);
+      camera3.fov = camera.fovYDegrees;
+    } else {
+      // Through the skater's eyes: the camera turns on itself.
+      camera3.position.set(s.x, s.z + tall * 0.92, s.y);
+      const cp = Math.cos(pc.lookPitch);
+      camera3.lookAt(camera3.position.x + Math.cos(pc.lookYaw) * cp, camera3.position.y + Math.sin(pc.lookPitch), camera3.position.z + Math.sin(pc.lookYaw) * cp);
+      camera3.fov = pc.fov;
+    }
+    camera3.updateProjectionMatrix();
+    camera3.updateMatrixWorld();
+    post.setFisheye(pc.fisheye * 0.6);
+  };
   let dofAmount = 0;
   let dofStrong = true;
   const dofFocusAt = new THREE.Vector3();
@@ -400,6 +439,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (phase === "graffiti") {
       if (event.code === "Escape") session.closeGraffiti();
+      return;
+    }
+    if (phase === "photo") {
+      if (event.code === "Escape") session.closePhoto();
       return;
     }
     // Watching: Esc back to the menu, Tab / N the next player, WASD or arrows fly the free camera, Q / E turn it.
@@ -967,6 +1010,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         appliedBlend = -1;
       }
     }
+    // Photo mode: the game stands still like painting; the camera is placed from photo.camera below.
+    if ((phase === "photo") !== photoing) {
+      photoing = phase === "photo";
+      if (photoing) wear.settle();
+      else {
+        // Back to the picked camera (its lens and its field of view).
+        currentView = null;
+        appliedBlend = -1;
+        resize();
+      }
+      overlay.canvas.style.visibility = photoing ? "hidden" : "";
+    }
     duelCommands();
     const watching = phase === "watching";
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.
@@ -982,7 +1037,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     sim.goofy = prefs.goofy();
     controls.goofy = sim.goofy;
     controls.onFoot = sim.s.onFoot;
-    if (phase !== "paused" && phase !== "graffiti" && !watching && !reviewing) {
+    if (phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
         sim.step(STEP, playing && !npc.talking && !comp.frozen);
@@ -1116,10 +1171,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       // Up under the highway the ceiling stays; flying above it, it goes.
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
     }
+    if (photoing) {
+      placePhotoCamera();
+      setCeilingVisible(camera3.position.y < CEILING_VIEW);
+    }
 
     updateSkater();
     // Watching: no skater of your own.
-    rig.root.visible = !watching;
+    rig.root.visible = !watching && !(photoing && photo.camera.view === "first");
     board.visible = !watching;
     // You, for the others (hidden on the start screen and while watching); then them.
     const shown = phase !== "intro" && !watching;
@@ -1193,14 +1252,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // background while filming (only far behind, so what's coming up stays sharp to skate).
     {
       const dofOn = LEVELS[graphics.level()].dof && !diagFlag("nodof");
-      const target = !dofOn ? 0 : phase === "paused" || reviewing ? 1 : clips.recording ? 0.7 : 0;
+      const photoFocus = photoing ? focusDistance(photo.camera.focus) : null;
+      const target = photoing ? (photoFocus === null ? 0 : 0.9) : !dofOn ? 0 : phase === "paused" || reviewing ? 1 : clips.recording ? 0.7 : 0;
       const ease = Math.min(1, dtMs / 250);
       dofAmount += (target - dofAmount) * ease;
       if (target === 0 && dofAmount < 0.01) dofAmount = 0;
       if (target > 0) dofStrong = target >= 1;
       dofFocusAt.set(s.x, s.z + SKATER_HEIGHT * SKATER_SCALE * 0.5, s.y).applyMatrix4(camera3.matrixWorldInverse);
       const focus = Math.max(10, -dofFocusAt.z);
-      post.dof = dofStrong
+      post.dof = photoFocus !== null
+        ? { amount: dofAmount, focus: photoFocus, sharpNear: photoFocus * 0.25, sharpFar: photoFocus * 0.35, fade: Math.max(40, photoFocus * 1.5) }
+        : dofStrong
         ? { amount: dofAmount, focus, sharpNear: 25, sharpFar: 20, fade: 160 }
         : { amount: dofAmount, focus, sharpNear: focus, sharpFar: 120, fade: 400 };
     }
@@ -1233,6 +1295,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     );
     // Recording a clip: this frame, while the WebGL picture is still there to copy.
     if (clips.recording) clips.frame(canvas, overlay.canvas);
+    // The shutter in photo mode: this frame, as drawn.
+    if (photo.wantsShot) photo.take(canvas);
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {
       anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55) : null);

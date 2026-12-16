@@ -591,6 +591,12 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
         profile.paint = { ...profile.paint, [op.item]: CAN_INK };
         return { profile, reply: { profile }, dirty: true };
       }
+      if (String(op.item).startsWith("filter:")) {
+        // A filter for one clip or photo: paid each time, nothing kept.
+        if (profile.coins < price) throw new Error("no alcanzan las monedas");
+        profile.coins -= price;
+        return { profile, reply: { profile }, dirty: true };
+      }
       if (price > 0 && !profile.owned.includes(op.item)) {
         // The week's pieces only while they're on sale (rotation.ts: the same date maths as the shop).
         if (String(op.item).startsWith("fit:") && !onSale(String(op.item))) throw new Error("esa prenda ya no está esta semana");

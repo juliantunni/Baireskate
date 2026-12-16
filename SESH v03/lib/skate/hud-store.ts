@@ -2,8 +2,11 @@ import { SESSION_SECONDS } from "./constants";
 import type { Stance } from "./input";
 import type { LineReport } from "./line";
 
-/** "graffiti": the game stands still while you paint the park. "watching": spectating, no skater of your own. */
-export type Phase = "intro" | "playing" | "paused" | "over" | "graffiti" | "watching";
+/**
+ * "graffiti": the game stands still while you paint the park. "watching": spectating, no skater of your own.
+ * "photo": the game stands still and the camera is yours, to take a photo (photo.ts).
+ */
+export type Phase = "intro" | "playing" | "paused" | "over" | "graffiti" | "watching" | "photo";
 
 export interface ComboView {
   names: readonly string[];

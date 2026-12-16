@@ -1,0 +1,477 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Aperture, CameraRotate, Fish, UserSquare, X } from "@phosphor-icons/react";
+import { Download, Pencil, Share2, Trash2 } from "lucide-react";
+import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
+import { session } from "@/lib/skate/session";
+import { loadLogo, stampLogo } from "@/lib/skate/watermark";
+import { track } from "@/lib/metrics";
+import { cn } from "@/lib/utils";
+import { FilterBuy } from "./filter-buy";
+import { PixelButton } from "./ui/pixel";
+
+const IDLE: PhotoState = { kind: "idle" };
+const usePhoto = () => useSyncExternalStore(photo.subscribe, photo.get, () => IDLE);
+/** Re-render on any change of the store (the filter, the camera's view). */
+const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}`, () => "");
+
+/** The Polaroid's proportions, of the photo's side: the border round it and the wide bottom. */
+const BORDER = 0.06;
+const BOTTOM = 0.3;
+
+/** Photo mode, over the game while it's on: framing, then the developed photo. */
+export function PhotoUI() {
+  const state = usePhoto();
+  if (state.kind === "idle") return null;
+  return (
+    <>
+      {state.kind === "framing" ? <Framing /> : <Result state={state} />}
+      {state.kind === "result" ? <div key={state.at} className="photo-flash pointer-events-none fixed inset-0 z-50 bg-white" aria-hidden="true" /> : null}
+    </>
+  );
+}
+
+/** Where the Polaroid's frame sits on the screen (CSS px), between the controls at the top and the shutter. */
+function polaroidRect(w: number, h: number) {
+  const top = 150;
+  const bottom = 130;
+  const room = Math.max(120, h - top - bottom);
+  const side = Math.min(w * 0.8, room / (1 + BORDER + BOTTOM)) ;
+  const cardW = side * (1 + 2 * BORDER);
+  const cardH = side * (1 + BORDER + BOTTOM);
+  const x = (w - cardW) / 2;
+  const y = top + (room - cardH) / 2;
+  return { x, y, cardW, cardH, side, border: side * BORDER, win: { x: x + side * BORDER, y: y + side * BORDER, w: side, h: side } };
+}
+
+function useViewport() {
+  const [size, setSize] = useState({ w: 1, h: 1 });
+  useLayoutEffect(() => {
+    const read = () => setSize({ w: window.innerWidth, h: window.innerHeight });
+    read();
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
+  return size;
+}
+
+function Framing() {
+  useTick();
+  const cam = photo.camera;
+  const { w, h } = useViewport();
+  const [nudge, setNudge] = useState(0);
+  const [focus, setFocus] = useState(cam.focus);
+  const [fisheye, setFisheye] = useState(cam.fisheye);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<number | null>(null);
+  const preview = photo.polaroid;
+  const rect = polaroidRect(w, h);
+
+  // The slider starts where the engine put the focus (on the skater) once it placed the camera.
+  useEffect(() => setFocus(photo.camera.focus), [cam.placed]);
+  // The frame's window, for the shot to crop; the film look over the live view while previewing.
+  useEffect(() => {
+    photo.frame = preview ? { x: rect.win.x / w, y: rect.win.y / h, w: rect.win.w / w, h: rect.win.h / h } : null;
+    if (preview) document.documentElement.setAttribute("data-photo-vintage", "");
+    else document.documentElement.removeAttribute("data-photo-vintage");
+    return () => document.documentElement.removeAttribute("data-photo-vintage");
+  }, [preview, rect.win.x, rect.win.y, rect.win.w, rect.win.h, w, h]);
+
+  const zoom = (factor: number) => {
+    if (cam.view === "orbit") cam.dist = Math.min(ORBIT_DIST.max, Math.max(ORBIT_DIST.min, cam.dist * factor));
+    else cam.fov = Math.min(FOV.max, Math.max(FOV.min, cam.fov * factor));
+  };
+  const onDown = (e: React.PointerEvent) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pinch.current = null;
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()];
+      const d = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      if (pinch.current) zoom(pinch.current / Math.max(1, d));
+      pinch.current = d;
+      return;
+    }
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    if (cam.view === "orbit") {
+      cam.yaw += dx * 0.008;
+      cam.pitch = Math.min(1.45, Math.max(-0.15, cam.pitch + dy * 0.006));
+    } else {
+      // Dragging the view: the camera turns on itself (less the more it's zoomed in).
+      const k = (cam.fov / FOV.base) * 0.005;
+      cam.lookYaw -= dx * k;
+      cam.lookPitch = Math.min(1.3, Math.max(-1.3, cam.lookPitch + dy * k));
+    }
+  };
+  const onUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    pinch.current = null;
+  };
+
+  const shoot = () => {
+    if (photo.polaroid && !photo.polaroidPaid) {
+      setNudge((n) => n + 1);
+      return;
+    }
+    photo.shoot();
+  };
+
+  return (
+    <div data-pad-menu role="dialog" aria-label="Modo foto" className="pointer-events-auto fixed inset-0 z-40 select-none text-white">
+      {/* The view: drag to turn, pinch or the wheel to zoom. */}
+      <div
+        className="absolute inset-0 touch-none"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onWheel={(e) => zoom(Math.exp(e.deltaY * 0.0012))}
+        aria-hidden="true"
+      />
+      {preview ? (
+        <div
+          className="pointer-events-none absolute"
+          style={{
+            left: rect.x,
+            top: rect.y,
+            width: rect.cardW,
+            height: rect.cardH,
+            borderStyle: "solid",
+            borderColor: "#fbf7ef",
+            borderWidth: `${rect.border}px ${rect.border}px ${rect.side * BOTTOM}px`,
+            boxShadow: "0 0 0 200vmax rgba(12,11,16,0.62)",
+          }}
+          aria-hidden="true"
+        />
+      ) : null}
+
+      <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="flex w-full max-w-md items-center gap-2">
+          <button type="button" onClick={() => session.closePhoto()} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink/40" aria-label="Salir del modo foto">
+            <X className="size-5" weight="bold" aria-hidden="true" />
+          </button>
+          <div className="flex flex-1 items-center justify-center gap-1.5" role="radiogroup" aria-label="Filtro">
+            <Chip on={!preview} onClick={() => photo.setPolaroid(false)}>
+              Normal
+            </Chip>
+            <Chip on={preview} onClick={() => photo.setPolaroid(true)}>
+              <UserSquare className="size-4" weight="bold" aria-hidden="true" />
+              Polaroid
+            </Chip>
+            {preview && !photo.polaroidPaid ? <FilterBuy item="filter:polaroid" once nudge={nudge} onPaid={() => photo.paidPolaroid()} /> : null}
+          </div>
+        </div>
+        <Slider icon={<Aperture className="size-5" weight="bold" aria-hidden="true" />} label="Foco" value={focus} onChange={(v) => { setFocus(v); cam.focus = v; }} />
+        <Slider icon={<Fish className="size-5" weight="bold" aria-hidden="true" />} label="Ojo de pez" value={fisheye} onChange={(v) => { setFisheye(v); cam.fisheye = v; }} />
+      </div>
+
+      <div className="absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <button type="button" onClick={shoot} className="size-[72px] rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" />
+        <button
+          type="button"
+          onClick={() => {
+            cam.view = cam.view === "orbit" ? "first" : "orbit";
+            if (cam.view === "first") cam.lookYaw = cam.yaw + Math.PI;
+            photo.changed();
+          }}
+          aria-pressed={cam.view === "first"}
+          className="absolute right-[max(1.5rem,12vw)] flex size-12 items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
+          aria-label={cam.view === "first" ? "Cámara alrededor del personaje" : "Cámara en primera persona"}
+        >
+          <CameraRotate className="size-9" weight="bold" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-1.5 rounded-md border-[3px] px-2.5 py-1 font-display text-sm uppercase leading-none",
+        on ? "border-white bg-ink text-white" : "border-ink bg-[#f6f4ea] text-ink",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Slider({ icon, label, value, onChange }: { icon: React.ReactNode; label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="flex w-full max-w-md items-center gap-3 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
+      {icon}
+      <span className="sr-only">{label}</span>
+      <input type="range" min={0} max={1} step={0.005} value={value} onChange={(e) => onChange(Number(e.target.value))} className="photo-slider w-full" />
+    </label>
+  );
+}
+
+// --- The result ----------------------------------------------------------------
+
+type Stroke = { x: number; y: number }[];
+
+let concrete: Promise<HTMLImageElement | null> | null = null;
+function loadConcrete(): Promise<HTMLImageElement | null> {
+  concrete ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = "/concrete.png";
+  });
+  return concrete;
+}
+
+/** The card's tilt on the concrete (degrees). */
+const TILT = -2.5;
+/** The marker's width, of the card's width. */
+const MARKER = 0.014;
+
+function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
+  const shot = useRef<HTMLCanvasElement>(null);
+  const ink = useRef<HTMLCanvasElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const strokes = useRef<Stroke[]>([]);
+  const drawing = useRef<Stroke | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const { w, h } = useViewport();
+  const polaroid = state.polaroid;
+  const img = state.image;
+
+  // The card's size on screen: as big as fits above the buttons.
+  const room = { w: w * 0.86, h: h - 240 };
+  const aspect = polaroid ? (1 + BORDER + BOTTOM) / (1 + 2 * BORDER) : img.height / img.width;
+  const cardW = Math.min(room.w, room.h / aspect, polaroid ? 560 : 1100);
+  const cardH = cardW * aspect;
+
+  useEffect(() => {
+    const c = shot.current;
+    if (!c) return;
+    c.width = img.width;
+    c.height = img.height;
+    c.getContext("2d")?.drawImage(img, 0, 0);
+  }, [img]);
+  useEffect(() => {
+    strokes.current = [];
+  }, [img]);
+  // The marker's layer, at the card's size in device pixels.
+  useEffect(() => {
+    const c = ink.current;
+    if (!c) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(cardW * dpr);
+    c.height = Math.round(cardH * dpr);
+    redraw(c.getContext("2d"), strokes.current, c.width, c.height);
+  }, [cardW, cardH]);
+
+  /** A point on the card, 0..1 of its width and height (undoing the tilt). */
+  const toCard = (e: React.PointerEvent) => {
+    const el = card.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const a = (-TILT * Math.PI) / 180;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const x = dx * Math.cos(a) - dy * Math.sin(a);
+    const y = dx * Math.sin(a) + dy * Math.cos(a);
+    return { x: x / cardW + 0.5, y: y / cardH + 0.5 };
+  };
+  const down = (e: React.PointerEvent) => {
+    if (!polaroid) return;
+    const p = toCard(e);
+    if (!p) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drawing.current = [p];
+    strokes.current.push(drawing.current);
+    paint();
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!drawing.current) return;
+    const p = toCard(e);
+    if (p) drawing.current.push(p);
+    paint();
+  };
+  const up = () => {
+    drawing.current = null;
+  };
+  const paint = () => {
+    const c = ink.current;
+    if (c) redraw(c.getContext("2d"), strokes.current, c.width, c.height);
+  };
+
+  const exportBlob = async (): Promise<Blob | null> => {
+    const logo = await loadLogo();
+    const canvas = polaroid ? await composePolaroid(img, strokes.current) : plainWithMark(img);
+    if (logo) stampLogo(canvas.getContext("2d")!, logo, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  };
+  const name = () => `sesh-foto-${new Date(state.at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
+  const download = async () => {
+    const blob = await exportBlob();
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name();
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    track("clip_download", { kind: "photo" });
+  };
+  const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
+  const share = async () => {
+    setNote(null);
+    const blob = await exportBlob();
+    if (!blob) return;
+    const file = new File([blob], name(), { type: "image/png" });
+    try {
+      if (!navigator.canShare({ files: [file] })) throw new Error("no");
+      await navigator.share({ files: [file], title: "SESH", text: "Mi foto en SESH" });
+      track("clip_share", { kind: "photo" });
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajala y compartila desde tu galería.");
+    }
+  };
+
+  return (
+    <div data-pad-menu role="dialog" aria-modal="true" aria-label="Tu foto" className="pointer-events-auto fixed inset-0 z-40 flex flex-col items-center justify-between overflow-hidden bg-[#5e5a57] bg-[url(/concrete.png)] bg-[length:400px_400px] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <div
+          ref={card}
+          className={cn("relative touch-none", polaroid ? "bg-[#fbf7ef] shadow-[6px_10px_18px_rgba(0,0,0,0.45)]" : "shadow-[4px_8px_16px_rgba(0,0,0,0.5)]")}
+          style={{ width: cardW, height: cardH, transform: polaroid ? `rotate(${TILT}deg)` : undefined }}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+        >
+          <div
+            className="absolute overflow-hidden"
+            style={polaroid ? { left: cardW * (BORDER / (1 + 2 * BORDER)), top: cardW * (BORDER / (1 + 2 * BORDER)), width: cardW / (1 + 2 * BORDER), height: cardW / (1 + 2 * BORDER) } : { inset: 0 }}
+          >
+            <canvas ref={shot} className="size-full" aria-label="La foto" />
+            {polaroid ? <div key={state.at} className="photo-develop absolute inset-0 bg-[#fbf7ef]" aria-hidden="true" /> : null}
+          </div>
+          {polaroid ? <canvas ref={ink} className="pointer-events-none absolute inset-0 size-full" aria-hidden="true" /> : null}
+        </div>
+      </div>
+      <div className="grid w-full max-w-md shrink-0 grid-cols-2 gap-2 pt-4">
+        <PixelButton onClick={() => void download()} className="flex-row gap-2">
+          <Download className="size-4" aria-hidden="true" />
+          Descargar
+        </PixelButton>
+        {canShare ? (
+          <PixelButton tone="accent" onClick={() => void share()} className="flex-row gap-2">
+            <Share2 className="size-4" aria-hidden="true" />
+            Compartir
+          </PixelButton>
+        ) : (
+          <span />
+        )}
+        <PixelButton tone="paper" onClick={() => photo.edit()} className="flex-row gap-2">
+          <Pencil className="size-4" aria-hidden="true" />
+          Editar
+        </PixelButton>
+        <PixelButton tone="paper" onClick={() => session.closePhoto()} className="flex-row gap-2">
+          <Trash2 className="size-4" aria-hidden="true" />
+          Descartar
+        </PixelButton>
+        {note ? <p className="col-span-2 text-sm text-[#ffd0c8]">{note}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/** The marker's strokes on a canvas the card's size (points 0..1 of the card). */
+function redraw(ctx: CanvasRenderingContext2D | null, strokes: Stroke[], w: number, h: number): void {
+  if (!ctx) return;
+  ctx.clearRect(0, 0, w, h);
+  drawStrokes(ctx, strokes, w, h);
+}
+function drawStrokes(ctx: CanvasRenderingContext2D, strokes: Stroke[], w: number, h: number): void {
+  ctx.save();
+  ctx.strokeStyle = "rgba(20,18,24,0.94)";
+  ctx.fillStyle = "rgba(20,18,24,0.94)";
+  ctx.lineWidth = Math.max(2, w * MARKER);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const s of strokes) {
+    if (s.length === 1) {
+      ctx.beginPath();
+      ctx.arc(s[0]!.x * w, s[0]!.y * h, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(s[0]!.x * w, s[0]!.y * h);
+    for (let i = 1; i < s.length - 1; i++) {
+      const mx = ((s[i]!.x + s[i + 1]!.x) / 2) * w;
+      const my = ((s[i]!.y + s[i + 1]!.y) / 2) * h;
+      ctx.quadraticCurveTo(s[i]!.x * w, s[i]!.y * h, mx, my);
+    }
+    ctx.lineTo(s[s.length - 1]!.x * w, s[s.length - 1]!.y * h);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** The download of a Polaroid: the card (with the marker) tilted on the concrete, 1080 x 1350. */
+async function composePolaroid(img: HTMLCanvasElement, strokes: Stroke[]): Promise<HTMLCanvasElement> {
+  const W = 1080;
+  const H = 1350;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d")!;
+  const tile = await loadConcrete();
+  ctx.fillStyle = "#5e5a57";
+  ctx.fillRect(0, 0, W, H);
+  if (tile) {
+    const pattern = ctx.createPattern(tile, "repeat");
+    if (pattern) {
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+  const cardW = W * 0.8;
+  const side = cardW / (1 + 2 * BORDER);
+  const cardH = side * (1 + BORDER + BOTTOM);
+  ctx.save();
+  ctx.translate(W / 2, H * 0.46);
+  ctx.rotate((TILT * Math.PI) / 180);
+  ctx.shadowColor = "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetX = 10;
+  ctx.shadowOffsetY = 16;
+  ctx.fillStyle = "#fbf7ef";
+  ctx.fillRect(-cardW / 2, -cardH / 2, cardW, cardH);
+  ctx.shadowColor = "transparent";
+  const b = side * BORDER;
+  ctx.drawImage(img, -cardW / 2 + b, -cardH / 2 + b, side, side);
+  ctx.translate(-cardW / 2, -cardH / 2);
+  drawStrokes(ctx, strokes, cardW, cardH);
+  ctx.restore();
+  return c;
+}
+
+/** The download of a plain photo: the picture as it is. */
+function plainWithMark(img: HTMLCanvasElement): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = img.width;
+  c.height = img.height;
+  c.getContext("2d")!.drawImage(img, 0, 0);
+  return c;
+}

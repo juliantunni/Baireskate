@@ -77,8 +77,18 @@ export function ownsSkin(owned: readonly string[], character: string): boolean {
   return !!skin && owns(owned, skin);
 }
 
+/**
+ * Filters for a clip or a photo: one use each (paid again next time). Bought for the clip or photo
+ * open now, and kept while you re-edit it; nothing is added to what you own.
+ */
+export const FILTERS: readonly { id: string; price: number }[] = [
+  { id: "filter:vhs", price: 20 },
+  { id: "filter:polaroid", price: 10 },
+];
+
 export function priceOf(item: string): number | null {
   return (
+    FILTERS.find((f) => f.id === item)?.price ??
     COLORS.find((c) => c.id === item)?.price ??
     BRUSHES.find((b) => b.id === item)?.price ??
     SKINS.find((s) => s.id === item)?.price ??

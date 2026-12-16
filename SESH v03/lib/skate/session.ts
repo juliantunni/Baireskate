@@ -4,6 +4,7 @@ import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
 import { controls } from "./input";
 import { spectate } from "./spectate";
+import { photo } from "./photo";
 
 let resetRequested = true;
 let noticeId = 0;
@@ -54,6 +55,20 @@ export const session = {
     sfx.silenceLoops();
     sfx.playSample("graffitiMode");
     hud.update({ phase: "graffiti" });
+  },
+  /** Photo mode: the skater stops where they are and the camera is yours (photo.ts has the rest). */
+  photo(): void {
+    if (hud.getSnapshot().phase !== "playing") return;
+    controls.releaseAll();
+    sfx.silenceLoops();
+    photo.open();
+    hud.update({ phase: "photo" });
+  },
+  closePhoto(): void {
+    if (hud.getSnapshot().phase !== "photo") return;
+    photo.close();
+    sfx.unlock();
+    hud.update({ phase: "playing" });
   },
   closeGraffiti(): void {
     if (hud.getSnapshot().phase !== "graffiti") return;

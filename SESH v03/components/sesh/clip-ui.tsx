@@ -8,9 +8,12 @@ import { cn } from "@/lib/utils";
 import { track } from "@/lib/metrics";
 import { achievements } from "@/lib/quests/achievements";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
+import { CassetteTape, VideoCamera } from "@phosphor-icons/react";
+import { FilterBuy } from "./filter-buy";
 
 const IDLE: ClipState = { kind: "idle" };
 const useClip = () => useSyncExternalStore(clips.subscribe, clips.get, () => IDLE);
+const useVhsPaid = () => useSyncExternalStore(clips.subscribe, () => clips.vhsPaid, () => false);
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -32,7 +35,7 @@ export function ClipButton({ className, onPick }: { className: string; onPick: (
       aria-label={recording ? "Terminar el clip" : `Grabar un clip (hasta ${CLIP_MAX_S} segundos)`}
       title={recording ? "Terminar el clip" : "Grabar un clip"}
     >
-      {recording ? <Square className="size-4 fill-current" aria-hidden="true" /> : <Play className="size-5 fill-current" aria-hidden="true" />}
+      {recording ? <Square className="size-4 fill-current" aria-hidden="true" /> : <VideoCamera className="size-5" weight="bold" aria-hidden="true" />}
     </button>
   );
 }
@@ -121,6 +124,9 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
   const range = useRef({ from: 0, to: duration });
   range.current = { from, to };
   const canVhs = useState(() => vhsSupported())[0];
+  const vhsPaid = useVhsPaid();
+  /** Tapped "listo" with the VHS look on but not bought: the buy button shakes (each tap again). */
+  const [nudge, setNudge] = useState(0);
 
   useEffect(() => {
     setFrom(0);
@@ -220,10 +226,31 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
         <button type="button" onClick={() => clips.discard()} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Descartar el clip">
           <X className="size-6" aria-hidden="true" />
         </button>
+        {canVhs ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={vhs}
+              onClick={() => setVhs((v) => !v)}
+              className={cn("flex items-center gap-1.5 rounded-full border-2 px-3 py-1.5 font-display text-xs uppercase", vhs ? "border-primary bg-primary text-primary-foreground" : "border-white/40 text-white")}
+            >
+              <CassetteTape className="size-4" weight="bold" aria-hidden="true" />
+              VHS
+            </button>
+            {vhs && !vhsPaid ? <FilterBuy item="filter:vhs" nudge={nudge} onPaid={() => clips.paidVhs()} /> : null}
+          </div>
+        ) : null}
         <button
           type="button"
           autoFocus
-          onClick={() => void clips.trim(from, to, vhs)}
+          onClick={() => {
+            // The VHS look is paid (one use): on without paying, the buy button asks for it.
+            if (vhs && !vhsPaid) {
+              setNudge((n) => n + 1);
+              return;
+            }
+            void clips.trim(from, to, vhs);
+          }}
           className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 font-display text-sm uppercase text-primary-foreground"
         >
           <Scissors className="size-4" aria-hidden="true" />
@@ -266,18 +293,7 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
             <span className="rounded-full bg-white/10 px-3 py-1 text-sm tabular-nums">
               {mmssFine(Math.max(0, shown - (drag === "in" || drag === "out" ? 0 : from)))} / {mmssFine(drag === "in" || drag === "out" ? duration : to - from)}
             </span>
-            {canVhs ? (
-              <button
-                type="button"
-                aria-pressed={vhs}
-                onClick={() => setVhs((v) => !v)}
-                className={cn("rounded-full border-2 px-3 py-1 font-display text-xs uppercase", vhs ? "border-primary bg-primary text-primary-foreground" : "border-white/40 text-white")}
-              >
-                VHS
-              </button>
-            ) : (
-              <span className="w-10" />
-            )}
+            <span className="w-10" />
           </div>
         )}
         {/* The timeline: the kept stretch in colour framed between its brackets, the rest grey; the line is where you are. */}

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { usePendingHighlights } from "./quest-ui";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
 import { ClipButton, ClipRecording } from "./clip-ui";
+import { Camera } from "@phosphor-icons/react";
 import { shop } from "@/lib/outfit/shop";
 import { HangerIcon } from "./outfit-icons";
 import { CompButton } from "./comp-ui";
@@ -227,7 +228,7 @@ export function RadialMenu() {
 
   if (!open) return null;
   const online = live.status !== "off";
-  // Left to right: walk, graffiti, competitions, record (bigger, in the middle), clothes, voice, chat.
+  // Left to right: walk, graffiti, competitions, record, photo, clothes, voice, chat.
   const items: { key: string; node: ReactNode; big?: boolean }[] = [
     // Off the board to walk (the right stick jumps), or back on it.
     {
@@ -265,8 +266,26 @@ export function RadialMenu() {
       ),
     },
     ...(online ? [{ key: "comp", node: <CompButton className={cn(ROUND_BUTTON, pending.has("comp") && "quest-pulse")} onPick={() => radialMenu.set(false)} /> }] : []),
-    // Record a clip (it's yours: nothing is uploaded): the big one, its play in the logo's orange.
-    { key: "clip", big: true, node: <ClipButton className={cn(ROUND_BUTTON, "size-14 text-primary [&_svg]:size-6")} onPick={() => radialMenu.set(false)} /> },
+    // Record a clip (it's yours: nothing is uploaded).
+    { key: "clip", node: <ClipButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
+    // Photo mode: the park stands still and the camera is yours.
+    {
+      key: "photo",
+      node: (
+        <button
+          type="button"
+          className={ROUND_BUTTON}
+          onClick={() => {
+            radialMenu.set(false);
+            session.photo();
+          }}
+          aria-label="Modo foto"
+          title="Modo foto"
+        >
+          <Camera className="size-5" weight="bold" aria-hidden="true" />
+        </button>
+      ),
+    },
     // The clothes shop (the game pauses while it's open).
     {
       key: "shop",

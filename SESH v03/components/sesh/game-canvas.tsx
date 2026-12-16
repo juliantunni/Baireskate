@@ -32,5 +32,5 @@ export function GameCanvas() {
     };
   }, []);
 
-  return <div ref={ref} className="absolute inset-0 overflow-hidden font-sans" />;
+  return <div ref={ref} data-game-canvas className="absolute inset-0 overflow-hidden font-sans" />;
 }

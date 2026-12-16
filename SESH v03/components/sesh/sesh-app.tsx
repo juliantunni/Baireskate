@@ -9,6 +9,7 @@ import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
 import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestGesture, QuestTracker, QuestGuide, SkaterHint } from "./quest-ui";
 import { ClipEditor } from "./clip-ui";
+import { PhotoUI } from "./photo-ui";
 import { GameCanvas } from "./game-canvas";
 import { GestureZone } from "./gesture-zone";
 import { GamepadBadge, usePadActive } from "./gamepad-ui";
@@ -39,6 +40,8 @@ export function SeshApp() {
   const playing = phase === "playing";
   // Graffiti mode has its own panel; the riding HUD steps aside.
   const painting = phase === "graffiti";
+  // Photo mode: its own controls over the still park.
+  const photoing = phase === "photo";
   // Watching: no skater of your own, so no kick or trick stick (the left stick flies the free camera).
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
@@ -50,7 +53,7 @@ export function SeshApp() {
     <main className="fixed inset-0 overflow-hidden bg-ink">
       <GameCanvas />
 
-      <div className={painting ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
+      <div className={painting || photoing ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
           <OnlineBar />
@@ -100,8 +103,9 @@ export function SeshApp() {
       <ChusmearPanel />
       <RadialMenu />
       <ClipEditor />
+      {photoing ? <PhotoUI /> : null}
       <SkaterHint />
-      {painting ? null : <QuestGuide />}
+      {painting || photoing ? null : <QuestGuide />}
       <NpcShop />
       <GamepadBadge />
       <CrtOverlay />
