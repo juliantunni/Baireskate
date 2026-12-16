@@ -32,6 +32,8 @@ export interface SkaterRig {
   frontArm: THREE.Group;
   backArm: THREE.Group;
   tail: THREE.Group;
+  /** Where the legs hang from (a model made by hand: custom-rider.ts); the code-built ones use x ±1.9, z 0.2. */
+  legRest?: { front: THREE.Vector3; back: THREE.Vector3 };
 }
 
 const mat = (color: number) => toonMaterial(color);
@@ -430,8 +432,9 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
   root.scale.set(scale, scale, p.switchStance && !p.walking ? -scale : scale);
   // (walking turns the body round to face ahead and brings the feet together: put back for riding)
   body.rotation.y = 0;
-  frontLeg.position.x = 1.9;
-  backLeg.position.x = -1.9;
+  const legs = legPlaces(rig);
+  frontLeg.position.x = legs.fx;
+  backLeg.position.x = legs.bx;
   frontLeg.rotation.x = backLeg.rotation.x = frontArm.rotation.x = backArm.rotation.x = 0;
   if (p.walking) {
     walkPose(rig, p);
@@ -450,11 +453,12 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
   if (p.pushing && !p.airborne) {
     const phase = Math.sin(p.pushClock * 11);
     backLeg.rotation.z = -0.2 - Math.max(0, phase) * 0.6;
-    backLeg.position.z = 1.6;
+    backLeg.position.z = legs.bz + 1.4;
     backLeg.scale.y = 1.15;
   } else {
-    backLeg.position.z = 0.2;
+    backLeg.position.z = legs.bz;
   }
+  frontLeg.position.z = legs.fz;
 
   // Arms: out for balance, up in the air, down to the board on a grab.
   const armUp = p.airborne ? 0.35 : 0;
@@ -522,6 +526,9 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
   }
 }
 
+const legPlaces = (rig: SkaterRig) =>
+  rig.legRest ? { fx: rig.legRest.front.x, bx: rig.legRest.back.x, fz: rig.legRest.front.z, bz: rig.legRest.back.z } : { fx: 1.9, bx: -1.9, fz: 0.2, bz: 0.2 };
+
 /** Distance walked per stride (in park units, both feet). */
 const STRIDE = 14;
 
@@ -535,13 +542,15 @@ function walkPose(rig: SkaterRig, p: SkaterPoseInput): void {
   const phase = (p.pushClock / STRIDE) * Math.PI * 2;
   const swing = Math.sin(phase) * 0.75 * amp;
   body.position.set(0, p.airborne ? -0.4 : Math.abs(Math.cos(phase)) * 0.35 * amp, 0);
+  const legs = legPlaces(rig);
+  frontLeg.position.z = legs.fz;
+  backLeg.position.z = legs.bz;
   for (const leg of [frontLeg, backLeg]) {
-    leg.position.z = 0.2;
     leg.rotation.z = 0;
     leg.scale.y = 1;
   }
-  frontLeg.position.x = 0.95;
-  backLeg.position.x = -0.95;
+  frontLeg.position.x = legs.fx / 2;
+  backLeg.position.x = legs.bx / 2;
   if (p.airborne) {
     frontLeg.rotation.x = -0.5;
     backLeg.rotation.x = 0.3;

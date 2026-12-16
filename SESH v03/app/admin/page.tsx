@@ -8,5 +8,6 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <AdminApp />;
+  // Internal tools (trying a hand-made rider) only on your computer and the previews.
+  return <AdminApp tools={process.env.VERCEL_ENV !== "production"} />;
 }

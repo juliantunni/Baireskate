@@ -6,6 +6,7 @@ import { PARK, VILLA_LURO } from "@/lib/skate/maps/villa-luro";
 import { cn } from "@/lib/utils";
 import { MetricsPanel } from "./metrics-panel";
 import { ReportsPanel } from "./reports-panel";
+import { RiderTestPanel } from "./rider-test-panel";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 
 /**
@@ -164,7 +165,7 @@ function ParkDot({ x, y }: { x: number; y: number }) {
   );
 }
 
-export function AdminApp() {
+export function AdminApp({ tools = false }: { tools?: boolean }) {
   const [status, setStatus] = useState<Status>("loading");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -282,7 +283,7 @@ export function AdminApp() {
 
   if (status !== "in") {
     return (
-      <main className="grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-4 text-foreground">
         <GbcPanel className="flex w-full max-w-sm flex-col gap-3 p-5">
           <h1 className="font-display text-2xl uppercase leading-none">Moderación</h1>
           {status === "off" ? (
@@ -313,6 +314,11 @@ export function AdminApp() {
             </form>
           )}
         </GbcPanel>
+        {tools ? (
+          <div className="w-full max-w-6xl">
+            <RiderTestPanel />
+          </div>
+        ) : null}
       </main>
     );
   }
@@ -335,6 +341,7 @@ export function AdminApp() {
             Salir
           </PixelButton>
         </header>
+        {tools ? <RiderTestPanel /> : null}
         <ReportsPanel onLoggedOut={() => setStatus("login")} erase={erase} />
         <MetricsPanel onLoggedOut={() => setStatus("login")} />
         <p className="text-base leading-snug text-muted-foreground">

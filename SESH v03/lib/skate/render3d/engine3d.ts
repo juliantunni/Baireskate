@@ -8,7 +8,7 @@ import { BIG_COMBO, HUGE_COMBO, cheer } from "../audio/cheers";
 import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { LEVELS, graphics, pixelRatioFor, supersampleFor } from "../graphics";
 import { cameraMode, type CameraMode } from "../camera-mode";
-import { prefs, type TimeOfDay } from "../prefs";
+import { prefs, type CharacterId, type TimeOfDay } from "../prefs";
 import { hud } from "../hud-store";
 import { controls } from "../input";
 import { clamp } from "../math";
@@ -27,6 +27,7 @@ import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { buildSkater, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
+import { testRiderForGame, type CustomRider } from "./custom-rider";
 import { encodeOutfit } from "../../outfit/types";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 import { WearLayer } from "./wear";
@@ -215,6 +216,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   let rig = buildSkater(prefs.get().character);
   scene.add(rig.root);
+  // A model being tried (/admin → ?pj): your rider, only on this device, without clothes.
+  let testRider: CustomRider | null = null;
+  let disposed = false;
+  const makeRig = (kind: CharacterId) => testRider?.build() ?? buildSkater(kind);
 
   // Christian at the entrance (no collision: he never gets in the way), and the quest markers.
   quests.start();
@@ -285,9 +290,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const dress = () => {
     const outfit = legacy.get().outfit;
     wornFit = encodeOutfit(outfit);
-    applyOutfit(rig, riderKind, outfit);
+    if (!testRider) applyOutfit(rig, riderKind, outfit);
   };
   dress();
+  void testRiderForGame().then((r) => {
+    if (!r || disposed) return;
+    testRider = r;
+    scene.remove(rig.root);
+    rig = r.build();
+    scene.add(rig.root);
+  });
   const unsubscribeOutfit = legacy.subscribe(() => {
     if (encodeOutfit(legacy.get().outfit) !== wornFit) dress();
   });
@@ -299,7 +311,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const p = prefs.get();
     if (p.character !== riderKind) {
       scene.remove(rig.root);
-      rig = buildSkater(p.character);
+      rig = makeRig(p.character);
       riderKind = p.character;
       dress();
       scene.add(rig.root);
@@ -1376,6 +1388,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   return {
     destroy() {
+      disposed = true;
       cancelAnimationFrame(raf);
       if (tapTargets.pick === pickAt) tapTargets.pick = null;
       observer.disconnect();
