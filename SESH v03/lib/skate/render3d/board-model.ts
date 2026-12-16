@@ -21,6 +21,36 @@ const KICK_LEN = 2.4;
 /** From the board's middle down to the deck's underside (the graphic slab: 0.4 thick, centred at -0.15). */
 const DECK_BOTTOM = 0.35;
 
+/** The grip sheet's thickness. */
+const GRIP_THICK = 0.18;
+
+/** A box or a cylinder (axis along its z) placed as in the model: centre, rotation, size. */
+function part(geometry: THREE.BufferGeometry, material: THREE.Material, pos: [number, number, number], quat: [number, number, number, number], size: [number, number, number]): THREE.Mesh {
+  const m = new THREE.Mesh(geometry, material);
+  m.position.set(...pos);
+  m.quaternion.set(...quat);
+  m.scale.set(...size);
+  return m;
+}
+const cylinderZ = () => new THREE.CylinderGeometry(0.5, 0.5, 1, 10).rotateX(Math.PI / 2);
+
+/** The tail's truck (x < 0), from skate.glb (Blender, converted to the board's frame: 15 = 1 m). */
+function truckModel(material: THREE.Material): THREE.Group {
+  const g = new THREE.Group();
+  const box = () => new THREE.BoxGeometry(1, 1, 1);
+  g.add(
+    // Baseplate, under the deck.
+    part(box(), material, [-2.77, -0.531, 0], [-0.7071, 0, 0, 0.7071], [1.108, 1.373, 0.352]),
+    // Hanger, slanting out and down to the axle.
+    part(box(), material, [-2.97, -0.892, 0], [-0.6889, 0.1592, -0.1592, 0.6889], [1.034, 1.373, 1.017]),
+    // Axle, across the board.
+    part(cylinderZ(), material, [-3.6, -1.305, 0], [0, 0, 0, 1], [0.417, 0.438, 2.041]),
+    // Bushing.
+    part(cylinderZ(), material, [-2.69, -0.852, 0], [0.7071, 0, 0, 0.7071], [0.694, 0.73, 0.372]),
+  );
+  return g;
+}
+
 /** One slab of the deck: the outline extruded to `thickness`, lying flat (x along the board, y up). */
 function deckSlab(shape: THREE.Shape, thickness: number, material: THREE.Material, uv: (x: number, z: number) => [number, number]): THREE.Mesh {
   const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 10 });
@@ -89,8 +119,9 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
   middle.closePath();
   const piece = (shape: THREE.Shape, toBoard: (x: number) => number) => {
     const g = new THREE.Group();
-    const t = deckSlab(shape, 0.3, grip, (x, z) => top(toBoard(x), z));
-    t.position.y = 0.2;
+    // The grip: a thin sheet laid on the deck (Julián's model, skate.glb: 0.18 thick, on the deck's top at 0.05).
+    const t = deckSlab(shape, GRIP_THICK, grip, (x, z) => top(toBoard(x), z));
+    t.position.y = 0.05 + GRIP_THICK / 2;
     const b = deckSlab(shape, 0.4, graphic, (x, z) => bottom(toBoard(x), z));
     b.position.y = -0.15;
     g.add(t, b);
@@ -120,14 +151,16 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
   }
   const wheel = toonMaterial(new THREE.Color(design.wheels).getHex());
   const truck = toonMaterial(new THREE.Color(design.trucks ?? DEFAULT_BOARD.trucks ?? "#a8b0c8").getHex());
-  for (const x of [-3.6, 3.6]) {
-    const t = new THREE.Mesh(new THREE.BoxGeometry(1, 0.6, 3), truck);
-    t.position.set(x, -0.65, 0);
+  // The trucks (Julián's model, skate.glb): baseplate under the deck, the hanger slanting out and down
+  // to the axle, the bushing between; the tail's, and the nose's mirrored. The wheels on the axle's ends.
+  for (const side of [-1, 1]) {
+    const t = truckModel(truck);
+    t.scale.x = side;
     board.add(t);
     for (const z of [-1.4, 1.4]) {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.9, 10), wheel);
       w.rotation.x = Math.PI / 2;
-      w.position.set(x, -1.3, z);
+      w.position.set(side * 3.6, -1.3, z);
       board.add(w);
     }
   }
