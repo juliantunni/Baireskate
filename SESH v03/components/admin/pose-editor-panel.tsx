@@ -18,6 +18,10 @@ import {
   type PostureId,
 } from "@/lib/skate/poses";
 import type { SkaterPoseInput, SkaterRig } from "@/lib/skate/render3d/skater3d";
+
+/** The object a piece is in the stage: the board, the body's own torso group, or the rig's piece. */
+const objectOf = (rig: SkaterRig, board: THREE.Object3D, p: PieceId): THREE.Object3D =>
+  p === "board" ? board : p === "torso" ? ((rig.body.userData.torso as THREE.Object3D | undefined) ?? rig.body) : rig[p];
 import { STALL_BOARD } from "@/lib/skate/physics";
 
 /** Where the game puts the board (and lifts the rider) for this moment, before the posture's own change (engine3d, physics boardPose). */
@@ -54,6 +58,7 @@ const PIECE_NAMES: Record<PieceId, string> = {
   backArm: "Brazo atrás",
   frontLeg: "Pierna adelante",
   backLeg: "Pierna atrás",
+  torso: "Torso",
   board: "Tabla",
 };
 const FIELDS: { k: keyof Joint; name: string; min: number; max: number; step: number }[] = [
@@ -219,13 +224,13 @@ export function PoseEditorPanel() {
       const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
       const own = (p: PieceId) => {
         const out: THREE.Mesh[] = [];
-        const others = new Set(PIECES.filter((q) => q !== p).map((q) => (q === "board" ? board.group : rig[q]) as THREE.Object3D));
+        const others = new Set(PIECES.filter((q) => q !== p && !(p === "body" && q === "torso")).map((q) => objectOf(rig, board.group, q)));
         const walk = (o: THREE.Object3D) => {
           if (others.has(o)) return;
           if (o instanceof THREE.Mesh) out.push(o);
           o.children.forEach(walk);
         };
-        walk(p === "board" ? board.group : rig[p]);
+        walk(objectOf(rig, board.group, p));
         return out;
       };
       const light = (p: PieceId) => {
@@ -277,9 +282,10 @@ export function PoseEditorPanel() {
           ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
           const hit = ray.intersectObjects([rig.root, board.group], true)[0];
           for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) {
-            const found = PIECES.find((p) => (p === "board" ? board.group : rig[p]) === o);
+            const found = PIECES.find((p) => objectOf(rig, board.group, p) === o);
             if (found) {
-              setPiece(found);
+              // The torso's meshes are the body's: picked as the body unless "solo el torso" is on.
+              setPiece(found === "torso" && live.current.piece !== "torso" ? "body" : found);
               break;
             }
           }
@@ -422,17 +428,26 @@ export function PoseEditorPanel() {
         </div>
         <div className="flex flex-col gap-2 lg:w-80">
           <div className="flex flex-wrap gap-1">
-            {PIECES.map((p) => (
+            {PIECES.filter((p) => p !== "torso").map((p) => (
               <button
                 key={p}
                 type="button"
                 onClick={() => setPiece(p)}
-                className={cn("rounded-md border-2 border-ink px-2 py-1 text-sm", p === piece ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground")}
+                className={cn(
+                  "rounded-md border-2 border-ink px-2 py-1 text-sm",
+                  p === piece || (p === "body" && piece === "torso") ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
+                )}
               >
                 {PIECE_NAMES[p]}
               </button>
             ))}
           </div>
+          {piece === "body" || piece === "torso" ? (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={piece === "torso"} onChange={(e) => setPiece(e.target.checked ? "torso" : "body")} />
+              Solo el torso: gira desde la cadera sin mover cabeza, brazos, piernas ni cola
+            </label>
+          ) : null}
           {usable ? null : <p className="text-sm text-primary">Caminando, la tabla va bajo el brazo: no se mueve desde acá.</p>}
           {piece === "board" && usable ? (
             <p className="text-sm text-muted-foreground">Se suma a donde el juego ya pone la tabla en ese momento. X va hacia la nariz, Y hacia arriba.</p>

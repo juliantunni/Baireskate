@@ -563,10 +563,45 @@ function addJoint(a: Joint, d: Joint, b: Joint, k: number): void {
   a.sy += (d.sy - b.sy) * k;
 }
 
+/**
+ * The body's own meshes in a group of their own, pivoting at the hips (where the legs hang from), so
+ * the torso can turn without the pieces hung from the body. Whatever is added to the body later (the
+ * clothes) is moved in too.
+ */
+const TORSO_INV = new THREE.Matrix4();
+function torsoOf(rig: SkaterRig): THREE.Group {
+  let t = rig.body.userData.torso as THREE.Group | undefined;
+  if (!t) {
+    t = new THREE.Group();
+    t.name = "torso";
+    const legs = [rig.frontLeg, rig.backLeg].map((l) => (l.userData.rest as THREE.Vector3 | undefined)?.y ?? l.position.y);
+    t.userData.hip = (legs[0]! + legs[1]!) / 2;
+    t.position.y = t.userData.hip as number;
+    rig.body.userData.torso = t;
+    rig.body.add(t);
+  }
+  const pieces = new Set<THREE.Object3D>(RIG_PIECES.map((p) => rig[p]));
+  for (const child of [...rig.body.children]) {
+    if (child === t || pieces.has(child)) continue;
+    // Kept where it is, whatever way the torso is turned right now.
+    t.updateMatrix();
+    child.updateMatrix();
+    child.matrix.premultiply(TORSO_INV.copy(t.matrix).invert()).decompose(child.position, child.quaternion, child.scale);
+    t.add(child);
+  }
+  return t;
+}
+
 /** Puts every piece where the posture says (positions from where the character has each piece). */
 export function writePose(rig: SkaterRig, pose: Posture): void {
   // The board's change: engine3d puts it on the board (boardOffset).
   rig.root.userData.board = pose.board;
+  const t = torsoOf(rig);
+  const tj = pose.torso;
+  t.rotation.set(tj.rx * RAD, tj.ry * RAD, tj.rz * RAD);
+  const hip = t.userData.hip as number;
+  t.position.set(tj.px, hip + tj.py, tj.pz);
+  t.scale.y = tj.sy;
   for (const piece of RIG_PIECES) {
     const o = rig[piece];
     const rest = (o.userData.rest as THREE.Vector3 | undefined) ?? (o.userData.rest = o.position.clone());

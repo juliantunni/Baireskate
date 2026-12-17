@@ -16,7 +16,11 @@ export type RigPiece = (typeof RIG_PIECES)[number];
  * the game already puts it for that moment (physics.ts boardPose: tipped up on a tail stall, upside
  * down on an invert…), turned and moved in the board's own frame (x along it to the nose, y up).
  */
-export const PIECES = [...RIG_PIECES, "board"] as const;
+/**
+ * "torso": the body's own shape alone (chest, belly, hips and the clothes on them), turned about the
+ * hips without the head, arms, legs and tail hung from the body: on top of the body's own turn.
+ */
+export const PIECES = [...RIG_PIECES, "torso", "board"] as const;
 export type PieceId = (typeof PIECES)[number];
 
 export interface Joint {
@@ -87,6 +91,7 @@ const J = (j: Partial<Joint> = {}): Joint => ({ rx: 0, ry: 0, rz: 0, px: 0, py: 
 const deg = (rad: number) => Math.round(((rad * 180) / Math.PI) * 10) / 10;
 
 const STAND: Posture = {
+  torso: J(),
   board: J(),
   body: J(),
   head: J({ ry: deg(-0.45) }),
@@ -104,6 +109,7 @@ const like = (base: Posture, changes: Partial<Record<PieceId, Partial<Joint>>>):
 };
 
 const walk = (swing: number): Posture => ({
+  torso: J(),
   board: J(),
   body: J({ ry: 90 }),
   head: J({ ry: -90 }),
@@ -141,6 +147,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   walkA: walk(0.75),
   walkB: walk(-0.75),
   walkAir: {
+    torso: J(),
     board: J(),
     body: J({ ry: 90, py: -0.4 }),
     head: J({ ry: -90 }),
