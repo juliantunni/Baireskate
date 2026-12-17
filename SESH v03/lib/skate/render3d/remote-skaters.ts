@@ -26,6 +26,11 @@ const GRIND_MASK = 3 << GRIND_SHIFT;
 /** Powersliding, and a stall's spot is concrete (gradas, the deep end): for the others' sound. */
 const POWERSLIDE = 1 << 9;
 const STALL_CONCRETE = 1 << 10;
+/** In a manual (tail or nose), and in a flip or a shove-it (how far into it: the state's slot 22). */
+const MANUAL = 1 << 11;
+const NOSE_MANUAL = 1 << 12;
+const TRICK_FLIP = 1 << 13;
+const TRICK_SHOVE = 1 << 14;
 /** Shown this far in the past, so there's nearly always a state on each side. */
 const DELAY_MS = 130;
 /** Further apart than this between two states: a teleport, no gliding across the park. */
@@ -56,13 +61,16 @@ export function encodeState(
     (pose.switchStance ? FLAG.switchStance : 0) |
     (pose.ticTac ? FLAG.ticTac : 0) |
     (pose.walking ? FLAG.walking : 0) |
-    (visible ? FLAG.visible : 0);
+    (visible ? FLAG.visible : 0) |
+    (pose.manual === "tail" ? MANUAL : pose.manual === "nose" ? NOSE_MANUAL : 0) |
+    (pose.trick ? (pose.trick.kind === "flip" ? TRICK_FLIP : TRICK_SHOVE) : 0);
   const { position: rp, quaternion: rq } = root;
   const { position: bp, quaternion: bq } = board;
   return [
     r2(rp.x), r2(rp.y), r2(rp.z), r3(rq.x), r3(rq.y), r3(rq.z), r3(rq.w),
     r2(bp.x), r2(bp.y), r2(bp.z), r3(bq.x), r3(bq.y), r3(bq.z), r3(bq.w),
     r2(pose.crouch), r2(pose.lean), r2(pose.pushClock), flags, Math.max(0, STALLS.indexOf(pose.stall)), r2(pose.lift), r2(pose.speed), pose.bail === null ? -1 : r2(pose.bail),
+    pose.trick ? r2(pose.trick.t) : 0,
   ];
 }
 
@@ -173,6 +181,8 @@ export class RemoteSkaters {
           lift: lerp(19),
           speed: lerp(20),
           bail: bail < 0 ? null : bail,
+          manual: flags & MANUAL ? "tail" : flags & NOSE_MANUAL ? "nose" : null,
+          trick: flags & (TRICK_FLIP | TRICK_SHOVE) ? { kind: flags & TRICK_FLIP ? "flip" : "shove", t: lerp(22) } : null,
           time,
         },
         0,
