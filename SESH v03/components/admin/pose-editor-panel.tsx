@@ -23,9 +23,20 @@ import type { SkaterPoseInput, SkaterRig } from "@/lib/skate/render3d/skater3d";
 const objectOf = (rig: SkaterRig, board: THREE.Object3D, p: PieceId): THREE.Object3D =>
   p === "board" ? board : p === "torso" ? ((rig.body.userData.torso as THREE.Object3D | undefined) ?? rig.body) : rig[p];
 import { STALL_BOARD } from "@/lib/skate/physics";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 
 /** Where the game puts the board (and lifts the rider) for this moment, before the posture's own change (engine3d, physics boardPose). */
-function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch: number; roll: number; riderLift: number } {
+function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch: number; roll: number; riderLift: number; yaw?: number } {
+  if (input.manual) return { along: 0, lift: 0, pitch: input.manual === "nose" ? -1 : 1, roll: 0, riderLift: 0 };
+  if (input.trick) {
+    // (physics boardPose, a regular rider: a kickflip rolls one full turn, a shove-it spins half a turn)
+    const p = Math.min(1, Math.max(0, input.trick.t));
+    const eased = 1 - (1 - p) * (1 - p);
+    const lift = Math.sin(p * Math.PI) * 4;
+    return input.trick.kind === "flip"
+      ? { along: 0, lift, pitch: 0, roll: -Math.PI * 2 * eased, riderLift: lift * 0.4 }
+      : { along: 0, lift, pitch: 0, roll: 0, riderLift: lift * 0.4, yaw: Math.PI * eased };
+  }
   if (input.stall) {
     const b = STALL_BOARD[input.stall];
     const lift = b.lift;
@@ -101,6 +112,13 @@ function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
       return { ...input, lean: moving ? Math.sin(t * 1.5) : 1 };
     case "ticTac":
       return { ...input, ticTac: true };
+    case "manual":
+    case "noseManual":
+      return { ...input, manual: id === "manual" ? "tail" : "nose" };
+    case "trickFlip":
+    case "trickShove":
+      // Still: halfway through (where the posture counts most); moving: the trick over and over.
+      return { ...input, airborne: true, trick: { kind: id === "trickFlip" ? "flip" : "shove", t: moving ? (t * 1.4) % 1.25 : 0.5 } };
     case "bail":
       return { ...input, bail: moving ? (t % 2) * 0.3 : 1 };
     case "walkA":
@@ -133,6 +151,7 @@ function jointMatrix(rig: SkaterRig, p: PieceId, j: Joint): THREE.Matrix4 {
   return new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1));
 }
 
+const DEG = Math.PI / 180;
 const clone = (t: Table) => JSON.parse(JSON.stringify(t)) as Table;
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -160,9 +179,77 @@ export function PoseEditorPanel() {
   const [hasPj, setHasPj] = useState(false);
   const [moving, setMoving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** The view's switches (the HUD over it). */
+  const [hud, setHud] = useState({ axes: true, xray: false, ends: true, dark: false });
+  /** The gizmo on the active piece: turning or moving it. */
+  const [gizmo, setGizmo] = useState<"rotate" | "translate" | "off">("rotate");
+  const hudRef = useRef({ hud, gizmo });
+  hudRef.current = { hud, gizmo };
+  /** Undo and redo: the tables before (and after) each change (a slider's drag counts once). */
+  const past = useRef<Table[]>([]);
+  const future = useRef<Table[]>([]);
+  const lastChange = useRef(0);
+  const [, setHistoryTick] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useRef({ id, piece, followers, moving, table });
   live.current = { id, piece, followers, moving, table };
+  /** Every edit goes through here: kept for undo (edits in quick succession as one). */
+  const change = (fn: (t: Table) => Table) =>
+    setTable((t) => {
+      const next = fn(t);
+      if (next === t) return t;
+      const now = performance.now();
+      if (now - lastChange.current > 600) {
+        past.current.push(t);
+        if (past.current.length > 200) past.current.shift();
+      }
+      lastChange.current = now;
+      future.current = [];
+      setHistoryTick((n) => n + 1);
+      return next;
+    });
+  const undo = () =>
+    setTable((t) => {
+      const prev = past.current.pop();
+      if (!prev) return t;
+      future.current.push(t);
+      lastChange.current = 0;
+      setHistoryTick((n) => n + 1);
+      return prev;
+    });
+  const redo = () =>
+    setTable((t) => {
+      const next = future.current.pop();
+      if (!next) return t;
+      past.current.push(t);
+      lastChange.current = 0;
+      setHistoryTick((n) => n + 1);
+      return next;
+    });
+  const undoRef = useRef({ undo, redo });
+  undoRef.current = { undo, redo };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA") && (el as HTMLInputElement).type !== "range" && (el as HTMLInputElement).type !== "checkbox") return;
+      if (!(e.ctrlKey || e.metaKey)) {
+        // R / G: the gizmo turns or moves (as in Blender).
+        if (e.key === "r" || e.key === "R") setGizmo("rotate");
+        else if (e.key === "g" || e.key === "G") setGizmo("translate");
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undoRef.current.undo();
+      } else if (k === "y" || (k === "z" && e.shiftKey)) {
+        e.preventDefault();
+        undoRef.current.redo();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   /** Picks a piece: alone, or (shift) added to the group following the active one; null clears. */
   const pick = (p: PieceId | null, shift: boolean) => {
     const { piece: active, followers: group } = live.current;
@@ -299,6 +386,77 @@ export function PoseEditorPanel() {
         for (const q of group) paint(q, 0xa07850);
         lit = key;
       };
+      // Drawn over the inked picture (not inked): axes, the board's ends, the gizmo.
+      const overlay = new THREE.Scene();
+      const axes = new THREE.AxesHelper(12);
+      overlay.add(axes);
+      const pieceAxes = new THREE.AxesHelper(3);
+      overlay.add(pieceAxes);
+      const label = (text: string, color: string) => {
+        const cv = document.createElement("canvas");
+        cv.width = 128;
+        cv.height = 48;
+        const g = cv.getContext("2d")!;
+        g.fillStyle = color;
+        g.beginPath();
+        g.roundRect(4, 4, 120, 40, 10);
+        g.fill();
+        g.fillStyle = "#fff";
+        g.font = "bold 26px sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(text, 64, 25);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false }));
+        sp.scale.set(3.2, 1.2, 1);
+        overlay.add(sp);
+        return sp;
+      };
+      const noseTag = label("NOSE", "#e8731a");
+      const tailTag = label("TAIL", "#3a3f5c");
+      const gz = new TransformControls(camera, c);
+      gz.setSize(0.8);
+      gz.setSpace("local");
+      overlay.add(gz.getHelper());
+      // The gizmo works on a stand-in placed on the active piece each frame; what it does to it is
+      // put into the piece's joint (so the posture, not the frame, changes).
+      const proxy = new THREE.Object3D();
+      proxy.userData.notTorso = true;
+      scene.add(proxy);
+      let proxyParent: THREE.Object3D | null = null;
+      const proxyStart = { q: new THREE.Quaternion(), p: new THREE.Vector3() };
+      gz.addEventListener("mouseDown", () => {
+        // (each drag of the gizmo is its own undo step)
+        lastChange.current = 0;
+        proxyStart.q.copy(proxy.quaternion);
+        proxyStart.p.copy(proxy.position);
+      });
+      gz.addEventListener("objectChange", () => {
+        const pp = live.current.piece;
+        if (!pp) return;
+        // The change since the last frame, in the piece's own frame (turns) and its parent's (moves).
+        const dq = proxyStart.q.clone().invert().multiply(proxy.quaternion);
+        const dp = proxy.position.clone().sub(proxyStart.p);
+        proxyStart.q.copy(proxy.quaternion);
+        proxyStart.p.copy(proxy.position);
+        applyRef.current(pp, (j) => {
+          const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(j.rx * DEG, j.ry * DEG, j.rz * DEG, "XYZ")).multiply(dq);
+          const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
+          if (pp === "board") {
+            // (the board's move is in its own frame, at its scale)
+            const parentInv = proxy.quaternion.clone().invert();
+            dp.applyQuaternion(parentInv).divideScalar(board.group.scale.x);
+          }
+          return { ...j, rx: round(e.x / DEG), ry: round(e.y / DEG), rz: round(e.z / DEG), px: round(j.px + dp.x), py: round(j.py + dp.y), pz: round(j.pz + dp.z) };
+        });
+      });
+      // (for tests: where the active piece is on screen)
+      (window as unknown as { __poseEd?: unknown }).__poseEd = {
+        screenOf: () => {
+          const v = proxy.getWorldPosition(new THREE.Vector3()).project(camera);
+          const r = c.getBoundingClientRect();
+          return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+        },
+      };
       let yaw = 0.5;
       let pitch = 0.18;
       let dist = 46;
@@ -312,6 +470,8 @@ export function PoseEditorPanel() {
       // Drag to turn round, wheel to zoom, a click (no drag) picks a piece.
       let drag: { x: number; y: number; moved: boolean } | null = null;
       const down = (e: PointerEvent) => {
+        // On the gizmo: it's the gizmo's drag.
+        if (gz.axis) return;
         drag = { x: e.clientX, y: e.clientY, moved: false };
         c.setPointerCapture(e.pointerId);
       };
@@ -370,7 +530,57 @@ export function PoseEditorPanel() {
         if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
         boardOffset(rig, board.group, false);
         light(pp, fl);
+        // The HUD's switches.
+        const { hud: h, gizmo: gmode } = hudRef.current;
+        scene.background = new THREE.Color(h.dark ? 0x23252f : 0xf8f8f0);
+        (floor.material as THREE.MeshBasicMaterial).color.setHex(h.dark ? 0xffffff : 0x000000);
+        (floor.material as THREE.MeshBasicMaterial).opacity = h.dark ? 0.08 : 0.12;
+        rig.root.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+            if (m.transparent !== h.xray) {
+              m.transparent = h.xray;
+              m.needsUpdate = true;
+            }
+            m.opacity = h.xray ? 0.45 : 1;
+            m.depthWrite = !h.xray;
+          }
+        });
+        axes.visible = h.axes;
+        const target = pp ? objectOf(rig, board.group, pp) : null;
+        pieceAxes.visible = h.axes && !!target;
+        rig.root.updateMatrixWorld(true);
+        board.group.updateMatrixWorld(true);
+        if (target) {
+          target.getWorldPosition(pieceAxes.position);
+          target.getWorldQuaternion(pieceAxes.quaternion);
+        }
+        noseTag.visible = tailTag.visible = h.ends && board.group.visible;
+        board.group.localToWorld(noseTag.position.set(7.4, 0.6, 0));
+        board.group.localToWorld(tailTag.position.set(-7.4, 0.6, 0));
+        // The gizmo's stand-in, where the active piece is (unless it's being dragged).
+        if (target && gmode !== "off" && !(pp === "board" && input.walking)) {
+          if (!gz.dragging) {
+            const parent = target.parent ?? scene;
+            if (proxyParent !== parent) {
+              parent.add(proxy);
+              proxyParent = parent;
+            }
+            proxy.position.copy(target.position);
+            proxy.quaternion.copy(target.quaternion);
+          }
+          if (gz.object !== proxy) gz.attach(proxy);
+          gz.setMode(gmode);
+          gz.getHelper().visible = true;
+        } else {
+          if (gz.object) gz.detach();
+          gz.getHelper().visible = false;
+        }
         post.render(renderer, scene, camera, now / 1000);
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(overlay, camera);
+        renderer.autoClear = true;
         raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
@@ -381,6 +591,8 @@ export function PoseEditorPanel() {
         c.removeEventListener("pointermove", move);
         c.removeEventListener("pointerup", up);
         c.removeEventListener("wheel", wheel);
+        gz.detach();
+        gz.dispose();
         board.dispose();
         post.dispose();
         renderer.dispose();
@@ -397,12 +609,19 @@ export function PoseEditorPanel() {
   const usable = piece !== null && !(walking && piece === "board");
   const joint = piece ? table[id][piece] : null;
   const edited = useMemo(() => changes(table), [table]);
-  const set = (k: keyof Joint, v: number) =>
-    setTable((t) => {
-      if (!piece) return t;
+  const set = (k: keyof Joint, v: number) => {
+    if (!piece) return;
+    const j = { ...table[id][piece], [k]: v };
+    applyJoint(piece, () => j);
+  };
+  /** The active piece's joint changed (`to` from what it was), the followers carried along. */
+  const applyJoint = (active: PieceId, to: (before: Joint) => Joint) =>
+    change((t) => {
+      const { id, followers } = live.current;
       const next = clone(t);
-      const before = t[id][piece];
-      next[id][piece][k] = v;
+      const before = t[id][active];
+      next[id][active] = to(before);
+      const piece = active;
       // The followers move with the active piece, as if hung from it (turns and moves, not stretching).
       const rig = rigRef.current;
       if (rig && followers.length) {
@@ -425,8 +644,10 @@ export function PoseEditorPanel() {
       }
       return next;
     });
+  const applyRef = useRef(applyJoint);
+  applyRef.current = applyJoint;
   const resetThis = () =>
-    setTable((t) => {
+    change((t) => {
       const next = clone(t);
       next[id] = JSON.parse(JSON.stringify(DEFAULT_POSTURES[id])) as Posture;
       return next;
@@ -452,7 +673,7 @@ export function PoseEditorPanel() {
     <GbcPanel className="flex flex-col gap-3 p-4">
       <header className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl uppercase leading-none">Posturas</h2>
-        <span className="text-sm text-muted-foreground">Arrastrá para girar la vista, rueda para zoom, click en una pieza para elegirla.</span>
+        <span className="text-sm text-muted-foreground">Arrastrá para girar la vista, rueda para zoom, click en una pieza para elegirla. Las flechas del gizmo mueven la pieza activa.</span>
         <span className="flex-1" />
         <select
           value={kind}
@@ -487,7 +708,67 @@ export function PoseEditorPanel() {
           ))}
         </ul>
         <div className="flex flex-1 flex-col gap-2">
-          <canvas ref={canvas} className="aspect-[4/3] w-full touch-none rounded-lg border-[3px] border-ink" />
+          <div className="relative">
+            <canvas ref={canvas} className="aspect-[4/3] w-full touch-none rounded-lg border-[3px] border-ink" />
+            <div className="absolute left-2 top-2 flex flex-col gap-1 rounded-md bg-ink/70 p-1.5 text-[12px] text-card">
+              {(
+                [
+                  ["axes", "Ejes"],
+                  ["xray", "Transparente"],
+                  ["ends", "Nose / tail"],
+                  ["dark", "Fondo oscuro"],
+                ] as const
+              ).map(([k, name]) => (
+                <label key={k} className="flex cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" checked={hud[k]} onChange={(e) => setHud((h) => ({ ...h, [k]: e.target.checked }))} />
+                  {name}
+                </label>
+              ))}
+              {hud.axes ? (
+                <span className="mt-0.5 leading-tight">
+                  <span className="text-[#ff5050]">X</span> nariz · <span className="text-[#50ff50]">Y</span> arriba · <span className="text-[#6a8cff]">Z</span> pecho
+                </span>
+              ) : null}
+            </div>
+            <div className="absolute right-2 top-2 flex gap-1">
+              {(
+                [
+                  ["rotate", "Girar (R)"],
+                  ["translate", "Mover (G)"],
+                  ["off", "Sin gizmo"],
+                ] as const
+              ).map(([m, name]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setGizmo(m)}
+                  className={cn("rounded-md border-2 border-ink px-2 py-0.5 text-[12px]", gizmo === m ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground")}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            <div className="absolute bottom-2 right-2 flex gap-1">
+              <button
+                type="button"
+                onClick={undo}
+                disabled={!past.current.length}
+                title="Deshacer (Ctrl+Z)"
+                className="rounded-md border-2 border-ink bg-card px-2 py-0.5 text-[12px] text-card-foreground disabled:opacity-40"
+              >
+                ↶ Deshacer
+              </button>
+              <button
+                type="button"
+                onClick={redo}
+                disabled={!future.current.length}
+                title="Rehacer (Ctrl+Y)"
+                className="rounded-md border-2 border-ink bg-card px-2 py-0.5 text-[12px] text-card-foreground disabled:opacity-40"
+              >
+                Rehacer ↷
+              </button>
+            </div>
+          </div>
           <p className="text-sm leading-snug">
             <b>{info.name}.</b> {info.text}
 
@@ -556,7 +837,7 @@ export function PoseEditorPanel() {
             <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={resetThis}>
               Restablecer esta
             </PixelButton>
-            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={() => setTable(clone(DEFAULT_POSTURES))}>
+            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={() => change(() => clone(DEFAULT_POSTURES))}>
               Restablecer todas
             </PixelButton>
           </div>

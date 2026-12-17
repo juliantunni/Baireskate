@@ -418,6 +418,10 @@ export interface SkaterPoseInput {
   ticTac: boolean;
   /** Holding a stall: each one has its own body position. */
   stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt" | null;
+  /** In a manual: on the back wheels (tail) or the front ones (nose). */
+  manual?: "tail" | "nose" | null;
+  /** In a flip trick (the board rolls) or a shove-it (it only spins flat), and how far into it (0..1). */
+  trick?: { kind: "flip" | "shove"; t: number } | null;
   /** Off the board, walking (pushClock is then the distance walked). */
   walking?: boolean;
   time: number;
@@ -473,6 +477,9 @@ function ridePose(p: SkaterPoseInput): Posture {
     acc.backArm.rz -= sway;
   }
   acc.tail.rx += Math.sin(p.time * 3) * 3.4;
+  // Manuals and tricks (strongest halfway through the trick), each on top of the rest.
+  if (p.manual) add(acc, p.manual === "nose" ? P.noseManual : P.manual, P.stand, 1);
+  if (p.trick) add(acc, p.trick.kind === "flip" ? P.trickFlip : P.trickShove, P.stand, Math.sin(Math.min(1, Math.max(0, p.trick.t)) * Math.PI));
   // Lean into turns (toward the chest or the back), tic-tacs and stalls: each on top of the rest.
   add(acc, P.lean, P.stand, p.lean);
   if (p.ticTac) add(acc, P.ticTac, P.stand, 1);
@@ -582,7 +589,7 @@ function torsoOf(rig: SkaterRig): THREE.Group {
   }
   const pieces = new Set<THREE.Object3D>(RIG_PIECES.map((p) => rig[p]));
   for (const child of [...rig.body.children]) {
-    if (child === t || pieces.has(child)) continue;
+    if (child === t || pieces.has(child) || child.userData.notTorso) continue;
     // Kept where it is, whatever way the torso is turned right now.
     t.updateMatrix();
     child.updateMatrix();

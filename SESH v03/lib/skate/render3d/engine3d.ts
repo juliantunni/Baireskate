@@ -882,12 +882,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         stall,
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
+        manual: s.mode === "ride" && s.manual ? (s.manual.nose ? ("nose" as const) : ("tail" as const)) : null,
+        trick:
+          s.trick && (s.trick.def.roll !== 0 || s.trick.def.yaw !== 0) && s.trick.def.duration > 0
+            ? { kind: s.trick.def.roll !== 0 ? ("flip" as const) : ("shove" as const), t: s.trick.t / s.trick.def.duration }
+            : null,
         walking: s.onFoot,
         time: elapsed,
       };
     if (s.onFoot) {
       // On foot: standing on the ground, the board under the arm.
-      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
+      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
     }
     lastPose = input;
     const ride = s.grind ? BOARD_GRIND : BOARD_RIDE;
