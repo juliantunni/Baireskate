@@ -646,6 +646,25 @@ export function PoseEditorPanel() {
     });
   const applyRef = useRef(applyJoint);
   applyRef.current = applyJoint;
+  /** Copied parameters: the selected pieces (or the whole posture with none picked), and where from. */
+  const [copied, setCopied] = useState<{ from: PostureId; pieces: Partial<Posture> } | null>(null);
+  const copyParams = () => {
+    const sel = piece ? [piece, ...followers] : [...PIECES];
+    const pieces: Partial<Posture> = {};
+    for (const p of sel) pieces[p] = { ...table[id][p] };
+    setCopied({ from: id, pieces });
+    const names = piece ? sel.map((p) => PIECE_NAMES[p].toLowerCase()).join(", ") : "toda la postura";
+    setNote(`Copiado de ${POSTURE_INFO[id].name}: ${names}.`);
+  };
+  const pasteParams = () => {
+    if (!copied) return;
+    change((t) => {
+      const next = clone(t);
+      for (const [p, j] of Object.entries(copied.pieces) as [PieceId, Joint][]) next[id][p] = { ...j };
+      return next;
+    });
+    setNote(`Pegado en ${POSTURE_INFO[id].name}.`);
+  };
   const resetThis = () =>
     change((t) => {
       const next = clone(t);
@@ -834,6 +853,14 @@ export function PoseEditorPanel() {
             </label>
           ))}
           <div className="mt-1 flex flex-wrap gap-2">
+            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={copyParams} title="Las piezas elegidas (o toda la postura si no hay ninguna)">
+              Copiar parámetros
+            </PixelButton>
+            <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={pasteParams} disabled={!copied}>
+              Pegar parámetros
+            </PixelButton>
+          </div>
+          <div className="flex flex-wrap gap-2">
             <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={resetThis}>
               Restablecer esta
             </PixelButton>
