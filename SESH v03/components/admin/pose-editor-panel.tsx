@@ -115,6 +115,24 @@ function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
   }
 }
 
+/** Where a piece's joint sits in the body (its own position before the posture moves it). */
+function jointBase(rig: SkaterRig, p: PieceId): THREE.Vector3 {
+  if (p === "torso") {
+    const t = rig.body.userData.torso as THREE.Object3D | undefined;
+    return new THREE.Vector3(0, (t?.userData.hip as number | undefined) ?? 0, 0);
+  }
+  if (p === "board") return new THREE.Vector3();
+  const o = rig[p];
+  return ((o.userData.rest as THREE.Vector3 | undefined) ?? o.position).clone();
+}
+
+/** A piece's place and turn in the body for a joint (no stretching). */
+function jointMatrix(rig: SkaterRig, p: PieceId, j: Joint): THREE.Matrix4 {
+  const pos = jointBase(rig, p).add(new THREE.Vector3(j.px, j.py, j.pz));
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((j.rx * Math.PI) / 180, (j.ry * Math.PI) / 180, (j.rz * Math.PI) / 180, "XYZ"));
+  return new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1));
+}
+
 const clone = (t: Table) => JSON.parse(JSON.stringify(t)) as Table;
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -133,14 +151,39 @@ function changes(t: Table) {
 export function PoseEditorPanel() {
   const [table, setTable] = useState<Table>(() => clone(DEFAULT_POSTURES));
   const [id, setId] = useState<PostureId>("stand");
-  const [piece, setPiece] = useState<PieceId>("frontArm");
+  const [piece, setPiece] = useState<PieceId | null>("frontArm");
+  /** Pieces picked with shift after the active one: they move with it, as if hung from it. */
+  const [followers, setFollowers] = useState<PieceId[]>([]);
+  /** The rig on stage (where each piece's joint is, for moving the followers). */
+  const rigRef = useRef<SkaterRig | null>(null);
   const [kind, setKind] = useState<CharacterId | "pj">("gato");
   const [hasPj, setHasPj] = useState(false);
   const [moving, setMoving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ id, piece, moving, table });
-  live.current = { id, piece, moving, table };
+  const live = useRef({ id, piece, followers, moving, table });
+  live.current = { id, piece, followers, moving, table };
+  /** Picks a piece: alone, or (shift) added to the group following the active one; null clears. */
+  const pick = (p: PieceId | null, shift: boolean) => {
+    const { piece: active, followers: group } = live.current;
+    if (!p) {
+      setPiece(null);
+      setFollowers([]);
+      return;
+    }
+    if (!shift || !active) {
+      setPiece(p);
+      setFollowers([]);
+      return;
+    }
+    if (p === active) return;
+    if (p === "board" || active === "board") return setNote("La tabla no se agrupa con el cuerpo: movela sola.");
+    if (active === "body") return setNote("El cuerpo ya mueve todo lo que cuelga de él. Para agrupar, activá \"Solo el torso\".");
+    if (p === "body") p = "torso";
+    if (p === active) return;
+    setNote(null);
+    setFollowers(group.includes(p) ? group.filter((q) => q !== p) : [...group, p]);
+  };
 
   // The edits kept in this browser, and whether there's a model being tried.
   useEffect(() => {
@@ -179,10 +222,11 @@ export function PoseEditorPanel() {
         import("@/lib/skate/render3d/custom-rider"),
       ]);
       let rig: SkaterRig = buildSkater(kind === "pj" ? "gato" : kind);
+      rigRef.current = rig;
       if (kind === "pj") {
         const stored = await custom.loadTestRider();
         const parsed = stored ? await custom.parseRider(stored.data) : null;
-        if (parsed && !parsed.report.error) rig = parsed.build();
+        if (parsed && !parsed.report.error) rig = rigRef.current = parsed.build();
       }
       if (stop) return;
       THREE.ColorManagement.enabled = false;
@@ -219,8 +263,9 @@ export function PoseEditorPanel() {
       board.group.scale.setScalar(BOARD_SCALE);
       board.group.position.y = 1.8 * BOARD_SCALE;
       stage.add(board.group);
-      // The picked piece glows orange (its own meshes, not the pieces hung under it).
-      let lit: PieceId | null = null;
+      // The active piece glows orange, the ones following it a lighter orange (their own meshes, not
+      // the pieces hung under them).
+      let lit = "";
       const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
       const own = (p: PieceId) => {
         const out: THREE.Mesh[] = [];
@@ -233,20 +278,26 @@ export function PoseEditorPanel() {
         walk(objectOf(rig, board.group, p));
         return out;
       };
-      const light = (p: PieceId) => {
-        if (p === lit) return;
+      const light = (p: PieceId | null, group: readonly PieceId[]) => {
+        const key = `${p}|${group.join(",")}`;
+        if (key === lit) return;
         for (const [m, mat] of originals) m.material = mat;
         originals.clear();
-        for (const m of own(p)) {
-          originals.set(m, m.material);
-          const tint = (mat: THREE.Material) => {
-            const c = mat.clone() as THREE.MeshToonMaterial;
-            if (c.emissive) c.emissive.setHex(0xc05000);
-            return c;
-          };
-          m.material = Array.isArray(m.material) ? m.material.map(tint) : tint(m.material);
-        }
-        lit = p;
+        const paint = (q: PieceId, hex: number) => {
+          for (const m of own(q)) {
+            if (originals.has(m)) continue;
+            originals.set(m, m.material);
+            const tint = (mat: THREE.Material) => {
+              const c = mat.clone() as THREE.MeshToonMaterial;
+              if (c.emissive) c.emissive.setHex(hex);
+              return c;
+            };
+            m.material = Array.isArray(m.material) ? m.material.map(tint) : tint(m.material);
+          }
+        };
+        if (p) paint(p, 0xc05000);
+        for (const q of group) paint(q, 0xa07850);
+        lit = key;
       };
       let yaw = 0.5;
       let pitch = 0.18;
@@ -281,14 +332,12 @@ export function PoseEditorPanel() {
           const ray = new THREE.Raycaster();
           ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
           const hit = ray.intersectObjects([rig.root, board.group], true)[0];
-          for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) {
-            const found = PIECES.find((p) => objectOf(rig, board.group, p) === o);
-            if (found) {
-              // The torso's meshes are the body's: picked as the body unless "solo el torso" is on.
-              setPiece(found === "torso" && live.current.piece !== "torso" ? "body" : found);
-              break;
-            }
-          }
+          let found: PieceId | null = null;
+          for (let o: THREE.Object3D | null = hit?.object ?? null; o && !found; o = o.parent) found = PIECES.find((p) => objectOf(rig, board.group, p) === o) ?? null;
+          // The torso's meshes are the body's: picked as the body unless "solo el torso" is on. Off
+          // the rider: nothing picked.
+          if (found === "torso" && live.current.piece !== "torso" && !e.shiftKey) found = "body";
+          pick(found, e.shiftKey);
         }
         drag = null;
       };
@@ -310,7 +359,7 @@ export function PoseEditorPanel() {
       observer.observe(c);
       let raf = 0;
       const frame = (now: number) => {
-        const { id: pid, piece: pp, moving: mv } = live.current;
+        const { id: pid, piece: pp, followers: fl, moving: mv } = live.current;
         const input = inputFor(pid, mv, now / 1000);
         const base = boardBase(input);
         poseSkater(rig, { ...input, x: base.along, lift: base.riderLift }, input.walking ? 0 : DECK, 1);
@@ -320,7 +369,7 @@ export function PoseEditorPanel() {
         board.group.rotateX(base.roll);
         if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
         boardOffset(rig, board.group, false);
-        light(pp);
+        light(pp, fl);
         post.render(renderer, scene, camera, now / 1000);
         raf = requestAnimationFrame(frame);
       };
@@ -345,19 +394,41 @@ export function PoseEditorPanel() {
 
   const info = POSTURE_INFO[id];
   const walking = id.startsWith("walk");
-  const usable = !(walking && piece === "board");
-  const joint = table[id][piece];
+  const usable = piece !== null && !(walking && piece === "board");
+  const joint = piece ? table[id][piece] : null;
   const edited = useMemo(() => changes(table), [table]);
   const set = (k: keyof Joint, v: number) =>
     setTable((t) => {
+      if (!piece) return t;
       const next = clone(t);
+      const before = t[id][piece];
       next[id][piece][k] = v;
+      // The followers move with the active piece, as if hung from it (turns and moves, not stretching).
+      const rig = rigRef.current;
+      if (rig && followers.length) {
+        const D = jointMatrix(rig, piece, next[id][piece]).multiply(jointMatrix(rig, piece, before).invert());
+        for (const f of followers) {
+          const m = D.clone().multiply(jointMatrix(rig, f, t[id][f]));
+          const pos = new THREE.Vector3();
+          const q = new THREE.Quaternion();
+          m.decompose(pos, q, new THREE.Vector3());
+          const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
+          const at = jointBase(rig, f);
+          const j = next[id][f];
+          j.rx = round((e.x * 180) / Math.PI);
+          j.ry = round((e.y * 180) / Math.PI);
+          j.rz = round((e.z * 180) / Math.PI);
+          j.px = round(pos.x - at.x);
+          j.py = round(pos.y - at.y);
+          j.pz = round(pos.z - at.z);
+        }
+      }
       return next;
     });
   const resetThis = () =>
     setTable((t) => {
       const next = clone(t);
-      next[id] = JSON.parse(JSON.stringify(DEFAULT_POSTURES[id]));
+      next[id] = JSON.parse(JSON.stringify(DEFAULT_POSTURES[id])) as Posture;
       return next;
     });
   const json = JSON.stringify(edited, null, 1);
@@ -432,10 +503,14 @@ export function PoseEditorPanel() {
               <button
                 key={p}
                 type="button"
-                onClick={() => setPiece(p)}
+                onClick={(e) => pick(p, e.shiftKey)}
                 className={cn(
                   "rounded-md border-2 border-ink px-2 py-1 text-sm",
-                  p === piece || (p === "body" && piece === "torso") ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
+                  p === piece || (p === "body" && piece === "torso")
+                    ? "bg-primary text-primary-foreground"
+                    : followers.includes(p) || (p === "body" && followers.includes("torso"))
+                      ? "bg-primary/35 text-card-foreground"
+                      : "bg-card text-card-foreground",
                 )}
               >
                 {PIECE_NAMES[p]}
@@ -444,22 +519,34 @@ export function PoseEditorPanel() {
           </div>
           {piece === "body" || piece === "torso" ? (
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={piece === "torso"} onChange={(e) => setPiece(e.target.checked ? "torso" : "body")} />
+              <input
+                type="checkbox"
+                checked={piece === "torso"}
+                onChange={(e) => {
+                  setPiece(e.target.checked ? "torso" : "body");
+                  setFollowers([]);
+                }}
+              />
               Solo el torso: gira desde la cadera sin mover cabeza, brazos, piernas ni cola
             </label>
           ) : null}
-          {usable ? null : <p className="text-sm text-primary">Caminando, la tabla va bajo el brazo: no se mueve desde acá.</p>}
+          <p className="text-sm text-muted-foreground">
+            Shift + click suma piezas que siguen a la activa (naranja), como si colgaran de ella. Click afuera del muñeco deselecciona.
+          </p>
+          {piece === null ? <p className="text-sm text-primary">Elegí una pieza.</p> : null}
+          {piece === null || usable ? null : <p className="text-sm text-primary">Caminando, la tabla va bajo el brazo: no se mueve desde acá.</p>}
           {piece === "board" && usable ? (
             <p className="text-sm text-muted-foreground">Se suma a donde el juego ya pone la tabla en ese momento. X va hacia la nariz, Y hacia arriba.</p>
           ) : null}
           {FIELDS.filter((f) => !(piece === "board" && f.k === "sy")).map((f) => (
             <label key={f.k} className={cn("flex items-center gap-2 text-sm", !usable && "opacity-50")}>
               <span className="w-20 shrink-0">{f.name}</span>
-              <input type="range" disabled={!usable} min={f.min} max={f.max} step={f.step} value={joint[f.k]} onChange={(e) => set(f.k, Number(e.target.value))} className="min-w-0 flex-1" />
+              <input type="range" disabled={!usable} min={f.min} max={f.max} step={f.step} value={joint?.[f.k] ?? 0} onChange={(e) => set(f.k, Number(e.target.value))} className="min-w-0 flex-1" />
               <input
                 type="number"
                 step={f.step}
-                value={round(joint[f.k])}
+                value={round(joint?.[f.k] ?? 0)}
+                disabled={!usable}
                 onChange={(e) => set(f.k, Number(e.target.value))}
                 className="w-16 rounded border-2 border-ink bg-card px-1 text-right text-card-foreground"
               />
