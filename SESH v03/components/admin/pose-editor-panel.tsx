@@ -18,6 +18,25 @@ import {
   type PostureId,
 } from "@/lib/skate/poses";
 import type { SkaterPoseInput, SkaterRig } from "@/lib/skate/render3d/skater3d";
+import { STALL_BOARD } from "@/lib/skate/physics";
+
+/** Where the game puts the board (and lifts the rider) for this moment, before the posture's own change (engine3d, physics boardPose). */
+function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch: number; roll: number; riderLift: number } {
+  if (input.stall) {
+    const b = STALL_BOARD[input.stall];
+    const lift = b.lift;
+    return {
+      along: b.along,
+      lift,
+      pitch: b.pitch,
+      roll: b.roll ?? 0,
+      riderLift: input.stall === "invert" ? 0 : input.stall === "tail" || input.stall === "blunt" ? lift : lift * 0.4,
+    };
+  }
+  if (input.airborne && input.grabbing) return { along: 0, lift: 5, pitch: 0, roll: 0, riderLift: 2 };
+  if (input.ticTac) return { along: 0, lift: 0, pitch: 1.1, roll: 0, riderLift: 0 };
+  return { along: 0, lift: 0, pitch: 0, roll: 0, riderLift: 0 };
+}
 
 /**
  * The postures editor (only on your computer and the previews): pick a posture and a piece (or click
@@ -35,6 +54,7 @@ const PIECE_NAMES: Record<PieceId, string> = {
   backArm: "Brazo atrás",
   frontLeg: "Pierna adelante",
   backLeg: "Pierna atrás",
+  board: "Tabla",
 };
 const FIELDS: { k: keyof Joint; name: string; min: number; max: number; step: number }[] = [
   { k: "rx", name: "Giro X°", min: -180, max: 180, step: 1 },
@@ -147,7 +167,7 @@ export function PoseEditorPanel() {
     let stop = false;
     let cleanup = () => {};
     void (async () => {
-      const [{ buildSkater, poseSkater }, { buildBoardModel }, { ToonPost }, custom] = await Promise.all([
+      const [{ buildSkater, poseSkater, boardOffset }, { buildBoardModel }, { ToonPost }, custom] = await Promise.all([
         import("@/lib/skate/render3d/skater3d"),
         import("@/lib/skate/render3d/board-model"),
         import("@/lib/skate/render3d/toon"),
@@ -199,13 +219,13 @@ export function PoseEditorPanel() {
       const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
       const own = (p: PieceId) => {
         const out: THREE.Mesh[] = [];
-        const others = new Set(PIECES.filter((q) => q !== p).map((q) => rig[q] as THREE.Object3D));
+        const others = new Set(PIECES.filter((q) => q !== p).map((q) => (q === "board" ? board.group : rig[q]) as THREE.Object3D));
         const walk = (o: THREE.Object3D) => {
           if (others.has(o)) return;
           if (o instanceof THREE.Mesh) out.push(o);
           o.children.forEach(walk);
         };
-        walk(rig[p]);
+        walk(p === "board" ? board.group : rig[p]);
         return out;
       };
       const light = (p: PieceId) => {
@@ -255,9 +275,9 @@ export function PoseEditorPanel() {
           const r = c.getBoundingClientRect();
           const ray = new THREE.Raycaster();
           ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-          const hit = ray.intersectObject(rig.root, true)[0];
+          const hit = ray.intersectObjects([rig.root, board.group], true)[0];
           for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) {
-            const found = PIECES.find((p) => rig[p] === o);
+            const found = PIECES.find((p) => (p === "board" ? board.group : rig[p]) === o);
             if (found) {
               setPiece(found);
               break;
@@ -286,8 +306,14 @@ export function PoseEditorPanel() {
       const frame = (now: number) => {
         const { id: pid, piece: pp, moving: mv } = live.current;
         const input = inputFor(pid, mv, now / 1000);
-        poseSkater(rig, input, input.walking ? 0 : DECK, 1);
+        const base = boardBase(input);
+        poseSkater(rig, { ...input, x: base.along, lift: base.riderLift }, input.walking ? 0 : DECK, 1);
         board.group.visible = !input.walking;
+        board.group.position.set(base.along, 1.8 * BOARD_SCALE + base.lift, 0);
+        board.group.rotation.set(0, 0, 0);
+        board.group.rotateX(base.roll);
+        if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
+        boardOffset(rig, board.group, false);
         light(pp);
         post.render(renderer, scene, camera, now / 1000);
         raf = requestAnimationFrame(frame);
@@ -312,7 +338,8 @@ export function PoseEditorPanel() {
   }, [kind]);
 
   const info = POSTURE_INFO[id];
-  const usable = info.uses === "all" || info.uses.includes(piece);
+  const walking = id.startsWith("walk");
+  const usable = !(walking && piece === "board");
   const joint = table[id][piece];
   const edited = useMemo(() => changes(table), [table]);
   const set = (k: keyof Joint, v: number) =>
@@ -386,7 +413,7 @@ export function PoseEditorPanel() {
           <canvas ref={canvas} className="aspect-[4/3] w-full touch-none rounded-lg border-[3px] border-ink" />
           <p className="text-sm leading-snug">
             <b>{info.name}.</b> {info.text}
-            {info.uses === "all" ? "" : ` Usa: ${info.uses.map((u) => PIECE_NAMES[u].toLowerCase()).join(", ")}.`}
+
           </p>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={moving} onChange={(e) => setMoving(e.target.checked)} />
@@ -406,11 +433,14 @@ export function PoseEditorPanel() {
               </button>
             ))}
           </div>
-          {usable ? null : <p className="text-sm text-primary">Esta postura no usa esta pieza: en el juego la toma de otra postura.</p>}
-          {FIELDS.map((f) => (
+          {usable ? null : <p className="text-sm text-primary">Caminando, la tabla va bajo el brazo: no se mueve desde acá.</p>}
+          {piece === "board" && usable ? (
+            <p className="text-sm text-muted-foreground">Se suma a donde el juego ya pone la tabla en ese momento. X va hacia la nariz, Y hacia arriba.</p>
+          ) : null}
+          {FIELDS.filter((f) => !(piece === "board" && f.k === "sy")).map((f) => (
             <label key={f.k} className={cn("flex items-center gap-2 text-sm", !usable && "opacity-50")}>
               <span className="w-20 shrink-0">{f.name}</span>
-              <input type="range" min={f.min} max={f.max} step={f.step} value={joint[f.k]} onChange={(e) => set(f.k, Number(e.target.value))} className="min-w-0 flex-1" />
+              <input type="range" disabled={!usable} min={f.min} max={f.max} step={f.step} value={joint[f.k]} onChange={(e) => set(f.k, Number(e.target.value))} className="min-w-0 flex-1" />
               <input
                 type="number"
                 step={f.step}

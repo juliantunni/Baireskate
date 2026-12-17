@@ -235,6 +235,23 @@ export function stallKind(s: Skater): StallKind | null {
 }
 
 /** Board yaw/roll for the renderer, including the trick rotations in progress. */
+/** Where the board sits on the coping for each stall (boardPose; also the postures editor). */
+export const STALL_BOARD: Record<StallKind, { pitch: number; along: number; lift: number; roll?: number }> = {
+  // Tail on the edge, the board tipped up nose-first over the ramp: its middle sits forward and up.
+  tail: { pitch: 1.7, along: 4.3, lift: 2.5 },
+  nose: { pitch: -1.7, along: 0, lift: 0 },
+  // Front wheels over the coping, the nose down on the deck, the board stood up tail to the sky
+  // (the rider faces back down into the ramp: engine3d turns them round).
+  noseblunt: { pitch: -2.2, along: 2.5, lift: 4 },
+  // Back wheels over the coping, the board stood up nose to the sky, its tail down on the deck behind.
+  blunt: { pitch: 2.2, along: -2.5, lift: 4 },
+  // Like a boardslide: the board across the edge, its middle on it, flat.
+  rock: { pitch: 0, along: 0, lift: 0.6 },
+  disaster: { pitch: 0, along: 0, lift: 0.6 },
+  invert: { pitch: 0, along: 0, lift: 12, roll: Math.PI },
+  axle: { pitch: 0, along: 0, lift: 0 },
+};
+
 export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number; lift: number; pitch: number; along: number } {
   let yaw = s.heading + s.turnLag;
   /** Board (and rider) moved along the board (its yaw): a tail stall sits forward of its tail. */
@@ -258,32 +275,7 @@ export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number
   if (s.mode === "air" && s.grab) lift = 5;
   // Stalls: the board sits differently on the coping for each.
   const stall = stallKind(s);
-  if (stall === "tail") {
-    // Tail on the edge, the board tipped up nose-first over the ramp: its middle sits forward and up.
-    pitch = 1.7;
-    along = 4.3;
-    lift = 2.5;
-  }
-  else if (stall === "nose") pitch = -1.7;
-  else if (stall === "noseblunt") {
-    // Front wheels over the coping, the nose down on the deck, the board stood up tail to the sky
-    // (the rider faces back down into the ramp: engine3d turns them round).
-    pitch = -2.2;
-    along = 2.5;
-    lift = 4;
-  } else if (stall === "blunt") {
-    // Back wheels over the coping, the board stood up nose to the sky, its tail down on the deck behind.
-    pitch = 2.2;
-    along = -2.5;
-    lift = 4;
-  } else if (stall === "rock" || stall === "disaster") {
-    // Like a boardslide: the board across the edge, its middle on it, flat.
-    pitch = 0;
-    lift = 0.6;
-  } else if (stall === "invert") {
-    roll = Math.PI;
-    lift = 12;
-  }
+  if (stall) ({ pitch, along, lift, roll } = { roll, ...STALL_BOARD[stall] });
   if (s.trick) {
     const p = clamp(s.trick.t / s.trick.def.duration, 0, 1);
     const eased = p < 1 ? 1 - (1 - p) * (1 - p) : 1;

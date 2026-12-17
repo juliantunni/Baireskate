@@ -8,7 +8,15 @@
  * how far it's moved from where the character has it.
  */
 
-export const PIECES = ["body", "head", "tail", "frontArm", "backArm", "frontLeg", "backLeg"] as const;
+/** The rig's pieces. */
+export const RIG_PIECES = ["body", "head", "tail", "frontArm", "backArm", "frontLeg", "backLeg"] as const;
+export type RigPiece = (typeof RIG_PIECES)[number];
+/**
+ * Everything a posture sets: the rig's pieces and the board. The board's is a change on top of where
+ * the game already puts it for that moment (physics.ts boardPose: tipped up on a tail stall, upside
+ * down on an invert…), turned and moved in the board's own frame (x along it to the nose, y up).
+ */
+export const PIECES = [...RIG_PIECES, "board"] as const;
 export type PieceId = (typeof PIECES)[number];
 
 export interface Joint {
@@ -49,7 +57,10 @@ export const POSTURE_IDS = [
 ] as const;
 export type PostureId = (typeof POSTURE_IDS)[number];
 
-/** What each posture is and which pieces the game takes from it (the rest come from the others). */
+/**
+ * What each posture is. `uses`: the pieces the game takes from it as they are (replacing what the
+ * others gave them); every other piece adds on what it's changed from "Parado".
+ */
 export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses: readonly PieceId[] | "all" }> = {
   stand: { name: "Parado", text: "Rodando derecho, sin agacharse. Es la base de todas.", uses: "all" },
   crouch: { name: "Agachado", text: "Agachado del todo, antes de un ollie. Entre parado y agachado se mezcla según cuánto apretás.", uses: "all" },
@@ -76,6 +87,7 @@ const J = (j: Partial<Joint> = {}): Joint => ({ rx: 0, ry: 0, rz: 0, px: 0, py: 
 const deg = (rad: number) => Math.round(((rad * 180) / Math.PI) * 10) / 10;
 
 const STAND: Posture = {
+  board: J(),
   body: J(),
   head: J({ ry: deg(-0.45) }),
   tail: J({ rx: deg(0.15) }),
@@ -92,6 +104,7 @@ const like = (base: Posture, changes: Partial<Record<PieceId, Partial<Joint>>>):
 };
 
 const walk = (swing: number): Posture => ({
+  board: J(),
   body: J({ ry: 90 }),
   head: J({ ry: -90 }),
   tail: J({ rx: deg(0.15 + swing * 0.08) }),
@@ -128,6 +141,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   walkA: walk(0.75),
   walkB: walk(-0.75),
   walkAir: {
+    board: J(),
     body: J({ ry: 90, py: -0.4 }),
     head: J({ ry: -90 }),
     tail: J({ rx: deg(0.15) }),

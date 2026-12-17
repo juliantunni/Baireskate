@@ -25,7 +25,7 @@ import { AREAS, SHELLS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt 
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
-import { buildSkater, poseSkater } from "./skater3d";
+import { boardOffset, buildSkater, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
 import { loadTriedPostures } from "../poses";
@@ -901,6 +901,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     board.rotateX(pose.roll);
     // Manuals: nose (local +x) up, or tail up for a nose manual.
     if (pose.pitch !== 0) board.rotateZ(pose.pitch * 0.32);
+    // The posture's own change to the board (lib/skate/poses.ts: the postures editor).
+    if (!s.onFoot && !bailing && !s.frame) boardOffset(rig, board, input.switchStance, stall === "noseblunt");
     if (bailing) {
       board.rotation.set(Math.PI, -s.heading, 0);
       board.position.y = s.z + 1;
@@ -952,6 +954,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       board.rotateX(pose.roll);
       const up = BOARD_RIDE * BOARD_SCALE + pose.lift;
       board.position.set(s.x + f.ux * up, s.z + f.uz * up, s.y + f.uy * up);
+      boardOffset(rig, board, input.switchStance, stall === "noseblunt");
     }
   };
 

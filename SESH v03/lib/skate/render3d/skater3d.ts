@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
-import { PIECES as POSE_PIECES, POSTURE_INFO, postures, type Joint, type PieceId, type Posture, type PostureId } from "../poses";
+import { PIECES as POSE_PIECES, RIG_PIECES, POSTURE_INFO, postures, type Joint, type PieceId, type Posture, type PostureId } from "../poses";
 
 /**
  * The squirrel as a little 3D toon figure, built from simple shapes (no model
@@ -423,6 +423,26 @@ export interface SkaterPoseInput {
   time: number;
 }
 
+const RAD_ = Math.PI / 180;
+const tmp = new THREE.Vector3();
+
+/**
+ * Moves and turns `board` (already where the game puts it) by the posture's change for the board,
+ * in its own frame. The rider's last poseSkater gave it; `mirror` for riding switch or goofy.
+ */
+export function boardOffset(rig: SkaterRig, board: THREE.Object3D, mirror: boolean, turned = false): void {
+  const j = rig.root.userData.board as Joint | undefined;
+  if (!j || (!j.rx && !j.ry && !j.rz && !j.px && !j.py && !j.pz)) return;
+  const m = mirror ? -1 : 1;
+  // (rider turned round on the board, a noseblunt: its front is the board's back)
+  const t = turned ? -1 : 1;
+  tmp.set(j.px * t, j.py, j.pz * m * t).applyQuaternion(board.quaternion).multiplyScalar(board.scale.x);
+  board.position.add(tmp);
+  board.rotateX(j.rx * RAD_ * m * t);
+  board.rotateY(j.ry * RAD_ * m);
+  board.rotateZ(j.rz * RAD_ * t);
+}
+
 /** Poses the rig for this frame. Board standoff (deck top above the ground) is `deck`. */
 export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, scale: number): void {
   const { root } = rig;
@@ -435,29 +455,51 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
 /** The postures (lib/skate/poses.ts) mixed for what the rider is doing. */
 function ridePose(p: SkaterPoseInput): Posture {
   const P = postures.get();
+  const ARMS: readonly PieceId[] = ["frontArm", "backArm"];
   // Crouch: from standing to all the way down.
   const crouch = p.grabbing ? 1 : p.crouch;
   const acc = mixPosture(P.stand, P.crouch, crouch);
   // Push: the back foot swings between going down and the kick.
-  if (p.pushing && !p.airborne) acc.backLeg = mixJoint(P.pushStart.backLeg, P.pushKick.backLeg, Math.max(0, Math.sin(p.pushClock * 11)));
+  if (p.pushing && !p.airborne) {
+    const push = mixPosture(P.pushStart, P.pushKick, Math.max(0, Math.sin(p.pushClock * 11)));
+    over(acc, push, "pushStart");
+  }
   // Arms: out for balance (a little sway), up in the air, down to the board on a grab.
-  if (p.grabbing) take(acc, P.grab, "grab");
+  if (p.airborne) over(acc, P.air, "air", p.grabbing ? ARMS : []);
+  if (p.grabbing) over(acc, P.grab, "grab");
   else {
-    if (p.airborne) take(acc, P.air, "air");
     const sway = Math.sin(p.time * 2.1) * 2.9;
     acc.frontArm.rz += sway;
     acc.backArm.rz -= sway;
   }
-  if (p.airborne && p.grabbing) acc.tail = { ...P.air.tail };
   acc.tail.rx += Math.sin(p.time * 3) * 3.4;
   // Lean into turns (toward the chest or the back), tic-tacs and stalls: each on top of the rest.
-  add(acc, P.lean, P.stand, p.lean, POSTURE_INFO.lean.uses);
-  if (p.ticTac) add(acc, P.ticTac, P.stand, 1, POSTURE_INFO.ticTac.uses);
+  add(acc, P.lean, P.stand, p.lean);
+  if (p.ticTac) add(acc, P.ticTac, P.stand, 1);
   const stall = p.stall ? STALLS[p.stall] : null;
-  if (stall) add(acc, P[stall], P.stand, 1, "all");
+  if (stall) add(acc, P[stall], P.stand, 1);
   // Bail: topple, then lie there.
-  if (p.bail !== null) acc.body = mixJoint(acc.body, P.bail.body, Math.min(1, p.bail / 0.3));
+  if (p.bail !== null) {
+    const t = Math.min(1, p.bail / 0.3);
+    const body = mixJoint(acc.body, P.bail.body, t);
+    add(acc, P.bail, P.stand, t);
+    acc.body = body;
+  }
   return acc;
+}
+
+/**
+ * A posture over the rest: the pieces it's for (POSTURE_INFO uses) taken as they are, every other one
+ * moved by what it changes from standing (but not those in `skip`).
+ */
+function over(acc: Posture, pose: Posture, id: PostureId, skip: readonly PieceId[] = []): void {
+  const uses = POSTURE_INFO[id].uses;
+  const P = postures.get();
+  for (const piece of POSE_PIECES) {
+    if (skip.includes(piece)) continue;
+    if (uses === "all" || uses.includes(piece)) acc[piece] = { ...pose[piece] };
+    else addJoint(acc[piece], pose[piece], P.stand[piece], 1);
+  }
 }
 
 const STALLS: Record<NonNullable<SkaterPoseInput["stall"]>, PostureId> = {
@@ -505,32 +547,27 @@ function mixPosture(a: Posture, b: Posture, t: number): Posture {
   return out;
 }
 
-/** The pieces a posture is for, taken from it as they are. */
-function take(acc: Posture, from: Posture, id: PostureId): void {
-  const uses = POSTURE_INFO[id].uses;
-  for (const piece of uses === "all" ? POSE_PIECES : uses) acc[piece] = { ...from[piece] };
+/** How far `pose` is from `base`, times `k`, added on (every piece). */
+function add(acc: Posture, pose: Posture, base: Posture, k: number): void {
+  if (k === 0) return;
+  for (const piece of POSE_PIECES) addJoint(acc[piece], pose[piece], base[piece], k);
 }
 
-/** How far `pose` is from `base`, times `k`, added on (for the pieces in `uses`). */
-function add(acc: Posture, pose: Posture, base: Posture, k: number, uses: readonly PieceId[] | "all"): void {
-  if (k === 0) return;
-  for (const piece of uses === "all" ? POSE_PIECES : uses) {
-    const a = acc[piece];
-    const d = pose[piece];
-    const b = base[piece];
-    a.rx += (d.rx - b.rx) * k;
-    a.ry += (d.ry - b.ry) * k;
-    a.rz += (d.rz - b.rz) * k;
-    a.px += (d.px - b.px) * k;
-    a.py += (d.py - b.py) * k;
-    a.pz += (d.pz - b.pz) * k;
-    a.sy += (d.sy - b.sy) * k;
-  }
+function addJoint(a: Joint, d: Joint, b: Joint, k: number): void {
+  a.rx += (d.rx - b.rx) * k;
+  a.ry += (d.ry - b.ry) * k;
+  a.rz += (d.rz - b.rz) * k;
+  a.px += (d.px - b.px) * k;
+  a.py += (d.py - b.py) * k;
+  a.pz += (d.pz - b.pz) * k;
+  a.sy += (d.sy - b.sy) * k;
 }
 
 /** Puts every piece where the posture says (positions from where the character has each piece). */
 export function writePose(rig: SkaterRig, pose: Posture): void {
-  for (const piece of POSE_PIECES) {
+  // The board's change: engine3d puts it on the board (boardOffset).
+  rig.root.userData.board = pose.board;
+  for (const piece of RIG_PIECES) {
     const o = rig[piece];
     const rest = (o.userData.rest as THREE.Vector3 | undefined) ?? (o.userData.rest = o.position.clone());
     const j = pose[piece];
