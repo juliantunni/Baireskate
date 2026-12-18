@@ -459,7 +459,6 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
 /** The postures (lib/skate/poses.ts) mixed for what the rider is doing. */
 function ridePose(p: SkaterPoseInput): Posture {
   const P = postures.get();
-  const ARMS: readonly PieceId[] = ["frontArm", "backArm"];
   // Crouch: from standing to all the way down.
   const crouch = p.grabbing ? 1 : p.crouch;
   const acc = mixPosture(P.stand, P.crouch, crouch);
@@ -469,9 +468,10 @@ function ridePose(p: SkaterPoseInput): Posture {
     over(acc, push, "pushStart");
   }
   // Arms: out for balance (a little sway), up in the air, down to the board on a grab.
-  if (p.airborne) over(acc, P.air, "air", p.grabbing ? ARMS : []);
+  // (a grab is a whole pose of its own: the air's isn't added under it)
   if (p.grabbing) over(acc, P.grab, "grab");
-  else {
+  else if (p.airborne) over(acc, P.air, "air");
+  if (!p.grabbing) {
     const sway = Math.sin(p.time * 2.1) * 2.9;
     acc.frontArm.rz += sway;
     acc.backArm.rz -= sway;

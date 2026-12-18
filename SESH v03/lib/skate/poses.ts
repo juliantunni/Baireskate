@@ -75,7 +75,7 @@ export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses:
   pushStart: { name: "Empuje: inicio", text: "El pie de atrás bajando a empujar.", uses: ["backLeg"] },
   pushKick: { name: "Empuje: patada", text: "El pie de atrás en el punto más fuerte de la patada. Va y viene entre inicio y patada.", uses: ["backLeg"] },
   air: { name: "En el aire", text: "Brazos y cola en el aire.", uses: ["frontArm", "backArm", "tail"] },
-  grab: { name: "Grab", text: "Brazos agarrando la tabla (el cuerpo va agachado).", uses: ["frontArm", "backArm"] },
+  grab: { name: "Grab", text: "Agarrando la tabla en el aire. Es la pose completa: reemplaza a \"En el aire\" y a \"Agachado\" mientras dura el grab.", uses: "all" },
   lean: { name: "Curva", text: "Inclinado del todo en una curva hacia el pecho. Para el otro lado se invierte.", uses: ["body", "head"] },
   ticTac: { name: "Tic-tac", text: "El peso atrás haciendo tic-tacs. Se suma a la pose de ese momento.", uses: ["body"] },
   manual: { name: "Manual", text: "En manual sobre las ruedas de atrás. Se suma a la pose de ese momento.", uses: "all" },
@@ -135,7 +135,15 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   pushStart: like(STAND, { backLeg: { rz: deg(-0.2), pz: 1.4, sy: 1.15 } }),
   pushKick: like(STAND, { backLeg: { rz: deg(-0.8), pz: 1.4, sy: 1.15 } }),
   air: like(STAND, { frontArm: { rz: deg(1.25) }, backArm: { rz: deg(-1.25) }, tail: { rx: deg(0.35) } }),
-  grab: like(STAND, { frontArm: { rz: deg(-0.3) }, backArm: { rz: deg(0.2) } }),
+  // (the whole pose: crouched all the way, the tail as in the air, the arms down to the board)
+  grab: like(STAND, {
+    body: { py: -1.3 },
+    frontLeg: { rz: deg(0.5), sy: 0.65 },
+    backLeg: { rz: deg(-0.5), sy: 0.65 },
+    tail: { rx: deg(0.35) },
+    frontArm: { rz: deg(-0.3) },
+    backArm: { rz: deg(0.2) },
+  }),
   lean: like(STAND, { body: { rx: deg(-0.28) }, head: { rx: deg(0.15) } }),
   ticTac: like(STAND, { body: { rz: deg(0.14) } }),
   // (new: as standing until they're posed in the editor)
