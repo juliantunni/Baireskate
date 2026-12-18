@@ -36,6 +36,9 @@ export interface Joint {
   pz: number;
   /** Stretched along its length (legs: knee bend). */
   sy: number;
+  /** Stretched sideways (X) and front to back (Z). Older saved postures lack them: 1. */
+  sx: number;
+  sz: number;
 }
 
 export type Posture = Record<PieceId, Joint>;
@@ -143,7 +146,7 @@ export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses:
   walkAir: { name: "Caminando: salto", text: "Saltando a pie.", uses: "all" },
 };
 
-const J = (j: Partial<Joint> = {}): Joint => ({ rx: 0, ry: 0, rz: 0, px: 0, py: 0, pz: 0, sy: 1, ...j });
+const J = (j: Partial<Joint> = {}): Joint => ({ rx: 0, ry: 0, rz: 0, px: 0, py: 0, pz: 0, sx: 1, sy: 1, sz: 1, ...j });
 const deg = (rad: number) => Math.round(((rad * 180) / Math.PI) * 10) / 10;
 
 const STAND: Posture = {

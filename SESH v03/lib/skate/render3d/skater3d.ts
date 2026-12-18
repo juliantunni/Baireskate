@@ -539,7 +539,9 @@ function mixJoint(a: Joint, b: Joint, t: number): Joint {
     px: a.px + (b.px - a.px) * t,
     py: a.py + (b.py - a.py) * t,
     pz: a.pz + (b.pz - a.pz) * t,
+    sx: (a.sx ?? 1) + ((b.sx ?? 1) - (a.sx ?? 1)) * t,
     sy: a.sy + (b.sy - a.sy) * t,
+    sz: (a.sz ?? 1) + ((b.sz ?? 1) - (a.sz ?? 1)) * t,
   };
 }
 
@@ -563,6 +565,8 @@ function addJoint(a: Joint, d: Joint, b: Joint, k: number): void {
   a.py += (d.py - b.py) * k;
   a.pz += (d.pz - b.pz) * k;
   a.sy += (d.sy - b.sy) * k;
+  a.sx = (a.sx ?? 1) + ((d.sx ?? 1) - (b.sx ?? 1)) * k;
+  a.sz = (a.sz ?? 1) + ((d.sz ?? 1) - (b.sz ?? 1)) * k;
 }
 
 /**
@@ -603,13 +607,13 @@ export function writePose(rig: SkaterRig, pose: Posture): void {
   t.rotation.set(tj.rx * RAD, tj.ry * RAD, tj.rz * RAD);
   const hip = t.userData.hip as number;
   t.position.set(tj.px, hip + tj.py, tj.pz);
-  t.scale.y = tj.sy;
+  t.scale.set(tj.sx ?? 1, tj.sy, tj.sz ?? 1);
   for (const piece of RIG_PIECES) {
     const o = rig[piece];
     const rest = (o.userData.rest as THREE.Vector3 | undefined) ?? (o.userData.rest = o.position.clone());
     const j = pose[piece];
     o.rotation.set(j.rx * RAD, j.ry * RAD, j.rz * RAD);
     o.position.set(rest.x + j.px, rest.y + j.py, rest.z + j.pz);
-    o.scale.y = j.sy;
+    o.scale.set(j.sx ?? 1, j.sy, j.sz ?? 1);
   }
 }

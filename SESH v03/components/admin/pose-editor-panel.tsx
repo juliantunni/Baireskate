@@ -91,9 +91,26 @@ const FIELDS: { k: keyof Joint; name: string; min: number; max: number; step: nu
   { k: "px", name: "Mover X", min: -8, max: 8, step: 0.05 },
   { k: "py", name: "Mover Y", min: -8, max: 14, step: 0.05 },
   { k: "pz", name: "Mover Z", min: -8, max: 8, step: 0.05 },
-  { k: "sy", name: "Estirar", min: 0.3, max: 1.8, step: 0.01 },
+  { k: "sy", name: "Estirar Y", min: 0.3, max: 1.8, step: 0.01 },
+  { k: "sx", name: "Estirar X", min: 0.3, max: 1.8, step: 0.01 },
+  { k: "sz", name: "Estirar Z", min: 0.3, max: 1.8, step: 0.01 },
 ];
+const SCALES: (keyof Joint)[] = ["sx", "sy", "sz"];
 const STRIDE = 14;
+type Axis = "x" | "y" | "z";
+/** The Blender-style move under way (G, R or S, then maybe an axis): where it started. */
+type Modal = {
+  mode: "g" | "r" | "s";
+  /** The axis: in the parent's space (once) or the piece's own (twice); `plane`: Shift + axis, the other two. */
+  axis: Axis | null;
+  local: boolean;
+  plane: boolean;
+  piece: PieceId;
+  start: Joint;
+  table: Table;
+  mouse: { x: number; y: number };
+};
+const MODE_NAME = { g: "Mover", r: "Girar", s: "Estirar" } as const;
 const BASE: SkaterPoseInput = { x: 0, y: 0, z: 0, heading: 0, switchStance: false, crouch: 0, pushing: false, pushClock: 0, lean: 0, grabbing: false, airborne: false, bail: null, lift: 0, speed: 0, ticTac: false, stall: null, time: 0 };
 const STALL_OF: Partial<Record<PostureId, SkaterPoseInput["stall"]>> = {
   stallTail: "tail",
@@ -237,6 +254,10 @@ export function PoseEditorPanel() {
   const past = useRef<Table[]>([]);
   const future = useRef<Table[]>([]);
   const lastChange = useRef(0);
+  /** A G/R/S move under way: "fresh" (its first change makes the undo step) or "held" (one step, already made). */
+  const modalStep = useRef<"off" | "fresh" | "held">("off");
+  const modalRef = useRef<Modal | null>(null);
+  const [modalHint, setModalHint] = useState<string | null>(null);
   const [, setHistoryTick] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const loaded = useRef(false);
@@ -248,7 +269,9 @@ export function PoseEditorPanel() {
       const next = fn(t);
       if (next === t) return t;
       const now = performance.now();
-      if (now - lastChange.current > 600) {
+      const step = modalStep.current;
+      if (step === "fresh" || (step === "off" && now - lastChange.current > 600)) {
+        if (step === "fresh") modalStep.current = "held";
         past.current.push(t);
         if (past.current.length > 200) past.current.shift();
       }
@@ -281,13 +304,17 @@ export function PoseEditorPanel() {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA") && (el as HTMLInputElement).type !== "range" && (el as HTMLInputElement).type !== "checkbox") return;
-      if (!(e.ctrlKey || e.metaKey)) {
-        // R / G: the gizmo turns or moves (as in Blender).
-        if (e.key === "r" || e.key === "R") setGizmo("rotate");
-        else if (e.key === "g" || e.key === "G") setGizmo("translate");
+      // (G, R, S: the stage's own keys, below)
+      if (!(e.ctrlKey || e.metaKey) || modalRef.current) return;
+      const k = e.key.toLowerCase();
+      if (k === "c" || k === "v") {
+        // Ctrl+C / Ctrl+V: the piece's parameters (not when there's text selected to copy).
+        if (k === "c" && (window.getSelection()?.toString() ?? "")) return;
+        e.preventDefault();
+        if (k === "c") paramsRef.current.copy();
+        else paramsRef.current.paste();
         return;
       }
-      const k = e.key.toLowerCase();
       if (k === "z" && !e.shiftKey) {
         e.preventDefault();
         undoRef.current.undo();
@@ -509,6 +536,213 @@ export function PoseEditorPanel() {
           return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
         },
       };
+      // Blender's G / R / S (mouse over the view), then X / Y / Z (once: the parent's axis, twice: the
+      // piece's own, Shift: the other two). The mouse does it; click applies, right click or Esc undoes.
+      const mouse = { x: 0, y: 0 };
+      const track = (e: PointerEvent) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        if (modalRef.current) modalMove();
+      };
+      const AX: Record<Axis, THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+      const jq = (j: Joint) => new THREE.Quaternion().setFromEuler(new THREE.Euler(j.rx * DEG, j.ry * DEG, j.rz * DEG, "XYZ"));
+      /** At the start: the joint's space in the world (moves), where the piece is, on screen. */
+      let space = { L: new THREE.Matrix3(), Linv: new THREE.Matrix3(), frameQ: new THREE.Quaternion(), at: new THREE.Vector3(), center: { x: 0, y: 0 } };
+      const toScreen = (w: THREE.Vector3) => {
+        const v = w.clone().project(camera);
+        const r = c.getBoundingClientRect();
+        return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+      };
+      const rayAt = (x: number, y: number) => {
+        const r = c.getBoundingClientRect();
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+        return ray.ray;
+      };
+      const measure = (pp: PieceId, j: Joint) => {
+        const target = objectOf(rig, board.group, pp);
+        rig.root.updateMatrixWorld(true);
+        board.group.updateMatrixWorld(true);
+        const M = new THREE.Matrix4();
+        const frameQ = new THREE.Quaternion();
+        if (pp === "board") {
+          // (the board's change is in its frame before the change, at its scale: boardOffset)
+          frameQ.copy(board.group.quaternion).multiply(jq(j).invert());
+          M.compose(new THREE.Vector3(), frameQ, new THREE.Vector3().setScalar(board.group.scale.x));
+        } else {
+          const parent = target.parent ?? scene;
+          M.copy(parent.matrixWorld);
+          parent.getWorldQuaternion(frameQ);
+        }
+        const L = new THREE.Matrix3().setFromMatrix4(M);
+        const at = target.getWorldPosition(new THREE.Vector3());
+        space = { L, Linv: L.clone().invert(), frameQ, at, center: toScreen(at) };
+      };
+      const hint = () => {
+        const m = modalRef.current;
+        if (!m) return setModalHint(null);
+        const j = live.current.table[live.current.id][m.piece];
+        const axis = m.axis ? `${m.plane ? "Shift+" : ""}${m.axis.toUpperCase()}${m.local ? " (propio)" : ""}` : "libre";
+        const val =
+          m.mode === "g"
+            ? `X ${round(j.px)} · Y ${round(j.py)} · Z ${round(j.pz)}`
+            : m.mode === "r"
+              ? `${round(j.rx)}° · ${round(j.ry)}° · ${round(j.rz)}°`
+              : `X ${round(j.sx ?? 1)} · Y ${round(j.sy)} · Z ${round(j.sz ?? 1)}`;
+        setModalHint(`${MODE_NAME[m.mode]} · ${axis} · ${val} — click aplica, click derecho o Esc cancela`);
+      };
+      /** The joint the mouse says, from where the move started. */
+      const modalJoint = (m: Modal): Joint => {
+        const s = m.start;
+        const dx = mouse.x - m.mouse.x;
+        const dy = mouse.y - m.mouse.y;
+        const axisJ = m.axis ? (m.local ? AX[m.axis].clone().applyQuaternion(jq(s)) : AX[m.axis].clone()) : null;
+        if (m.mode === "g") {
+          let d = new THREE.Vector3();
+          if (axisJ && !m.plane) {
+            // Along the axis: how far the mouse went along it, on screen.
+            const w = axisJ.clone().applyMatrix3(space.L);
+            const a = toScreen(space.at);
+            const b = toScreen(space.at.clone().add(w));
+            const sx = b.x - a.x;
+            const sy = b.y - a.y;
+            const len2 = sx * sx + sy * sy;
+            if (len2 > 1e-4) d = axisJ.clone().multiplyScalar((dx * sx + dy * sy) / len2);
+          } else {
+            // Free (on the view's plane) or on the plane of the other two axes.
+            const view = camera.getWorldDirection(new THREE.Vector3());
+            let n = axisJ ? axisJ.clone().applyMatrix3(space.L).normalize() : view;
+            if (Math.abs(n.dot(view)) < 0.08) n = view;
+            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, space.at);
+            const p0 = rayAt(m.mouse.x, m.mouse.y).intersectPlane(plane, new THREE.Vector3());
+            const p1 = rayAt(mouse.x, mouse.y).intersectPlane(plane, new THREE.Vector3());
+            if (p0 && p1) {
+              d = p1.sub(p0).applyMatrix3(space.Linv);
+              if (axisJ) d.addScaledVector(axisJ, -d.dot(axisJ));
+            }
+          }
+          return { ...s, px: round(s.px + d.x), py: round(s.py + d.y), pz: round(s.pz + d.z) };
+        }
+        const c0 = space.center;
+        if (m.mode === "r") {
+          // Round the piece's spot on screen: the angle the mouse turned.
+          const a0 = Math.atan2(-(m.mouse.y - c0.y), m.mouse.x - c0.x);
+          const a1 = Math.atan2(-(mouse.y - c0.y), mouse.x - c0.x);
+          let ang = a1 - a0;
+          ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+          const toCam = camera.getWorldDirection(new THREE.Vector3()).negate();
+          // The axis in the joint's space (none: the view's), turned the way the mouse goes round it.
+          const local = axisJ ?? toCam.clone().applyQuaternion(space.frameQ.clone().invert());
+          const world = local.clone().applyQuaternion(space.frameQ);
+          const sign = axisJ ? (world.dot(toCam) >= 0 ? 1 : -1) : 1;
+          const q = new THREE.Quaternion().setFromAxisAngle(local.normalize(), ang * sign).multiply(jq(s));
+          const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
+          return { ...s, rx: round(e.x / DEG), ry: round(e.y / DEG), rz: round(e.z / DEG) };
+        }
+        // S: how much farther from the piece's spot the mouse is than when it started.
+        const r0 = Math.max(24, Math.hypot(m.mouse.x - c0.x, m.mouse.y - c0.y));
+        const f = Math.max(0.05, Math.hypot(mouse.x - c0.x, mouse.y - c0.y) / r0);
+        const which = m.axis ? (m.plane ? (["x", "y", "z"] as Axis[]).filter((a) => a !== m.axis) : [m.axis]) : (["x", "y", "z"] as Axis[]);
+        const out = { ...s };
+        for (const a of which) {
+          const k = `s${a}` as "sx" | "sy" | "sz";
+          out[k] = round(Math.max(0.1, Math.min(4, (s[k] ?? 1) * f)));
+        }
+        return out;
+      };
+      const modalMove = () => {
+        const m = modalRef.current;
+        if (!m) return;
+        const j = modalJoint(m);
+        applyRef.current(m.piece, () => j);
+        requestAnimationFrame(hint);
+      };
+      const modalEnd = (apply: boolean) => {
+        const m = modalRef.current;
+        if (!m) return;
+        modalRef.current = null;
+        if (!apply) {
+          // Back to how it was (and the undo step it made, gone).
+          if (modalStep.current === "held") past.current.pop();
+          setTable(m.table);
+          setNote("Cancelado.");
+        }
+        modalStep.current = "off";
+        lastChange.current = 0;
+        setHistoryTick((n) => n + 1);
+        setModalHint(null);
+      };
+      const modalKey = (e: KeyboardEvent) => {
+        const el = e.target as HTMLElement | null;
+        if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA") && (el as HTMLInputElement).type !== "range" && (el as HTMLInputElement).type !== "checkbox") return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = e.key.toLowerCase();
+        const m = modalRef.current;
+        if (m) {
+          if (k === "escape") modalEnd(false);
+          else if (k === "enter") modalEnd(true);
+          else if (k === "x" || k === "y" || k === "z") {
+            if (m.mode === "s" && m.piece === "board") return;
+            // Same axis again: the piece's own; a third time: free. Shift: the other two.
+            if (m.axis === k && m.plane === e.shiftKey) {
+              if (m.local) m.axis = null;
+              m.local = !m.local && m.axis !== null;
+            } else {
+              m.axis = k;
+              m.local = false;
+              m.plane = e.shiftKey;
+            }
+            if (!m.axis) {
+              m.local = false;
+              m.plane = false;
+            }
+            // (R with Shift + axis: turning on the other two's plane is turning round that axis)
+            modalMove();
+          } else if (k === "g" || k === "r" || k === "s") {
+            if (k === "s" && m.piece === "board") return;
+            m.mode = k;
+            m.axis = null;
+            m.local = m.plane = false;
+            // (from where it started)
+            applyRef.current(m.piece, () => m.start);
+            modalMove();
+          } else return;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        if (k !== "g" && k !== "r" && k !== "s") return;
+        const r = c.getBoundingClientRect();
+        if (mouse.x < r.left || mouse.x > r.right || mouse.y < r.top || mouse.y > r.bottom) return;
+        const { piece: pp, id: pid, table: tb } = live.current;
+        e.preventDefault();
+        if (!pp) return setNote("Elegí una pieza primero (click en el muñeco).");
+        if (pp === "board" && pid.startsWith("walk")) return;
+        if (pp === "board" && k === "s") return setNote("La tabla no se estira.");
+        const start = { ...tb[pid][pp] };
+        measure(pp, start);
+        modalRef.current = { mode: k, axis: null, local: false, plane: false, piece: pp, start, table: tb, mouse: { ...mouse } };
+        modalStep.current = "fresh";
+        hint();
+      };
+      // Click: applies (and nothing else: no picking, no turning the view). Right click: cancels.
+      const modalDown = (e: PointerEvent) => {
+        if (!modalRef.current) return;
+        e.preventDefault();
+        e.stopPropagation();
+        modalEnd(e.button === 0);
+        if (e.button === 2) eatMenu = true;
+      };
+      let eatMenu = false;
+      const menu = (e: MouseEvent) => {
+        if (modalRef.current || eatMenu) e.preventDefault();
+        if (modalRef.current) modalEnd(false);
+        eatMenu = false;
+      };
+      window.addEventListener("pointermove", track);
+      window.addEventListener("keydown", modalKey, true);
+      window.addEventListener("pointerdown", modalDown, true);
+      window.addEventListener("contextmenu", menu, true);
       let yaw = 0.5;
       let pitch = 0.18;
       let dist = 46;
@@ -611,7 +845,7 @@ export function PoseEditorPanel() {
         board.group.localToWorld(noseTag.position.set(7.4, 0.6, 0));
         board.group.localToWorld(tailTag.position.set(-7.4, 0.6, 0));
         // The gizmo's stand-in, where the active piece is (unless it's being dragged).
-        if (target && gmode !== "off" && !(pp === "board" && input.walking)) {
+        if (target && gmode !== "off" && !modalRef.current && !(pp === "board" && input.walking)) {
           if (!gz.dragging) {
             const parent = target.parent ?? scene;
             if (proxyParent !== parent) {
@@ -643,6 +877,12 @@ export function PoseEditorPanel() {
         c.removeEventListener("pointermove", move);
         c.removeEventListener("pointerup", up);
         c.removeEventListener("wheel", wheel);
+        window.removeEventListener("pointermove", track);
+        window.removeEventListener("keydown", modalKey, true);
+        window.removeEventListener("pointerdown", modalDown, true);
+        window.removeEventListener("contextmenu", menu, true);
+        modalRef.current = null;
+        modalStep.current = "off";
         gz.detach();
         gz.dispose();
         board.dispose();
@@ -698,6 +938,7 @@ export function PoseEditorPanel() {
     });
   const applyRef = useRef(applyJoint);
   applyRef.current = applyJoint;
+  const paramsRef = useRef({ copy: () => {}, paste: () => {} });
   /** Copied parameters: the selected pieces (or the whole posture with none picked), and where from. */
   const [copied, setCopied] = useState<{ from: PostureId; pieces: Partial<Posture> } | null>(null);
   const copyParams = () => {
@@ -717,6 +958,7 @@ export function PoseEditorPanel() {
     });
     setNote(`Pegado en ${POSTURE_INFO[id].name}.`);
   };
+  paramsRef.current = { copy: copyParams, paste: pasteParams };
   /**
    * "Copiar postura en…": pick the postures to get this one's parameters (all of them) in the list (a
    * click: that one; shift + click: several), then confirm.
@@ -776,7 +1018,7 @@ export function PoseEditorPanel() {
     <GbcPanel className="flex flex-col gap-3 p-4">
       <header className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl uppercase leading-none">Posturas</h2>
-        <span className="text-sm text-muted-foreground">Arrastrá para girar la vista, rueda para zoom, click en una pieza para elegirla. Las flechas del gizmo mueven la pieza activa.</span>
+        <span className="text-sm text-muted-foreground">Arrastrá para girar la vista, rueda para zoom, click en una pieza para elegirla. Con el mouse sobre la vista: G mueve, R gira, S estira (después X, Y o Z; dos veces: el eje propio; Shift+eje: los otros dos). Click aplica, click derecho o Esc cancela. Ctrl+C / Ctrl+V copian y pegan parámetros.</span>
         <span className="flex-1" />
         <select
           value={kind}
@@ -815,6 +1057,11 @@ export function PoseEditorPanel() {
         <div className="flex flex-1 flex-col gap-2">
           <div className="relative">
             <canvas ref={canvas} className="aspect-[4/3] w-full touch-none rounded-lg border-[3px] border-ink" />
+            {modalHint ? (
+              <div className="pointer-events-none absolute bottom-12 left-2 right-2 rounded-md bg-ink/80 px-2 py-1 text-center text-[12px] text-card">{modalHint}</div>
+            ) : (
+              <div className="pointer-events-none absolute bottom-12 right-2 rounded-md bg-ink/50 px-2 py-0.5 text-[11px] text-card">G mover · R girar · S estirar · X/Y/Z eje · Shift+eje: los otros dos</div>
+            )}
             <div className="absolute left-2 top-2 flex flex-col gap-1 rounded-md bg-ink/70 p-1.5 text-[12px] text-card">
               {(
                 [
@@ -838,8 +1085,8 @@ export function PoseEditorPanel() {
             <div className="absolute right-2 top-2 flex gap-1">
               {(
                 [
-                  ["rotate", "Girar (R)"],
-                  ["translate", "Mover (G)"],
+                  ["rotate", "Gizmo: girar"],
+                  ["translate", "Gizmo: mover"],
                   ["off", "Sin gizmo"],
                 ] as const
               ).map(([m, name]) => (
@@ -924,7 +1171,7 @@ export function PoseEditorPanel() {
           {piece === "board" && usable ? (
             <p className="text-sm text-muted-foreground">Se suma a donde el juego ya pone la tabla en ese momento. X va hacia la nariz, Y hacia arriba.</p>
           ) : null}
-          {FIELDS.filter((f) => !(piece === "board" && f.k === "sy")).map((f) => (
+          {FIELDS.filter((f) => !(piece === "board" && SCALES.includes(f.k))).map((f) => (
             <label key={f.k} className={cn("flex items-center gap-2 text-sm", !usable && "opacity-50")}>
               <span className="w-20 shrink-0">{f.name}</span>
               <input type="range" disabled={!usable} min={f.min} max={f.max} step={f.step} value={joint?.[f.k] ?? 0} onChange={(e) => set(f.k, Number(e.target.value))} className="min-w-0 flex-1" />
