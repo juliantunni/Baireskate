@@ -8,7 +8,7 @@
  * how far it's moved from where the character has it.
  */
 
-import { TRICKS, type TrickId } from "./tricks";
+import { GRABS, TRICKS, type TrickId } from "./tricks";
 
 /** The rig's pieces. */
 export const RIG_PIECES = ["body", "head", "tail", "frontArm", "backArm", "frontLeg", "backLeg"] as const;
@@ -45,6 +45,21 @@ export const TRICK_IDS = Object.keys(TRICKS) as TrickId[];
 export type TrickPosture = `trick_${TrickId}`;
 export const trickPosture = (id: TrickId): TrickPosture => `trick_${id}`;
 
+/** Grinds and slides by family (FS / BS, switch and fakie share one): their names in physics grindName. */
+export const GRIND_FAMILIES = ["50-50", "5-0", "Nosegrind", "Crooked", "Overcrook", "Feeble", "Smith", "Noseslide", "Tailslide", "Boardslide", "Lipslide"] as const;
+export type GrindFamily = (typeof GRIND_FAMILIES)[number];
+/** A grind's family from its full name ("Switch BS Crooked Grind" → "Crooked"). */
+export function grindFamily(name: string): GrindFamily | null {
+  for (const f of GRIND_FAMILIES) if (new RegExp(`(^|\\s)${f}(\\s|$)`).test(name)) return f;
+  return null;
+}
+export type GrindPosture = `grind_${GrindFamily}`;
+export const grindPosture = (f: GrindFamily): GrindPosture => `grind_${f}`;
+/** Grabs by name (Indy, Melon…). */
+export const GRAB_NAMES = [...new Set(Object.values(GRABS))];
+export type GrabPosture = `grab_${string}`;
+export const grabPosture = (name: string): GrabPosture => `grab_${name}`;
+
 const BASE_IDS = [
   "stand",
   "crouch",
@@ -69,11 +84,15 @@ const BASE_IDS = [
   "walkB",
   "walkAir",
 ] as const;
-export type PostureId = (typeof BASE_IDS)[number] | TrickPosture;
+export type PostureId = (typeof BASE_IDS)[number] | TrickPosture | GrindPosture | GrabPosture;
 /** In the editor's order: the tricks after the manuals. */
 export const POSTURE_IDS: readonly PostureId[] = (() => {
   const i = BASE_IDS.indexOf("noseManual") + 1;
-  return [...BASE_IDS.slice(0, i), ...TRICK_IDS.map(trickPosture), ...BASE_IDS.slice(i)];
+  const list: PostureId[] = [...BASE_IDS.slice(0, i), ...TRICK_IDS.map(trickPosture), ...BASE_IDS.slice(i)];
+  // The grabs in place of the one "Grab", the grinds before the stalls.
+  list.splice(list.indexOf("grab"), 1, ...GRAB_NAMES.map(grabPosture));
+  list.splice(list.indexOf("stallTail"), 0, ...GRIND_FAMILIES.map(grindPosture));
+  return list;
 })();
 
 /**
@@ -81,6 +100,15 @@ export const POSTURE_IDS: readonly PostureId[] = (() => {
  * others gave them); every other piece adds on what it's changed from "Parado".
  */
 export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses: readonly PieceId[] | "all" }> = {
+  ...(Object.fromEntries(
+    GRIND_FAMILIES.map((f) => [
+      grindPosture(f),
+      { name: `Grind: ${f}`, text: "Pose completa mientras dura el grind o slide (FS y BS, switch y fakie usan la misma).", uses: "all" },
+    ]),
+  ) as Record<GrindPosture, { name: string; text: string; uses: "all" }>),
+  ...(Object.fromEntries(
+    GRAB_NAMES.map((g) => [grabPosture(g), { name: `Grab: ${g}`, text: "Pose completa mientras dura el grab.", uses: "all" }]),
+  ) as Record<GrabPosture, { name: string; text: string; uses: "all" }>),
   ...(Object.fromEntries(
     TRICK_IDS.map((id) => [
       trickPosture(id),
@@ -170,6 +198,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   manual: like(STAND, {}),
   noseManual: like(STAND, {}),
   ...(Object.fromEntries(TRICK_IDS.map((id) => [trickPosture(id), like(STAND, {})])) as Record<TrickPosture, Posture>),
+  ...(Object.fromEntries(GRIND_FAMILIES.map((f) => [grindPosture(f), like(STAND, {})])) as Record<GrindPosture, Posture>),
   stallTail: like(STAND, { body: { rz: deg(0.42), px: -1.2 }, frontArm: { rz: deg(1.7) } }),
   stallNose: like(STAND, { body: { rz: deg(-0.32), px: 0.8 }, backArm: { rz: deg(-2.1) } }),
   stallRock: like(STAND, { body: { py: -0.7 }, frontArm: { rz: deg(1.6) }, backArm: { rz: deg(-1.6) } }),
@@ -202,6 +231,9 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
 };
 
 
+// Every grab starts as the one "Grab" there was.
+for (const g of GRAB_NAMES) DEFAULT_POSTURES[grabPosture(g)] = like(DEFAULT_POSTURES.grab, {});
+
 const clone = (all: Record<PostureId, Posture>) => JSON.parse(JSON.stringify(all)) as Record<PostureId, Posture>;
 
 /** The postures the game uses right now (the defaults, or the editor's while you try them). */
@@ -216,6 +248,8 @@ export const postures = {
     const next = { ...input };
     if (old.trickFlip && !next.trick_kickflip) next.trick_kickflip = old.trickFlip;
     if (old.trickShove && !next.trick_pop_shuvit) next.trick_pop_shuvit = old.trickShove;
+    // (the one "Grab" became one per grab)
+    if (old.grab) for (const g of GRAB_NAMES) next[grabPosture(g)] ??= old.grab;
     const all = clone(DEFAULT_POSTURES);
     for (const id of POSTURE_IDS) {
       const p = next[id];

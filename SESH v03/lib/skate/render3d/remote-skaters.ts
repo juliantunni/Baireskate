@@ -2,7 +2,7 @@ import { champion } from "../../legacy/champion";
 import * as THREE from "three";
 import { DEFAULT_BOARD } from "../../legacy/types";
 import type { RemotePlayer } from "../../multiplayer/net";
-import { TRICK_IDS } from "../poses";
+import { GRAB_NAMES, GRIND_FAMILIES, TRICK_IDS } from "../poses";
 import type { RemoteSound } from "../audio/remote-audio";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
@@ -74,6 +74,8 @@ export function encodeState(
     pose.trick ? r2(pose.trick.t) : 0,
     r2(pose.landing ?? 0),
     pose.trick ? TRICK_IDS.indexOf(pose.trick.id) : -1,
+    pose.grind ? GRIND_FAMILIES.indexOf(pose.grind) : -1,
+    pose.grabName ? GRAB_NAMES.indexOf(pose.grabName) : -1,
   ];
 }
 
@@ -185,6 +187,8 @@ export class RemoteSkaters {
           speed: lerp(20),
           bail: bail < 0 ? null : bail,
           landing: lerp(23),
+          grind: GRIND_FAMILIES[near[25] ?? -1] ?? null,
+          grabName: GRAB_NAMES[near[26] ?? -1] ?? null,
           manual: flags & MANUAL ? "tail" : flags & NOSE_MANUAL ? "nose" : null,
           trick: flags & TRICK_FLIP && TRICK_IDS[near[24] ?? -1] ? { id: TRICK_IDS[near[24]!]!, t: lerp(22) } : null,
           time,

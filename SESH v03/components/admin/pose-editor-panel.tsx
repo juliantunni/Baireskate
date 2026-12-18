@@ -24,10 +24,22 @@ const objectOf = (rig: SkaterRig, board: THREE.Object3D, p: PieceId): THREE.Obje
   p === "board" ? board : p === "torso" ? ((rig.body.userData.torso as THREE.Object3D | undefined) ?? rig.body) : rig[p];
 import { STALL_BOARD } from "@/lib/skate/physics";
 import { TRICKS, type TrickId } from "@/lib/skate/tricks";
+import type { GrindFamily } from "@/lib/skate/poses";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 
 /** Where the game puts the board (and lifts the rider) for this moment, before the posture's own change (engine3d, physics boardPose). */
 function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch: number; roll: number; riderLift: number; yaw?: number } {
+  if (input.grind) {
+    // (on the edge the trucks sit lower; slides go across it, crooked-type grinds a little turned,
+    // tail and noseslides with only that end on it: physics boardPose)
+    const f = input.grind;
+    const drop = -0.5 * 0.85;
+    const across = f === "Boardslide" || f === "Lipslide" || f === "Noseslide" || f === "Tailslide";
+    const turned = f === "Crooked" || f === "Overcrook" || f === "Feeble" || f === "Smith";
+    const along = f === "Tailslide" ? 4.5 : f === "Noseslide" ? -4.5 : 0;
+    const pitch = f === "Tailslide" ? 0.45 : f === "Noseslide" ? -0.45 : 0;
+    return { along, lift: drop, pitch, roll: 0, riderLift: drop, yaw: across ? Math.PI / 2 : turned ? 0.35 : 0 };
+  }
   if (input.manual) return { along: 0, lift: 0, pitch: input.manual === "nose" ? -1 : 1, roll: 0, riderLift: 0 };
   if (input.trick) {
     // (physics boardPose, a regular rider: a kickflip rolls one full turn, a shove-it spins half a turn)
@@ -125,6 +137,8 @@ function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
     case "walkAir":
       return { ...input, walking: true, airborne: true };
     default: {
+      if (id.startsWith("grind_")) return { ...input, grind: id.slice(6) as GrindFamily };
+      if (id.startsWith("grab_")) return { ...input, grabbing: true, airborne: true, grabName: id.slice(5) };
       if (id.startsWith("trick_")) {
         // Still: halfway through (where its posture counts all the way); moving: the trick over and over.
         const trick = id.slice(6) as TrickId;
@@ -155,6 +169,7 @@ function jointMatrix(rig: SkaterRig, p: PieceId, j: Joint): THREE.Matrix4 {
 }
 
 const DEG = Math.PI / 180;
+const HUD_KEY = "sesh-poses-hud";
 const clone = (t: Table) => JSON.parse(JSON.stringify(t)) as Table;
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -185,8 +200,37 @@ export function PoseEditorPanel() {
   const [note, setNote] = useState<string | null>(null);
   /** The view's switches (the HUD over it). */
   const [hud, setHud] = useState({ axes: true, xray: false, ends: true, dark: false });
+  // The HUD's switches and the gizmo's mode, kept in this browser.
+  const hudLoaded = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(HUD_KEY);
+      if (raw) {
+        const v = JSON.parse(raw) as { hud?: Partial<typeof hud>; gizmo?: "rotate" | "translate" | "off" };
+        if (v.hud) setHud((h) => ({ ...h, ...v.hud }));
+        if (v.gizmo) setGizmo(v.gizmo);
+      }
+    } catch {
+      // Nothing kept.
+    }
+    hudLoaded.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** The gizmo on the active piece: turning or moving it. */
   const [gizmo, setGizmo] = useState<"rotate" | "translate" | "off">("rotate");
+  const hudFirst = useRef(true);
+  useEffect(() => {
+    // (not the first time: what was kept is still being read in)
+    if (!hudLoaded.current || hudFirst.current) {
+      hudFirst.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(HUD_KEY, JSON.stringify({ hud, gizmo }));
+    } catch {
+      // No storage.
+    }
+  }, [hud, gizmo]);
   const hudRef = useRef({ hud, gizmo });
   hudRef.current = { hud, gizmo };
   /** Undo and redo: the tables before (and after) each change (a slider's drag counts once). */
@@ -673,23 +717,37 @@ export function PoseEditorPanel() {
     });
     setNote(`Pegado en ${POSTURE_INFO[id].name}.`);
   };
-  /** "Copiar postura en…": the next posture clicked in the list gets this one's parameters (all of them). */
+  /**
+   * "Copiar postura en…": pick the postures to get this one's parameters (all of them) in the list (a
+   * click: that one; shift + click: several), then confirm.
+   */
   const [copyTo, setCopyTo] = useState(false);
-  const copyPostureTo = (target: PostureId) => {
+  const [targets, setTargets] = useState<PostureId[]>([]);
+  const pickTarget = (p: PostureId, shift: boolean) => {
+    if (p === id) return;
+    setTargets((t) => (shift ? (t.includes(p) ? t.filter((q) => q !== p) : [...t, p]) : [p]));
+  };
+  const cancelCopy = () => {
     setCopyTo(false);
-    if (target === id) return;
+    setTargets([]);
+  };
+  const confirmCopy = () => {
+    if (!targets.length) return;
     change((t) => {
       const next = clone(t);
-      next[target] = JSON.parse(JSON.stringify(t[id])) as Posture;
+      for (const target of targets) next[target] = JSON.parse(JSON.stringify(t[id])) as Posture;
       return next;
     });
-    setNote(`${POSTURE_INFO[id].name} copiada en ${POSTURE_INFO[target].name}.`);
+    setNote(`${POSTURE_INFO[id].name} copiada en: ${targets.map((q) => POSTURE_INFO[q].name).join(", ")}.`);
+    cancelCopy();
   };
   useEffect(() => {
     if (!copyTo) return;
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setCopyTo(false);
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancelCopy();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
   }, [copyTo]);
   const resetThis = () =>
     change((t) => {
@@ -740,11 +798,12 @@ export function PoseEditorPanel() {
             <li key={p}>
               <button
                 type="button"
-                onClick={() => (copyTo ? copyPostureTo(p) : setId(p))}
+                onClick={(e) => (copyTo ? pickTarget(p, e.shiftKey) : setId(p))}
                 className={cn(
                   "w-full rounded-md border-2 border-ink px-2 py-1 text-left text-sm leading-tight",
                   p === id ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
-                  copyTo && p !== id && "border-dashed border-primary hover:bg-primary/35",
+                  copyTo && p !== id && "border-dashed border-primary hover:bg-primary/20",
+                  copyTo && targets.includes(p) && "border-solid bg-primary/35",
                 )}
               >
                 {POSTURE_INFO[p].name}
@@ -886,9 +945,18 @@ export function PoseEditorPanel() {
             <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={pasteParams} disabled={!copied}>
               Pegar parámetros
             </PixelButton>
-            <PixelButton tone={copyTo ? "primary" : "paper"} className="px-2.5 py-2 text-[12px]" onClick={() => setCopyTo((v) => !v)}>
-              {copyTo ? "Elegí la postura… (Esc cancela)" : "Copiar postura en…"}
+            <PixelButton tone={copyTo ? "primary" : "paper"} className="px-2.5 py-2 text-[12px]" onClick={() => (copyTo ? cancelCopy() : setCopyTo(true))}>
+              {copyTo ? "Cancelar (Esc)" : "Copiar postura en…"}
             </PixelButton>
+            {copyTo ? (
+              targets.length ? (
+                <PixelButton className="px-2.5 py-2 text-[12px]" onClick={confirmCopy}>
+                  ¿Copiar en {targets.length === 1 ? POSTURE_INFO[targets[0]!].name : `${targets.length} posturas`}?
+                </PixelButton>
+              ) : (
+                <span className="self-center text-sm text-muted-foreground">Elegí en la lista (shift: varias)</span>
+              )
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={resetThis}>

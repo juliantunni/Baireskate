@@ -29,7 +29,7 @@ import { TRICKS } from "../tricks";
 import { boardOffset, buildSkater, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
-import { loadTriedPostures } from "../poses";
+import { grindFamily, loadTriedPostures } from "../poses";
 import { encodeOutfit } from "../../outfit/types";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 import { WearLayer } from "./wear";
@@ -888,6 +888,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         stall,
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
+        grind: s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null,
+        grabName: s.grab?.name ?? null,
         landing: s.mode === "ride" ? Math.max(0, 1 - (elapsed - landedAt) / LAND_S) ** 2 : 0,
         manual: s.mode === "ride" && s.manual ? (s.manual.nose ? ("nose" as const) : ("tail" as const)) : null,
         trick:
@@ -899,7 +901,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       };
     if (s.onFoot) {
       // On foot: standing on the ground, the board under the arm.
-      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
+      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
     }
     lastPose = input;
     const ride = s.grind ? BOARD_GRIND : BOARD_RIDE;

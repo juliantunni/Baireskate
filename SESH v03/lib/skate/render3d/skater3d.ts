@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
 import type { TrickId } from "../tricks";
-import { PIECES as POSE_PIECES, RIG_PIECES, postures, trickPosture, type Joint, type Posture, type PostureId } from "../poses";
+import { PIECES as POSE_PIECES, RIG_PIECES, grabPosture, grindPosture, postures, trickPosture, type GrindFamily, type Joint, type Posture, type PostureId } from "../poses";
 
 /**
  * The squirrel as a little 3D toon figure, built from simple shapes (no model
@@ -419,6 +419,10 @@ export interface SkaterPoseInput {
   ticTac: boolean;
   /** Holding a stall: each one has its own body position. */
   stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt" | null;
+  /** Grinding or sliding (not a stall): its family ("Crooked", "Boardslide"…). */
+  grind?: GrindFamily | null;
+  /** The grab being held, by name ("Indy"…), when grabbing. */
+  grabName?: string | null;
   /** Just landed: 1 on touching down, easing to 0 (the landing posture). */
   landing?: number;
   /** In a manual: on the back wheels (tail) or the front ones (nose). */
@@ -465,7 +469,10 @@ function ridePose(p: SkaterPoseInput): Posture {
   // The base, a whole pose each: a grab, in the air, pushing (the back foot between going down and
   // the kick) or standing.
   let acc: Posture;
-  if (p.grabbing) acc = mixPosture(P.grab, P.grab, 0);
+  if (p.grabbing) {
+    const g = (p.grabName && P[grabPosture(p.grabName)]) || P.grab;
+    acc = mixPosture(g, g, 0);
+  }
   else if (p.airborne) acc = mixPosture(P.air, P.air, 0);
   else if (p.pushing) acc = mixPosture(P.pushStart, P.pushKick, Math.max(0, Math.sin(p.pushClock * 11)));
   else acc = mixPosture(P.stand, P.stand, 0);
@@ -478,6 +485,7 @@ function ridePose(p: SkaterPoseInput): Posture {
   // (a trick: from "Agachado" as it pops, to the trick's own posture halfway, and back)
   if (p.trick) acc = mixPosture(P.crouch, P[trickPosture(p.trick.id)], Math.sin(Math.min(1, Math.max(0, p.trick.t)) * Math.PI));
   if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
+  if (p.grind) acc = mixPosture(acc, P[grindPosture(p.grind)], 1);
   const stall = p.stall ? STALLS[p.stall] : null;
   if (stall) acc = mixPosture(acc, P[stall], 1);
   if (p.landing) acc = mixPosture(acc, P.land, Math.min(1, p.landing));
