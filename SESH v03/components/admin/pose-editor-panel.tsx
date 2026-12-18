@@ -119,6 +119,8 @@ function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
     case "trickShove":
       // Still: halfway through (where the posture counts most); moving: the trick over and over.
       return { ...input, airborne: true, trick: { kind: id === "trickFlip" ? "flip" : "shove", t: moving ? (t * 1.4) % 1.25 : 0.5 } };
+    case "land":
+      return { ...input, landing: moving ? Math.max(0, 1 - (t % 1.2) / 0.4) ** 2 : 1 };
     case "bail":
       return { ...input, bail: moving ? (t % 2) * 0.3 : 1 };
     case "walkA":

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
-import { PIECES as POSE_PIECES, RIG_PIECES, POSTURE_INFO, postures, type Joint, type PieceId, type Posture, type PostureId } from "../poses";
+import { PIECES as POSE_PIECES, RIG_PIECES, postures, type Joint, type Posture, type PostureId } from "../poses";
 
 /**
  * The squirrel as a little 3D toon figure, built from simple shapes (no model
@@ -418,6 +418,8 @@ export interface SkaterPoseInput {
   ticTac: boolean;
   /** Holding a stall: each one has its own body position. */
   stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt" | null;
+  /** Just landed: 1 on touching down, easing to 0 (the landing posture). */
+  landing?: number;
   /** In a manual: on the back wheels (tail) or the front ones (nose). */
   manual?: "tail" | "nose" | null;
   /** In a flip trick (the board rolls) or a shove-it (it only spins flat), and how far into it (0..1). */
@@ -459,54 +461,37 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
 /** The postures (lib/skate/poses.ts) mixed for what the rider is doing. */
 function ridePose(p: SkaterPoseInput): Posture {
   const P = postures.get();
-  // Crouch: from standing to all the way down.
-  const crouch = p.grabbing ? 1 : p.crouch;
-  const acc = mixPosture(P.stand, P.crouch, crouch);
-  // Push: the back foot swings between going down and the kick.
-  if (p.pushing && !p.airborne) {
-    const push = mixPosture(P.pushStart, P.pushKick, Math.max(0, Math.sin(p.pushClock * 11)));
-    over(acc, push, "pushStart");
-  }
-  // Arms: out for balance (a little sway), up in the air, down to the board on a grab.
-  // (a grab is a whole pose of its own: the air's isn't added under it)
-  if (p.grabbing) over(acc, P.grab, "grab");
-  else if (p.airborne) over(acc, P.air, "air");
+  // The base, a whole pose each: a grab, in the air, pushing (the back foot between going down and
+  // the kick) or standing.
+  let acc: Posture;
+  if (p.grabbing) acc = mixPosture(P.grab, P.grab, 0);
+  else if (p.airborne) acc = mixPosture(P.air, P.air, 0);
+  else if (p.pushing) acc = mixPosture(P.pushStart, P.pushKick, Math.max(0, Math.sin(p.pushClock * 11)));
+  else acc = mixPosture(P.stand, P.stand, 0);
+  // Crouching (the button held, before an ollie): how far "Agachado" is from "Parado", added on (a
+  // grab is crouched already).
+  if (!p.grabbing) add(acc, P.crouch, P.stand, p.crouch);
+  // Whole poses that take over (blended in by how much they count right now): manuals, tricks
+  // (strongest halfway through), tic-tacs, stalls (as they are, the crouch not under them), landing.
+  if (p.manual) acc = mixPosture(acc, p.manual === "nose" ? P.noseManual : P.manual, 1);
+  if (p.trick) acc = mixPosture(acc, p.trick.kind === "flip" ? P.trickFlip : P.trickShove, Math.sin(Math.min(1, Math.max(0, p.trick.t)) * Math.PI));
+  if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
+  const stall = p.stall ? STALLS[p.stall] : null;
+  if (stall) acc = mixPosture(acc, P[stall], 1);
+  if (p.landing) acc = mixPosture(acc, P.land, Math.min(1, p.landing));
+  // A little life: the arms sway for balance (not holding a grab), the tail wags.
   if (!p.grabbing) {
     const sway = Math.sin(p.time * 2.1) * 2.9;
     acc.frontArm.rz += sway;
     acc.backArm.rz -= sway;
   }
   acc.tail.rx += Math.sin(p.time * 3) * 3.4;
-  // Manuals and tricks (strongest halfway through the trick), each on top of the rest.
-  if (p.manual) add(acc, p.manual === "nose" ? P.noseManual : P.manual, P.stand, 1);
-  if (p.trick) add(acc, p.trick.kind === "flip" ? P.trickFlip : P.trickShove, P.stand, Math.sin(Math.min(1, Math.max(0, p.trick.t)) * Math.PI));
-  // Lean into turns (toward the chest or the back), tic-tacs and stalls: each on top of the rest.
+  // Lean into turns, toward the chest or the back: how far "Curva" is from "Parado", times the lean
+  // (the other way round, mirrored).
   add(acc, P.lean, P.stand, p.lean);
-  if (p.ticTac) add(acc, P.ticTac, P.stand, 1);
-  const stall = p.stall ? STALLS[p.stall] : null;
-  if (stall) add(acc, P[stall], P.stand, 1);
-  // Bail: topple, then lie there.
-  if (p.bail !== null) {
-    const t = Math.min(1, p.bail / 0.3);
-    const body = mixJoint(acc.body, P.bail.body, t);
-    add(acc, P.bail, P.stand, t);
-    acc.body = body;
-  }
+  // Bail: topple into "Caída", then lie there.
+  if (p.bail !== null) acc = mixPosture(acc, P.bail, Math.min(1, p.bail / 0.3));
   return acc;
-}
-
-/**
- * A posture over the rest: the pieces it's for (POSTURE_INFO uses) taken as they are, every other one
- * moved by what it changes from standing (but not those in `skip`).
- */
-function over(acc: Posture, pose: Posture, id: PostureId, skip: readonly PieceId[] = []): void {
-  const uses = POSTURE_INFO[id].uses;
-  const P = postures.get();
-  for (const piece of POSE_PIECES) {
-    if (skip.includes(piece)) continue;
-    if (uses === "all" || uses.includes(piece)) acc[piece] = { ...pose[piece] };
-    else addJoint(acc[piece], pose[piece], P.stand[piece], 1);
-  }
 }
 
 const STALLS: Record<NonNullable<SkaterPoseInput["stall"]>, PostureId> = {

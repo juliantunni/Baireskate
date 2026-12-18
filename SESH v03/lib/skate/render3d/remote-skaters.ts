@@ -71,6 +71,7 @@ export function encodeState(
     r2(bp.x), r2(bp.y), r2(bp.z), r3(bq.x), r3(bq.y), r3(bq.z), r3(bq.w),
     r2(pose.crouch), r2(pose.lean), r2(pose.pushClock), flags, Math.max(0, STALLS.indexOf(pose.stall)), r2(pose.lift), r2(pose.speed), pose.bail === null ? -1 : r2(pose.bail),
     pose.trick ? r2(pose.trick.t) : 0,
+    r2(pose.landing ?? 0),
   ];
 }
 
@@ -181,6 +182,7 @@ export class RemoteSkaters {
           lift: lerp(19),
           speed: lerp(20),
           bail: bail < 0 ? null : bail,
+          landing: lerp(23),
           manual: flags & MANUAL ? "tail" : flags & NOSE_MANUAL ? "nose" : null,
           trick: flags & (TRICK_FLIP | TRICK_SHOVE) ? { kind: flags & TRICK_FLIP ? "flip" : "shove", t: lerp(22) } : null,
           time,

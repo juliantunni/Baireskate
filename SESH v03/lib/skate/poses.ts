@@ -58,6 +58,7 @@ export const POSTURE_IDS = [
   "stallBlunt",
   "stallInvert",
   "stallAxle",
+  "land",
   "bail",
   "walkA",
   "walkB",
@@ -71,25 +72,26 @@ export type PostureId = (typeof POSTURE_IDS)[number];
  */
 export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses: readonly PieceId[] | "all" }> = {
   stand: { name: "Parado", text: "Rodando derecho, sin agacharse. Es la base de todas.", uses: "all" },
-  crouch: { name: "Agachado", text: "Agachado del todo, antes de un ollie. Entre parado y agachado se mezcla según cuánto apretás.", uses: "all" },
-  pushStart: { name: "Empuje: inicio", text: "El pie de atrás bajando a empujar.", uses: ["backLeg"] },
-  pushKick: { name: "Empuje: patada", text: "El pie de atrás en el punto más fuerte de la patada. Va y viene entre inicio y patada.", uses: ["backLeg"] },
-  air: { name: "En el aire", text: "Brazos y cola en el aire.", uses: ["frontArm", "backArm", "tail"] },
+  crouch: { name: "Agachado", text: "Agachado del todo, con el botón apretado antes de un ollie. Se suma: lo que cambia respecto de Parado, según cuánto apretás (rodando, empujando o en el aire). Los stalls, manuales y trucos no lo usan.", uses: "all" },
+  pushStart: { name: "Empuje: inicio", text: "Pose completa: empujando, el pie de atrás bajando.", uses: "all" },
+  pushKick: { name: "Empuje: patada", text: "Pose completa: el punto más fuerte de la patada. Va y viene entre inicio y patada.", uses: "all" },
+  air: { name: "En el aire", text: "Pose completa en el aire (sin grab ni truco).", uses: "all" },
   grab: { name: "Grab", text: "Agarrando la tabla en el aire. Es la pose completa: reemplaza a \"En el aire\" y a \"Agachado\" mientras dura el grab.", uses: "all" },
-  lean: { name: "Curva", text: "Inclinado del todo en una curva hacia el pecho. Para el otro lado se invierte.", uses: ["body", "head"] },
-  ticTac: { name: "Tic-tac", text: "El peso atrás haciendo tic-tacs. Se suma a la pose de ese momento.", uses: ["body"] },
-  manual: { name: "Manual", text: "En manual sobre las ruedas de atrás. Se suma a la pose de ese momento.", uses: "all" },
+  lean: { name: "Curva", text: "Inclinado del todo en una curva hacia el pecho. Se suma: lo que cambia respecto de Parado, según cuánto doblás (para el otro lado, al revés).", uses: "all" },
+  ticTac: { name: "Tic-tac", text: "Pose completa: el peso atrás haciendo tic-tacs.", uses: "all" },
+  manual: { name: "Manual", text: "Pose completa: en manual sobre las ruedas de atrás.", uses: "all" },
   noseManual: { name: "Nose manual", text: "En manual sobre las ruedas de adelante.", uses: "all" },
-  trickFlip: { name: "Kickflip", text: "En medio de un flip (kickflip, heelflip, 360 flip, varial…). Pesa más en la mitad del truco.", uses: "all" },
-  trickShove: { name: "Shove it", text: "En medio de un shove it (la tabla gira plana, sin flip). Pesa más en la mitad del truco.", uses: "all" },
-  stallTail: { name: "Stall: tail", text: "Parado sobre la cola en el borde. Se suma a la pose de ese momento.", uses: "all" },
+  trickFlip: { name: "Kickflip", text: "Pose completa en el pico de un flip (kickflip, heelflip, 360 flip, varial…): va de En el aire a esta y vuelve, con el pico en la mitad del truco.", uses: "all" },
+  trickShove: { name: "Shove it", text: "Pose completa en el pico de un shove it (la tabla gira plana, sin flip), igual que Kickflip.", uses: "all" },
+  stallTail: { name: "Stall: tail", text: "Pose completa: parado sobre la cola en el borde. Todos los stalls salen de Parado, sin agacharse.", uses: "all" },
   stallNose: { name: "Stall: nose", text: "Sobre la nariz.", uses: "all" },
   stallRock: { name: "Stall: rock", text: "Rock to fakie: a caballo del borde.", uses: "all" },
   stallDisaster: { name: "Stall: disaster", text: "La tabla cruzada en el coping.", uses: "all" },
   stallBlunt: { name: "Stall: blunt", text: "Blunt y noseblunt: la tabla parada sobre el coping.", uses: "all" },
   stallInvert: { name: "Stall: invert", text: "Handplant: cabeza abajo sobre una mano.", uses: "all" },
   stallAxle: { name: "Stall: axle", text: "50-50 en el borde.", uses: "all" },
-  bail: { name: "Caída", text: "Tirado en el piso después de caerse. Se llega de a poco.", uses: ["body"] },
+  land: { name: "Aterrizaje", text: "Al tocar el piso después de un salto: se llega de golpe y se vuelve a la pose de rodar en un ratito.", uses: "all" },
+  bail: { name: "Caída", text: "Pose completa: tirado en el piso después de caerse. Se llega de a poco.", uses: "all" },
   walkA: { name: "Caminando: paso A", text: "Un extremo del paso. Camina yendo de A a B.", uses: "all" },
   walkB: { name: "Caminando: paso B", text: "El otro extremo del paso.", uses: "all" },
   walkAir: { name: "Caminando: salto", text: "Saltando a pie.", uses: "all" },
@@ -149,6 +151,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   // (new: as standing until they're posed in the editor)
   manual: like(STAND, {}),
   noseManual: like(STAND, {}),
+  // (as "En el aire" to start with: set below)
   trickFlip: like(STAND, {}),
   trickShove: like(STAND, {}),
   stallTail: like(STAND, { body: { rz: deg(0.42), px: -1.2 }, frontArm: { rz: deg(1.7) } }),
@@ -164,6 +167,8 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
     backLeg: { rz: deg(-0.25) },
   }),
   stallAxle: like(STAND, { body: { py: -0.5 }, frontArm: { rz: deg(1.35) }, backArm: { rz: deg(-1.35) } }),
+  // (as "Agachado" to start with)
+  land: like(STAND, { body: { py: -1.3 }, frontLeg: { rz: deg(0.5), sy: 0.65 }, backLeg: { rz: deg(-0.5), sy: 0.65 } }),
   bail: like(STAND, { body: { rx: deg(1.5), py: -3 } }),
   walkA: walk(0.75),
   walkB: walk(-0.75),
@@ -179,6 +184,10 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
     backLeg: J({ rx: deg(0.3), px: 0.95 }),
   },
 };
+
+// The tricks start as the air.
+DEFAULT_POSTURES.trickFlip = like(DEFAULT_POSTURES.air, {});
+DEFAULT_POSTURES.trickShove = like(DEFAULT_POSTURES.air, {});
 
 const clone = (all: Record<PostureId, Posture>) => JSON.parse(JSON.stringify(all)) as Record<PostureId, Posture>;
 

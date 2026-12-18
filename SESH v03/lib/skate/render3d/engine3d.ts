@@ -82,6 +82,8 @@ const SKATER_SCALE = 1;
 const SKATER_HEIGHT = 12.5;
 /** Board size relative to its full 12-unit (80 cm) length. */
 const BOARD_SCALE = 0.85;
+/** Seconds the landing posture takes to ease back into rolling. */
+const LAND_S = 0.4;
 /** On foot: the rider's feet on the ground, and where the carried board sits (beside the hip, out to the side). */
 const WALK_STANDOFF = 0.4;
 const CARRY_SIDE = 3.1;
@@ -734,6 +736,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         pendingNames.push({ text: event.trick.name, color: PAPER });
         break;
       case "land":
+        landedAt = elapsed;
         comp.ground("land", flatGround(s.x, s.y), s.z);
         endAir();
         hit("land", event.hard ? { gain: 1.3, rate: 0.88 } : undefined);
@@ -847,6 +850,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const offset = new THREE.Vector3();
   const riderAt = new THREE.Vector3();
   let bailStarted = 0;
+  /** When the rider last touched down (the landing posture eases out from there). */
+  let landedAt = -10;
   let wasBailing = false;
   /** This frame's pose, also sent to the other players. */
   let lastPose: PoseState | null = null;
@@ -882,6 +887,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         stall,
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
+        landing: s.mode === "ride" ? Math.max(0, 1 - (elapsed - landedAt) / LAND_S) ** 2 : 0,
         manual: s.mode === "ride" && s.manual ? (s.manual.nose ? ("nose" as const) : ("tail" as const)) : null,
         trick:
           s.trick && (s.trick.def.roll !== 0 || s.trick.def.yaw !== 0) && s.trick.def.duration > 0
@@ -892,7 +898,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       };
     if (s.onFoot) {
       // On foot: standing on the ground, the board under the arm.
-      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
+      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
     }
     lastPose = input;
     const ride = s.grind ? BOARD_GRIND : BOARD_RIDE;
