@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
 import type { TrickId } from "../tricks";
-import { PIECES as POSE_PIECES, RIG_PIECES, grabPosture, grindPosture, postures, trickPosture, type GrindFamily, type Joint, type Posture, type PostureId } from "../poses";
+import { PIECES as POSE_PIECES, RIG_PIECES, grabPosture, grindPosture, postures, trickMid, trickPosture, type GrindFamily, type Joint, type Posture, type PostureId, type PostureTable } from "../poses";
 
 /**
  * The squirrel as a little 3D toon figure, built from simple shapes (no model
@@ -483,7 +483,7 @@ function ridePose(p: SkaterPoseInput): Posture {
   // (strongest halfway through), tic-tacs, stalls (as they are, the crouch not under them), landing.
   if (p.manual) acc = mixPosture(acc, p.manual === "nose" ? P.noseManual : P.manual, 1);
   // (a trick: from "Agachado" as it pops, to the trick's own posture halfway, and back)
-  if (p.trick) acc = mixPosture(P.crouch, P[trickPosture(p.trick.id)], Math.sin(Math.min(1, Math.max(0, p.trick.t)) * Math.PI));
+  if (p.trick) acc = trickPose(P, p.trick.id, Math.min(1, Math.max(0, p.trick.t)));
   if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
   if (p.grind) acc = mixPosture(acc, P[grindPosture(p.grind)], 1);
   const stall = p.stall ? STALLS[p.stall] : null;
@@ -544,6 +544,46 @@ function mixJoint(a: Joint, b: Joint, t: number): Joint {
     sz: (a.sz ?? 1) + ((b.sz ?? 1) - (a.sz ?? 1)) * t,
   };
 }
+
+/**
+ * A trick at `t` (0–1): from "Agachado" to its posture (at 0.5) and back. With its in-between
+ * keyframe on, a smooth curve through the four (Agachado, the in-between one when it comes, the
+ * trick's own, Agachado).
+ */
+export function trickPose(P: PostureTable, id: TrickId, t: number): Posture {
+  const peak = P[trickPosture(id)];
+  const key = P._keys?.[trickPosture(id)];
+  if (!key?.on) return mixPosture(P.crouch, peak, Math.sin(t * Math.PI));
+  const mid = P[trickMid(id)];
+  const keys = key.at < 0.5 ? [[0, P.crouch], [key.at, mid], [0.5, peak], [1, P.crouch]] : [[0, P.crouch], [0.5, peak], [key.at, mid], [1, P.crouch]];
+  const T = keys.map((k) => k[0] as number);
+  const K = keys.map((k) => k[1] as Posture);
+  let i = 0;
+  while (i < T.length - 2 && t > T[i + 1]!) i++;
+  // Hermite (Catmull-Rom tangents, still at both ends): each keyframe's weight.
+  const h = T[i + 1]! - T[i]!;
+  const u = h > 0 ? (t - T[i]!) / h : 0;
+  const u2 = u * u;
+  const u3 = u2 * u;
+  const w = T.map(() => 0);
+  w[i]! += 2 * u3 - 3 * u2 + 1;
+  w[i + 1]! += -2 * u3 + 3 * u2;
+  const tangent = (k: number, c: number) => {
+    if (k === 0 || k === T.length - 1) return;
+    const span = T[k + 1]! - T[k - 1]!;
+    w[k + 1]! += (c * h) / span;
+    w[k - 1]! -= (c * h) / span;
+  };
+  tangent(i, u3 - 2 * u2 + u);
+  tangent(i + 1, u3 - u2);
+  const out = mixPosture(K[0]!, K[0]!, 0);
+  for (const piece of POSE_PIECES) {
+    const j = out[piece];
+    for (const f of JOINT_FIELDS) j[f] = K.reduce((sum, pose, k) => sum + w[k]! * (pose[piece][f] ?? (f[0] === "s" ? 1 : 0)), 0);
+  }
+  return out;
+}
+const JOINT_FIELDS = ["rx", "ry", "rz", "px", "py", "pz", "sx", "sy", "sz"] as const;
 
 function mixPosture(a: Posture, b: Posture, t: number): Posture {
   const out = {} as Posture;

@@ -9,8 +9,12 @@ import {
   DEFAULT_POSTURES,
   PIECES,
   POSES_KEY,
+  ALL_POSTURE_IDS,
   POSTURE_IDS,
   POSTURE_INFO,
+  type PostureTable,
+  type TrickKeys,
+  type TrickPosture,
   postures,
   type Joint,
   type PieceId,
@@ -72,7 +76,9 @@ function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch
  * "Probar en el park" opens the game with them (only you see them), and "Copiar JSON" hands them over.
  */
 
-type Table = Record<PostureId, Posture>;
+type Table = PostureTable;
+/** The trick a posture is (or is the in-between keyframe of). */
+const trickOf = (id: PostureId): TrickPosture | null => (id.startsWith("trick_") ? ((id.endsWith("_mid") ? id.slice(0, -4) : id) as TrickPosture) : null);
 const PIECE_NAMES: Record<PieceId, string> = {
   body: "Cuerpo",
   head: "Cabeza",
@@ -123,7 +129,7 @@ const STALL_OF: Partial<Record<PostureId, SkaterPoseInput["stall"]>> = {
 };
 
 /** What the game would be doing to show this posture alone (still), or around it (moving, at time t). */
-function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
+function inputFor(id: PostureId, moving: boolean, t: number, keys?: TrickKeys): SkaterPoseInput {
   const w = moving ? t : 0;
   const input: SkaterPoseInput = { ...BASE, time: w };
   const wave = (Math.sin(t * 2) + 1) / 2;
@@ -157,9 +163,12 @@ function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
       if (id.startsWith("grind_")) return { ...input, grind: id.slice(6) as GrindFamily };
       if (id.startsWith("grab_")) return { ...input, grabbing: true, airborne: true, grabName: id.slice(5) };
       if (id.startsWith("trick_")) {
-        // Still: halfway through (where its posture counts all the way); moving: the trick over and over.
-        const trick = id.slice(6) as TrickId;
-        return { ...input, airborne: true, trick: { id: trick, t: moving ? (t / (TRICKS[trick].duration * 2.5)) % 1.3 : 0.5 } };
+        // Still: halfway through (where its posture counts all the way), or when its in-between keyframe
+        // comes; moving: the trick over and over.
+        const base = trickOf(id)!;
+        const trick = base.slice(6) as TrickId;
+        const still = id.endsWith("_mid") ? (keys?.[base]?.at ?? 0.25) : 0.5;
+        return { ...input, airborne: true, trick: { id: trick, t: moving ? (t / (TRICKS[trick].duration * 2.5)) % 1.3 : still } };
       }
       const stall = STALL_OF[id];
       return stall ? { ...input, stall, crouch: moving ? wave * 0.4 : 0 } : input;
@@ -192,8 +201,9 @@ const round = (v: number) => Math.round(v * 100) / 100;
 
 /** Only what differs from the game's postures (what to hand over). */
 function changes(t: Table) {
-  const out: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>> = {};
-  for (const id of POSTURE_IDS)
+  const out: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>> & { _keys?: TrickKeys } = {};
+  if (t._keys && Object.keys(t._keys).length) (out as Record<string, unknown>)._keys = t._keys;
+  for (const id of ALL_POSTURE_IDS)
     for (const piece of PIECES)
       for (const f of FIELDS) {
         const v = t[id][piece][f.k];
@@ -806,7 +816,7 @@ export function PoseEditorPanel() {
       let raf = 0;
       const frame = (now: number) => {
         const { id: pid, piece: pp, followers: fl, moving: mv } = live.current;
-        const input = inputFor(pid, mv, now / 1000);
+        const input = inputFor(pid, mv, now / 1000, live.current.table._keys);
         const base = boardBase(input);
         poseSkater(rig, { ...input, x: base.along, lift: base.riderLift }, input.walking ? 0 : DECK, 1);
         board.group.visible = !input.walking;
@@ -897,6 +907,37 @@ export function PoseEditorPanel() {
   }, [kind]);
 
   const info = POSTURE_INFO[id];
+  // The trick's in-between keyframe: on (starting where the curve went through then) or off.
+  const trick = trickOf(id);
+  const trickKey = trick ? table._keys?.[trick] : undefined;
+  const setTrickKey = (on: boolean) => {
+    if (!trick) return;
+    lastChange.current = 0;
+    change((t) => {
+      const next = clone(t);
+      const keys = { ...(next._keys ?? {}) };
+      if (on) {
+        const at = 0.25;
+        keys[trick] = { on: true, at };
+        const k = Math.sin(at * Math.PI);
+        const mid = {} as Posture;
+        for (const p of PIECES) {
+          const a = t.crouch[p];
+          const b = t[trick][p];
+          mid[p] = { ...a };
+          for (const f of Object.keys(a) as (keyof Joint)[]) mid[p][f] = round((a[f] ?? 1) + ((b[f] ?? 1) - (a[f] ?? 1)) * k);
+        }
+        next[`${trick}_mid`] = mid;
+      } else delete keys[trick];
+      next._keys = keys;
+      return next;
+    });
+    setId(on ? `${trick}_mid` : trick);
+  };
+  const setTrickAt = (at: number) => {
+    if (!trick) return;
+    change((t) => ({ ...t, _keys: { ...(t._keys ?? {}), [trick]: { on: true, at } } }));
+  };
   const walking = id.startsWith("walk");
   const usable = piece !== null && !(walking && piece === "board");
   const joint = piece ? table[id][piece] : null;
@@ -1043,13 +1084,14 @@ export function PoseEditorPanel() {
                 onClick={(e) => (copyTo ? pickTarget(p, e.shiftKey) : setId(p))}
                 className={cn(
                   "w-full rounded-md border-2 border-ink px-2 py-1 text-left text-sm leading-tight",
-                  p === id ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
+                  p === id || `${p}_mid` === id ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
                   copyTo && p !== id && "border-dashed border-primary hover:bg-primary/20",
                   copyTo && targets.includes(p) && "border-solid bg-primary/35",
                 )}
               >
                 {POSTURE_INFO[p].name}
-                {edited[p] ? " •" : ""}
+                {edited[p] || edited[`${p}_mid` as PostureId] ? " •" : ""}
+                {table._keys?.[p as TrickPosture]?.on ? " ◆" : ""}
               </button>
             </li>
           ))}
@@ -1125,6 +1167,43 @@ export function PoseEditorPanel() {
             <b>{info.name}.</b> {info.text}
 
           </p>
+          {trick ? (
+            <div className="flex flex-col gap-1.5 rounded-md border-2 border-ink p-2 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={!!trickKey?.on} onChange={(e) => setTrickKey(e.target.checked)} />
+                Keyframe intermedio (para modular el movimiento)
+              </label>
+              {trickKey?.on ? (
+                <>
+                  <div className="flex gap-1">
+                    {(
+                      [
+                        [`${trick}_mid`, `Intermedio (${Math.round(trickKey.at * 100)}%)`],
+                        [trick, "Truco (50%)"],
+                      ] as [PostureId, string][]
+                    ).map(([k, name]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setId(k)}
+                        className={cn("rounded-md border-2 border-ink px-2 py-0.5 text-[12px]", id === k ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground")}
+                      >
+                        Editar: {name}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2">
+                    <span className="w-28 shrink-0">Momento del truco</span>
+                    <input type="range" min={5} max={95} step={1} value={Math.round(trickKey.at * 100)} onChange={(e) => setTrickAt(Number(e.target.value) / 100)} className="min-w-0 flex-1" />
+                    <span className="w-10 text-right">{Math.round(trickKey.at * 100)}%</span>
+                  </label>
+                  <p className="text-[12px] leading-snug text-muted-foreground">
+                    0% sale de Agachado, 50% es la postura del truco, 100% vuelve a Agachado. El intermedio va donde lo pongas (antes del 50%: en la subida; después: en la bajada), con una curva suave entre los cuatro.
+                  </p>
+                </>
+              ) : null}
+            </div>
+          ) : null}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={moving} onChange={(e) => setMoving(e.target.checked)} />
             Ver en movimiento (como la mezcla el juego)

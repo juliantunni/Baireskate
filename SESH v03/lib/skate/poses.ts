@@ -47,6 +47,12 @@ export type Posture = Record<PieceId, Joint>;
 export const TRICK_IDS = Object.keys(TRICKS) as TrickId[];
 export type TrickPosture = `trick_${TrickId}`;
 export const trickPosture = (id: TrickId): TrickPosture => `trick_${id}`;
+/** A trick's in-between keyframe (optional, "Keyframe intermedio"): "trick_ollie_mid". */
+export type TrickMidPosture = `${TrickPosture}_mid`;
+export const trickMid = (id: TrickId): TrickMidPosture => `trick_${id}_mid`;
+/** A trick's keyframe settings: on or not, and when it comes (0–1 of the trick; the trick's own posture is at 0.5). */
+export type TrickKey = { on: boolean; at: number };
+export type TrickKeys = Partial<Record<TrickPosture, TrickKey>>;
 
 /** Grinds and slides by family (FS / BS, switch and fakie share one): their names in physics grindName. */
 export const GRIND_FAMILIES = ["50-50", "5-0", "Nosegrind", "Crooked", "Overcrook", "Feeble", "Smith", "Noseslide", "Tailslide", "Boardslide", "Lipslide"] as const;
@@ -87,7 +93,7 @@ const BASE_IDS = [
   "walkB",
   "walkAir",
 ] as const;
-export type PostureId = (typeof BASE_IDS)[number] | TrickPosture | GrindPosture | GrabPosture;
+export type PostureId = (typeof BASE_IDS)[number] | TrickPosture | TrickMidPosture | GrindPosture | GrabPosture;
 /** In the editor's order: the tricks after the manuals. */
 export const POSTURE_IDS: readonly PostureId[] = (() => {
   const i = BASE_IDS.indexOf("noseManual") + 1;
@@ -97,6 +103,10 @@ export const POSTURE_IDS: readonly PostureId[] = (() => {
   list.splice(list.indexOf("stallTail"), 0, ...GRIND_FAMILIES.map(grindPosture));
   return list;
 })();
+/** Every posture kept: the list's, and the tricks' in-between keyframes (edited from their trick). */
+export const ALL_POSTURE_IDS: readonly PostureId[] = [...POSTURE_IDS, ...TRICK_IDS.map(trickMid)];
+/** The postures with the tricks' keyframe settings. */
+export type PostureTable = Record<PostureId, Posture> & { _keys?: TrickKeys };
 
 /**
  * What each posture is. `uses`: the pieces the game takes from it as they are (replacing what the
@@ -122,6 +132,16 @@ export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses:
       },
     ]),
   ) as Record<TrickPosture, { name: string; text: string; uses: "all" }>),
+  ...(Object.fromEntries(
+    TRICK_IDS.map((id) => [
+      trickMid(id),
+      {
+        name: `Truco: ${TRICKS[id].name} · intermedio`,
+        text: "El keyframe intermedio: por donde pasa el cuerpo en el momento elegido, entre Agachado y el 100% (o después del 100%, de vuelta).",
+        uses: "all",
+      },
+    ]),
+  ) as Record<TrickMidPosture, { name: string; text: string; uses: "all" }>),
   stand: { name: "Parado", text: "Rodando derecho, sin agacharse. Es la base de todas.", uses: "all" },
   crouch: { name: "Agachado", text: "Agachado del todo, con el botón apretado antes de un ollie. Se suma: lo que cambia respecto de Parado, según cuánto apretás (rodando, empujando o en el aire). Los stalls, manuales y trucos no lo usan.", uses: "all" },
   pushStart: { name: "Empuje: inicio", text: "Pose completa: empujando, el pie de atrás bajando.", uses: "all" },
@@ -201,6 +221,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   manual: like(STAND, {}),
   noseManual: like(STAND, {}),
   ...(Object.fromEntries(TRICK_IDS.map((id) => [trickPosture(id), like(STAND, {})])) as Record<TrickPosture, Posture>),
+  ...(Object.fromEntries(TRICK_IDS.map((id) => [trickMid(id), like(STAND, { body: { py: -1.3 }, frontLeg: { rz: deg(0.5), sy: 0.65 }, backLeg: { rz: deg(-0.5), sy: 0.65 } })])) as Record<TrickMidPosture, Posture>),
   ...(Object.fromEntries(GRIND_FAMILIES.map((f) => [grindPosture(f), like(STAND, {})])) as Record<GrindPosture, Posture>),
   stallTail: like(STAND, { body: { rz: deg(0.42), px: -1.2 }, frontArm: { rz: deg(1.7) } }),
   stallNose: like(STAND, { body: { rz: deg(-0.32), px: 0.8 }, backArm: { rz: deg(-2.1) } }),
@@ -237,15 +258,15 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
 // Every grab starts as the one "Grab" there was.
 for (const g of GRAB_NAMES) DEFAULT_POSTURES[grabPosture(g)] = like(DEFAULT_POSTURES.grab, {});
 
-const clone = (all: Record<PostureId, Posture>) => JSON.parse(JSON.stringify(all)) as Record<PostureId, Posture>;
+const clone = (all: Record<PostureId, Posture>) => JSON.parse(JSON.stringify(all)) as PostureTable;
 
 /** The postures the game uses right now (the defaults, or the editor's while you try them). */
-let current: Record<PostureId, Posture> = clone(DEFAULT_POSTURES);
+let current: PostureTable = clone(DEFAULT_POSTURES);
 
 export const postures = {
   get: () => current,
   /** Replace some (missing ones and missing fields keep the defaults). */
-  set(input: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>>) {
+  set(input: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>> & { _keys?: TrickKeys }) {
     // (the first two trick postures had other names)
     const old = input as Record<string, Partial<Record<PieceId, Partial<Joint>>> | undefined>;
     const next = { ...input };
@@ -254,11 +275,16 @@ export const postures = {
     // (the one "Grab" became one per grab)
     if (old.grab) for (const g of GRAB_NAMES) next[grabPosture(g)] ??= old.grab;
     const all = clone(DEFAULT_POSTURES);
-    for (const id of POSTURE_IDS) {
+    for (const id of ALL_POSTURE_IDS) {
       const p = next[id];
       if (!p) continue;
       for (const piece of PIECES) if (p[piece]) all[id][piece] = { ...all[id][piece], ...p[piece] };
     }
+    // The tricks' keyframes (only the ones on).
+    const keys: TrickKeys = {};
+    for (const [k, v] of Object.entries(input._keys ?? {}) as [TrickPosture, TrickKey][])
+      if (v?.on && TRICK_IDS.some((t) => trickPosture(t) === k)) keys[k] = { on: true, at: Math.min(0.95, Math.max(0.05, Number(v.at) || 0.25)) };
+    if (Object.keys(keys).length) all._keys = keys;
     current = all;
   },
   reset() {
