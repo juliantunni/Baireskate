@@ -8,6 +8,8 @@
  * how far it's moved from where the character has it.
  */
 
+import { TRICKS, type TrickId } from "./tricks";
+
 /** The rig's pieces. */
 export const RIG_PIECES = ["body", "head", "tail", "frontArm", "backArm", "frontLeg", "backLeg"] as const;
 export type RigPiece = (typeof RIG_PIECES)[number];
@@ -38,7 +40,12 @@ export interface Joint {
 
 export type Posture = Record<PieceId, Joint>;
 
-export const POSTURE_IDS = [
+/** One posture per trick (its peak, halfway through it): "trick_kickflip", "trick_pop_shuvit"… */
+export const TRICK_IDS = Object.keys(TRICKS) as TrickId[];
+export type TrickPosture = `trick_${TrickId}`;
+export const trickPosture = (id: TrickId): TrickPosture => `trick_${id}`;
+
+const BASE_IDS = [
   "stand",
   "crouch",
   "pushStart",
@@ -49,8 +56,6 @@ export const POSTURE_IDS = [
   "ticTac",
   "manual",
   "noseManual",
-  "trickFlip",
-  "trickShove",
   "stallTail",
   "stallNose",
   "stallRock",
@@ -64,13 +69,28 @@ export const POSTURE_IDS = [
   "walkB",
   "walkAir",
 ] as const;
-export type PostureId = (typeof POSTURE_IDS)[number];
+export type PostureId = (typeof BASE_IDS)[number] | TrickPosture;
+/** In the editor's order: the tricks after the manuals. */
+export const POSTURE_IDS: readonly PostureId[] = (() => {
+  const i = BASE_IDS.indexOf("noseManual") + 1;
+  return [...BASE_IDS.slice(0, i), ...TRICK_IDS.map(trickPosture), ...BASE_IDS.slice(i)];
+})();
 
 /**
  * What each posture is. `uses`: the pieces the game takes from it as they are (replacing what the
  * others gave them); every other piece adds on what it's changed from "Parado".
  */
 export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses: readonly PieceId[] | "all" }> = {
+  ...(Object.fromEntries(
+    TRICK_IDS.map((id) => [
+      trickPosture(id),
+      {
+        name: `Truco: ${TRICKS[id].name}`,
+        text: "El 100%, en la mitad del truco. Va de Agachado (0%, al saltar) a esta y vuelve a Agachado al terminar.",
+        uses: "all",
+      },
+    ]),
+  ) as Record<TrickPosture, { name: string; text: string; uses: "all" }>),
   stand: { name: "Parado", text: "Rodando derecho, sin agacharse. Es la base de todas.", uses: "all" },
   crouch: { name: "Agachado", text: "Agachado del todo, con el botón apretado antes de un ollie. Se suma: lo que cambia respecto de Parado, según cuánto apretás (rodando, empujando o en el aire). Los stalls, manuales y trucos no lo usan.", uses: "all" },
   pushStart: { name: "Empuje: inicio", text: "Pose completa: empujando, el pie de atrás bajando.", uses: "all" },
@@ -81,8 +101,6 @@ export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses:
   ticTac: { name: "Tic-tac", text: "Pose completa: el peso atrás haciendo tic-tacs.", uses: "all" },
   manual: { name: "Manual", text: "Pose completa: en manual sobre las ruedas de atrás.", uses: "all" },
   noseManual: { name: "Nose manual", text: "En manual sobre las ruedas de adelante.", uses: "all" },
-  trickFlip: { name: "Kickflip", text: "Pose completa en el pico de un flip (kickflip, heelflip, 360 flip, varial…): va de En el aire a esta y vuelve, con el pico en la mitad del truco.", uses: "all" },
-  trickShove: { name: "Shove it", text: "Pose completa en el pico de un shove it (la tabla gira plana, sin flip), igual que Kickflip.", uses: "all" },
   stallTail: { name: "Stall: tail", text: "Pose completa: parado sobre la cola en el borde. Todos los stalls salen de Parado, sin agacharse.", uses: "all" },
   stallNose: { name: "Stall: nose", text: "Sobre la nariz.", uses: "all" },
   stallRock: { name: "Stall: rock", text: "Rock to fakie: a caballo del borde.", uses: "all" },
@@ -151,9 +169,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   // (new: as standing until they're posed in the editor)
   manual: like(STAND, {}),
   noseManual: like(STAND, {}),
-  // (as "En el aire" to start with: set below)
-  trickFlip: like(STAND, {}),
-  trickShove: like(STAND, {}),
+  ...(Object.fromEntries(TRICK_IDS.map((id) => [trickPosture(id), like(STAND, {})])) as Record<TrickPosture, Posture>),
   stallTail: like(STAND, { body: { rz: deg(0.42), px: -1.2 }, frontArm: { rz: deg(1.7) } }),
   stallNose: like(STAND, { body: { rz: deg(-0.32), px: 0.8 }, backArm: { rz: deg(-2.1) } }),
   stallRock: like(STAND, { body: { py: -0.7 }, frontArm: { rz: deg(1.6) }, backArm: { rz: deg(-1.6) } }),
@@ -185,9 +201,6 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   },
 };
 
-// The tricks start as the air.
-DEFAULT_POSTURES.trickFlip = like(DEFAULT_POSTURES.air, {});
-DEFAULT_POSTURES.trickShove = like(DEFAULT_POSTURES.air, {});
 
 const clone = (all: Record<PostureId, Posture>) => JSON.parse(JSON.stringify(all)) as Record<PostureId, Posture>;
 
@@ -197,7 +210,12 @@ let current: Record<PostureId, Posture> = clone(DEFAULT_POSTURES);
 export const postures = {
   get: () => current,
   /** Replace some (missing ones and missing fields keep the defaults). */
-  set(next: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>>) {
+  set(input: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>>) {
+    // (the first two trick postures had other names)
+    const old = input as Record<string, Partial<Record<PieceId, Partial<Joint>>> | undefined>;
+    const next = { ...input };
+    if (old.trickFlip && !next.trick_kickflip) next.trick_kickflip = old.trickFlip;
+    if (old.trickShove && !next.trick_pop_shuvit) next.trick_pop_shuvit = old.trickShove;
     const all = clone(DEFAULT_POSTURES);
     for (const id of POSTURE_IDS) {
       const p = next[id];

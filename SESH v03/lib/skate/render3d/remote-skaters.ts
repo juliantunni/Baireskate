@@ -2,6 +2,7 @@ import { champion } from "../../legacy/champion";
 import * as THREE from "three";
 import { DEFAULT_BOARD } from "../../legacy/types";
 import type { RemotePlayer } from "../../multiplayer/net";
+import { TRICK_IDS } from "../poses";
 import type { RemoteSound } from "../audio/remote-audio";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
@@ -30,7 +31,7 @@ const STALL_CONCRETE = 1 << 10;
 const MANUAL = 1 << 11;
 const NOSE_MANUAL = 1 << 12;
 const TRICK_FLIP = 1 << 13;
-const TRICK_SHOVE = 1 << 14;
+
 /** Shown this far in the past, so there's nearly always a state on each side. */
 const DELAY_MS = 130;
 /** Further apart than this between two states: a teleport, no gliding across the park. */
@@ -63,7 +64,7 @@ export function encodeState(
     (pose.walking ? FLAG.walking : 0) |
     (visible ? FLAG.visible : 0) |
     (pose.manual === "tail" ? MANUAL : pose.manual === "nose" ? NOSE_MANUAL : 0) |
-    (pose.trick ? (pose.trick.kind === "flip" ? TRICK_FLIP : TRICK_SHOVE) : 0);
+    (pose.trick ? TRICK_FLIP : 0);
   const { position: rp, quaternion: rq } = root;
   const { position: bp, quaternion: bq } = board;
   return [
@@ -72,6 +73,7 @@ export function encodeState(
     r2(pose.crouch), r2(pose.lean), r2(pose.pushClock), flags, Math.max(0, STALLS.indexOf(pose.stall)), r2(pose.lift), r2(pose.speed), pose.bail === null ? -1 : r2(pose.bail),
     pose.trick ? r2(pose.trick.t) : 0,
     r2(pose.landing ?? 0),
+    pose.trick ? TRICK_IDS.indexOf(pose.trick.id) : -1,
   ];
 }
 
@@ -184,7 +186,7 @@ export class RemoteSkaters {
           bail: bail < 0 ? null : bail,
           landing: lerp(23),
           manual: flags & MANUAL ? "tail" : flags & NOSE_MANUAL ? "nose" : null,
-          trick: flags & (TRICK_FLIP | TRICK_SHOVE) ? { kind: flags & TRICK_FLIP ? "flip" : "shove", t: lerp(22) } : null,
+          trick: flags & TRICK_FLIP && TRICK_IDS[near[24] ?? -1] ? { id: TRICK_IDS[near[24]!]!, t: lerp(22) } : null,
           time,
         },
         0,

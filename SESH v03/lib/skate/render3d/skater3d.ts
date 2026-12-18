@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
-import { PIECES as POSE_PIECES, RIG_PIECES, postures, type Joint, type Posture, type PostureId } from "../poses";
+import type { TrickId } from "../tricks";
+import { PIECES as POSE_PIECES, RIG_PIECES, postures, trickPosture, type Joint, type Posture, type PostureId } from "../poses";
 
 /**
  * The squirrel as a little 3D toon figure, built from simple shapes (no model
@@ -422,8 +423,8 @@ export interface SkaterPoseInput {
   landing?: number;
   /** In a manual: on the back wheels (tail) or the front ones (nose). */
   manual?: "tail" | "nose" | null;
-  /** In a flip trick (the board rolls) or a shove-it (it only spins flat), and how far into it (0..1). */
-  trick?: { kind: "flip" | "shove"; t: number } | null;
+  /** In a trick (its posture: lib/skate/poses.ts), and how far into it (0..1). */
+  trick?: { id: TrickId; t: number } | null;
   /** Off the board, walking (pushClock is then the distance walked). */
   walking?: boolean;
   time: number;
@@ -474,7 +475,8 @@ function ridePose(p: SkaterPoseInput): Posture {
   // Whole poses that take over (blended in by how much they count right now): manuals, tricks
   // (strongest halfway through), tic-tacs, stalls (as they are, the crouch not under them), landing.
   if (p.manual) acc = mixPosture(acc, p.manual === "nose" ? P.noseManual : P.manual, 1);
-  if (p.trick) acc = mixPosture(acc, p.trick.kind === "flip" ? P.trickFlip : P.trickShove, Math.sin(Math.min(1, Math.max(0, p.trick.t)) * Math.PI));
+  // (a trick: from "Agachado" as it pops, to the trick's own posture halfway, and back)
+  if (p.trick) acc = mixPosture(P.crouch, P[trickPosture(p.trick.id)], Math.sin(Math.min(1, Math.max(0, p.trick.t)) * Math.PI));
   if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
   const stall = p.stall ? STALLS[p.stall] : null;
   if (stall) acc = mixPosture(acc, P[stall], 1);

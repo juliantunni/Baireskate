@@ -23,6 +23,7 @@ import type { SkaterPoseInput, SkaterRig } from "@/lib/skate/render3d/skater3d";
 const objectOf = (rig: SkaterRig, board: THREE.Object3D, p: PieceId): THREE.Object3D =>
   p === "board" ? board : p === "torso" ? ((rig.body.userData.torso as THREE.Object3D | undefined) ?? rig.body) : rig[p];
 import { STALL_BOARD } from "@/lib/skate/physics";
+import { TRICKS, type TrickId } from "@/lib/skate/tricks";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 
 /** Where the game puts the board (and lifts the rider) for this moment, before the posture's own change (engine3d, physics boardPose). */
@@ -33,9 +34,8 @@ function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch
     const p = Math.min(1, Math.max(0, input.trick.t));
     const eased = 1 - (1 - p) * (1 - p);
     const lift = Math.sin(p * Math.PI) * 4;
-    return input.trick.kind === "flip"
-      ? { along: 0, lift, pitch: 0, roll: -Math.PI * 2 * eased, riderLift: lift * 0.4 }
-      : { along: 0, lift, pitch: 0, roll: 0, riderLift: lift * 0.4, yaw: Math.PI * eased };
+    const def = TRICKS[input.trick.id];
+    return { along: 0, lift, pitch: 0, roll: -def.roll * Math.PI * 2 * eased, riderLift: lift * 0.4, yaw: def.yaw * Math.PI * 2 * eased };
   }
   if (input.stall) {
     const b = STALL_BOARD[input.stall];
@@ -115,10 +115,6 @@ function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
     case "manual":
     case "noseManual":
       return { ...input, manual: id === "manual" ? "tail" : "nose" };
-    case "trickFlip":
-    case "trickShove":
-      // Still: halfway through (where the posture counts most); moving: the trick over and over.
-      return { ...input, airborne: true, trick: { kind: id === "trickFlip" ? "flip" : "shove", t: moving ? (t * 1.4) % 1.25 : 0.5 } };
     case "land":
       return { ...input, landing: moving ? Math.max(0, 1 - (t % 1.2) / 0.4) ** 2 : 1 };
     case "bail":
@@ -129,6 +125,11 @@ function inputFor(id: PostureId, moving: boolean, t: number): SkaterPoseInput {
     case "walkAir":
       return { ...input, walking: true, airborne: true };
     default: {
+      if (id.startsWith("trick_")) {
+        // Still: halfway through (where its posture counts all the way); moving: the trick over and over.
+        const trick = id.slice(6) as TrickId;
+        return { ...input, airborne: true, trick: { id: trick, t: moving ? (t / (TRICKS[trick].duration * 2.5)) % 1.3 : 0.5 } };
+      }
       const stall = STALL_OF[id];
       return stall ? { ...input, stall, crouch: moving ? wave * 0.4 : 0 } : input;
     }
@@ -170,7 +171,8 @@ function changes(t: Table) {
 }
 
 export function PoseEditorPanel() {
-  const [table, setTable] = useState<Table>(() => clone(DEFAULT_POSTURES));
+  const initial = useRef<Table | null>(null);
+  const [table, setTable] = useState<Table>(() => (initial.current ??= clone(DEFAULT_POSTURES)));
   const [id, setId] = useState<PostureId>("stand");
   const [piece, setPiece] = useState<PieceId | null>("frontArm");
   /** Pieces picked with shift after the active one: they move with it, as if hung from it. */
@@ -193,6 +195,7 @@ export function PoseEditorPanel() {
   const lastChange = useRef(0);
   const [, setHistoryTick] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const loaded = useRef(false);
   const live = useRef({ id, piece, followers, moving, table });
   live.current = { id, piece, followers, moving, table };
   /** Every edit goes through here: kept for undo (edits in quick succession as one). */
@@ -282,6 +285,7 @@ export function PoseEditorPanel() {
         postures.set(JSON.parse(raw));
         setTable(clone(postures.get()));
       }
+      loaded.current = true;
     } catch {
       // Nothing kept.
     }
@@ -290,6 +294,8 @@ export function PoseEditorPanel() {
   }, []);
   useEffect(() => {
     postures.set(table);
+    // (not before what was kept has been read: it'd be written over with the defaults)
+    if (!loaded.current || table === initial.current) return;
     try {
       localStorage.setItem(POSES_KEY, JSON.stringify(changes(table)));
     } catch {
@@ -527,7 +533,7 @@ export function PoseEditorPanel() {
         poseSkater(rig, { ...input, x: base.along, lift: base.riderLift }, input.walking ? 0 : DECK, 1);
         board.group.visible = !input.walking;
         board.group.position.set(base.along, 1.8 * BOARD_SCALE + base.lift, 0);
-        board.group.rotation.set(0, 0, 0);
+        board.group.rotation.set(0, -(base.yaw ?? 0), 0);
         board.group.rotateX(base.roll);
         if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
         boardOffset(rig, board.group, false);
@@ -729,7 +735,7 @@ export function PoseEditorPanel() {
         </select>
       </header>
       <div className="flex flex-col gap-3 lg:flex-row">
-        <ul className="flex flex-row flex-wrap gap-1 lg:w-48 lg:flex-col">
+        <ul className="flex flex-row flex-wrap gap-1 lg:max-h-[42rem] lg:w-52 lg:flex-col lg:flex-nowrap lg:overflow-y-auto lg:pr-1">
           {POSTURE_IDS.map((p) => (
             <li key={p}>
               <button

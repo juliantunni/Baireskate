@@ -25,6 +25,7 @@ import { AREAS, SHELLS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt 
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
+import { TRICKS } from "../tricks";
 import { boardOffset, buildSkater, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
@@ -890,8 +891,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         landing: s.mode === "ride" ? Math.max(0, 1 - (elapsed - landedAt) / LAND_S) ** 2 : 0,
         manual: s.mode === "ride" && s.manual ? (s.manual.nose ? ("nose" as const) : ("tail" as const)) : null,
         trick:
-          s.trick && (s.trick.def.roll !== 0 || s.trick.def.yaw !== 0) && s.trick.def.duration > 0
-            ? { kind: s.trick.def.roll !== 0 ? ("flip" as const) : ("shove" as const), t: s.trick.t / s.trick.def.duration }
+          s.trick && s.trick.def.duration > 0 && s.trick.def.id in TRICKS && s.mode === "air"
+            ? { id: s.trick.def.id, t: s.trick.t / s.trick.def.duration }
             : null,
         walking: s.onFoot,
         time: elapsed,
