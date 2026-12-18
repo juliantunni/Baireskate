@@ -665,6 +665,24 @@ export function PoseEditorPanel() {
     });
     setNote(`Pegado en ${POSTURE_INFO[id].name}.`);
   };
+  /** "Copiar postura en…": the next posture clicked in the list gets this one's parameters (all of them). */
+  const [copyTo, setCopyTo] = useState(false);
+  const copyPostureTo = (target: PostureId) => {
+    setCopyTo(false);
+    if (target === id) return;
+    change((t) => {
+      const next = clone(t);
+      next[target] = JSON.parse(JSON.stringify(t[id])) as Posture;
+      return next;
+    });
+    setNote(`${POSTURE_INFO[id].name} copiada en ${POSTURE_INFO[target].name}.`);
+  };
+  useEffect(() => {
+    if (!copyTo) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setCopyTo(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [copyTo]);
   const resetThis = () =>
     change((t) => {
       const next = clone(t);
@@ -714,10 +732,11 @@ export function PoseEditorPanel() {
             <li key={p}>
               <button
                 type="button"
-                onClick={() => setId(p)}
+                onClick={() => (copyTo ? copyPostureTo(p) : setId(p))}
                 className={cn(
                   "w-full rounded-md border-2 border-ink px-2 py-1 text-left text-sm leading-tight",
                   p === id ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
+                  copyTo && p !== id && "border-dashed border-primary hover:bg-primary/35",
                 )}
               >
                 {POSTURE_INFO[p].name}
@@ -858,6 +877,9 @@ export function PoseEditorPanel() {
             </PixelButton>
             <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" onClick={pasteParams} disabled={!copied}>
               Pegar parámetros
+            </PixelButton>
+            <PixelButton tone={copyTo ? "primary" : "paper"} className="px-2.5 py-2 text-[12px]" onClick={() => setCopyTo((v) => !v)}>
+              {copyTo ? "Elegí la postura… (Esc cancela)" : "Copiar postura en…"}
             </PixelButton>
           </div>
           <div className="flex flex-wrap gap-2">
