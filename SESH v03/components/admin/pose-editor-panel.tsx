@@ -825,6 +825,10 @@ export function PoseEditorPanel() {
         board.group.rotateX(base.roll);
         if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
         boardOffset(rig, board.group, false);
+        // A no comply 180: the game turns the rider and board round by itself (the posture doesn't), so
+        // moving, the whole stage swings round as in the park (physics noComply, TURNAROUND_S).
+        const nc = mv && input.trick && (input.trick.id === "no_comply" || input.trick.id === "fs_no_comply") ? input.trick : null;
+        stage.rotation.y = nc ? -(nc.id === "no_comply" ? 1 : -1) * Math.PI * Math.min(1, (nc.t * TRICKS[nc.id].duration) / 0.22) : 0;
         light(pp, fl);
         // The HUD's switches.
         const { hud: h, gizmo: gmode } = hudRef.current;
