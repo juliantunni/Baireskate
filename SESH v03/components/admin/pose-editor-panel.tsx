@@ -202,7 +202,7 @@ const round = (v: number) => Math.round(v * 100) / 100;
 /** Only what differs from the game's postures (what to hand over). */
 function changes(t: Table) {
   const out: Partial<Record<PostureId, Partial<Record<PieceId, Partial<Joint>>>>> & { _keys?: TrickKeys } = {};
-  if (t._keys && Object.keys(t._keys).length) (out as Record<string, unknown>)._keys = t._keys;
+  if (t._keys) out._keys = t._keys;
   for (const id of ALL_POSTURE_IDS)
     for (const piece of PIECES)
       for (const f of FIELDS) {

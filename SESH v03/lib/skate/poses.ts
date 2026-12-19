@@ -9,6 +9,7 @@
  */
 
 import { GRABS, TRICKS, type TrickId } from "./tricks";
+import SAVED from "./poses-default.json";
 
 /** The rig's pieces. */
 export const RIG_PIECES = ["body", "head", "tail", "frontArm", "backArm", "frontLeg", "backLeg"] as const;
@@ -258,6 +259,16 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
 // Every grab starts as the one "Grab" there was.
 for (const g of GRAB_NAMES) DEFAULT_POSTURES[grabPosture(g)] = like(DEFAULT_POSTURES.grab, {});
 
+// Julián's postures (the editor's JSON of 2026-12-19): the game's own from now on.
+for (const [id, pose] of Object.entries(SAVED as Record<string, unknown>)) {
+  if (id === "_keys" || !(id in DEFAULT_POSTURES)) continue;
+  const into = DEFAULT_POSTURES[id as PostureId];
+  for (const [piece, j] of Object.entries(pose as Record<string, Partial<Joint>>)) if (piece in into) into[piece as PieceId] = { ...into[piece as PieceId], ...j };
+}
+/** The tricks' in-between keyframes that come on by default. */
+export const DEFAULT_KEYS: TrickKeys = (SAVED as { _keys?: TrickKeys })._keys ?? {};
+(DEFAULT_POSTURES as PostureTable)._keys = DEFAULT_KEYS;
+
 const clone = (all: Record<PostureId, Posture>) => JSON.parse(JSON.stringify(all)) as PostureTable;
 
 /** The postures the game uses right now (the defaults, or the editor's while you try them). */
@@ -282,7 +293,7 @@ export const postures = {
     }
     // The tricks' keyframes (only the ones on).
     const keys: TrickKeys = {};
-    for (const [k, v] of Object.entries(input._keys ?? {}) as [TrickPosture, TrickKey][])
+    for (const [k, v] of Object.entries(input._keys ?? DEFAULT_KEYS) as [TrickPosture, TrickKey][])
       if (v?.on && TRICK_IDS.some((t) => trickPosture(t) === k)) keys[k] = { on: true, at: Math.min(0.95, Math.max(0.05, Number(v.at) || 0.25)) };
     if (Object.keys(keys).length) all._keys = keys;
     current = all;
