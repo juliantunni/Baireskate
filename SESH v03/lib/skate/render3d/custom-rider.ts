@@ -21,6 +21,11 @@ import type { Fit } from "./outfit3d";
  */
 
 const UNITS_PER_METER = 15;
+/** How the mannequin's head is turned in its file (toward the board's nose): the postures were made on it. */
+const HEAD_TURN = new THREE.Quaternion(-0.033, 0.506, 0.02, 0.862).normalize();
+/** HEAD_TURN about the head's joint `p` (rig space). */
+const headTurn = (p: THREE.Vector3) =>
+  new THREE.Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(HEAD_TURN)).multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
 
 type Piece = "body" | "head" | "tail" | "frontLeg" | "backLeg" | "frontArm" | "backArm";
 const PIECES: readonly Piece[] = ["body", "head", "tail", "frontLeg", "backLeg", "frontArm", "backArm"];
@@ -187,6 +192,9 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
     return own;
   };
 
+  // (the head's turn in the file, from the root's: none, it's looking straight ahead)
+  const headNode = nodes.get("head");
+  const turnHead = !!headNode && headNode.getWorldQuaternion(new THREE.Quaternion()).angleTo(rootNode.getWorldQuaternion(new THREE.Quaternion())) < 0.02;
   const build = (): SkaterRig => {
     const g = () => new THREE.Group();
     const rig: SkaterRig = { root: g(), body: g(), head: g(), tail: g(), frontLeg: g(), backLeg: g(), frontArm: g(), backArm: g() };
@@ -205,10 +213,13 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
       const node = nodes.get(piece);
       if (!node) continue;
       const own = contents(node);
-      new THREE.Matrix4().copy(rig[piece].matrixWorld).invert().multiply(inRig(node)).decompose(own.position, own.quaternion, own.scale);
+      // A head modelled looking straight ahead (to the chest side): turned as the mannequin's is, to
+      // where the postures expect it (looking down the board).
+      const at = piece === "head" && turnHead ? headTurn(pivot(node)).multiply(inRig(node)) : inRig(node);
+      new THREE.Matrix4().copy(rig[piece].matrixWorld).invert().multiply(at).decompose(own.position, own.quaternion, own.scale);
       rig[piece].add(own);
     }
-    fitClothes(rig);
+    fitClothes(rig, turnHead ? HEAD_TURN : null);
     return rig;
   };
   return { report, build };
@@ -277,11 +288,11 @@ function limbFrame(rig: SkaterRig, piece: "frontLeg" | "backLeg" | "frontArm" | 
 }
 
 /** The skull on the head: a frame at its middle, x to where the face looks (the rider's chest side), y up. */
-function headFrame(rig: SkaterRig): { frame: THREE.Group; r: number } {
+function headFrame(rig: SkaterRig, turn: THREE.Quaternion | null): { frame: THREE.Group; r: number } {
   const o = rig.head;
   const pts = pointsOf(rig, "head");
-  const front = dirIn(o, new THREE.Vector3(0, 0, 1));
-  let up = dirIn(o, new THREE.Vector3(0, 1, 0));
+  const front = dirIn(o, new THREE.Vector3(0, 0, 1).applyQuaternion(turn ?? new THREE.Quaternion()));
+  let up = dirIn(o, new THREE.Vector3(0, 1, 0).applyQuaternion(turn ?? new THREE.Quaternion()));
   up = up.addScaledVector(front, -up.dot(front)).normalize();
   const side = new THREE.Vector3().crossVectors(front, up);
   const box = new THREE.Box3();
@@ -299,13 +310,13 @@ function headFrame(rig: SkaterRig): { frame: THREE.Group; r: number } {
 }
 
 /** Measures a model rider for the clothes (outfit3d): the torso, the pelvis, the skull and a frame on each limb. */
-function fitClothes(rig: SkaterRig): void {
+function fitClothes(rig: SkaterRig, headTurned: THREE.Quaternion | null): void {
   rig.root.updateMatrixWorld(true);
   const body = new THREE.Box3().setFromPoints(pointsOf(rig, "body"));
   const size = body.getSize(new THREE.Vector3()).multiplyScalar(0.5);
   const mid = body.getCenter(new THREE.Vector3());
   const rx = Math.max(0.5, size.x);
-  const head = headFrame(rig);
+  const head = headFrame(rig, headTurned);
   const frames = {
     frontLeg: limbFrame(rig, "frontLeg"),
     backLeg: limbFrame(rig, "backLeg"),
