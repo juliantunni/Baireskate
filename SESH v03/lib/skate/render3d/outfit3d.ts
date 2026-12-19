@@ -14,17 +14,21 @@ import { toonMaterial } from "./toon";
  * FIT has those per rider. Ears, antennae and the cockroach's wing cases come through on purpose.
  */
 
-interface Fit {
-  /** The torso's ball: radius, height and scale (as built in skater3d.ts). */
-  torso: { r: number; y: number; s: [number, number, number] };
+export interface Fit {
+  /** The torso's ball: radius, height and scale (as built in skater3d.ts); x, z: off the middle. */
+  torso: { r: number; y: number; x?: number; z?: number; s: [number, number, number] };
+  /** The pelvis the legs hang from (the trousers' seat): skater3d PELVIS unless given. */
+  pelvis?: { y: number; z: number; r: number; s: [number, number, number] };
   /** The skull, in the head group's own coordinates (the head looks along +x). */
   skull: { r: number; x: number; y: number; sy: number };
   /** Leg and arm radius. */
   leg: number;
   arm: number;
+  /** A model rider (custom-rider.ts): the limbs' and the skull's clothes go in its measured frames. */
+  framed?: boolean;
 }
 
-const FIT: Record<CharacterId, Fit> = {
+const FIT: Partial<Record<CharacterId, Fit>> = {
   ardilla: { torso: { r: 2.35, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 3, x: 0, y: 0, sy: 0.94 }, leg: 0.75, arm: 0.5 },
   rata: { torso: { r: 2.25, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 2.6, x: 0, y: 0.15, sy: 0.92 }, leg: 0.7, arm: 0.45 },
   gato: { torso: { r: 2.3, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 2.85, x: 0, y: 0.25, sy: 0.9 }, leg: 0.7, arm: 0.45 },
@@ -83,7 +87,7 @@ const LAYER = { bottom: 1.05, top: 1.17 } as const;
 function torsoPiece(fit: Fit, scale: number, a: number, b: number, color: number): THREE.Mesh {
   const { r, y, s } = fit.torso;
   const m = band(r * scale, a, b, color);
-  m.position.set(0, y, 0);
+  m.position.set(fit.torso.x ?? 0, y, fit.torso.z ?? 0);
   m.scale.set(...s);
   return m;
 }
@@ -94,7 +98,7 @@ function rim(fit: Fit, scale: number, at: number, tube: number, color: number): 
   const R = r * scale * Math.sin(Math.PI * at);
   const m = mesh(new THREE.TorusGeometry(R, tube, 8, 28), color);
   m.rotation.x = Math.PI / 2;
-  m.position.set(0, y + r * scale * Math.cos(Math.PI * at) * s[1], 0);
+  m.position.set(fit.torso.x ?? 0, y + r * scale * Math.cos(Math.PI * at) * s[1], fit.torso.z ?? 0);
   m.scale.set(s[0], s[2], 1);
   return m;
 }
@@ -210,9 +214,10 @@ function puffer(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.
 function bottoms(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.Object3D, o: THREE.Object3D) => void, tucked: boolean): void {
   // One piece round the hips: the seat over the pelvis the legs come out of, up to the waist.
   add(rig.body, torsoPiece(fit, LAYER.bottom, 0.62, 1, item.color));
-  const seat = mesh(new THREE.SphereGeometry(PELVIS.r * 1.1, 24, 14), item.color);
-  seat.position.set(0, PELVIS.y, PELVIS.z);
-  seat.scale.set(...PELVIS.s);
+  const pelvis = fit.pelvis ?? PELVIS;
+  const seat = mesh(new THREE.SphereGeometry(pelvis.r * 1.1, 24, 14), item.color);
+  seat.position.set(fit.torso.x ?? 0, pelvis.y, pelvis.z);
+  seat.scale.set(...pelvis.s);
   add(rig.body, seat);
   // A thin waistband, only when nothing's worn over it (a top hides it).
   if (!tucked) add(rig.body, rim(fit, LAYER.bottom + 0.005, 0.62, 0.1, item.accent));
@@ -230,7 +235,7 @@ function bottoms(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE
       // Track pants: slim, gathered at the ankle, a stripe down the outside of each leg.
       add(leg, sleeve(0.7, -1.75, l + 0.26, l + 0.16, item.color));
       add(leg, ring(-1.8, l + 0.2, 0.3, item.color));
-      const out = Math.sign(leg.position.x) || 1;
+      const out = (leg.userData.side as number | undefined) ?? (Math.sign(leg.position.x) || 1);
       const stripe = mesh(new THREE.BoxGeometry(0.22, 2.4, 0.16), item.accent);
       stripe.position.set(out * (l + 0.22), -0.5, 0);
       stripe.rotation.z = out * 0.04;
@@ -248,7 +253,7 @@ function shoes(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.O
   const chunky = item.style === "chunky";
   for (const leg of [rig.frontLeg, rig.backLeg]) {
     // The bare foot (the leg's second piece) goes under the shoe.
-    const foot = leg.children[1];
+    const foot = fit.framed ? null : leg.children[1];
     if (foot) hide(foot);
     const r = 0.95;
     const upper = mesh(new THREE.SphereGeometry(r, 16, 12), item.color);
@@ -275,6 +280,8 @@ function shoes(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.O
  * Call it as often as the outfit changes: the player's rider, the others' and the shop's preview.
  */
 export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): void {
+  // The cockroach (the guests') wears nothing.
+  if (kind === "cucaracha") outfit = {};
   const worn = (rig.root.userData.outfit as Worn | undefined) ?? { added: [], hidden: [] };
   for (const o of worn.added) {
     o.removeFromParent();
@@ -292,7 +299,10 @@ export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): 
     o.visible = false;
     next.hidden.push(o);
   };
-  const fit = FIT[kind] ?? FIT.ardilla;
+  const fit = (rig.root.userData.fit as Fit | undefined) ?? FIT[kind] ?? FIT.ardilla!;
+  // A model rider's limbs and head: the frames measured on it (custom-rider fitClothes).
+  const frames = rig.root.userData.fitFrames as Partial<Record<"frontLeg" | "backLeg" | "frontArm" | "backArm" | "head", THREE.Group>> | undefined;
+  if (frames) rig = { ...rig, ...frames };
   const get = (id: string | undefined) => (id ? OUTFIT_BY_ID.get(id) : undefined);
   const hat = get(outfit.gorra);
   if (hat?.category === "gorra") add(rig.head, headwear(hat, fit));

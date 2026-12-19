@@ -3,7 +3,7 @@ import { decodeOutfit, encodeOutfit, type Outfit } from "../outfit/types";
 import { account } from "@/lib/account";
 import type { LineReport } from "@/lib/skate/line";
 import { hud } from "../skate/hud-store";
-import { prefs } from "../skate/prefs";
+import { prefs, toWire } from "../skate/prefs";
 import { colorIdOf, paintOf, strokeInk } from "./paint";
 import { simplifyStroke } from "./simplify";
 import { DAILY_COIN_CAP, coinDayKey, coinsFor } from "./unlocks";
@@ -641,7 +641,7 @@ class LegacyClient {
         line,
         // (for the weekly ranking)
         name: prefs.get().name,
-        char: prefs.get().character,
+        char: toWire(prefs.get().character),
         session: this.session,
       });
       this.takeProfile(profile);

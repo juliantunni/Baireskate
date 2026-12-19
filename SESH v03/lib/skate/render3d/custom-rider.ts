@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { writePose, type SkaterRig } from "./skater3d";
 import { DEFAULT_POSTURES } from "../poses";
 import { toonMaterial } from "./toon";
+import type { Fit } from "./outfit3d";
 
 /**
  * A rider made by hand in Blender (a .glb in metres, built on the mannequin: the guide "personajes 3D
@@ -207,9 +208,121 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
       new THREE.Matrix4().copy(rig[piece].matrixWorld).invert().multiply(inRig(node)).decompose(own.position, own.quaternion, own.scale);
       rig[piece].add(own);
     }
+    fitClothes(rig);
     return rig;
   };
   return { report, build };
+}
+
+// ---- Where the clothes go on a model rider.
+
+/** The code-built riders' limbs (skater3d frame): radius, and length from the joint to the foot's or paw's end. */
+const REF = { leg: { r: 0.7, len: 3.05 }, arm: { r: 0.45, len: 2.75 } };
+
+/** A piece's own vertices (not the pieces hung under it), in its frame. */
+function pointsOf(rig: SkaterRig, piece: keyof SkaterRig): THREE.Vector3[] {
+  const o = rig[piece];
+  const inv = new THREE.Matrix4().copy(o.matrixWorld).invert();
+  const others = new Set<THREE.Object3D>(PIECES.filter((p) => p !== piece).map((p) => rig[p]));
+  const out: THREE.Vector3[] = [];
+  const walk = (n: THREE.Object3D) => {
+    if (others.has(n)) return;
+    if (n instanceof THREE.Mesh) {
+      const pos = (n.geometry as THREE.BufferGeometry).attributes.position!;
+      const m = new THREE.Matrix4().multiplyMatrices(inv, n.matrixWorld);
+      for (let i = 0; i < pos.count; i++) out.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m));
+    }
+    n.children.forEach(walk);
+  };
+  o.children.forEach(walk);
+  return out;
+}
+
+/** A direction in the rig's space, in a piece's frame (the rig standing as built). */
+const dirIn = (o: THREE.Object3D, v: THREE.Vector3) => v.clone().applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
+
+/**
+ * A frame on a limb the clothes are built in as on the code-built riders: its -y down the limb (to the
+ * foot or paw), x to the front (the toes), scaled so the code-built limb's length and girth are this one's.
+ */
+function limbFrame(rig: SkaterRig, piece: "frontLeg" | "backLeg" | "frontArm" | "backArm"): THREE.Group {
+  const o = rig[piece];
+  const pts = pointsOf(rig, piece);
+  const ref = piece.endsWith("Leg") ? REF.leg : REF.arm;
+  const c = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(Math.max(1, pts.length));
+  const down = c.lengthSq() > 1e-6 ? c.clone().normalize() : new THREE.Vector3(0, -1, 0);
+  const len = Math.max(0.5, ...pts.map((p) => p.dot(down)));
+  const radii = pts
+    .filter((p) => {
+      const t = p.dot(down) / len;
+      return t > 0.25 && t < 0.65;
+    })
+    .map((p) => p.clone().addScaledVector(down, -p.dot(down)).length())
+    .sort((a, b) => a - b);
+  const r = radii.length ? radii[Math.floor(radii.length * 0.6)]! : ref.r;
+  // The front: where the foot sticks out to (the rider's chest side, +z, if it doesn't).
+  const end = pts.filter((p) => p.dot(down) > len * 0.8);
+  const toe = end.reduce((a, p) => a.add(p.clone().addScaledVector(down, -p.dot(down))), new THREE.Vector3());
+  let front = piece.endsWith("Leg") && toe.lengthSq() > 1e-4 ? toe.normalize() : dirIn(o, new THREE.Vector3(0, 0, 1));
+  front = front.addScaledVector(down, -front.dot(down)).normalize();
+  const up = down.clone().negate();
+  const side = new THREE.Vector3().crossVectors(front, up);
+  const f = new THREE.Group();
+  f.name = "fit";
+  f.matrix.makeBasis(front, up, side).scale(new THREE.Vector3(r / ref.r, len / ref.len, r / ref.r));
+  f.matrix.decompose(f.position, f.quaternion, f.scale);
+  f.userData.side = Math.sign(o.position.x) || 1;
+  o.add(f);
+  return f;
+}
+
+/** The skull on the head: a frame at its middle, x to where the face looks (the rider's chest side), y up. */
+function headFrame(rig: SkaterRig): { frame: THREE.Group; r: number } {
+  const o = rig.head;
+  const pts = pointsOf(rig, "head");
+  const front = dirIn(o, new THREE.Vector3(0, 0, 1));
+  let up = dirIn(o, new THREE.Vector3(0, 1, 0));
+  up = up.addScaledVector(front, -up.dot(front)).normalize();
+  const side = new THREE.Vector3().crossVectors(front, up);
+  const box = new THREE.Box3();
+  for (const p of pts) box.expandByPoint(new THREE.Vector3(p.dot(front), p.dot(up), p.dot(side)));
+  // As wide as the head side to side (less the cheeks' fur), sitting on its chin.
+  const r = ((box.max.z - box.min.z) / 2) * 0.82;
+  // (a touch up and back: the hats sit on the crown, over the big eyes)
+  const at = new THREE.Vector3((box.min.x + box.max.x) / 2 - r * 0.12, box.min.y + r * 1.32, (box.min.z + box.max.z) / 2);
+  const frame = new THREE.Group();
+  frame.name = "fit";
+  frame.matrix.makeBasis(front, up, side).setPosition(front.clone().multiplyScalar(at.x).addScaledVector(up, at.y).addScaledVector(side, at.z));
+  frame.matrix.decompose(frame.position, frame.quaternion, frame.scale);
+  o.add(frame);
+  return { frame, r };
+}
+
+/** Measures a model rider for the clothes (outfit3d): the torso, the pelvis, the skull and a frame on each limb. */
+function fitClothes(rig: SkaterRig): void {
+  rig.root.updateMatrixWorld(true);
+  const body = new THREE.Box3().setFromPoints(pointsOf(rig, "body"));
+  const size = body.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const mid = body.getCenter(new THREE.Vector3());
+  const rx = Math.max(0.5, size.x);
+  const head = headFrame(rig);
+  const frames = {
+    frontLeg: limbFrame(rig, "frontLeg"),
+    backLeg: limbFrame(rig, "backLeg"),
+    frontArm: limbFrame(rig, "frontArm"),
+    backArm: limbFrame(rig, "backArm"),
+    head: head.frame,
+  };
+  const fit: Fit = {
+    torso: { r: rx, y: mid.y, x: mid.x, z: mid.z, s: [1, size.y / rx, size.z / rx] },
+    pelvis: { y: body.min.y + size.y * 0.42, z: mid.z, r: rx * 0.82, s: [1.05, 0.7, (size.z / rx) * 1.02] },
+    skull: { r: head.r, x: 0, y: 0, sy: 1 },
+    leg: REF.leg.r,
+    arm: REF.arm.r,
+    framed: true,
+  };
+  rig.root.userData.fit = fit;
+  rig.root.userData.fitFrames = frames;
 }
 
 // ---- The rider being tried, kept on this device.

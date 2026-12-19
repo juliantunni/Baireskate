@@ -1,16 +1,14 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { CoinIcon } from "./coin-icon";
 import useSWR from "swr";
-import { ChevronLeft, ChevronRight, Lock, LockOpen, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Users } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
 import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
 import { menuMusic } from "@/lib/skate/audio/menu-music";
-import { ownsSkin, skinOf } from "@/lib/legacy/unlocks";
 import { controls } from "@/lib/skate/input";
-import { CHARACTERS, DEFAULT_PREFS, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
+import { DEFAULT_PREFS, PLAYER_CATS, isPlayerCat, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { HowToPlay } from "./how-to-play";
@@ -181,43 +179,24 @@ function FullMenu() {
   const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const board = park.boards.find((b) => b.id === park.activeBoard) ?? park.boards[0]!;
   const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 20_000 });
-  const [viewing, setViewing] = useState(() => Math.max(0, CHARACTERS.findIndex((c) => c.id === current.character)));
-  const [buying, setBuying] = useState(false);
-  const [buyError, setBuyError] = useState<string | null>(null);
-  const loaded = park.coins !== null;
-  const shown = CHARACTERS[viewing]!;
-  const unlocked = ownsSkin(park.owned, shown.id);
-  const skin = skinOf(shown.id);
+  // Signed in with Google: one of the three cats, all yours (the cockroach is the guests').
+  const [viewing, setViewing] = useState(() => Math.max(0, PLAYER_CATS.findIndex((c) => c.id === current.character)));
+  const shown = PLAYER_CATS[viewing]!;
 
-  // A character that isn't yours (or not yet known to be): back to the cockroach.
+  // (a guest's cockroach or an older pick: the cat on show)
   useEffect(() => {
-    if (loaded && !ownsSkin(park.owned, current.character)) {
-      prefs.set({ character: "cucaracha" });
-      setViewing(0);
-    }
-  }, [loaded, park.owned, current.character]);
+    if (!isPlayerCat(current.character)) prefs.set({ character: shown.id });
+  }, [current.character, shown.id]);
 
   const browse = (step: number) => {
-    const next = (viewing + step + CHARACTERS.length) % CHARACTERS.length;
+    const next = (viewing + step + PLAYER_CATS.length) % PLAYER_CATS.length;
     setViewing(next);
-    setBuyError(null);
-    const id = CHARACTERS[next]!.id;
-    if (ownsSkin(park.owned, id)) prefs.set({ character: id });
-  };
-
-  const buy = async () => {
-    if (!skin) return;
-    setBuying(true);
-    setBuyError(null);
-    const error = await legacy.buy(skin.id);
-    setBuying(false);
-    if (error) setBuyError(error);
-    else prefs.set({ character: shown.id });
+    prefs.set({ character: PLAYER_CATS[next]!.id });
   };
 
   const skate = () => {
     // Only a character that's yours. Everyone starts at the entrance, by Christian (there's no area pick any more).
-    if (!ownsSkin(park.owned, current.character)) prefs.set({ character: "cucaracha" });
+    if (!isPlayerCat(current.character)) prefs.set({ character: shown.id });
     if (current.area !== START_AREAS[0]?.id) prefs.set({ area: START_AREAS[0]!.id });
     // Ask for motion access inside the tap on touch devices (iOS requirement).
     if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
@@ -250,10 +229,9 @@ function FullMenu() {
 
         <div className="grid grid-cols-[1fr_auto] gap-3">
           <div className="relative overflow-hidden rounded-lg border-[3px] border-ink bg-[linear-gradient(#e4e2dd_0_52%,#bdbab4_52%_100%)] shadow-[3px_3px_0_0_var(--ink)]">
-            <RiderPreview character={shown.id} board={board} riderOnly goofy={current.stance === "goofy"} className={cn("h-40", !unlocked && "brightness-[0.35] grayscale")} />
+            <RiderPreview character={shown.id} board={board} riderOnly goofy={current.stance === "goofy"} className="h-40" />
             <span className="sr-only" aria-live="polite">
               {shown.name}
-              {unlocked ? "" : " (bloqueado)"}
             </span>
             <button type="button" onClick={() => browse(-1)} aria-label="Personaje anterior" className="absolute left-0 top-1/2 flex h-12 w-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-ink">
               <ChevronLeft className="size-5" aria-hidden="true" />
@@ -261,29 +239,6 @@ function FullMenu() {
             <button type="button" onClick={() => browse(1)} aria-label="Personaje siguiente" className="absolute right-0 top-1/2 flex h-12 w-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-ink">
               <ChevronRight className="size-5" aria-hidden="true" />
             </button>
-            {!unlocked && skin ? (
-              <div className="absolute inset-x-2 bottom-2 flex flex-col items-center gap-1">
-                <span className="hud-ink flex items-center gap-1 font-display text-xs uppercase leading-none text-card">
-                  <Lock className="size-3.5" aria-hidden="true" />
-                  {shown.name}
-                </span>
-                <button
-                  type="button"
-                  disabled={buying || !loaded || (park.coins ?? 0) < skin.price}
-                  onClick={() => void buy()}
-                  className="w-full rounded-md border-[3px] border-ink bg-accent px-2 py-1 font-display text-[11px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)] disabled:opacity-70"
-                >
-                  {buying ? (
-                    "…"
-                  ) : (
-                    <span className="flex items-center justify-center gap-1.5">
-                      <LockOpen className="size-3.5" aria-hidden="true" />
-                      <span className="sr-only">Desbloquear por</span><CoinIcon className="size-3.5" />{formatPoints(skin.price)}
-                    </span>
-                  )}
-                </button>
-              </div>
-            ) : null}
           </div>
 
           <div className="flex w-[7.25rem] flex-col gap-2">
@@ -316,13 +271,6 @@ function FullMenu() {
             </div>
           </div>
         </div>
-        {buyError ? (
-          <p className="-mt-3 text-sm leading-snug text-destructive" role="alert">
-            {buyError}
-          </p>
-        ) : !unlocked && skin && loaded && (park.coins ?? 0) < skin.price ? (
-          <p className="-mt-3 text-xs leading-snug text-muted-foreground">Te faltan <CoinIcon className="inline size-3 align-[-2px]" /> {formatPoints(skin.price - (park.coins ?? 0))}. Los combos de más de 300 puntos pagan monedas.</p>
-        ) : null}
 
         <div className="grid grid-cols-2 gap-3">
           <PixelButton autoFocus onClick={skate} className="py-3.5 text-[15px]">

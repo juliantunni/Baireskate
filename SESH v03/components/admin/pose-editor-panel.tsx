@@ -221,7 +221,7 @@ export function PoseEditorPanel() {
   const [followers, setFollowers] = useState<PieceId[]>([]);
   /** The rig on stage (where each piece's joint is, for moving the followers). */
   const rigRef = useRef<SkaterRig | null>(null);
-  const [kind, setKind] = useState<CharacterId | "pj">("gato");
+  const [kind, setKind] = useState<CharacterId | "pj">("gato_negro");
   const [hasPj, setHasPj] = useState(false);
   const [moving, setMoving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -397,6 +397,7 @@ export function PoseEditorPanel() {
         import("@/lib/skate/render3d/toon"),
         import("@/lib/skate/render3d/custom-rider"),
       ]);
+      await (await import("@/lib/skate/render3d/rider-models")).loadRiderModels();
       let rig: SkaterRig = buildSkater(kind === "pj" ? "gato" : kind);
       rigRef.current = rig;
       if (kind === "pj") {

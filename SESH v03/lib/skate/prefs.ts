@@ -5,7 +5,13 @@
  * to start, and the name the other players see. Kept on the device.
  */
 import { AREAS } from "./world";
-export type CharacterId = "ardilla" | "rata" | "gato" | "cucaracha";
+/**
+ * The riders: the three cats (made in Blender, public/models/riders) for players signed in with
+ * Google, the cockroach for guests. The squirrel, the rat and the old cat are only NPCs and older
+ * saves now.
+ */
+export type CharacterId = "gato_negro" | "gato_gris" | "gato_blanco" | "cucaracha" | "ardilla" | "rata" | "gato";
+export type PlayerCat = "gato_negro" | "gato_gris" | "gato_blanco";
 export type NaturalStance = "regular" | "goofy";
 export type TimeOfDay = "manana" | "atardecer" | "noche";
 
@@ -22,13 +28,29 @@ export interface Prefs {
 export const NAME_MAX = 16;
 const cleanName = (value: unknown): string => (typeof value === "string" ? value.replace(/\s+/g, " ").trimStart().slice(0, NAME_MAX) : "");
 
-/** In the order the start screen shows them: the cockroach (everyone's) first, then by price. */
+/** Every rider the game can draw (what a remote player can be). */
 export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
+  { id: "gato_negro", name: "Gato negro" },
+  { id: "gato_gris", name: "Gato gris" },
+  { id: "gato_blanco", name: "Gato blanco" },
   { id: "cucaracha", name: "Cucaracha" },
   { id: "rata", name: "Rata" },
   { id: "gato", name: "Gato" },
   { id: "ardilla", name: "Ardilla" },
 ];
+/** What a player signed in with Google picks from, in the start screen's order (the guest rides the cockroach). */
+export const PLAYER_CATS: readonly { id: PlayerCat; name: string }[] = CHARACTERS.filter((c): c is { id: PlayerCat; name: string } => c.id.startsWith("gato_"));
+export const isPlayerCat = (id: string): id is PlayerCat => PLAYER_CATS.some((c) => c.id === id);
+/**
+ * On the wire (the live server and the combo ranking only know the first four ids): each cat goes as
+ * one of the old ids, read back on the other side. Old clients see them as those.
+ */
+const WIRE: Record<string, string> = { gato_negro: "gato", gato_gris: "rata", gato_blanco: "ardilla" };
+export const toWire = (id: CharacterId): string => WIRE[id] ?? id;
+export function fromWire(v: unknown): CharacterId {
+  const back = Object.entries(WIRE).find(([, w]) => w === v)?.[0] as CharacterId | undefined;
+  return back ?? (v === "cucaracha" ? "cucaracha" : "gato_negro");
+}
 export const STANCES: readonly { id: NaturalStance; name: string }[] = [
   { id: "regular", name: "Regular" },
   { id: "goofy", name: "Goofy" },
@@ -42,7 +64,7 @@ export const TIMES: readonly { id: TimeOfDay; name: string }[] = [
 const KEY = "sesh-prefs";
 export const START_AREAS: readonly { id: string; name: string }[] = AREAS.map((a) => ({ id: a.id, name: a.name }));
 
-const DEFAULTS: Prefs = { character: "cucaracha", stance: "regular", time: "manana", area: AREAS[0]?.id ?? "spawn", name: "" };
+const DEFAULTS: Prefs = { character: "gato_negro", stance: "regular", time: "manana", area: AREAS[0]?.id ?? "spawn", name: "" };
 let current: Prefs = DEFAULTS;
 const listeners = new Set<() => void>();
 
@@ -50,7 +72,8 @@ if (typeof window !== "undefined") {
   try {
     const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>;
     current = {
-      character: CHARACTERS.some((c) => c.id === saved.character) ? saved.character! : DEFAULTS.character,
+      // (an older pick, the rat or the squirrel: the black cat)
+      character: saved.character === "cucaracha" || isPlayerCat(String(saved.character)) ? saved.character! : DEFAULTS.character,
       stance: STANCES.some((c) => c.id === saved.stance) ? saved.stance! : DEFAULTS.stance,
       time: TIMES.some((c) => c.id === saved.time) ? saved.time! : DEFAULTS.time,
       area: AREAS.some((a) => a.id === saved.area) ? saved.area! : DEFAULTS.area,
@@ -85,3 +108,6 @@ export const prefs = {
 };
 
 export const DEFAULT_PREFS = DEFAULTS;
+
+// (tests in dev: change the picks from the page)
+if (typeof window !== "undefined" && process.env.NODE_ENV === "development") (window as unknown as { __prefs?: typeof prefs }).__prefs = prefs;

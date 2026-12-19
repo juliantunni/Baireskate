@@ -1,0 +1,38 @@
+import type { CharacterId } from "../prefs";
+import { parseRider } from "./custom-rider";
+import { registerModelRider } from "./skater3d";
+
+/**
+ * The riders made in Blender (Julián's cats), loaded once from public/models/riders and registered
+ * with skater3d's buildSkater. Wait for loadRiderModels() before building a rider (the engine, the
+ * previews do); until then a cat comes out as the code-built one.
+ */
+const FILES: Partial<Record<CharacterId, string>> = {
+  gato_negro: "/models/riders/gato_negro.glb",
+  gato_gris: "/models/riders/gato_gris.glb",
+  gato_blanco: "/models/riders/gato_blanco.glb",
+};
+
+let loading: Promise<void> | null = null;
+let ready = false;
+
+export const riderModelsReady = () => ready;
+
+export function loadRiderModels(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  loading ??= Promise.all(
+    Object.entries(FILES).map(async ([kind, url]) => {
+      try {
+        const res = await fetch(url!);
+        if (!res.ok) return;
+        const rider = await parseRider(await res.arrayBuffer());
+        if (!rider.report.error) registerModelRider(kind as CharacterId, rider.build);
+      } catch {
+        // That one stays the code-built cat.
+      }
+    }),
+  ).then(() => {
+    ready = true;
+  });
+  return loading;
+}

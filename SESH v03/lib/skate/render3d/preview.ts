@@ -4,6 +4,7 @@ import type { CharacterId } from "../prefs";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterRig } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
+import { loadRiderModels, riderModelsReady } from "./rider-models";
 import type { Outfit } from "../../outfit/types";
 
 /**
@@ -145,8 +146,10 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     if (rig) {
       stage.rotation.y = 0;
       stage.updateMatrixWorld(true);
-      const o = rig.head.localToWorld(new THREE.Vector3(0, 0, 0));
-      const f = rig.head.localToWorld(new THREE.Vector3(1, 0, 0)).sub(o);
+      // (a model rider's face: its measured skull frame, custom-rider fitClothes)
+      const face = ((rig.root.userData.fitFrames as { head?: THREE.Object3D } | undefined)?.head) ?? rig.head;
+      const o = face.localToWorld(new THREE.Vector3(0, 0, 0));
+      const f = face.localToWorld(new THREE.Vector3(1, 0, 0)).sub(o);
       const facing = Math.atan2(f.x, f.z);
       stage.rotation.y = (goofy ? -0.2 : 0.2) - facing;
     }
@@ -181,6 +184,11 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   };
 
   setCharacter(options.character);
+  // Once the Blender riders are in: again, with the real one.
+  let gone = false;
+  if (!riderModelsReady()) void loadRiderModels().then(() => {
+    if (!gone && kind) setCharacter(kind);
+  });
   setBoard(options.board);
 
   // Drag to turn (alone).
@@ -275,6 +283,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
       spin += by;
     },
     dispose() {
+      gone = true;
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);

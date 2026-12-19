@@ -6,7 +6,7 @@ import { Crown, Trophy } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { champion, monthName } from "@/lib/legacy/champion";
 import type { MonthPrize, WeeklyEntry, WeeklyTop as WeeklyTopData } from "@/lib/legacy/types";
-import { CHARACTERS } from "@/lib/skate/prefs";
+import { CHARACTERS, fromWire } from "@/lib/skate/prefs";
 import { cn } from "@/lib/utils";
 import { GbcPanel } from "./ui/pixel";
 import { formatPoints } from "./use-hud";
@@ -26,7 +26,7 @@ function resetsIn(endsAt: number, now: number): string {
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-const characterName = (id: string) => CHARACTERS.find((c) => c.id === id)?.name ?? "";
+const characterName = (id: string) => CHARACTERS.find((c) => c.id === fromWire(id))?.name ?? "";
 
 /** "$120 + 50 prestigio" */
 function prizeText(p: MonthPrize): string {

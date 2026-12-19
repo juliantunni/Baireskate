@@ -5,7 +5,7 @@ import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
 import type { Outfit } from "@/lib/outfit/types";
 import type { CharacterId } from "@/lib/skate/prefs";
 
-const RIDERS: CharacterId[] = ["cucaracha", "rata", "gato", "ardilla"];
+const RIDERS: CharacterId[] = ["gato_negro", "gato_gris", "gato_blanco"];
 
 /** Outfits to look at: one of each category's pieces at a time, worn together (row k = the k-th of each). */
 function rows(): Outfit[] {
@@ -27,6 +27,7 @@ export function OutfitLab() {
       const THREE = await import("three");
       const { buildSkater, poseSkater } = await import("@/lib/skate/render3d/skater3d");
       const { applyOutfit } = await import("@/lib/skate/render3d/outfit3d");
+      await (await import("@/lib/skate/render3d/rider-models")).loadRiderModels();
       const canvas = ref.current;
       if (!canvas || stop) return;
       THREE.ColorManagement.enabled = false;

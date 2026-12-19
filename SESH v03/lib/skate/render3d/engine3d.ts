@@ -28,6 +28,7 @@ import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, bui
 import { TRICKS } from "../tricks";
 import { boardOffset, buildSkater, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
+import { loadRiderModels } from "./rider-models";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
 import { grindFamily, loadTriedPostures } from "../poses";
 import { encodeOutfit } from "../../outfit/types";
@@ -136,6 +137,8 @@ function parkMask(): { texture: THREE.Texture; rect: THREE.Vector4 } | null {
 export async function createSkateEngine3D(container: HTMLElement, fontFamily: string): Promise<SkateEngine> {
   // Keep the palette colours as written: no colour-space conversions.
   THREE.ColorManagement.enabled = false;
+  // The riders made in Blender (the cats), before any rider is built.
+  await loadRiderModels();
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   // Full resolution (capped so phones stay fluid): the toon look wants clean edges.

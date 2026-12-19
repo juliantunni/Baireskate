@@ -387,8 +387,17 @@ function buildCockroach(): SkaterRig {
   return finish(parts, head, tail);
 }
 
-/** The rider for a character pick. */
+/** Riders made in Blender (render3d/rider-models.ts registers them once their files are loaded). */
+const modelRiders = new Map<CharacterId, () => SkaterRig>();
+export function registerModelRider(kind: CharacterId, build: () => SkaterRig): void {
+  modelRiders.set(kind, build);
+}
+
+/** The rider for a character pick (a cat whose file isn't loaded yet: the code-built cat meanwhile). */
 export function buildSkater(kind: CharacterId = "ardilla"): SkaterRig {
+  const model = modelRiders.get(kind);
+  if (model) return model();
+  if (kind.startsWith("gato")) return buildCat();
   if (kind === "rata") return buildRat();
   if (kind === "gato") return buildCat();
   if (kind === "cucaracha") return buildCockroach();

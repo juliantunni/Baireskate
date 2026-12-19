@@ -9,7 +9,7 @@ import { blocked } from "./block";
 import { comp } from "./comp";
 import { dm } from "./dm";
 import { duel } from "./duel";
-import { CHARACTERS, prefs, type CharacterId } from "../skate/prefs";
+import { fromWire, prefs, toWire, type CharacterId } from "../skate/prefs";
 import { cheer } from "../skate/audio/cheers";
 
 /**
@@ -115,7 +115,6 @@ function serverUrl(): string | null {
   return `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/mp`;
 }
 
-const isCharacter = (v: unknown): v is CharacterId => CHARACTERS.some((c) => c.id === v);
 
 class Net {
   readonly players = new Map<string, RemotePlayer>();
@@ -212,7 +211,7 @@ class Net {
     const pub = account.earns();
     return {
       name: prefs.get().name,
-      char: prefs.get().character,
+      char: toWire(prefs.get().character) as CharacterId,
       board: { deck: board.deck, grip: board.grip, wheels: board.wheels, trucks: board.trucks ?? DEFAULT_BOARD.trucks },
       lvl: levelOf(legacy.get().prestige),
       pub,
@@ -348,7 +347,7 @@ class Net {
     const board = (data.board ?? {}) as Partial<RemoteLook["board"]>;
     return {
       name: String(data.name ?? "Skater").slice(0, 16),
-      char: isCharacter(data.char) ? data.char : "ardilla",
+      char: fromWire(data.char),
       board: { deck: board.deck ?? "#f0662a", grip: board.grip ?? "#34303e", wheels: board.wheels ?? "#f8f0d0", ...(typeof board.trucks === "string" && /^#[0-9a-f]{6}$/i.test(board.trucks) ? { trucks: board.trucks } : {}) },
       lvl: Math.max(1, Math.floor(Number(data.lvl) || 1)),
       ...(typeof data.pub === "boolean" ? { pub: data.pub } : {}),
