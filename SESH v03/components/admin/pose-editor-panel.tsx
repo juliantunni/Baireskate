@@ -42,7 +42,10 @@ function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch
     const turned = f === "Crooked" || f === "Overcrook" || f === "Feeble" || f === "Smith";
     const along = f === "Tailslide" ? 4.5 : f === "Noseslide" ? -4.5 : 0;
     const pitch = f === "Tailslide" ? 0.45 : f === "Noseslide" ? -0.45 : 0;
-    return { along, lift: drop, pitch, roll: 0, riderLift: drop, yaw: across ? Math.PI / 2 : turned ? 0.55 : 0 };
+    // (crooked and feeble: the nose over the edge, the board turned anticlockwise for a regular rider
+    // seen from above; overcrook and smith the other way)
+    const nose = f === "Crooked" || f === "Feeble" ? -1 : 1;
+    return { along, lift: drop, pitch, roll: 0, riderLift: drop, yaw: across ? Math.PI / 2 : turned ? 0.55 * nose : 0 };
   }
   if (input.manual) return { along: 0, lift: 0, pitch: input.manual === "nose" ? -1 : 1, roll: 0, riderLift: 0 };
   if (input.trick) {
