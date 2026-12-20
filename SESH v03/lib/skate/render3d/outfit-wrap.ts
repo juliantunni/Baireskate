@@ -386,24 +386,18 @@ function trim(g: Grid, rows: number): Grid {
   return { rows, cols: g.cols, from: g.from.slice(0, n), dir: g.dir.slice(0, n), r: g.r.slice(0, n) };
 }
 
-function topPieces(item: OutfitItem, w: WrapData, over?: Piece[]): Record<"body" | Limb, Piece[]> {
+/** Where a top ends down the torso (0: its top, 1: its bottom). */
+const hemOf = (item: OutfitItem) => (item.style === "puffer" || item.style === "hoodie" ? 0.8 : 0.72);
+
+function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]> {
   const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
   const puffer = item.style === "puffer";
   const gap = puffer ? 0.18 : 0.1;
   const thick = puffer ? 0.34 : 0.22;
   const neck = item.style === "tank" ? 0.16 : 0.07;
-  const hem = item.style === "puffer" || item.style === "hoodie" ? 0.8 : 0.72;
+  const hem = hemOf(item);
   const g = torsoGrid(w, neck, hem, 16);
   settle(g, 3, 1.5);
-  // Always over the trousers at the waist: its rings pushed out past their seat (their outside).
-  if (over?.length) {
-    const cast = caster(over.map((p) => ({ geometry: p.geometry, matrix: new THREE.Matrix4() })));
-    for (let k = 0; k < g.r.length; k++) {
-      const hit = cast(g.from[k]!, g.dir[k]!, 20);
-      if (hit !== null) g.r[k] = Math.max(g.r[k]!, hit + 0.06 - gap);
-    }
-    settle(g, 1, 1.5);
-  }
   const rows = g.rows;
   // A puffer's quilting: swells between the seams.
   const quilt = puffer ? (i: number) => Math.max(0, Math.sin((i / (rows - 1)) * Math.PI * 4)) * 0.16 : () => 0;
@@ -478,13 +472,16 @@ function topPieces(item: OutfitItem, w: WrapData, over?: Piece[]): Record<"body"
   return out;
 }
 
-function bottomPieces(item: OutfitItem, w: WrapData, tucked: boolean, shoes?: Record<Limb, Piece[]>): Record<"body" | Limb, Piece[]> {
+function bottomPieces(item: OutfitItem, w: WrapData, top: OutfitItem | undefined, shoes?: Record<Limb, Piece[]>): Record<"body" | Limb, Piece[]> {
+  const tucked = !!top;
   const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
   // Thick cloth, all of it outward of the body (the gap, then the thickness out from there).
   const gap = 0.1;
   const thick = 0.36;
-  // The seat: from the waist down round the hips, closed underneath.
-  const g = torsoGrid(w, 0.5, 0.97, 9);
+  // The seat: from the waist down round the hips, closed underneath. Under a top it starts just
+  // above the top's hem (cut there: no cloth under the top to bulge it out).
+  const waist = top ? Math.max(0.5, hemOf(top) - 0.04) : 0.5;
+  const g = torsoGrid(w, waist, 0.97, 9);
   settle(g, 3, 1.2);
   out.body.push({ geometry: solid(g, gap, thick, { capEnd: V(w.torso.x, w.torso.minY - 0.15, w.torso.z) }), color: "main" });
   if (!tucked) out.body.push({ geometry: solid(g, gap + thick * 0.6, thick * 0.8, { i0: 0, i1: 1 }), color: "accent" });
@@ -742,13 +739,12 @@ export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (
   const kicks = handMade(kicksAny) ? undefined : kicksAny;
   const shoes = kicks?.category === "zapas" ? made(kicks.id, () => shoePieces(kicks, w)) : undefined;
   if (pants?.category === "pantalon") {
-    const tucked = shirtAny?.category === "remera";
-    const p = made(`${pants.id}|${tucked}|${kicks?.id ?? "-"}`, () => bottomPieces(pants, w, tucked, shoes));
+    const top = shirtAny?.category === "remera" ? shirtAny : undefined;
+    const p = made(`${pants.id}|${top?.id ?? "-"}|${kicks?.id ?? "-"}`, () => bottomPieces(pants, w, top, shoes));
     for (const part of ["body", "frontLeg", "backLeg"] as const) put(part, p[part], pants);
   }
   if (shirt?.category === "remera") {
-    const seat = pants?.category === "pantalon" ? made(`${pants.id}|true|${kicks?.id ?? "-"}`, () => bottomPieces(pants, w, true, shoes)).body : undefined;
-    const p = made(`${shirt.id}|${pants?.id ?? "-"}`, () => topPieces(shirt, w, seat));
+    const p = made(shirt.id, () => topPieces(shirt, w));
     for (const part of ["body", "frontArm", "backArm"] as const) put(part, p[part], shirt);
   }
   if (kicks?.category === "zapas" && shoes) {
