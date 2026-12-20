@@ -4,18 +4,23 @@ import { useEffect, useState } from "react";
 import { formatMultiplier, formatPoints, useHud } from "./use-hud";
 
 const FLASH_MS = 1400;
+/** A finished combo stays up longer: the line and its total. */
+const BANKED_MS = 3600;
 
 /** Shows a value for a moment each time its id changes. */
-function useFlash<T extends { id: number }>(value: T | null): T | null {
+function useFlash<T extends { id: number }>(value: T | null, ms = FLASH_MS): T | null {
   const [shown, setShown] = useState<T | null>(null);
   useEffect(() => {
     if (!value) return;
     setShown(value);
-    const timer = setTimeout(() => setShown(null), FLASH_MS);
+    const timer = setTimeout(() => setShown(null), ms);
     return () => clearTimeout(timer);
-  }, [value]);
+  }, [value, ms]);
   return shown;
 }
+
+/** The total's size: bigger the bigger it is (log scale), from 20 px to 40 px at most (never over the game). */
+const totalSize = (points: number) => Math.round(Math.min(40, Math.max(20, 20 + 6.5 * Math.log10(Math.max(1, points) / 100))));
 
 /**
  * The live line under the clock: trick names chained with "+", the base
@@ -24,7 +29,7 @@ function useFlash<T extends { id: number }>(value: T | null): T | null {
 export function ComboDisplay() {
   const { combo, banked, bail, notice, phase } = useHud();
   const noticeFlash = useFlash(notice ?? null);
-  const bankedFlash = useFlash(banked);
+  const bankedFlash = useFlash(banked, BANKED_MS);
   const bailFlash = useFlash(bail);
   if (phase !== "playing") return null;
 
@@ -41,9 +46,23 @@ export function ComboDisplay() {
           </p>
         </div>
       ) : bankedFlash ? (
-        <p key={bankedFlash.id} className="combo-pop font-display text-sm leading-none text-hp-warn [text-shadow:2px_2px_0_var(--ink)] tabular-nums">
-          +{formatPoints(bankedFlash.points)}
-        </p>
+        // The line just landed, as it was, and its total under it (in yellow, no box), big for a big one.
+        <div key={bankedFlash.id} className="flex flex-col items-center gap-1.5">
+          {bankedFlash.names.length ? (
+            <div className="flex max-w-xs flex-col items-center gap-1 rounded-lg border-[3px] border-ink bg-ink/80 px-3 py-2">
+              <p className="text-pretty text-sm leading-snug text-foreground">{(bankedFlash.names.length > 4 ? ["…", ...bankedFlash.names.slice(-4)] : bankedFlash.names).join(" + ")}</p>
+              <p className="font-display text-[13px] leading-none text-hp-warn tabular-nums">
+                {formatPoints(bankedFlash.base)} <span className="text-foreground">x{formatMultiplier(bankedFlash.multiplier)}</span>
+              </p>
+            </div>
+          ) : null}
+          <p
+            className="combo-pop font-display leading-none text-hp-warn [text-shadow:3px_3px_0_var(--ink)] [-webkit-text-stroke:1px_var(--ink)] tabular-nums"
+            style={{ fontSize: totalSize(bankedFlash.points) }}
+          >
+            +{formatPoints(bankedFlash.points)}
+          </p>
+        </div>
       ) : bailFlash ? (
         <div key={bailFlash.id} className="bail-shake flex flex-col items-center gap-0.5">
           {/* The combo the fall cost, in red. */}
