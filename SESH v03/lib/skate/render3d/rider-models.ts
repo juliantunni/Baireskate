@@ -12,6 +12,7 @@ const FILES: Partial<Record<CharacterId, string>> = {
   gato_negro: "/models/riders/gato_negro.glb",
   gato_gris: "/models/riders/gato_gris.glb",
   gato_blanco: "/models/riders/gato_blanco.glb",
+  cucaracha: "/models/riders/cucaracha.glb",
 };
 
 let loading: Promise<void> | null = null;
@@ -27,7 +28,7 @@ export function loadRiderModels(): Promise<void> {
       try {
         const res = await fetch(url!);
         if (!res.ok) return;
-        const rider = await parseRider(await res.arrayBuffer());
+        const rider = await parseRider(await res.arrayBuffer(), { springyTail: kind !== "cucaracha" });
         if (!rider.report.error) registerModelRider(kind as CharacterId, rider.build);
       } catch {
         // That one stays the code-built cat.

@@ -42,9 +42,11 @@ export function OutfitLab() {
       const only = qs.get("row");
       const outfits = only === null ? rows() : [rows()[Number(only)] ?? {}];
       const cell = Number(qs.get("cell")) || 220;
+      // ?riders=cucaracha,gato_negro: other riders.
+      const riders = (qs.get("riders")?.split(",") as CharacterId[] | undefined) ?? RIDERS;
       // ?views=0.05,0.85: the camera's turns round the rider, in half turns.
       const views = (qs.get("views") ?? "0.048,0.85").split(",").map(Number);
-      const cols = RIDERS.length * views.length;
+      const cols = riders.length * views.length;
       renderer.setSize(cell * cols, cell * outfits.length, false);
       renderer.setScissorTest(true);
       renderer.setClearColor(0xf4f2ec, 1);
@@ -56,7 +58,7 @@ export function OutfitLab() {
       const camera = new THREE.PerspectiveCamera(30, 1, 1, 200);
       const rest = { x: 0, y: 0, z: 0, heading: 0, switchStance: false, crouch: 0, pushing: false, pushClock: 0, lean: 0, grabbing: false, airborne: false, bail: null, lift: 0, speed: 0, ticTac: false, stall: null, time: 0 };
       outfits.forEach((outfit, row) => {
-        RIDERS.forEach((kind, c) => {
+        riders.forEach((kind, c) => {
           const rig = buildSkater(kind);
           poseSkater(rig, rest, 0, 1);
           if (posture) writePose(rig, posture);

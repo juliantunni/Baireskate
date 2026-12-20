@@ -40,7 +40,11 @@ const ALIASES: Record<string, Piece | "root"> = {
   frontarm: "frontArm",
   backarm: "backArm",
 };
-const pieceOf = (name: string) => ALIASES[name.replace(/[._]?\d{3,}$/, "").toLowerCase()] ?? null;
+// (also "frontArm_cucaracha": a rider's name after the piece's, as in Personajes_SESH)
+const pieceOf = (name: string) => {
+  const base = name.replace(/[._]?\d{3,}$/, "").toLowerCase();
+  return ALIASES[base] ?? ALIASES[base.split(/[_ ]/)[0]!] ?? null;
+};
 
 export interface RiderReport {
   /** Triangles in the rider (the board in the file not counted). */
@@ -104,7 +108,7 @@ export function colorOf(m: THREE.Material): number {
   return base.getHex();
 }
 
-export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
+export async function parseRider(data: ArrayBuffer, opts: { springyTail?: boolean } = {}): Promise<CustomRider> {
   // Colours as the game reads them (no colour management).
   THREE.ColorManagement.enabled = false;
   const gltf = await new GLTFLoader().parseAsync(data, "");
@@ -210,7 +214,8 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
       new THREE.Matrix4().copy(rig[piece].matrixWorld).invert().multiply(inRig(node)).decompose(own.position, own.quaternion, own.scale);
       rig[piece].add(own);
     }
-    setupTail(rig);
+    // (a springy tail, tail-physics.ts; not the cockroach's: its "tail" is the wing cases)
+    if (opts.springyTail ?? true) setupTail(rig);
     fitClothes(rig);
     return rig;
   };
