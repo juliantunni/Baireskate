@@ -42,7 +42,7 @@ function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch
     const turned = f === "Crooked" || f === "Overcrook" || f === "Feeble" || f === "Smith";
     const along = f === "Tailslide" ? 4.5 : f === "Noseslide" ? -4.5 : 0;
     const pitch = f === "Tailslide" ? 0.45 : f === "Noseslide" ? -0.45 : 0;
-    return { along, lift: drop, pitch, roll: 0, riderLift: drop, yaw: across ? Math.PI / 2 : turned ? 0.35 : 0 };
+    return { along, lift: drop, pitch, roll: 0, riderLift: drop, yaw: across ? Math.PI / 2 : turned ? 0.55 : 0 };
   }
   if (input.manual) return { along: 0, lift: 0, pitch: input.manual === "nose" ? -1 : 1, roll: 0, riderLift: 0 };
   if (input.trick) {
@@ -224,6 +224,8 @@ export function PoseEditorPanel() {
   const [kind, setKind] = useState<CharacterId | "pj">("gato_negro");
   const [hasPj, setHasPj] = useState(false);
   const [moving, setMoving] = useState(false);
+  // A trick seen at another moment of it (0..1), rider and board as the game moves them; null: its posture's own.
+  const [scrub, setScrub] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   /** The view's switches (the HUD over it). */
   const [hud, setHud] = useState({ axes: true, xray: false, ends: true, dark: false });
@@ -271,8 +273,10 @@ export function PoseEditorPanel() {
   const [, setHistoryTick] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const loaded = useRef(false);
-  const live = useRef({ id, piece, followers, moving, table });
-  live.current = { id, piece, followers, moving, table };
+  // (another posture: back to its own moment)
+  useEffect(() => setScrub(null), [id]);
+  const live = useRef({ id, piece, followers, moving, table, scrub });
+  live.current = { id, piece, followers, moving, table, scrub };
   /** Every edit goes through here: kept for undo (edits in quick succession as one). */
   const change = (fn: (t: Table) => Table) =>
     setTable((t) => {
@@ -818,6 +822,8 @@ export function PoseEditorPanel() {
       const frame = (now: number) => {
         const { id: pid, piece: pp, followers: fl, moving: mv } = live.current;
         const input = inputFor(pid, mv, now / 1000, live.current.table._keys);
+        // (the trick at the moment the "Ver el truco" slider says)
+        if (!mv && input.trick && live.current.scrub !== null) input.trick = { ...input.trick, t: live.current.scrub };
         const base = boardBase(input);
         poseSkater(rig, { ...input, x: base.along, lift: base.riderLift }, input.walking ? 0 : DECK, 1);
         board.group.visible = !input.walking;
@@ -1174,6 +1180,27 @@ export function PoseEditorPanel() {
           </p>
           {trick ? (
             <div className="flex flex-col gap-1.5 rounded-md border-2 border-ink p-2 text-sm">
+              <label className="flex items-center gap-2">
+                <span className="w-28 shrink-0">Ver el truco en</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round((scrub ?? (id.endsWith("_mid") ? (trickKey?.at ?? 0.25) : 0.5)) * 100)}
+                  onChange={(e) => setScrub(Number(e.target.value) / 100)}
+                  className="min-w-0 flex-1"
+                />
+                <span className="w-10 text-right">{Math.round((scrub ?? (id.endsWith("_mid") ? (trickKey?.at ?? 0.25) : 0.5)) * 100)}%</span>
+              </label>
+              {scrub !== null ? (
+                <p className="text-[12px] leading-snug text-muted-foreground">
+                  Viendo el truco al {Math.round(scrub * 100)}%: la tabla y el cuerpo como los mueve el juego en ese momento. Lo que edites cambia la postura (el 50%).{" "}
+                  <button type="button" className="underline" onClick={() => setScrub(null)}>
+                    Volver a la postura
+                  </button>
+                </p>
+              ) : null}
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={!!trickKey?.on} onChange={(e) => setTrickKey(e.target.checked)} />
                 Keyframe intermedio (para modular el movimiento)
