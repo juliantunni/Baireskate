@@ -299,8 +299,8 @@ export function boardPose(s: Skater, goofy = false): { yaw: number; roll: number
  * hanging this side a Smith; across it with nothing loaded, the nose over it
  * is a Boardslide, the tail a Lipslide.
  * Grinds, nose and tailslides are FS / BS by the side the edge is on (your
- * toes: frontside); board and lipslides by the way you turn onto it (nose to
- * your toes: backside), so a boardslide on your toe side is a BS Boardslide.
+ * toes: frontside); board and lipslides by the way you turn onto it, so a
+ * boardslide on your toe side is an FS Boardslide and a lipslide there a BS one.
  */
 function grindName(
   kind: GrindLine["kind"],
@@ -325,9 +325,10 @@ function grindName(
   }
   if (end === "nose") return `${side} Noseslide`;
   if (end === "tail") return `${side} Tailslide`;
-  // Turned onto it nose first: the nose to the toes is backside.
+  // Board and lipslides: a regular rider's FS boardslide has the edge on their right (toe side), the
+  // FS lipslide on the other (Julián, 2026-12-20).
   const over = noseOver ?? kind !== "coping";
-  const turnedBS = over === frontside;
+  const turnedBS = over !== frontside;
   return `${stance}${turnedBS ? "BS" : "FS"} ${over ? "Boardslide" : "Lipslide"}`;
 }
 

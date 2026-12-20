@@ -90,9 +90,9 @@ check("BS: nose up-left over the edge: crooked", name(grind([[0, -1], [-0.7, -0.
 check("tail down, swung so the nose goes over: feeble", name(grind([[0, 1], [-0.7, 0.7]])), "FS Feeble Grind");
 check("tail down, nose stays this side: smith", name(grind([[0, 1], [0.7, 0.7]])), "FS Smith Grind");
 // Slides: straight across. Nose over the edge on the toe side = turned backside.
-check("across, nose over, edge on toes: BS boardslide", name(grind([[1, 0]], { angle: 1.4 })), "BS Boardslide");
-check("across, tail over, edge on toes: FS lipslide", name(grind([[-1, 0]], { angle: 1.4 })), "FS Lipslide");
-check("across, nose over, edge on heels: FS boardslide", name(grind([[-1, 0]], { angle: 1.4, frontside: false })), "FS Boardslide");
+check("across, nose over, edge on toes: FS boardslide", name(grind([[1, 0]], { angle: 1.4 })), "FS Boardslide");
+check("across, tail over, edge on toes: BS lipslide", name(grind([[-1, 0]], { angle: 1.4 })), "BS Lipslide");
+check("across, nose over, edge on heels: BS boardslide", name(grind([[-1, 0]], { angle: 1.4, frontside: false })), "BS Boardslide");
 check("tailslide by the side it's on", name(grind([[0, 1]], { angle: 1.4 })), "FS Tailslide");
 {
   const sim = grind([[0, 1]], { angle: 1.4 });

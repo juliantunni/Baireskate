@@ -77,7 +77,8 @@ export const grindFsPosture = (f: GrindFamily): GrindFsPosture => `grind_FS_${f}
  */
 export function grindBoardTurn(f: GrindFamily, fs: boolean): -1 | 0 | 1 {
   if (!grindTurns(f)) return 0;
-  const bs = f === "Crooked" || f === "Feeble" || f === "Noseslide" ? -1 : 1;
+  // (board and lipslides: named the other way round from the rest, physics grindName)
+  const bs = f === "Crooked" || f === "Feeble" || f === "Noseslide" || f === "Boardslide" || f === "Lipslide" ? -1 : 1;
   return (fs ? -bs : bs) as -1 | 1;
 }
 export const grindPosture = (f: GrindFamily): GrindPosture => `grind_${f}`;
