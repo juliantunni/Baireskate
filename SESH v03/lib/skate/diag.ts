@@ -6,7 +6,7 @@
 const PROD_HOSTS = new Set(["seshplay.vercel.app", "villaluroskate.vercel.app"]);
 
 export function diagEnabled(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined" || !window.location) return false;
   if (PROD_HOSTS.has(window.location.hostname)) return false;
   return new URLSearchParams(window.location.search).has("diag");
 }
