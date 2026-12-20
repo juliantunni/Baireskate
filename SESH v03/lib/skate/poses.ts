@@ -259,6 +259,13 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
 // Every grab starts as the one "Grab" there was.
 for (const g of GRAB_NAMES) DEFAULT_POSTURES[grabPosture(g)] = like(DEFAULT_POSTURES.grab, {});
 
+/**
+ * The pose a rider made in Blender is modelled in (custom-rider.ts bakes its pieces at it): the code's
+ * own "Parado", as it was when the models and Julián's postures were made, fixed whatever "Parado"
+ * becomes (baking at an edited one would turn every piece by the difference in every posture).
+ */
+export const MODEL_POSE: Posture = JSON.parse(JSON.stringify(DEFAULT_POSTURES.stand)) as Posture;
+
 // Julián's postures (the editor's JSON of 2026-12-19): the game's own from now on.
 for (const [id, pose] of Object.entries(SAVED as Record<string, unknown>)) {
   if (id === "_keys" || !(id in DEFAULT_POSTURES)) continue;

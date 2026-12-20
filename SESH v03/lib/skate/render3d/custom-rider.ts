@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { writePose, type SkaterRig } from "./skater3d";
-import { DEFAULT_POSTURES } from "../poses";
+import { MODEL_POSE } from "../poses";
 import { toonMaterial } from "./toon";
 import type { Fit } from "./outfit3d";
 
@@ -197,9 +197,9 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
       if (node) rig[piece].position.copy(pivot(node));
       rig.body.add(rig[piece]);
     }
-    // The standing pose's turns (the game's own, not one being edited), then each piece's meshes put back
+    // The pose it's modelled in (MODEL_POSE: not "Parado" as it is now, which can change), then each piece's meshes put back
     // where they are in the file.
-    writePose(rig, DEFAULT_POSTURES.stand);
+    writePose(rig, MODEL_POSE);
     rig.root.updateMatrixWorld(true);
     for (const piece of PIECES) {
       const node = nodes.get(piece);
