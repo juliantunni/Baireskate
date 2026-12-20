@@ -19,6 +19,8 @@ let loading: Promise<void> | null = null;
 let ready = false;
 
 export const riderModelsReady = () => ready;
+/** A rider made in Blender (shown only once its model is in, never the code-built stand-in). */
+export const hasRiderModel = (kind: CharacterId) => kind in FILES;
 
 export function loadRiderModels(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();

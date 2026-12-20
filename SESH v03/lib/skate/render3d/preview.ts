@@ -4,7 +4,7 @@ import type { CharacterId } from "../prefs";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterRig } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
-import { loadRiderModels, riderModelsReady } from "./rider-models";
+import { hasRiderModel, loadRiderModels, riderModelsReady } from "./rider-models";
 import type { Outfit } from "../../outfit/types";
 
 /**
@@ -158,7 +158,8 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   const setCharacter = (next: CharacterId | null) => {
     kind = next;
     if (rig) rig.root.parent?.remove(rig.root);
-    rig = kind ? buildSkater(kind) : null;
+    // (a Blender rider still loading: nobody yet, not the old code-built one)
+    rig = kind && (riderModelsReady() || !hasRiderModel(kind)) ? buildSkater(kind) : null;
     if (rig && kind) applyOutfit(rig, kind, outfit);
     if (rig) {
       scene.add(rig.root);
