@@ -17,6 +17,9 @@
 import { clamp } from "./math";
 import { controls } from "./input";
 import { hud } from "./hud-store";
+import { FOV, ORBIT_DIST, photo } from "./photo";
+import { session } from "./session";
+import { questAction } from "../quests/action-event";
 
 export type PadAction = "push" | "interact" | "camera" | "recenter" | "pause" | "menu";
 
@@ -66,6 +69,8 @@ export const DEFAULT_PAD: PadSettings = {
 };
 
 const KEY = "sesh-gamepad";
+/** L3: clicking the left stick in (standard layout): photo mode. */
+const L3 = 10;
 /** R3: clicking the right stick in (standard layout). */
 const R3 = 11;
 /** A click of R3 this short (ms, the stick not moved) is a tap on the gesture zone. */
@@ -318,7 +323,10 @@ class Gamepads {
     // A dialog over the game (how to play…) is a menu too.
     const overlay = typeof document !== "undefined" && !!document.querySelector("[data-pad-menu]");
 
-    if (!inGame || overlay) {
+    if (phase === "photo" && photo.get().kind === "framing") {
+      this.hudFocus = false;
+      this.photoPad(left, right, justDown);
+    } else if (!inGame || overlay) {
       this.hudFocus = false;
       this.releaseGame();
       this.menu(left, pressed, () => key("keydown", "Escape", "Escape"));
@@ -342,6 +350,36 @@ class Gamepads {
       } else this.game(phase, left, right, down, justDown);
     }
     this.prevButtons = pressed;
+  }
+
+  // --- Photo mode ---------------------------------------------------------------
+
+  private photoAt = 0;
+  /**
+   * Framing a photo: the right stick turns the camera (round your skater, or on itself in first
+   * person), the left one zooms (up in, down out) and turns it too, slower; A shoots, B or pause
+   * leave (the same as the screen's buttons).
+   */
+  private photoPad(left: { x: number; y: number; m: number }, right: { x: number; y: number; m: number }, justDown: (i: number | null) => boolean): void {
+    const now = performance.now();
+    const dt = Math.min(0.05, this.photoAt ? (now - this.photoAt) / 1000 : 0);
+    this.photoAt = now;
+    const cam = photo.camera;
+    const turnX = right.x * 2.4 + left.x * 1.2;
+    const turnY = right.y * 1.6;
+    if (cam.view === "orbit") {
+      cam.yaw += turnX * dt;
+      cam.pitch = Math.min(1.45, Math.max(-0.15, cam.pitch + turnY * dt));
+      if (left.y) cam.dist = Math.min(ORBIT_DIST.max, Math.max(ORBIT_DIST.min, cam.dist * Math.exp(left.y * 1.5 * dt)));
+    } else {
+      const k = cam.fov / FOV.base;
+      cam.lookYaw -= turnX * k * dt;
+      cam.lookPitch = Math.min(1.3, Math.max(-1.3, cam.lookPitch + turnY * k * dt));
+      if (left.y) cam.fov = Math.min(FOV.max, Math.max(FOV.min, cam.fov * Math.exp(left.y * 1.2 * dt)));
+    }
+    const st = this.view.settings;
+    if (justDown(0)) document.querySelector<HTMLButtonElement>('[aria-label="Sacar la foto"]')?.click();
+    else if (justDown(1) || justDown(st.buttons.pause)) key("keydown", "Escape", "Escape");
   }
 
   // --- In the game ------------------------------------------------------------
@@ -369,6 +407,12 @@ class Gamepads {
       return;
     }
 
+    // L3 (clicking the left stick in): photo mode, unless it's been given another action.
+    if (phase === "playing" && !Object.values(st.buttons).includes(L3) && justDown(L3)) {
+      session.photo();
+      questAction("photo");
+      return;
+    }
     // Right stick: the right touch stick (pressed while pushed past the dead zone; let go back inside it).
     // R3 (clicking it in) is a finger on the gesture zone that doesn't slide: a quick click is a tap
     // (push, catch a rail), held it's the stick pressed and held still (lock onto a coping: a Rock and
