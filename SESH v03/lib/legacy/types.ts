@@ -195,6 +195,8 @@ export interface PublicCard {
   tricks: number;
   /** Months you made the monthly podium, and where (newest first). */
   plaques: { month: string; place: number }[];
+  /** The crew you're in, by name (none: not in one). */
+  crew?: string;
 }
 
 /** What someone reports to the moderators: a chat line or a graffiti. */

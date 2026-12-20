@@ -222,7 +222,9 @@ class FileParkStore implements ParkStore {
 
   async publicCard(tag: string): Promise<PublicCard | null> {
     const s = await this.load();
-    return publicCardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
+    const card = publicCardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
+    const crew = Object.values(s.crews ?? {}).find((c) => Object.values(c.members).some((m) => m.tag === tag));
+    return card && crew ? { ...card, crew: crew.name } : card;
   }
 
   report(by: string, report: ParkReport): Promise<void> {

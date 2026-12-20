@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Award, Ban, Eye, MessageCircle, Star, Swords, Trophy, UserPlus, Video, X } from "lucide-react";
 import { crew } from "@/lib/multiplayer/crew";
+import { UsersThree } from "@phosphor-icons/react";
 import { session } from "@/lib/skate/session";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { TRICK_TOTAL, trickLevel } from "@/lib/progress/catalog";
@@ -222,7 +223,15 @@ export function ChusmearPanel() {
     <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <GbcPanel role="dialog" aria-modal="true" aria-label={`Chusmeando a ${target.name}`} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <PanelTitle className="min-w-0 truncate">{target.name}</PanelTitle>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <PanelTitle className="min-w-0 truncate">{target.name}</PanelTitle>
+            {loaded?.crew ? (
+              <p className="flex min-w-0 items-center gap-1 font-sans text-sm font-semibold leading-tight text-muted-foreground">
+                <UsersThree className="size-4 shrink-0" weight="bold" aria-hidden="true" />
+                <span className="truncate">{loaded.crew}</span>
+              </p>
+            ) : null}
+          </div>
           <button type="button" onClick={close} aria-label="Cerrar" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
             <X className="size-4" aria-hidden="true" />
           </button>

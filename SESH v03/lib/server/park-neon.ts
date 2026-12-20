@@ -413,7 +413,17 @@ export class NeonParkStore implements ParkStore {
     if (!/^[0-9a-f]{16}$/.test(tag)) return null;
     await this.ensure();
     const rows = await this.db.select({ data: PUBLIC_DATA }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${tag}`).limit(1);
-    return publicCardOf(rows[0]?.data);
+    const card = publicCardOf(rows[0]?.data);
+    if (!card) return null;
+    // The crew they're in, by name (best effort: a card without it still shows).
+    try {
+      await this.crewsTable();
+      const crew = await this.db.execute(sql`select c.data->>'name' as name from park_crews c, jsonb_each(c.data->'members') m where m.value->>'tag' = ${tag} limit 1`);
+      const name = crew.rows[0]?.name;
+      return typeof name === "string" && name ? { ...card, crew: name } : card;
+    } catch {
+      return card;
+    }
   }
 
   private reportsReady: Promise<unknown> | null = null;
