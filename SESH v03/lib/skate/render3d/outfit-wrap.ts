@@ -208,7 +208,7 @@ function shell(cast: Cast, c: THREE.Vector3, up: THREE.Vector3, front: THREE.Vec
  * The solid: the rows from `i0` to `i1` stood `gap` off the surface (plus `extra(i, j)`), `thick`
  * thick, both skins joined at the open edges. `capEnd`: closes the last row to a point (a seat).
  */
-function solid(g: Grid, gap: number, thick: number, opts: { i0?: number; i1?: number; extra?: (i: number, j: number) => number; capEnd?: THREE.Vector3 | null; arc?: [number, number] } = {}): THREE.BufferGeometry {
+function solid(g: Grid, gap: number, thick: number, opts: { i0?: number; i1?: number; extra?: (i: number, j: number) => number; capEnd?: THREE.Vector3 | null; arc?: [number, number]; flat?: { dir: THREE.Vector3; max: number } } = {}): THREE.BufferGeometry {
   const { cols } = g;
   const i0 = opts.i0 ?? 0;
   const i1 = opts.i1 ?? g.rows - 1;
@@ -221,7 +221,14 @@ function solid(g: Grid, gap: number, thick: number, opts: { i0?: number; i1?: nu
   const point = (i: number, j: number, off: number) => {
     const k = i * cols + j;
     const e = opts.extra ? opts.extra(i, j) : 0;
-    return g.from[k]!.clone().addScaledVector(g.dir[k]!, g.r[k]! + off + e);
+    const p = g.from[k]!.clone().addScaledVector(g.dir[k]!, g.r[k]! + off + e);
+    // (a flat bottom: nothing past `max` along `dir`, the inner skin a sole's thickness short of it)
+    if (opts.flat) {
+      const lim = opts.flat.max - (off < gap + thick - 1e-6 ? thick : 0);
+      const over = p.dot(opts.flat.dir) - lim;
+      if (over > 0) p.addScaledVector(opts.flat.dir, -over);
+    }
+    return p;
   };
   const rows = i1 - i0 + 1;
   // Outer skin, then inner.
@@ -331,6 +338,50 @@ function limbCentre(w: WrapData, limb: Limb): (t: number) => THREE.Vector3 {
   return fn;
 }
 
+/** A leg (or an arm) closed at its top: a dome over the round top of it (a knee when it's out of
+ * the seat), then rings down it. One grid, the dome's rows first. */
+function cappedLimbGrid(w: WrapData, limb: Limb, tc: number, t1: number, capRows: number, rows: number): Grid {
+  const a = w.limbs[limb];
+  const cast = caster(w.geos[limb]);
+  const centre = limbCentre(w, limb);
+  const c = a.down.clone().multiplyScalar(a.len * tc).add(centre(a.len * tc));
+  const up = a.down.clone().negate();
+  const dome = shell(cast, c, up, a.front, a.side, 0.08, Math.PI / 2, capRows, 24, a.len);
+  const body = tube(cast, V(), a.down, a.front, a.side, a.len * tc, a.len * t1, rows, 24, a.len, centre);
+  // (the dome's last ring is the tube's first: dropped)
+  const n = (capRows - 1) * 24;
+  return { rows: capRows - 1 + rows, cols: 24, from: [...dome.from.slice(0, n), ...body.from], dir: [...dome.dir.slice(0, n), ...body.dir], r: [...dome.r.slice(0, n), ...body.r] };
+}
+
+/** Keeps a trouser leg clear of the shoe: rings where the shoe is only a little proud of the
+ * cloth push out over it; from the first ring where it sticks out a lot (the shoe's upper, its
+ * toe) the leg stops. Returns how many rows to keep. */
+function clearOf(g: Grid, shoe: THREE.BufferGeometry[], gap: number, from: number): number {
+  if (!shoe.length) return g.rows;
+  const cast = caster(shoe.map((geometry) => ({ geometry, matrix: new THREE.Matrix4() })));
+  const most = 0.35;
+  for (let i = from; i < g.rows; i++) {
+    let far = 0;
+    const push: number[] = [];
+    for (let j = 0; j < g.cols; j++) {
+      const k = i * g.cols + j;
+      const hit = cast(g.from[k]!, g.dir[k]!, 20);
+      const need = hit === null ? 0 : hit + 0.05 - gap - g.r[k]!;
+      if (need > most) far++;
+      push.push(Math.max(0, Math.min(most, need)));
+    }
+    if (far > g.cols * 0.1) return Math.max(from + 4, i);
+    for (let j = 0; j < g.cols; j++) g.r[i * g.cols + j] += push[j]!;
+  }
+  return g.rows;
+}
+
+function trim(g: Grid, rows: number): Grid {
+  if (rows >= g.rows) return g;
+  const n = rows * g.cols;
+  return { rows, cols: g.cols, from: g.from.slice(0, n), dir: g.dir.slice(0, n), r: g.r.slice(0, n) };
+}
+
 function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]> {
   const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
   const puffer = item.style === "puffer";
@@ -371,7 +422,8 @@ function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]
         let dj = Math.abs(j - mid);
         dj = Math.min(dj, g.cols - dj);
         const fall = Math.cos((Math.min(dj, span) / span) * (Math.PI / 2));
-        return (0.7 + 1.6 * Math.sin(((Math.PI * (i - from)) / deep) * 0.85 + 0.3)) * (0.25 + 0.75 * fall);
+        // (not a shelf: bent over in a crouch it shows end on)
+        return (0.5 + 0.95 * Math.sin(((Math.PI * (i - from)) / deep) * 0.85 + 0.3)) * (0.25 + 0.75 * fall);
       },
     });
     out.body.push({ geometry: hood, color: "main" });
@@ -413,10 +465,11 @@ function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]
   return out;
 }
 
-function bottomPieces(item: OutfitItem, w: WrapData, tucked: boolean): Record<"body" | Limb, Piece[]> {
+function bottomPieces(item: OutfitItem, w: WrapData, tucked: boolean, shoes?: Record<Limb, Piece[]>): Record<"body" | Limb, Piece[]> {
   const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
-  const gap = 0.08;
-  const thick = 0.22;
+  // Thick cloth, all of it outward of the body (the gap, then the thickness out from there).
+  const gap = 0.1;
+  const thick = 0.36;
   // The seat: from the waist down round the hips, closed underneath.
   const g = torsoGrid(w, 0.5, 0.97, 9);
   settle(g, 3, 1.2);
@@ -426,9 +479,16 @@ function bottomPieces(item: OutfitItem, w: WrapData, tucked: boolean): Record<"b
   const flare = item.style === "baggy" ? 0.55 : item.style === "cargo" ? 0.25 : item.style === "shorts" ? 0.3 : 0;
   for (const leg of ["frontLeg", "backLeg"] as const) {
     const a = w.limbs[leg];
-    const s = limbGrid(w, leg, 0, length, 11);
+    // Closed and round at the top (a knee out of the seat when the leg swings), then down the leg.
+    const capRows = 6;
+    let s = cappedLimbGrid(w, leg, 0.2, length, capRows, 11);
     settle(s, 2, 0.6);
-    const loose = (i: number) => flare * smooth(i / (s.rows - 1)) + (item.style === "jogger" || item.style === "track" ? 0 : 0.08);
+    // Over the shoe, never through it (the flare's part of the cloth there too).
+    if (shoes) {
+      const keep = clearOf(s, shoes[leg].map((p) => p.geometry), gap + 0, capRows);
+      s = trim(s, keep);
+    }
+    const loose = (i: number) => flare * smooth(Math.max(0, i - capRows + 1) / (s.rows - capRows)) + (item.style === "jogger" || item.style === "track" ? 0 : 0.08);
     out[leg].push({ geometry: solid(s, gap, thick, { extra: (i) => loose(i) }), color: "main" });
     if (item.style === "jogger" || item.style === "track") out[leg].push({ geometry: solid(s, gap + thick * 0.5, thick, { i0: s.rows - 2, i1: s.rows - 1 }), color: item.style === "jogger" ? "accent" : "main" });
     else out[leg].push({ geometry: solid(s, gap + thick * 0.4, thick * 0.8, { i0: s.rows - 2, i1: s.rows - 1, extra: (i) => loose(i) }), color: "main" });
@@ -440,7 +500,7 @@ function bottomPieces(item: OutfitItem, w: WrapData, tucked: boolean): Record<"b
       out[leg].push({ geometry: solid(s, gap + thick, 0.07, { arc: [col - 1, col + 1], extra: (i) => loose(i) }), color: "accent" });
     }
     if (item.style === "cargo") {
-      const i = Math.round((s.rows - 1) * 0.55);
+      const i = capRows - 1 + Math.round((s.rows - capRows) * 0.55);
       const k = i * s.cols + col;
       const p = s.from[k]!.clone().addScaledVector(s.dir[k]!, s.r[k]! + gap + thick + loose(i) + 0.15);
       const pocket = new THREE.BoxGeometry(0.3, a.len * 0.22, a.len * 0.2);
@@ -466,9 +526,12 @@ function shoePieces(item: OutfitItem, w: WrapData): Record<Limb, Piece[]> {
     const g = shell(cast, c, up, a.front, a.side, Math.PI * top, Math.PI, 13, 28, a.len);
     settle(g, 2, a.len * 0.15);
     const soleFrom = Math.round(g.rows * 0.68);
+    // The foot's bottom (its lowest point along the leg): the sole's flat underside, under it.
+    const bottom = Math.max(...pts.map((p) => p.dot(a.down)));
+    const soleT = chunky ? 0.55 : 0.32;
     out[leg].push({ geometry: solid(g, 0.06, 0.2, { i1: soleFrom }), color: "main" });
-    // The sole: thick, flat-ish underneath.
-    out[leg].push({ geometry: solid(g, 0.06, chunky ? 0.55 : 0.3, { i0: soleFrom, extra: (i) => (chunky ? 0.15 : 0.05) * ((i - soleFrom) / (g.rows - 1 - soleFrom)) }), color: item.accent === item.color ? "white" : "accent" });
+    // The sole: thick, from just inside the upper's edge (no seam showing), flat underneath.
+    out[leg].push({ geometry: solid(g, 0.04, soleT, { i0: soleFrom - 1, extra: (i) => (chunky ? 0.12 : 0.04) * Math.max(0, (i - soleFrom) / (g.rows - 1 - soleFrom)), flat: { dir: a.down, max: bottom + soleT * 0.8 } }), color: item.accent === item.color ? "white" : "accent" });
     if (item.style === "slipon") out[leg].push({ geometry: solid(g, 0.24, 0.06, { i0: soleFrom - 3, i1: soleFrom - 1 }), color: "accent" });
     if (item.style === "hightop") {
       const s = limbGrid(w, leg, 0.58, 0.8, 5);
@@ -601,19 +664,19 @@ export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (
   };
   const shirt = get(outfit.remera);
   const pants = get(outfit.pantalon);
+  const kicks = get(outfit.zapas);
+  const shoes = kicks?.category === "zapas" ? made(kicks.id, () => shoePieces(kicks, w)) : undefined;
   if (pants?.category === "pantalon") {
     const tucked = shirt?.category === "remera";
-    const p = made(`${pants.id}|${tucked}`, () => bottomPieces(pants, w, tucked));
+    const p = made(`${pants.id}|${tucked}|${kicks?.id ?? "-"}`, () => bottomPieces(pants, w, tucked, shoes));
     for (const part of ["body", "frontLeg", "backLeg"] as const) put(part, p[part], pants);
   }
   if (shirt?.category === "remera") {
     const p = made(shirt.id, () => topPieces(shirt, w));
     for (const part of ["body", "frontArm", "backArm"] as const) put(part, p[part], shirt);
   }
-  const kicks = get(outfit.zapas);
-  if (kicks?.category === "zapas") {
-    const p = made(kicks.id, () => shoePieces(kicks, w));
-    for (const part of ["frontLeg", "backLeg"] as const) put(part, p[part], kicks);
+  if (kicks?.category === "zapas" && shoes) {
+    for (const part of ["frontLeg", "backLeg"] as const) put(part, shoes[part], kicks);
   }
   const hat = get(outfit.gorra);
   if (hat?.category === "gorra") {

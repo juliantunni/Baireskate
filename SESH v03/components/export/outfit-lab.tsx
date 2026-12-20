@@ -64,7 +64,7 @@ export function OutfitLab() {
           scene.add(rig.root);
           views.forEach((turn, back) => {
             const a = Math.PI * turn;
-            camera.position.set(Math.sin(a) * 34, 12, Math.cos(a) * 34);
+            camera.position.set(Math.sin(a) * 34, Number(qs.get("h") ?? 12), Math.cos(a) * 34);
             camera.lookAt(0, 6, 0);
             const x = (c * views.length + back) * cell;
             const y = (outfits.length - 1 - row) * cell;
