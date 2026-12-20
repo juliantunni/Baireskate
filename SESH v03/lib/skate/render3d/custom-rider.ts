@@ -21,8 +21,11 @@ import type { Fit } from "./outfit3d";
  */
 
 const UNITS_PER_METER = 15;
-/** How the mannequin's head is turned in its file (toward the board's nose): the postures were made on it. */
-const HEAD_TURN = new THREE.Quaternion(-0.033, 0.506, 0.02, 0.862).normalize();
+/**
+ * A head modelled looking straight ahead, turned toward the board's nose by this much: Julián's
+ * measure on the cats (standing, the head right at 72.9° where "Parado" has it at 49°).
+ */
+const HEAD_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((72.9 - 49) * Math.PI) / 180);
 /** HEAD_TURN about the head's joint `p` (rig space). */
 const headTurn = (p: THREE.Vector3) =>
   new THREE.Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(HEAD_TURN)).multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
