@@ -74,8 +74,12 @@ export default function LegalPage() {
                 combo.
               </li>
               <li>
-                <strong>Lo que publicás en el park:</strong> el nombre que elegís, tus graffitis (con tu id de jugador como autor)
+                <strong>Lo que publicás en el park:</strong> el nombre que elegís, tus graffitis (con tu id de jugador como autor),
                 tu mejor combo de la semana en el ranking y, si elegís mostrarla, tu tabla.
+              </li>
+              <li>
+                <strong>Si estás en una crew:</strong> su nombre, quiénes la integran (nombre y código público de cada uno),
+                quién la armó y a quién invitaron. Lo ven los miembros, y el nombre de tu crew aparece en tu tarjeta pública.
               </li>
               <li>
                 <strong>Métricas de uso:</strong> eventos anónimos (entraste, patinaste, hiciste una quest, grabaste o compartiste
@@ -92,16 +96,16 @@ export default function LegalPage() {
           <Item title="Lo que no guardamos">
             <ul>
               <li>
-                <strong>El chat y los mensajes privados</strong> se reparten en vivo y no se guardan en nuestros servidores. La
+                <strong>El chat, los mensajes privados y el chat de crew</strong> se reparten en vivo y no se guardan en nuestros servidores. La
                 única excepción: si alguien reporta un mensaje, ese mensaje queda guardado para que lo revise un moderador.
               </li>
               <li>
-                <strong>Los clips</strong> se graban y quedan en tu dispositivo. No los subimos a ningún lado; si los compartís,
-                los compartís vos.
+                <strong>Los clips y las fotos</strong> (modo foto) se hacen y quedan en tu dispositivo. No los subimos a ningún
+                lado; si los compartís, los compartís vos.
               </li>
               <li>
-                <strong>La voz</strong> va directo entre jugadores (conexión par a par) y no pasa ni se graba en nuestros
-                servidores.
+                <strong>La voz</strong> (abierta o solo para tu crew) va directo entre jugadores (conexión par a par) y no pasa
+                ni se graba en nuestros servidores.
               </li>
             </ul>
           </Item>
@@ -158,7 +162,7 @@ export default function LegalPage() {
             <p>
               En el menú de pausa está <strong>&quot;Borrar mi cuenta&quot;</strong> (con doble confirmación). Borra al instante y
               para siempre tu perfil, tus monedas, compras, tablas, ropa, quests y logros, tu lugar en todos los rankings, tus
-              graffitis y el vínculo con tu cuenta de Google, además de todo lo que el juego guardó en tu navegador. Tus métricas de
+              graffitis, tu lugar en tu crew (si eras quien la armó, pasa al miembro más antiguo) y el vínculo con tu cuenta de Google, además de todo lo que el juego guardó en tu navegador. Tus métricas de
               uso quedan contadas pero bajo un código nuevo al azar que ya no lleva a vos. Los reportes que hiciste o que te
               hicieron se mantienen hasta que un moderador los revise.
             </p>
@@ -223,7 +227,7 @@ export default function LegalPage() {
 
           <Item title="Tu contenido">
             <p>
-              Lo que creás en el juego (graffitis, tablas, nombre) sigue siendo tuyo, pero nos das permiso gratuito para
+              Lo que creás en el juego (graffitis, tablas, tu nombre, el de tu crew, tus clips y fotos) sigue siendo tuyo, pero nos das permiso gratuito para
               mostrarlo dentro del juego a los demás jugadores y en material de difusión de SESH. Sos responsable de que no
               infrinja derechos de otros (marcas, logos, imágenes ajenas).
             </p>

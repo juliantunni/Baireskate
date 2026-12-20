@@ -510,6 +510,9 @@ export class NeonParkStore implements ParkStore {
   async deleteAccount(player: string): Promise<void> {
     if (!ID.test(player)) throw new Error("jugador inválido");
     await this.ensure();
+    // Out of their crew (the crew goes on, or goes if they were alone) and its pending invites.
+    const left = await this.crew({ op: "leave", player });
+    for (const invite of left.invites) await this.crew({ op: "decline", player, crew: invite.id });
     // Their graffiti, as when they erase it themselves (everyone's game drops it).
     await this.apply({ op: "clearGraffiti", player });
     await this.accountsTable();

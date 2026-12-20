@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { applyProfileOp, rankedAs, weekOf } from "../lib/server/park-rules";
+import { applyProfileOp, authorTag, rankedAs, weekOf } from "../lib/server/park-rules";
 import { censor, cleanName } from "../lib/profanity.mjs";
 
 /**
@@ -40,6 +40,10 @@ await writeFile(
     weekly: { week, entries: { [ME]: { name: "Yo", char: "rata", best: 900, at: 1 }, [OTHER]: { name: "Otro", char: "gato", best: 800, at: 1 } } },
     weeks: { "2026-11-30": { [ME]: { name: "Yo", char: "rata", best: 700, at: 1 } } },
     accounts: { "google-me": { player: ME, at: 1 }, "google-other": { player: OTHER, at: 1 } },
+    crews: {
+      "c-both": { id: "c-both", name: "Los Pibes", boss: ME, key: "k".repeat(24), members: { [ME]: { tag: authorTag(ME), name: "Yo", at: 1 }, [OTHER]: { tag: authorTag(OTHER), name: "Otro", at: 2 } }, invites: {}, at: 1 },
+      "c-other": { id: "c-other", name: "Las Ratas", boss: OTHER, key: "j".repeat(24), members: { [OTHER]: { tag: authorTag(OTHER), name: "Otro", at: 1 } }, invites: { [authorTag(ME)]: { name: "Yo", at: 3 } }, at: 1 },
+    },
     shifted: 999,
   }),
 );
@@ -72,6 +76,12 @@ await check("se borran sus graffitis, los del otro quedan", () => {
 await check("se desvincula de Google", () => {
   assert.equal(saved.accounts["google-me"], undefined);
   assert.ok(saved.accounts["google-other"]);
+});
+await check("sale de su crew (queda la del otro, con el otro de jefe) y de las invitaciones", () => {
+  assert.equal(saved.crews["c-both"].members[ME], undefined);
+  assert.equal(saved.crews["c-both"].boss, OTHER);
+  assert.notEqual(saved.crews["c-both"].key, "k".repeat(24), "la llave cambia: deja de recibir el chat");
+  assert.equal(saved.crews["c-other"].invites[authorTag(ME)], undefined);
 });
 await check("un id inválido no borra nada", async () => {
   await assert.rejects(parkStore.deleteAccount("x"));

@@ -297,9 +297,12 @@ class FileParkStore implements ParkStore {
     });
   }
 
-  deleteAccount(player: string): Promise<void> {
+  async deleteAccount(player: string): Promise<void> {
+    if (!ID.test(player)) throw new Error("jugador inválido");
+    // Out of their crew (the crew goes on, or goes if they were alone) and its pending invites.
+    const left = await this.crew({ op: "leave", player });
+    for (const invite of left.invites) await this.crew({ op: "decline", player, crew: invite.id });
     return this.serial(async () => {
-      if (!ID.test(player)) throw new Error("jugador inválido");
       const s = await this.load();
       delete s.profiles[player];
       delete s.weekly.entries[player];
@@ -428,7 +431,7 @@ class FileParkStore implements ParkStore {
 
 // One store per server process, kept across hot reloads in development (bump the version when
 // the store's code changes, so a reload swaps in the new one).
-const STORE_VERSION = 11;
+const STORE_VERSION = 12;
 const holder = globalThis as unknown as { __seshParkStore?: { version: number; store: ParkStore } };
 if (holder.__seshParkStore?.version !== STORE_VERSION) {
   const db = getDb();
