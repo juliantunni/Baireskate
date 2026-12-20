@@ -64,6 +64,17 @@ export function grindFamily(name: string): GrindFamily | null {
   return null;
 }
 export type GrindPosture = `grind_${GrindFamily}`;
+/**
+ * Which way the editor turns the board for a grind's posture (the way it's made for), for a regular
+ * rider: -1 anticlockwise (crooked, feeble), +1 clockwise (overcrook, smith, and across for the
+ * slides), 0 straight. In the park the board turns the other way on the other side of the edge (FS
+ * against BS): the posture is mirrored there (skater3d), so the rider still turns with the board.
+ */
+export function grindBoardTurn(f: GrindFamily): -1 | 0 | 1 {
+  if (f === "Crooked" || f === "Feeble") return -1;
+  if (f === "50-50" || f === "5-0" || f === "Nosegrind") return 0;
+  return 1;
+}
 export const grindPosture = (f: GrindFamily): GrindPosture => `grind_${f}`;
 /** Grabs by name (Indy, Melon…). */
 export const GRAB_NAMES = [...new Set(Object.values(GRABS))];

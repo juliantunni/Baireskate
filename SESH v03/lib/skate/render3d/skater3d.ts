@@ -431,6 +431,8 @@ export interface SkaterPoseInput {
   stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt" | null;
   /** Grinding or sliding (not a stall): its family ("Crooked", "Boardslide"…). */
   grind?: GrindFamily | null;
+  /** The grind's board turned the other way from the editor's (poses grindBoardTurn): its posture mirrored. */
+  grindMirror?: boolean;
   /** The grab being held, by name ("Indy"…), when grabbing. */
   grabName?: string | null;
   /** Just landed: 1 on touching down, easing to 0 (the landing posture). */
@@ -497,7 +499,7 @@ function ridePose(p: SkaterPoseInput): Posture {
   // (a trick: from "Agachado" as it pops, to the trick's own posture halfway, and back)
   if (p.trick) acc = trickPose(P, p.trick.id, Math.min(1, Math.max(0, p.trick.t)));
   if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
-  if (p.grind) acc = mixPosture(acc, P[grindPosture(p.grind)], 1);
+  if (p.grind) acc = mixPosture(acc, p.grindMirror ? mirrorPosture(P[grindPosture(p.grind)]) : P[grindPosture(p.grind)], 1);
   const stall = p.stall ? STALLS[p.stall] : null;
   if (stall) acc = mixPosture(acc, P[stall], 1);
   if (p.landing) acc = mixPosture(acc, P.land, Math.min(1, p.landing));
@@ -596,6 +598,13 @@ export function trickPose(P: PostureTable, id: TrickId, t: number): Posture {
   return out;
 }
 const JOINT_FIELDS = ["rx", "ry", "rz", "px", "py", "pz", "sx", "sy", "sz"] as const;
+
+/** A posture seen in a mirror across the rider's middle (chest and back swapped): turns about x and y and moves along z the other way. */
+function mirrorPosture(a: Posture): Posture {
+  const out = {} as Posture;
+  for (const piece of POSE_PIECES) out[piece] = { ...a[piece], rx: -a[piece].rx, ry: -a[piece].ry, pz: -a[piece].pz };
+  return out;
+}
 
 function mixPosture(a: Posture, b: Posture, t: number): Posture {
   const out = {} as Posture;
