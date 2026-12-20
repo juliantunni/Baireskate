@@ -28,7 +28,7 @@ const objectOf = (rig: SkaterRig, board: THREE.Object3D, p: PieceId): THREE.Obje
   p === "board" ? board : p === "torso" ? ((rig.body.userData.torso as THREE.Object3D | undefined) ?? rig.body) : rig[p];
 import { STALL_BOARD } from "@/lib/skate/physics";
 import { TRICKS, type TrickId } from "@/lib/skate/tricks";
-import type { GrindFamily } from "@/lib/skate/poses";
+import { grindBoardTurn, type GrindFamily } from "@/lib/skate/poses";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 
 /** Where the game puts the board (and lifts the rider) for this moment, before the posture's own change (engine3d, physics boardPose). */
@@ -42,10 +42,9 @@ function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch
     const turned = f === "Crooked" || f === "Overcrook" || f === "Feeble" || f === "Smith";
     const along = f === "Tailslide" ? 4.5 : f === "Noseslide" ? -4.5 : 0;
     const pitch = f === "Tailslide" ? 0.45 : f === "Noseslide" ? -0.45 : 0;
-    // (crooked and feeble: the nose over the edge, the board turned anticlockwise for a regular rider
-    // seen from above; overcrook and smith the other way)
-    const nose = f === "Crooked" || f === "Feeble" ? -1 : 1;
-    return { along, lift: drop, pitch, roll: 0, riderLift: drop, yaw: across ? Math.PI / 2 : turned ? 0.55 * nose : 0 };
+    // (the way the game turns it for a regular rider, BS or FS: poses grindBoardTurn)
+    const turn = grindBoardTurn(f, !!input.grindFS);
+    return { along, lift: drop, pitch, roll: 0, riderLift: drop, yaw: across ? (Math.PI / 2) * turn : turned ? 0.55 * turn : 0 };
   }
   if (input.manual) return { along: 0, lift: 0, pitch: input.manual === "nose" ? -1 : 1, roll: 0, riderLift: 0 };
   if (input.trick) {
@@ -163,6 +162,7 @@ function inputFor(id: PostureId, moving: boolean, t: number, keys?: TrickKeys): 
     case "walkAir":
       return { ...input, walking: true, airborne: true };
     default: {
+      if (id.startsWith("grind_FS_")) return { ...input, grind: id.slice(9) as GrindFamily, grindFS: true };
       if (id.startsWith("grind_")) return { ...input, grind: id.slice(6) as GrindFamily };
       if (id.startsWith("grab_")) return { ...input, grabbing: true, airborne: true, grabName: id.slice(5) };
       if (id.startsWith("trick_")) {

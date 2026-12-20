@@ -892,15 +892,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
         grind: s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null,
-        // (the board turned the other way from the posture's, FS against BS: mirrored; in the rider's own
-        // frame, which is mirrored itself riding switch or goofy, and without the half turn of a fakie)
-        grindMirror: (() => {
+        // (a turning grind: the FS posture when the board turns the FS way, in the rider's own frame,
+        // mirrored itself riding switch or goofy, and without the half turn of a fakie)
+        grindFS: (() => {
           const f = s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null;
           if (!f || !s.grind) return false;
-          const want = grindBoardTurn(f);
           const off = s.grind.boardOffset - (s.grind.fakie ? Math.PI : 0);
           const got = Math.sign(Math.sin(off)) * (s.switchStance !== prefs.goofy() ? -1 : 1);
-          return want !== 0 && got !== 0 && got !== want;
+          return got !== 0 && got === grindBoardTurn(f, true);
         })(),
         grabName: s.grab?.name ?? null,
         landing: s.mode === "ride" ? Math.max(0, 1 - (elapsed - landedAt) / LAND_S) ** 2 : 0,

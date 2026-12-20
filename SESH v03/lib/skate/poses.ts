@@ -64,16 +64,21 @@ export function grindFamily(name: string): GrindFamily | null {
   return null;
 }
 export type GrindPosture = `grind_${GrindFamily}`;
+/** The grinds that turn the board (crooked-type and slides): one posture each way, FS and BS. */
+export const TURNING_GRINDS: readonly GrindFamily[] = ["Crooked", "Overcrook", "Feeble", "Smith", "Noseslide", "Tailslide", "Boardslide", "Lipslide"];
+export const grindTurns = (f: GrindFamily) => TURNING_GRINDS.includes(f);
+/** A turning grind's FS posture ("grind_Crooked" is its BS one). */
+export type GrindFsPosture = `grind_FS_${GrindFamily}`;
+export const grindFsPosture = (f: GrindFamily): GrindFsPosture => `grind_FS_${f}`;
 /**
- * Which way the editor turns the board for a grind's posture (the way it's made for), for a regular
- * rider: -1 anticlockwise (crooked, feeble), +1 clockwise (overcrook, smith, and across for the
- * slides), 0 straight. In the park the board turns the other way on the other side of the edge (FS
- * against BS): the posture is mirrored there (skater3d), so the rider still turns with the board.
+ * Which way the board turns under a regular rider, in the rider's own frame (physics lockGrind:
+ * the edge's side times the end over it), +1 or -1, for the BS or the FS one; 0 for the straight ones.
+ * The editor shows the board so; the game takes the posture whose turn is the board's.
  */
-export function grindBoardTurn(f: GrindFamily): -1 | 0 | 1 {
-  if (f === "Crooked" || f === "Feeble") return -1;
-  if (f === "50-50" || f === "5-0" || f === "Nosegrind") return 0;
-  return 1;
+export function grindBoardTurn(f: GrindFamily, fs: boolean): -1 | 0 | 1 {
+  if (!grindTurns(f)) return 0;
+  const bs = f === "Crooked" || f === "Feeble" || f === "Noseslide" ? -1 : 1;
+  return (fs ? -bs : bs) as -1 | 1;
 }
 export const grindPosture = (f: GrindFamily): GrindPosture => `grind_${f}`;
 /** Grabs by name (Indy, Melon…). */
@@ -105,14 +110,14 @@ const BASE_IDS = [
   "walkB",
   "walkAir",
 ] as const;
-export type PostureId = (typeof BASE_IDS)[number] | TrickPosture | TrickMidPosture | GrindPosture | GrabPosture;
+export type PostureId = (typeof BASE_IDS)[number] | TrickPosture | TrickMidPosture | GrindPosture | GrindFsPosture | GrabPosture;
 /** In the editor's order: the tricks after the manuals. */
 export const POSTURE_IDS: readonly PostureId[] = (() => {
   const i = BASE_IDS.indexOf("noseManual") + 1;
   const list: PostureId[] = [...BASE_IDS.slice(0, i), ...TRICK_IDS.map(trickPosture), ...BASE_IDS.slice(i)];
   // The grabs in place of the one "Grab", the grinds before the stalls.
   list.splice(list.indexOf("grab"), 1, ...GRAB_NAMES.map(grabPosture));
-  list.splice(list.indexOf("stallTail"), 0, ...GRIND_FAMILIES.map(grindPosture));
+  list.splice(list.indexOf("stallTail"), 0, ...GRIND_FAMILIES.flatMap((f) => (grindTurns(f) ? [grindPosture(f), grindFsPosture(f)] : [grindPosture(f)])));
   return list;
 })();
 /** Every posture kept: the list's, and the tricks' in-between keyframes (edited from their trick). */
@@ -128,9 +133,17 @@ export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses:
   ...(Object.fromEntries(
     GRIND_FAMILIES.map((f) => [
       grindPosture(f),
-      { name: `Grind: ${f}`, text: "Pose completa mientras dura el grind o slide (FS y BS, switch y fakie usan la misma).", uses: "all" },
+      grindTurns(f)
+        ? { name: `Grind: BS ${f}`, text: "Pose completa mientras dura el BS (la tabla girada como la gira el juego en BS; switch y fakie usan la misma).", uses: "all" }
+        : { name: `Grind: ${f}`, text: "Pose completa mientras dura el grind (FS y BS, switch y fakie usan la misma).", uses: "all" },
     ]),
   ) as Record<GrindPosture, { name: string; text: string; uses: "all" }>),
+  ...(Object.fromEntries(
+    GRIND_FAMILIES.map((f) => [
+      grindFsPosture(f),
+      { name: `Grind: FS ${f}`, text: "Pose completa mientras dura el FS (la tabla girada para el otro lado que en BS).", uses: "all" },
+    ]),
+  ) as Record<GrindFsPosture, { name: string; text: string; uses: "all" }>),
   ...(Object.fromEntries(
     GRAB_NAMES.map((g) => [grabPosture(g), { name: `Grab: ${g}`, text: "Pose completa mientras dura el grab.", uses: "all" }]),
   ) as Record<GrabPosture, { name: string; text: string; uses: "all" }>),
@@ -235,6 +248,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   ...(Object.fromEntries(TRICK_IDS.map((id) => [trickPosture(id), like(STAND, {})])) as Record<TrickPosture, Posture>),
   ...(Object.fromEntries(TRICK_IDS.map((id) => [trickMid(id), like(STAND, { body: { py: -1.3 }, frontLeg: { rz: deg(0.5), sy: 0.65 }, backLeg: { rz: deg(-0.5), sy: 0.65 } })])) as Record<TrickMidPosture, Posture>),
   ...(Object.fromEntries(GRIND_FAMILIES.map((f) => [grindPosture(f), like(STAND, {})])) as Record<GrindPosture, Posture>),
+  ...(Object.fromEntries(GRIND_FAMILIES.map((f) => [grindFsPosture(f), like(STAND, {})])) as Record<GrindFsPosture, Posture>),
   stallTail: like(STAND, { body: { rz: deg(0.42), px: -1.2 }, frontArm: { rz: deg(1.7) } }),
   stallNose: like(STAND, { body: { rz: deg(-0.32), px: 0.8 }, backArm: { rz: deg(-2.1) } }),
   stallRock: like(STAND, { body: { py: -0.7 }, frontArm: { rz: deg(1.6) }, backArm: { rz: deg(-1.6) } }),
@@ -285,6 +299,9 @@ for (const [id, pose] of Object.entries(SAVED as Record<string, unknown>)) {
   const into = DEFAULT_POSTURES[id as PostureId];
   for (const [piece, j] of Object.entries(pose as Record<string, Partial<Joint>>)) if (piece in into) into[piece as PieceId] = { ...into[piece as PieceId], ...j };
 }
+// (a turning grind's FS posture not made yet: its BS one to start from)
+for (const f of TURNING_GRINDS)
+  if (!(grindFsPosture(f) in (SAVED as Record<string, unknown>))) DEFAULT_POSTURES[grindFsPosture(f)] = JSON.parse(JSON.stringify(DEFAULT_POSTURES[grindPosture(f)])) as Posture;
 /** The tricks' in-between keyframes that come on by default. */
 export const DEFAULT_KEYS: TrickKeys = (SAVED as { _keys?: TrickKeys })._keys ?? {};
 (DEFAULT_POSTURES as PostureTable)._keys = DEFAULT_KEYS;
