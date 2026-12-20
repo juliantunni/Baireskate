@@ -8,7 +8,7 @@ import { diagFlag } from "./skate/diag";
  *
  * Imported first by lib/legacy/client.ts, so it runs before anything reads these keys.
  */
-const RESET_KEYS = ["sesh-player", "sesh-quests", "sesh-npc-met", "sesh-profe-met", "sesh-learned", "sesh-achievements", "sesh-achievement-counts", "sesh-diogenes-streak"];
+const RESET_KEYS = ["sesh-player", "sesh-quests", "sesh-npc-met", "sesh-profe-met", "sesh-learned", "sesh-achievements", "sesh-achievement-counts", "sesh-diogenes-streak", "sesh-news", "sesh-news-read"];
 if (typeof window !== "undefined" && diagFlag("reset")) {
   for (const key of RESET_KEYS) localStorage.removeItem(key);
   const url = new URL(window.location.href);

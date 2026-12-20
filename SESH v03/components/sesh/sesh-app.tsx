@@ -21,6 +21,7 @@ import { ShopPanel } from "./shop-ui";
 import { shop } from "@/lib/outfit/shop";
 import { AchievementNotice } from "./achievements-ui";
 import { ChusmearPanel, PlayerMenuPanel } from "./player-menu";
+import { CrewPanel, SkaterNewsDot } from "./crew-ui";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
@@ -96,6 +97,8 @@ export function SeshApp() {
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
       <ChusmearPanel />
+      <CrewPanel />
+      <SkaterNewsDot />
       <RadialMenu />
       <ClipEditor />
       {photoing ? <PhotoUI /> : null}

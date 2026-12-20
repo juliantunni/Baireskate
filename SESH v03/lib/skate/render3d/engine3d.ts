@@ -403,7 +403,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const pc = photo.camera;
     const s = sim.s;
     const tall = SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF;
-    photoPivot.set(s.x, s.z + tall * 0.55, s.y);
+    const film = photo.film;
+    if (film) {
+      // Filming a crew mate: the camera's anchor is them (as they ride; it stays where they were if they go).
+      const them = lastTags.find((t) => t.id === film.id);
+      if (them) photoPivot.set(them.x, them.h - tall * 0.45, them.y);
+      if (!them !== film.lost) {
+        film.lost = !them;
+        photo.changed();
+      }
+      if (!them && !pc.placed) photoPivot.set(s.x, s.z + tall * 0.55, s.y);
+    } else photoPivot.set(s.x, s.z + tall * 0.55, s.y);
     if (!pc.placed) {
       // It starts where the chase cam was: that angle round the skater, that far.
       const off = camera3.position.clone().sub(photoPivot);
@@ -420,7 +430,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const cp = Math.cos(pc.pitch);
       camera3.position.set(photoPivot.x + Math.cos(pc.yaw) * cp * pc.dist, photoPivot.y + Math.sin(pc.pitch) * pc.dist, photoPivot.z + Math.sin(pc.yaw) * cp * pc.dist);
       // (not under the floor)
-      camera3.position.y = Math.max(camera3.position.y, heightAt(s.x, s.y) + 1.5);
+      camera3.position.y = Math.max(camera3.position.y, heightAt(camera3.position.x, camera3.position.z) + 1.5);
       camera3.lookAt(photoPivot);
       camera3.fov = camera.fovYDegrees;
     } else {

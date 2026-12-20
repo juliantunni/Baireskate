@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Award, Ban, Eye, MessageCircle, Star, Swords, Trophy, X } from "lucide-react";
+import { Award, Ban, Eye, MessageCircle, Star, Swords, Trophy, UserPlus, Video, X } from "lucide-react";
+import { crew } from "@/lib/multiplayer/crew";
+import { session } from "@/lib/skate/session";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { TRICK_TOTAL, trickLevel } from "@/lib/progress/catalog";
 import { levelOf } from "@/lib/comp/prestige";
@@ -50,6 +52,9 @@ export function PlayerMenuPanel() {
   // (re-render when a competition or duel starts or ends: challenging turns off meanwhile)
   useSyncExternalStore(comp.subscribe, comp.get, comp.get);
   useSyncExternalStore(duel.subscribe, duel.get, duel.get);
+  const crewView = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
+  const [crewNote, setCrewNote] = useState<string | null>(null);
+  useEffect(() => setCrewNote(null), [target?.id]);
   const { phase } = useHud();
   useEscape(!!target, () => playerMenu.close());
   if (!target || phase === "intro") return null;
@@ -84,6 +89,32 @@ export function PlayerMenuPanel() {
       >
         <Swords className="size-4 shrink-0" aria-hidden="true" /> Desafiar
       </button>
+      {crew.isMate(target.tag) ? (
+        <button
+          type="button"
+          className={ACTION}
+          disabled={phase !== "playing"}
+          onClick={() => {
+            close();
+            session.film({ id: target.id, name: target.name });
+          }}
+        >
+          <Video className="size-4 shrink-0" aria-hidden="true" /> Filmar
+        </button>
+      ) : crewView.crew?.boss && !isBlocked && net.features.includes("crew") ? (
+        <button
+          type="button"
+          className={ACTION}
+          disabled={crewView.busy || crewView.crew.invited.some((i) => i.tag === target.tag)}
+          onClick={() => {
+            setCrewNote(null);
+            void crew.invite(target).then((ok) => setCrewNote(ok ? "Invitación mandada" : crew.get().error));
+          }}
+        >
+          <UserPlus className="size-4 shrink-0" aria-hidden="true" /> {crewView.crew.invited.some((i) => i.tag === target.tag) ? "Invitado a la crew" : "Invitar a la crew"}
+        </button>
+      ) : null}
+      {crewNote ? <p className="text-xs leading-snug text-muted-foreground">{crewNote}</p> : null}
       <button type="button" className={ACTION} onClick={() => playerMenu.showBoard(target)}>
         <Eye className="size-4 shrink-0" aria-hidden="true" /> Chusmear
       </button>

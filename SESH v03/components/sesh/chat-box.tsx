@@ -7,6 +7,7 @@ import { legacy } from "@/lib/legacy/client";
 import { blocked } from "@/lib/multiplayer/block";
 import { dm } from "@/lib/multiplayer/dm";
 import { net, type ChatLine } from "@/lib/multiplayer/net";
+import { crew } from "@/lib/multiplayer/crew";
 import { cn } from "@/lib/utils";
 import { OnlinePlayers } from "./online-players";
 import { useHud } from "./use-hud";
@@ -28,6 +29,29 @@ export const chatPanel = {
     listeners.forEach((l) => l());
   },
 };
+
+/** Which chat: the park's or your crew's (only with a crew). */
+export type ChatChannel = "park" | "crew";
+const channelListeners = new Set<() => void>();
+let channel: ChatChannel = "park";
+export const chatChannel = {
+  get: (): ChatChannel => channel,
+  subscribe(listener: () => void) {
+    channelListeners.add(listener);
+    return () => channelListeners.delete(listener);
+  },
+  set(next: ChatChannel) {
+    if (next === channel) return;
+    channel = next;
+    channelListeners.forEach((l) => l());
+  },
+};
+/** The channel in use: the crew's only while you have one. */
+function useChannel(): ChatChannel {
+  const ch = useSyncExternalStore(chatChannel.subscribe, chatChannel.get, () => "park" as const);
+  const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
+  return cv.crew ? ch : "park";
+}
 
 /** How long a line stays in the log on screen. */
 const LOG_MS = 12_000;
@@ -114,14 +138,24 @@ export function ChatLog() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
   const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
   const dms = useSyncExternalStore(dm.subscribe, dm.get, dm.get);
+  const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
+  const ch = useChannel();
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const list = useRef<HTMLOListElement>(null);
-  const log = view.log.filter((line) => !line.tag || !blockedList.includes(line.tag));
+  // (the park muted: only your crew's lines, yours and the park's own news)
+  const parkLog = view.log.filter((line) => (!line.tag || !blockedList.includes(line.tag)) && (!net.parkMuted || line.self || line.system || crew.isMate(line.tag)));
+  const crewLog: ChatLine[] = cv.log.filter((line) => !line.tag || !blockedList.includes(line.tag)).map((line) => ({ ...line, system: false }));
+  const log = ch === "crew" ? crewLog : parkLog;
   const recent = log.filter((line) => now - line.at < LOG_MS).slice(-4);
   const newest = log.at(-1);
-  const unseen = open ? 0 : log.filter((line) => line.key > seen && !line.self).length;
+  const unseen = open || ch === "crew" ? 0 : parkLog.filter((line) => line.key > seen && !line.self).length;
+  // Reading the crew's chat: its lines are read as they come.
+  crew.reading = open && ch === "crew";
+  useEffect(() => {
+    if (open && ch === "crew" && cv.unread) crew.read();
+  }, [open, ch, cv.unread]);
 
   useEffect(() => {
     try {
@@ -172,6 +206,27 @@ export function ChatLog() {
           {unseen > 0 ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{unseen}</span> : null}
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
+        {cv.crew ? (
+          // Park or crew: which chat you read (and write to).
+          <span className="flex h-6 overflow-hidden rounded-lg border-2 border-ink font-display text-[11px] uppercase leading-none" role="radiogroup" aria-label="Qué chat">
+            {(["park", "crew"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={ch === c}
+                onClick={() => {
+                  chatChannel.set(c);
+                  setSeen(view.log.at(-1)?.key ?? 0);
+                }}
+                className={cn("flex items-center gap-1 px-1.5", ch === c ? "bg-secondary text-secondary-foreground" : "bg-card/90 text-card-foreground")}
+              >
+                {c === "park" ? "Park" : "Crew"}
+                {c === "crew" && cv.unread > 0 && ch !== "crew" ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{cv.unread}</span> : null}
+              </button>
+            ))}
+          </span>
+        ) : null}
         {open && net.canChat ? (
           <button
             type="button"
@@ -202,9 +257,9 @@ export function ChatLog() {
         <ol
           ref={list}
           className="pointer-events-auto flex max-h-[min(14rem,32dvh)] w-[min(18rem,60vw)] flex-col items-stretch gap-1 overflow-y-auto rounded-lg border-2 border-ink bg-ink/60 p-1"
-          aria-label="Chat del parque"
+          aria-label={ch === "crew" ? "Chat de la crew" : "Chat del parque"}
         >
-          {log.length === 0 ? <li className="px-1 text-xs text-card/80">Todavía nadie dijo nada.</li> : null}
+          {log.length === 0 ? <li className="px-1 text-xs text-card/80">{ch === "crew" ? "Nadie de la crew dijo nada todavía." : "Todavía nadie dijo nada."}</li> : null}
           {log.map((line) => (
             <Line key={line.key} line={line} reportable />
           ))}
@@ -228,6 +283,7 @@ export function ChatInput() {
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const online = view.status === "online";
+  const ch = useChannel();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -262,13 +318,14 @@ export function ChatInput() {
       className="pointer-events-auto flex w-[min(28rem,86vw)] items-center gap-2 rounded-lg border-[3px] border-ink bg-card p-1.5 shadow-[3px_3px_0_0_var(--ink)]"
       onSubmit={(event) => {
         event.preventDefault();
-        net.say(text);
+        if (ch === "crew") crew.say(text);
+        else net.say(text);
         setText("");
         close();
       }}
     >
       <label htmlFor="sesh-chat" className="sr-only">
-        Mensaje para el parque
+        {ch === "crew" ? "Mensaje para la crew" : "Mensaje para el parque"}
       </label>
       <input
         id="sesh-chat"
@@ -277,7 +334,7 @@ export function ChatInput() {
         maxLength={120}
         autoComplete="off"
         enterKeyHint="send"
-        placeholder="Decile algo al parque…"
+        placeholder={ch === "crew" ? "Decile algo a tu crew…" : "Decile algo al parque…"}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {

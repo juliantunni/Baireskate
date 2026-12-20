@@ -1,4 +1,5 @@
 import { net, type VoiceHooks } from "./net";
+import { crew } from "./crew";
 
 /**
  * Voice chat: each pair of players with voice on talks directly (WebRTC, peer
@@ -136,10 +137,21 @@ class Voice implements VoiceHooks {
 
   // --- From the live connection --------------------------------------------------
 
+  /** Only your crew (the park muted). */
+  private get crewOnly(): boolean {
+    return net.parkMuted;
+  }
+  private allowed(id: string): boolean {
+    const player = net.players.get(id);
+    return !!player?.voice && (!this.crewOnly || crew.isMate(player.tag));
+  }
+
   welcome(): void {
     if (!this.view.on) return;
-    net.sendVoice(true);
-    for (const player of net.players.values()) if (player.voice) this.call(player.id);
+    net.sendVoice(true, this.crewOnly);
+    // (the crew or the park muting changed: calls that aren't allowed any more end)
+    for (const id of [...this.peers.keys()]) if (!this.allowed(id)) this.close(id);
+    for (const player of net.players.values()) if (this.allowed(player.id)) this.call(player.id);
   }
 
   voice(id: string, on: boolean): void {
@@ -156,7 +168,7 @@ class Voice implements VoiceHooks {
   }
 
   async signal(from: string, data: Record<string, unknown>): Promise<void> {
-    if (!this.view.on || !net.players.get(from)?.voice) return;
+    if (!this.view.on || !this.allowed(from)) return;
     const peer = this.peers.get(from) ?? this.open(from);
     const { pc } = peer;
     try {

@@ -5,6 +5,7 @@ import { hud } from "./hud-store";
 import { controls } from "./input";
 import { spectate } from "./spectate";
 import { photo } from "./photo";
+import { clips } from "./clip";
 
 let resetRequested = true;
 let noticeId = 0;
@@ -64,8 +65,17 @@ export const session = {
     photo.open();
     hud.update({ phase: "photo" });
   },
+  /** Filming a crew mate: photo mode's camera round them, recording a clip. */
+  film(target: { id: string; name: string }): void {
+    if (hud.getSnapshot().phase !== "playing") return;
+    controls.releaseAll();
+    sfx.silenceLoops();
+    photo.open(target);
+    hud.update({ phase: "photo" });
+  },
   closePhoto(): void {
     if (hud.getSnapshot().phase !== "photo") return;
+    if (clips.recording) clips.stop();
     photo.close();
     sfx.unlock();
     hud.update({ phase: "playing" });

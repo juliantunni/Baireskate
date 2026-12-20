@@ -9,12 +9,14 @@ import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
 import { FilterBuy, useDiscardGuard } from "./filter-buy";
+import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
 import { PixelButton } from "./ui/pixel";
 
 const IDLE: PhotoState = { kind: "idle" };
 const usePhoto = () => useSyncExternalStore(photo.subscribe, photo.get, () => IDLE);
 /** Re-render on any change of the store (the filter, the camera's view). */
-const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}`, () => "");
+const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
+const IDLE_CLIP: ClipState = { kind: "idle" };
 
 /** The Polaroid's proportions, of the photo's side: the border round it and the wide bottom. */
 const BORDER = 0.06;
@@ -58,6 +60,8 @@ function useViewport() {
 
 function Framing() {
   useTick();
+  const clip = useSyncExternalStore(clips.subscribe, clips.get, () => IDLE_CLIP);
+  const film = photo.film;
   const cam = photo.camera;
   const { w, h } = useViewport();
   const [nudge, setNudge] = useState(0);
@@ -117,6 +121,12 @@ function Framing() {
   };
 
   const shoot = () => {
+    // Filming: the button records (and stops) a clip.
+    if (film) {
+      if (clips.recording) clips.stop();
+      else clips.start();
+      return;
+    }
     if (photo.polaroid && !photo.polaroidPaid) {
       setNudge((n) => n + 1);
       return;
@@ -124,8 +134,11 @@ function Framing() {
     photo.shoot();
   };
 
+  // (the clip just filmed: its editor, over the park; back here after)
+  if (film && clip.kind !== "idle" && clip.kind !== "recording" && clip.kind !== "error") return null;
+  const recording = clip.kind === "recording";
   return (
-    <div data-pad-menu role="dialog" aria-label="Modo foto" className="pointer-events-auto fixed inset-0 z-40 select-none text-white">
+    <div data-pad-menu role="dialog" aria-label={film ? `Filmando a ${film.name}` : "Modo foto"} className="pointer-events-auto fixed inset-0 z-40 select-none text-white">
       {/* The view: drag to turn, pinch or the wheel to zoom. */}
       <div
         className="absolute inset-0 touch-none"
@@ -158,6 +171,11 @@ function Framing() {
           <button type="button" onClick={guard.ask} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink/40" aria-label="Salir del modo foto">
             <X className="size-5" weight="bold" aria-hidden="true" />
           </button>
+          {film ? (
+            <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="status">
+              {film.lost ? `${film.name} no está a la vista` : recording ? `Grabando a ${film.name} · ${Math.floor(clip.elapsed)}/${CLIP_MAX_S}s` : `Filmando a ${film.name}`}
+            </p>
+          ) : (
           <div className="flex flex-1 items-center justify-center gap-1.5" role="radiogroup" aria-label="Filtro">
             <Chip on={!preview} onClick={() => photo.setPolaroid(false)}>
               Normal
@@ -168,13 +186,22 @@ function Framing() {
             </Chip>
             {preview && !photo.polaroidPaid ? <FilterBuy item="filter:polaroid" nudge={nudge} onPaid={() => photo.paidPolaroid()} /> : null}
           </div>
+          )}
         </div>
         <Slider icon={<Aperture className="size-5" weight="bold" aria-hidden="true" />} label="Foco" value={focus} onChange={(v) => { setFocus(v); cam.focus = v; }} />
         <Slider icon={<Fish className="size-5" weight="bold" aria-hidden="true" />} label="Ojo de pez" value={fisheye} onChange={(v) => { setFisheye(v); cam.fisheye = v; }} />
       </div>
 
       <div className="absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <button type="button" onClick={shoot} className="size-[72px] rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" />
+        {film ? (
+          // (the same label as the shutter: the joystick's A presses it)
+          <button type="button" onClick={shoot} className="flex size-[72px] items-center justify-center rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" title={recording ? "Terminar el clip" : "Grabar"}>
+            <span className={cn("bg-[#e8322e]", recording ? "size-6 rounded-sm" : "size-12 rounded-full")} aria-hidden="true" />
+          </button>
+        ) : (
+          <button type="button" onClick={shoot} className="size-[72px] rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" />
+        )}
+        {film ? null : (
         <button
           type="button"
           onClick={() => {
@@ -188,6 +215,7 @@ function Framing() {
         >
           <CameraRotate className="size-9" weight="bold" aria-hidden="true" />
         </button>
+        )}
       </div>
       {guard.dialog}
     </div>

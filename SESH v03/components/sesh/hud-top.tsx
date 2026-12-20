@@ -17,6 +17,8 @@ import { shop } from "@/lib/outfit/shop";
 import { HangerIcon } from "./outfit-icons";
 import { CompButton, NitroBar } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
+import { NewsDot } from "./news-dot";
+import { CrewButton } from "./crew-ui";
 
 import { legacy } from "@/lib/legacy/client";
 import { net } from "@/lib/multiplayer/net";
@@ -117,8 +119,9 @@ export function HudButtons() {
   const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   return (
     <div className="flex flex-col items-end gap-2">
-      <button type="button" className={SQUARE_BUTTON} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
+      <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
         <Menu className="size-5" aria-hidden="true" />
+        <NewsDot spot="pause" />
       </button>
       <button
         type="button"
@@ -230,7 +233,7 @@ export function RadialMenu() {
 
   if (!open) return null;
   const online = live.status !== "off";
-  // Left to right: walk, graffiti, competitions, record, photo, clothes, voice, chat.
+  // Left to right: walk, graffiti, competitions, record, photo, clothes, crew, voice, chat.
   const items: { key: string; node: ReactNode; big?: boolean }[] = [
     // Off the board to walk (the right stick jumps), or back on it.
     {
@@ -307,6 +310,8 @@ export function RadialMenu() {
         </button>
       ),
     },
+    // Your crew (its chat, inviting, filming a mate).
+    { key: "crew", node: <CrewButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
     ...(online ? [{ key: "voice", node: <VoiceToggle className={ROUND_BUTTON} /> }] : []),
     ...(online
       ? [

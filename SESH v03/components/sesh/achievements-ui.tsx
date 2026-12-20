@@ -13,6 +13,8 @@ import { DIOGENES_DAYS } from "@/lib/quests/achievements-watch";
 import { diagFlag } from "@/lib/skate/diag";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PanelTitle } from "./ui/pixel";
+import { news } from "@/lib/news";
+import { RedDot } from "./news-dot";
 import { useHud } from "./use-hud";
 
 const IDLE: AchievementView = { done: {}, fresh: null, diogenes: 0, diogenesDay: -10 };
@@ -96,6 +98,9 @@ export function AchievementsPanel({ onClose }: { onClose: () => void }) {
   const view = useSyncExternalStore(achievements.subscribe, achievements.get, () => IDLE);
   const count = ACHIEVEMENTS.filter((a) => view.done[a.id]).length;
   const { champion: won } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  // What's new glows while the list is open; closing it, they're seen.
+  const [fresh] = useState(() => new Set(ACHIEVEMENTS.filter((a) => news.isNew("logro", a.id)).map((a) => a.id)));
+  useEffect(() => () => news.seen("logro", [...fresh]), [fresh]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -148,7 +153,8 @@ export function AchievementsPanel({ onClose }: { onClose: () => void }) {
             const secret = a.hidden && !got;
             const streak = a.id === "diogenes-30" && !got && view.diogenes > 0 ? ` (${view.diogenes}/${DIOGENES_DAYS})` : "";
             return (
-              <li key={a.id} className={cn("flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5", got ? "bg-secondary text-secondary-foreground" : "bg-card text-card-foreground")}>
+              <li key={a.id} className={cn("relative flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5", got ? "bg-secondary text-secondary-foreground" : "bg-card text-card-foreground", got && fresh.has(a.id) && "news-glow")}>
+                {got && fresh.has(a.id) ? <RedDot className="-right-1 -top-1" /> : null}
                 {got ? <Award className="size-5 shrink-0" aria-label="Conseguido" /> : <Lock className="size-4 shrink-0 opacity-50" aria-label="Falta" />}
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-sm font-bold leading-snug">{secret ? "???" : a.name}</span>

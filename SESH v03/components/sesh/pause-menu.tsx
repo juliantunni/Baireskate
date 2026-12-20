@@ -12,6 +12,7 @@ import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
 import { AchievementsPanel } from "./achievements-ui";
 import { ProgressPanel } from "./progress-ui";
+import { NewsDot } from "./news-dot";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
 type Clean = "graffiti" | "wear" | "all";
@@ -169,11 +170,13 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => setHelp(true)}>
               Cómo jugar
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setProgreso(true)}>
+            <PixelButton tone="paper" onClick={() => setProgreso(true)} className="relative">
               Progreso
+              <NewsDot spot="truco" />
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setLogros(true)}>
+            <PixelButton tone="paper" onClick={() => setLogros(true)} className="relative">
               Logros
+              <NewsDot spot="logro" />
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setCleaning(true)}>
               {shared ? "Borrar mis graffitis" : "Limpiar el parque"}

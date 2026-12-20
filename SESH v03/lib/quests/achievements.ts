@@ -2,6 +2,7 @@ import { ACHIEVEMENT_BY_ID } from "../achievements-rewards";
 import { legacy } from "../legacy/client";
 import { track } from "../metrics";
 import { achievementSound } from "../skate/audio/cheers";
+import { news } from "../news";
 import { AchievementWatch, DIOGENES_DAYS, nextStreak, streakNow, type AchievementCounts, type Streak } from "./achievements-watch";
 import { dayNumber } from "./diogenes";
 import type { QuestInput } from "./types";
@@ -106,6 +107,7 @@ class Achievements {
     this.view = { ...this.view, fresh: { key: this.freshKey, id, name: info.name, coins: info.coins } };
     this.emit();
     track("achievement", { id });
+    news.add("logro", id);
     achievementSound();
     this.claim(id);
   }

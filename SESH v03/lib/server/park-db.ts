@@ -4,6 +4,8 @@ import path from "node:path";
 import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
+import type { CrewOp, CrewState } from "@/lib/crew/types";
+import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
 import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
 
@@ -53,6 +55,8 @@ export interface ParkStore {
    * to their Google account, all gone. Reports stay for the moderators.
    */
   deleteAccount(player: string): Promise<void>;
+  /** Crews (lib/server/crew-rules.ts): one request, as that player. */
+  crew(op: CrewOp): Promise<CrewState>;
 }
 
 export interface StoredReport extends ParkReport {
@@ -80,6 +84,8 @@ interface Saved {
   months?: Record<string, Ranked>;
   /** Months whose prizes are paid. */
   monthAwards?: string[];
+  /** Crews by id. */
+  crews?: Record<string, StoredCrew>;
 }
 
 type Ranked = Record<string, { name: string; char: string; best: number; at: number }>;
@@ -255,6 +261,37 @@ class FileParkStore implements ParkStore {
         this.scheduleSave();
       }
       return { rev: s.rev, erased };
+    });
+  }
+
+  crew(op: CrewOp): Promise<CrewState> {
+    return this.serial(async () => {
+      if (!ID.test(String(op.player ?? ""))) throw new Error("jugador inválido");
+      const s = await this.load();
+      const crews = (s.crews ??= {});
+      const byTag = (tag: string) => Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1];
+      const result = await applyCrewOp(
+        {
+          crewOf: async (player) => structuredClone(Object.values(crews).find((c) => c.members[player]) ?? null),
+          crew: async (id) => structuredClone(crews[id] ?? null),
+          invitesOf: async (tag) => structuredClone(Object.values(crews).filter((c) => c.invites[tag])),
+          tricksOf: async (player) => (s.profiles[player] ? tricksIn(s.profiles[player]) : null),
+          tricksOfTag: async (tag) => {
+            const p = byTag(tag);
+            return p ? tricksIn(p) : null;
+          },
+          tagInCrew: async (tag) => Object.values(crews).some((c) => Object.values(c.members).some((m) => m.tag === tag)),
+          save: async (crew) => {
+            crews[crew.id] = structuredClone(crew);
+          },
+          remove: async (id) => {
+            delete crews[id];
+          },
+        },
+        op,
+      );
+      if (op.op !== "get") this.scheduleSave();
+      return result;
     });
   }
 

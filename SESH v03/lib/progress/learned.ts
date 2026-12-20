@@ -1,5 +1,6 @@
 import { legacy } from "../legacy/client";
 import type { QuestInput } from "../quests/types";
+import { news } from "../news";
 import { grindKey, trickKey, TRICK_BY_ID } from "./catalog";
 
 /**
@@ -78,6 +79,7 @@ class Learned {
     for (const id of got) {
       this.done.add(id);
       this.unsent.add(id);
+      news.add("truco", id);
     }
     this.save();
     this.emit();

@@ -133,6 +133,18 @@
   animation: coin-pop 1.6s ease-out 1 forwards;
 }
 
+/* Something new (news-dot.tsx): the red dot pops in, and what's new glows in its list. */
+.news-dot {
+  animation: radial-pop 0.25s ease-out both;
+}
+.news-glow {
+  animation: news-glow 1.4s ease-in-out infinite;
+}
+@keyframes news-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(255 210 63 / 0), 0 0 6px 1px rgb(255 210 63 / 0.5); }
+  50% { box-shadow: 0 0 0 3px rgb(255 210 63 / 0.9), 0 0 16px 4px rgb(255 210 63 / 0.8); }
+}
+
 /* The REC dot while a clip is recording (clip-ui.tsx). */
 /* The race's nitro bar while it burns. */
 @keyframes nitro-blink {

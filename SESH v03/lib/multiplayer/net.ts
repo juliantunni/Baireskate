@@ -11,6 +11,7 @@ import { dm } from "./dm";
 import { duel } from "./duel";
 import { fromWire, prefs, toWire, type CharacterId } from "../skate/prefs";
 import { cheer } from "../skate/audio/cheers";
+import { crew } from "./crew";
 
 /**
  * The live side of the park: other players riding right now (where they are,
@@ -168,6 +169,24 @@ class Net {
     dm.attach((msg) => this.send({ t: "dm", ...msg }));
     dm.tagOf = (id) => this.players.get(id)?.tag ?? "";
     comp.attach((msg) => this.send(msg), () => this.selfId);
+    crew.link = {
+      key: (key) => {
+        this.send({ t: "crew", key });
+        this.voiceHooks?.welcome();
+      },
+      say: (text) => this.send({ t: "cchat", text }),
+      nudge: (id) => this.send({ t: "cinvite", to: id }),
+      changed: (key) => this.send({ t: "cup", key }),
+    };
+    crew.start();
+    // Muting the park: its lines go from the chat (they come back when you unmute).
+    let muted = crew.get().muteGlobal;
+    crew.subscribe(() => {
+      if (crew.get().muteGlobal === muted) return;
+      muted = crew.get().muteGlobal;
+      this.voiceHooks?.welcome();
+      this.set({});
+    });
     prefs.subscribe(() => this.sendLook());
     legacy.subscribe(() => this.sendLook());
     // In the park only once you leave the start screen: someone sitting on the menu isn't online
@@ -239,7 +258,7 @@ class Net {
     ws.onopen = () => {
       const look = this.look();
       this.lastLook = JSON.stringify(look);
-      ws.send(JSON.stringify({ t: "hello", player: legacy.player, best: hud.getSnapshot().bestLine, ...look }));
+      ws.send(JSON.stringify({ t: "hello", player: legacy.player, best: hud.getSnapshot().bestLine, ...look, ...(crew.key ? { crew: crew.key } : {}) }));
     };
     ws.onmessage = (event) => {
       try {
@@ -438,10 +457,30 @@ class Net {
         }
         const player = this.players.get(String(msg.id));
         if (!player || blocked.has(player.tag)) return;
+        // (the park muted: only your crew's lines)
+        if (this.parkMuted && !crew.isMate(player.tag)) return;
         player.chat = { text, until };
         this.line(player.name, text, false, false, player.tag);
         return;
       }
+      case "cchat": {
+        const text = String(msg.text ?? "");
+        const self = msg.id === this.selfId;
+        const player = self ? null : this.players.get(String(msg.id));
+        if (!self && (!player || blocked.has(player.tag))) return;
+        const until = Date.now() + CHAT_BUBBLE_MS;
+        if (self) this.ownChat = { text, until };
+        else if (player) player.chat = { text, until };
+        crew.receive({ tag: self ? "" : player!.tag, name: self ? prefs.get().name || "Vos" : player!.name, text, self });
+        return;
+      }
+      case "cinvite":
+        // Invited to a crew: it's on the game's server (the crew panel shows it).
+        if (!blocked.has(this.players.get(String(msg.from ?? ""))?.tag)) void crew.refresh().then(() => this.onCrewInvite?.(String(msg.name ?? "")));
+        return;
+      case "cup":
+        void crew.refresh();
+        return;
       case "dm":
         dm.receive(msg);
         return;
@@ -484,10 +523,18 @@ class Net {
     questAction("chat");
   }
 
-  /** Voice chat on or off, for the others. */
-  sendVoice(on: boolean): void {
-    this.send({ t: "voice", on });
+  /** Voice chat on or off, for the others (`crewOnly`: only your crew hears you, and you them). */
+  sendVoice(on: boolean, crewOnly = false): void {
+    this.send({ t: "voice", on, ...(crewOnly ? { crew: true } : {}) });
   }
+
+  /** The park's chat and voice muted (you have a crew and chose only its). */
+  get parkMuted(): boolean {
+    return crew.get().muteGlobal && crew.key !== "";
+  }
+
+  /** Someone invited you to their crew (the HUD shows a notice). */
+  onCrewInvite: ((by: string) => void) | null = null;
 
   /** A voice handshake message for one player (passed on by the live server). */
   sendRtc(to: string, data: object): void {

@@ -6,6 +6,8 @@ import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
+import type { CrewOp, CrewState } from "@/lib/crew/types";
+import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
 import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
 
@@ -445,6 +447,54 @@ export class NeonParkStore implements ParkStore {
     if (!clean.length) return;
     await this.reportsTable();
     await this.db.execute(sql`delete from park_reports where id in (${sql.join(clean.map((n) => sql`${n}`), sql`, `)})`);
+  }
+
+  private crewsReady: Promise<unknown> | null = null;
+  private crewsTable(): Promise<unknown> {
+    this.crewsReady ??= this.db
+      .execute(sql`create table if not exists park_crews (id text primary key, data jsonb not null, updated_at timestamptz not null default now())`)
+      .catch((error: unknown) => {
+        this.crewsReady = null;
+        throw error;
+      });
+    return this.crewsReady;
+  }
+
+  /**
+   * Crews, one request at a time for the whole park (a transaction-wide lock: crews change rarely,
+   * and an invite and an accept touch two players).
+   */
+  async crew(op: CrewOp): Promise<CrewState> {
+    if (!ID.test(String(op.player ?? ""))) throw new Error("jugador inválido");
+    await this.ensure();
+    await this.crewsTable();
+    const read = op.op === "get";
+    return this.db.transaction(async (tx) => {
+      if (!read) await tx.execute(sql`select pg_advisory_xact_lock(7311)`);
+      const rows = async (q: ReturnType<typeof sql>) => (await tx.execute(q)).rows.map((r) => r.data as StoredCrew);
+      const tricks = async (where: ReturnType<typeof sql>) => {
+        const found = await tx.execute(sql`select coalesce(data->'learned', '[]'::jsonb) as learned from park_profiles where ${where} limit 1`);
+        const row = found.rows[0];
+        return row ? tricksIn({ learned: row.learned as string[] }) : null;
+      };
+      return applyCrewOp(
+        {
+          crewOf: async (player) => (await rows(sql`select data from park_crews where data->'members' ? ${player} limit 1`))[0] ?? null,
+          crew: async (id) => (await rows(sql`select data from park_crews where id = ${id}`))[0] ?? null,
+          invitesOf: (tag) => rows(sql`select data from park_crews where data->'invites' ? ${tag}`),
+          tricksOf: (player) => tricks(sql`id = ${player}`),
+          tricksOfTag: (tag) => tricks(sql`data->>'tag' = ${tag}`),
+          tagInCrew: async (tag) => (await tx.execute(sql`select 1 from park_crews, jsonb_each(data->'members') m where m.value->>'tag' = ${tag} limit 1`)).rows.length > 0,
+          save: async (crew) => {
+            await tx.execute(sql`insert into park_crews (id, data) values (${crew.id}, ${JSON.stringify(crew)}::jsonb) on conflict (id) do update set data = excluded.data, updated_at = now()`);
+          },
+          remove: async (id) => {
+            await tx.execute(sql`delete from park_crews where id = ${id}`);
+          },
+        },
+        op,
+      );
+    });
   }
 
   async deleteAccount(player: string): Promise<void> {

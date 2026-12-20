@@ -79,6 +79,59 @@ const broadcast = (msg, except) => {
   const data = JSON.stringify(msg);
   for (const p of players.values()) if (p.id !== except) send(p.ws, data);
 };
+/**
+ * Crews (the game's server keeps who's in them): members online share a key, which only members are
+ * given, and with it a private chat; voice set to "crew only" is heard (and seen as on) only by them.
+ */
+const CREW_KEY = /^[\w-]{20,40}$/;
+const sameCrew = (a, b) => a.crew !== "" && a.crew === b.crew;
+/** Does `viewer` see `p`'s voice as on? */
+const voiceFor = (p, viewer) => p.voice && (!p.voiceCrew || sameCrew(p, viewer));
+/** Everyone sees `p`'s voice as it is for them. */
+function announceVoice(p) {
+  for (const q of players.values()) if (q.id !== p.id) send(q.ws, { t: "voice", id: p.id, on: voiceFor(p, q) });
+}
+/** `p` sees everyone's voice as it is for them (after their crew changed). */
+function voicesFor(p) {
+  for (const q of players.values()) if (q.id !== p.id && q.voiceCrew) send(p.ws, { t: "voice", id: q.id, on: voiceFor(q, p) });
+}
+function crewMessage(me, msg) {
+  const now = Date.now();
+  switch (msg.t) {
+    case "crew": {
+      const key = typeof msg.key === "string" && CREW_KEY.test(msg.key) ? msg.key : "";
+      if (key === me.crew) return;
+      me.crew = key;
+      if (me.voiceCrew) announceVoice(me);
+      voicesFor(me);
+      return;
+    }
+    case "cchat": {
+      const text = censor(cleanText(msg.text, CHAT_MAX));
+      if (!text || !me.crew || now - me.chatAt < CHAT_GAP_MS) return;
+      me.chatAt = now;
+      for (const q of players.values()) if (sameCrew(q, me)) send(q.ws, { t: "cchat", id: me.id, tag: me.tag, name: me.name, text });
+      return;
+    }
+    case "cinvite": {
+      // (only a nudge: the invitation itself is on the game's server)
+      const to = players.get(String(msg.to ?? ""));
+      if (!to || to.id === me.id || !me.crew || now - me.crewAt < 1500) return;
+      me.crewAt = now;
+      send(to.ws, { t: "cinvite", from: me.id, name: me.name });
+      return;
+    }
+    case "cup": {
+      // Someone came or went: the others look the crew up again.
+      const key = typeof msg.key === "string" && CREW_KEY.test(msg.key) ? msg.key : "";
+      if (!key || now - me.crewAt < 1500) return;
+      me.crewAt = now;
+      for (const q of players.values()) if (q.id !== me.id && q.crew === key) send(q.ws, { t: "cup" });
+      return;
+    }
+  }
+}
+
 const publicPlayer = (p) => ({ id: p.id, tag: p.tag, name: p.name, char: p.char, board: p.board, lvl: p.lvl, pub: p.pub, art: p.art, fit: p.fit, p: p.p, best: p.best, voice: p.voice });
 
 /** The best skater online: biggest combo; on a tie, who got there first (joined earlier) keeps it. */
@@ -217,13 +270,16 @@ wss.on("connection", (ws) => {
         p: null,
         best: cleanBest(msg.best),
         voice: false,
+        voiceCrew: false,
+        crew: typeof msg.crew === "string" && CREW_KEY.test(msg.crew) ? msg.crew : "",
+        crewAt: 0,
         chatAt: 0,
         alive: true,
         budget: 40,
         rtcBudget: RTC_BUDGET,
       };
       // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
-      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map(publicPlayer), features: ["dm", "challenge", "art", "skate"] });
+      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map((p) => ({ ...publicPlayer(p), voice: voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew"] });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);
@@ -287,9 +343,16 @@ wss.on("connection", (ws) => {
       }
       case "voice": {
         me.voice = msg.on === true;
-        broadcast({ t: "voice", id: me.id, on: me.voice }, me.id);
+        me.voiceCrew = me.voice && msg.crew === true && me.crew !== "";
+        announceVoice(me);
         return;
       }
+      case "crew":
+      case "cchat":
+      case "cinvite":
+      case "cup":
+        crewMessage(me, msg);
+        return;
       case "dm":
         directMessage(me, msg);
         return;
@@ -302,7 +365,7 @@ wss.on("connection", (ws) => {
       case "rtc": {
         // Voice is peer to peer; this only passes the handshake between two players who both have it on.
         const to = players.get(String(msg.to ?? ""));
-        if (!to || !me.voice || !to.voice || me.rtcBudget <= 0 || !msg.data || typeof msg.data !== "object") return;
+        if (!to || !voiceFor(me, to) || !voiceFor(to, me) || me.rtcBudget <= 0 || !msg.data || typeof msg.data !== "object") return;
         const data = JSON.stringify(msg.data);
         if (data.length > RTC_MAX) return;
         me.rtcBudget -= 1;

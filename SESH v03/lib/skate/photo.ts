@@ -69,6 +69,11 @@ class Photo {
   /** The frame's window on the screen (0..1 of the view), while the Polaroid is on: what the photo keeps. */
   frame: { x: number; y: number; w: number; h: number } | null = null;
   private shot: ((canvas: HTMLCanvasElement) => void) | null = null;
+  /**
+   * Filming a crew mate (the crew panel's "Filmar"): the same free camera, anchored on them instead
+   * of you, and a clip recorded instead of a photo. `lost`: they left the park (or can't be seen).
+   */
+  film: { id: string; name: string; lost: boolean } | null = null;
 
   get = (): PhotoState => this.state;
   subscribe = (listener: () => void): (() => void) => {
@@ -83,7 +88,8 @@ class Photo {
     for (const l of this.listeners) l();
   }
 
-  open(): void {
+  open(film: { id: string; name: string } | null = null): void {
+    this.film = film ? { ...film, lost: false } : null;
     this.camera = freshCamera();
     this.polaroid = false;
     this.polaroidPaid = false;
@@ -91,6 +97,7 @@ class Photo {
   }
   close(): void {
     this.shot = null;
+    this.film = null;
     this.set({ kind: "idle" });
   }
   /** Back from the result to framing, the same camera and the filter as it was (still paid). */
@@ -108,7 +115,7 @@ class Photo {
 
   /** The shutter: the engine's next frame becomes the photo. */
   shoot(): void {
-    if (this.state.kind !== "framing" || this.shot) return;
+    if (this.state.kind !== "framing" || this.shot || this.film) return;
     const polaroid = this.polaroid;
     const frame = this.frame;
     this.shot = (canvas) => {

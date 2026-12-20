@@ -34,6 +34,8 @@ export async function DELETE(request: Request): Promise<Response> {
   if (players.size === 0) return Response.json({ error: "jugador inválido" }, { status: 400 });
   try {
     for (const player of players) {
+      // (out of their crew first: it passes to someone else, or goes if they were alone)
+      await parkStore.crew({ op: "leave", player }).catch(() => undefined);
       await parkStore.deleteAccount(player);
       await anonymizeMetrics(player);
     }

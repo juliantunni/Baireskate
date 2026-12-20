@@ -6,6 +6,8 @@ import { TRICK_CATALOG, TRICK_TABS, type TrickTab } from "@/lib/progress/catalog
 import { learned } from "@/lib/progress/learned";
 import { cn } from "@/lib/utils";
 import { StickTip } from "./stick-tip";
+import { news } from "@/lib/news";
+import { RedDot } from "./news-dot";
 
 const EMPTY: readonly string[] = [];
 /** The notebook's colours (Julián's drawing): purple ink, green ticks, a light-blue margin line. */
@@ -32,7 +34,7 @@ function Holes() {
 }
 
 /** A tab: a post-it stuck above the notebook (postit.svg; the one you're on, bright). */
-function PostIt({ label, on, tilt, onClick }: { label: string; on: boolean; tilt: number; onClick: () => void }) {
+function PostIt({ label, on, tilt, onClick, dot }: { label: string; on: boolean; tilt: number; onClick: () => void; dot?: boolean }) {
   return (
     <button
       type="button"
@@ -46,6 +48,7 @@ function PostIt({ label, on, tilt, onClick }: { label: string; on: boolean; tilt
         <polygon points="372.25 0 0 22.82 13.28 241.67 380.07 214.18 372.25 0" fill={on ? POSTIT_ON : POSTIT_OFF} stroke="#181820" strokeWidth={3} vectorEffect="non-scaling-stroke" />
       </svg>
       <span className="relative text-[clamp(13px,4vw,19px)]">{label}</span>
+      {dot ? <RedDot className="right-0 top-0" /> : null}
     </button>
   );
 }
@@ -78,6 +81,9 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
   const done = useSyncExternalStore(learned.subscribe, learned.get, () => EMPTY);
   const [tab, setTab] = useState<TrickTab>("trucos");
   const [open, setOpen] = useState<string | null>(null);
+  // Tricks just learned glow (and their post-it has a dot) while the notebook is open; closing it, they're seen.
+  const [fresh] = useState(() => new Set(TRICK_CATALOG.filter((t) => news.isNew("truco", t.id)).map((t) => t.id)));
+  useEffect(() => () => news.seen("truco", [...fresh]), [fresh]);
   useEffect(() => {
     learned.start();
     const onKey = (event: KeyboardEvent) => {
@@ -118,6 +124,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
               label={t.label}
               on={tab === t.id}
               tilt={[-2, 1.5, -1][i] ?? 0}
+              dot={TRICK_CATALOG.some((x) => x.tab === t.id && fresh.has(x.id))}
               onClick={() => {
                 setTab(t.id);
                 setOpen(null);
@@ -140,7 +147,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
               return (
                 <li key={t.id} className="border-b-[3px] border-[#e2e2dc]">
                   <div className="flex items-center gap-2 px-4 py-2.5" style={{ color: INK, fontFamily: "var(--font-marker)" }}>
-                    <span className="min-w-0 flex-1 truncate text-[clamp(17px,5vw,22px)] leading-tight">• {t.name}</span>
+                    <span className={cn("min-w-0 flex-1 truncate text-[clamp(17px,5vw,22px)] leading-tight", fresh.has(t.id) && "rounded-md bg-[#fff3b0] px-1 news-glow")}>• {t.name}</span>
                     <Check done={known} />
 {/* How it's done: only for the ones you've found (the rest you discover riding). */}
                     {known ? (
