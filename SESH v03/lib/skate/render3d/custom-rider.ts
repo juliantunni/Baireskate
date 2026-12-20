@@ -92,7 +92,7 @@ function textureColor(tex: THREE.Texture): THREE.Color | null {
 }
 
 /** The game's colour for a file's material: glTF colours are linear, the game's are sRGB numbers. */
-function colorOf(m: THREE.Material): number {
+export function colorOf(m: THREE.Material): number {
   const std = m as THREE.MeshStandardMaterial;
   const base = std.color ? std.color.clone() : new THREE.Color(1, 1, 1);
   base.convertLinearToSRGB();

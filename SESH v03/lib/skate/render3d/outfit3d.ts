@@ -309,7 +309,7 @@ export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): 
   // A model rider (the cats): clothes moulded on its own shape (outfit-wrap.ts).
   const wrap = rig.root.userData.wrap as WrapData | undefined;
   if (wrap) {
-    dressWrapped(own, wrap, outfit, add);
+    dressWrapped(own, wrap, outfit, add, kind);
     rig.root.userData.outfit = next;
     return;
   }

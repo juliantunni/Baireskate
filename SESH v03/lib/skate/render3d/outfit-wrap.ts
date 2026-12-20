@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { garmentModel, type GarmentModel } from "./outfit-models";
 import { OUTFIT_BY_ID, type OutfitItem } from "../../outfit/catalog";
 import type { Outfit } from "../../outfit/types";
 import type { SkaterRig } from "./skater3d";
@@ -36,6 +37,8 @@ interface Axis {
 export interface WrapData {
   /** The model (its body's geometry), for the cache. */
   key: string;
+  /** Each part's place in the rider at the pose it's baked in (for the hand-made clothes). */
+  bake: Record<Part | "tail", THREE.Matrix4>;
   geos: Record<Part, Geo[]>;
   limbs: Record<Limb, Axis>;
   /** The torso, in the body's frame: its middle (x, z) and its height. */
@@ -97,6 +100,7 @@ export function collectWrap(rig: SkaterRig, skull: { frame: THREE.Object3D; r: n
   const q = skull.frame.quaternion;
   return {
     key: geos.body[0]?.geometry.uuid ?? "?",
+    bake: Object.fromEntries([...PARTS, "tail" as const].map((p) => [p, rig[p].matrixWorld.clone()])) as Record<Part | "tail", THREE.Matrix4>,
     geos,
     limbs,
     torso: { x: (body.min.x + body.max.x) / 2, z: (body.min.z + body.max.z) / 2, minY: body.min.y, maxY: body.max.y, hip },
@@ -382,7 +386,7 @@ function trim(g: Grid, rows: number): Grid {
   return { rows, cols: g.cols, from: g.from.slice(0, n), dir: g.dir.slice(0, n), r: g.r.slice(0, n) };
 }
 
-function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]> {
+function topPieces(item: OutfitItem, w: WrapData, over?: Piece[]): Record<"body" | Limb, Piece[]> {
   const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
   const puffer = item.style === "puffer";
   const gap = puffer ? 0.18 : 0.1;
@@ -391,6 +395,15 @@ function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]
   const hem = item.style === "puffer" || item.style === "hoodie" ? 0.8 : 0.72;
   const g = torsoGrid(w, neck, hem, 16);
   settle(g, 3, 1.5);
+  // Always over the trousers at the waist: its rings pushed out past their seat (their outside).
+  if (over?.length) {
+    const cast = caster(over.map((p) => ({ geometry: p.geometry, matrix: new THREE.Matrix4() })));
+    for (let k = 0; k < g.r.length; k++) {
+      const hit = cast(g.from[k]!, g.dir[k]!, 20);
+      if (hit !== null) g.r[k] = Math.max(g.r[k]!, hit + 0.06 - gap);
+    }
+    settle(g, 1, 1.5);
+  }
   const rows = g.rows;
   // A puffer's quilting: swells between the seams.
   const quilt = puffer ? (i: number) => Math.max(0, Math.sin((i / (rows - 1)) * Math.PI * 4)) * 0.16 : () => 0;
@@ -512,6 +525,45 @@ function bottomPieces(item: OutfitItem, w: WrapData, tucked: boolean, shoes?: Re
   return out;
 }
 
+/** A shoe's sole: the footprint (the convex outline of the foot's bottom, grown by `margin`, its
+ * corners rounded) extruded `thick` up from just under the foot. In the leg's frame. */
+function soleSlab(pts: THREE.Vector3[], a: Axis, bottom: number, thick: number, margin: number): THREE.BufferGeometry {
+  const back = a.side.clone().negate();
+  const flat = pts.filter((p) => p.dot(a.down) > bottom - 0.7).map((p) => new THREE.Vector2(p.dot(a.front), p.dot(back)));
+  // Convex hull (monotone chain).
+  flat.sort((p, q) => p.x - q.x || p.y - q.y);
+  const cross = (o: THREE.Vector2, p: THREE.Vector2, q: THREE.Vector2) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  const lower: THREE.Vector2[] = [];
+  for (const p of flat) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper: THREE.Vector2[] = [];
+  for (let i = flat.length - 1; i >= 0; i--) {
+    const p = flat[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  let hull = [...lower.slice(0, -1), ...upper.slice(0, -1)];
+  if (hull.length < 3) hull = [new THREE.Vector2(-0.6, -0.5), new THREE.Vector2(0.9, -0.5), new THREE.Vector2(0.9, 0.5), new THREE.Vector2(-0.6, 0.5)];
+  const mid = hull.reduce((s, p) => s.add(p), new THREE.Vector2()).divideScalar(hull.length);
+  const grown = hull.map((p) => {
+    const d = p.clone().sub(mid);
+    return p.clone().add(d.normalize().multiplyScalar(margin));
+  });
+  // Rounded: a smooth closed curve through the grown outline.
+  const curve = new THREE.CatmullRomCurve3(grown.map((p) => new THREE.Vector3(p.x, p.y, 0)), true, "centripetal");
+  const shape = new THREE.Shape(curve.getSpacedPoints(48).slice(0, -1).map((p) => new THREE.Vector2(p.x, p.y)));
+  const bevel = Math.min(0.08, thick * 0.25);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thick - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4 });
+  geo.translate(0, 0, bevel);
+  // Its x along the toes, y across (to the back), z up the leg; the bottom just under the foot.
+  const up = a.down.clone().negate();
+  geo.applyMatrix4(new THREE.Matrix4().makeBasis(a.front, back, up).setPosition(a.down.clone().multiplyScalar(bottom + 0.1)));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function shoePieces(item: OutfitItem, w: WrapData): Record<Limb, Piece[]> {
   const out: Record<Limb, Piece[]> = { frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
   const chunky = item.style === "chunky";
@@ -525,14 +577,15 @@ function shoePieces(item: OutfitItem, w: WrapData): Record<Limb, Piece[]> {
     const top = item.style === "hightop" ? 0.18 : 0.3;
     const g = shell(cast, c, up, a.front, a.side, Math.PI * top, Math.PI, 13, 28, a.len);
     settle(g, 2, a.len * 0.15);
-    const soleFrom = Math.round(g.rows * 0.68);
-    // The foot's bottom (its lowest point along the leg): the sole's flat underside, under it.
+    // The foot's bottom (its lowest point along the leg).
     const bottom = Math.max(...pts.map((p) => p.dot(a.down)));
-    const soleT = chunky ? 0.55 : 0.32;
-    out[leg].push({ geometry: solid(g, 0.06, 0.2, { i1: soleFrom }), color: "main" });
-    // The sole: thick, from just inside the upper's edge (no seam showing), flat underneath.
-    out[leg].push({ geometry: solid(g, 0.04, soleT, { i0: soleFrom - 1, extra: (i) => (chunky ? 0.12 : 0.04) * Math.max(0, (i - soleFrom) / (g.rows - 1 - soleFrom)), flat: { dir: a.down, max: bottom + soleT * 0.8 } }), color: item.accent === item.color ? "white" : "accent" });
-    if (item.style === "slipon") out[leg].push({ geometry: solid(g, 0.24, 0.06, { i0: soleFrom - 3, i1: soleFrom - 1 }), color: "accent" });
+    const soleT = chunky ? 0.6 : 0.34;
+    // The upper: all round the foot, its underside flattened just above the bottom (inside the sole).
+    out[leg].push({ geometry: solid(g, 0.06, 0.2, { flat: { dir: a.down, max: bottom + 0.02 } }), color: "main" });
+    // The sole: a flat slab the shape of the foot's footprint (its outline, a bit bigger than the
+    // upper), from under the foot up round the upper's bottom edge.
+    out[leg].push({ geometry: soleSlab(pts, a, bottom, soleT, chunky ? 0.46 : 0.32), color: item.accent === item.color ? "white" : "accent" });
+    if (item.style === "slipon") out[leg].push({ geometry: solid(g, 0.24, 0.06, { i0: 7, i1: 8 }), color: "accent" });
     if (item.style === "hightop") {
       const s = limbGrid(w, leg, 0.58, 0.8, 5);
       settle(s, 2, 0.6);
@@ -640,7 +693,7 @@ function phonesPieces(item: OutfitItem, w: WrapData): Piece[] {
 }
 
 /** Dresses a model rider (applyOutfit hands it `add`, that keeps what it puts on to take off later). */
-export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): boolean {
+export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (parent: THREE.Object3D, o: THREE.Object3D) => void, kind = ""): boolean {
   const get = (id: string | undefined) => (id ? OUTFIT_BY_ID.get(id) : undefined);
   const torso = rig.body.userData.torso as THREE.Object3D | undefined;
   // The torso's clothes in the torso (it turns on its own): the body's frame there is its rest, less the hip.
@@ -662,23 +715,47 @@ export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (
     cache.set(key, built as unknown as Piece[]);
     return built;
   };
-  const shirt = get(outfit.remera);
-  const pants = get(outfit.pantalon);
-  const kicks = get(outfit.zapas);
+  // Made by hand (outfit-models.ts): its meshes in each part's frame as baked, the moulded one not made.
+  const handMade = (item: OutfitItem | undefined): boolean => {
+    const model = item ? garmentModel(item, kind) : null;
+    if (!model) return false;
+    for (const [part, meshes] of Object.entries(model) as [Part | "tail", NonNullable<GarmentModel[Part]>][]) {
+      const g = new THREE.Group();
+      g.name = "clothes";
+      g.userData.notTorso = true;
+      if (part === "body" && torso) g.position.set(0, -w.torso.hip, 0);
+      const inv = w.bake[part].clone().invert();
+      for (const m of meshes) {
+        const o = mesh(m.geometry, m.color);
+        new THREE.Matrix4().multiplyMatrices(inv, m.matrix).decompose(o.position, o.quaternion, o.scale);
+        g.add(o);
+      }
+      add(part === "body" ? bodyParent : rig[part], g);
+    }
+    return true;
+  };
+  const shirtAny = get(outfit.remera);
+  const pantsAny = get(outfit.pantalon);
+  const kicksAny = get(outfit.zapas);
+  const shirt = handMade(shirtAny) ? undefined : shirtAny;
+  const pants = handMade(pantsAny) ? undefined : pantsAny;
+  const kicks = handMade(kicksAny) ? undefined : kicksAny;
   const shoes = kicks?.category === "zapas" ? made(kicks.id, () => shoePieces(kicks, w)) : undefined;
   if (pants?.category === "pantalon") {
-    const tucked = shirt?.category === "remera";
+    const tucked = shirtAny?.category === "remera";
     const p = made(`${pants.id}|${tucked}|${kicks?.id ?? "-"}`, () => bottomPieces(pants, w, tucked, shoes));
     for (const part of ["body", "frontLeg", "backLeg"] as const) put(part, p[part], pants);
   }
   if (shirt?.category === "remera") {
-    const p = made(shirt.id, () => topPieces(shirt, w));
+    const seat = pants?.category === "pantalon" ? made(`${pants.id}|true|${kicks?.id ?? "-"}`, () => bottomPieces(pants, w, true, shoes)).body : undefined;
+    const p = made(`${shirt.id}|${pants?.id ?? "-"}`, () => topPieces(shirt, w, seat));
     for (const part of ["body", "frontArm", "backArm"] as const) put(part, p[part], shirt);
   }
   if (kicks?.category === "zapas" && shoes) {
     for (const part of ["frontLeg", "backLeg"] as const) put(part, shoes[part], kicks);
   }
   const hat = get(outfit.gorra);
+  if (handMade(hat)) return true;
   if (hat?.category === "gorra") {
     const p = made(hat.id, () => ({ head: hat.style === "headphones" ? phonesPieces(hat, w) : hatPieces(hat, w) }));
     put("head", p.head, hat);

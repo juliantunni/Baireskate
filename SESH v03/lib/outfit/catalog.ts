@@ -41,6 +41,9 @@ export interface OutfitItem extends OutfitItemBase {
   accent: number;
   /** Sold only in the week it rotates in (rotation.ts); yours for good once bought. */
   weekly?: true;
+  /** Made by hand in Blender: public/models/ropa/<model>.glb (or <model>_gato_negro.glb… per cat),
+   * worn instead of the moulded one (render3d/outfit-models.ts says how to make it). */
+  model?: string;
 }
 
 const INK = 0x1c1a22;

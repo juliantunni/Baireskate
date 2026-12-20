@@ -1,6 +1,7 @@
 import type { CharacterId } from "../prefs";
 import { parseRider } from "./custom-rider";
 import { registerModelRider } from "./skater3d";
+import { loadOutfitModels } from "./outfit-models";
 
 /**
  * The riders made in Blender (Julián's cats), loaded once from public/models/riders and registered
@@ -20,8 +21,9 @@ export const riderModelsReady = () => ready;
 
 export function loadRiderModels(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
-  loading ??= Promise.all(
-    Object.entries(FILES).map(async ([kind, url]) => {
+  loading ??= Promise.all([
+    loadOutfitModels(),
+    ...Object.entries(FILES).map(async ([kind, url]) => {
       try {
         const res = await fetch(url!);
         if (!res.ok) return;
@@ -31,7 +33,7 @@ export function loadRiderModels(): Promise<void> {
         // That one stays the code-built cat.
       }
     }),
-  ).then(() => {
+  ]).then(() => {
     ready = true;
   });
   return loading;
