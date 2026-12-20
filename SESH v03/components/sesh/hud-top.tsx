@@ -104,8 +104,8 @@ function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void 
 }
 
 /**
- * Top right, always there from the top down: pause (the three lines), sound, full screen and the
- * camera. The rest (graffiti,
+ * Top right, always there from the top down: pause (the three lines), sound, full screen, the
+ * camera and photo mode. The rest (graffiti,
  * chat, voice, competitions) is in the menu round your skater (tap them).
  */
 export function HudButtons() {
@@ -151,6 +151,21 @@ export function HudButtons() {
         title={`Cámara ${CAMERA_NAMES[view]}`}
       >
         <SwitchCamera className="size-5" aria-hidden="true" />
+      </button>
+      {/* Photo mode, also here (the same as the one in the menu round the skater). */}
+      <button
+        type="button"
+        className={cn(SQUARE_BUTTON, flag("photo"))}
+        onClick={() => {
+          radialMenu.set(false);
+          session.photo();
+          questAction("photo");
+        }}
+        aria-label="Modo foto"
+        title="Modo foto"
+        disabled={phase !== "playing"}
+      >
+        <Camera className="size-5" weight="bold" aria-hidden="true" />
       </button>
       <ClipRecording />
     </div>
