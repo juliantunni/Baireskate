@@ -266,7 +266,9 @@ for (const g of GRAB_NAMES) DEFAULT_POSTURES[grabPosture(g)] = like(DEFAULT_POST
  */
 export const MODEL_POSE: Posture = JSON.parse(JSON.stringify(DEFAULT_POSTURES.stand)) as Posture;
 
-// Julián's postures (the editor's JSON of 2026-12-19): the game's own from now on.
+// Julián's postures: the game's own. The editor's JSON only holds what differs from the game's postures
+// as they were when it was copied, so a new one goes ON TOP of this file (merged piece by piece), never
+// in place of it: replacing it puts back the code's values for everything not touched since.
 for (const [id, pose] of Object.entries(SAVED as Record<string, unknown>)) {
   if (id === "_keys" || !(id in DEFAULT_POSTURES)) continue;
   const into = DEFAULT_POSTURES[id as PostureId];
