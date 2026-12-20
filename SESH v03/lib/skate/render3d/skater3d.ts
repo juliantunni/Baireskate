@@ -3,7 +3,7 @@ import { stepTail } from "./tail-physics";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
 import type { TrickId } from "../tricks";
-import { PIECES as POSE_PIECES, RIG_PIECES, grabPosture, grindPosture, postures, trickMid, trickPosture, type GrindFamily, type Joint, type Posture, type PostureId, type PostureTable } from "../poses";
+import { PIECES as POSE_PIECES, RIG_PIECES, grabPosture, grindFsPosture, grindPosture, grindTurns, postures, trickMid, trickPosture, type GrindFamily, type Joint, type Posture, type PostureId, type PostureTable } from "../poses";
 
 /**
  * The squirrel as a little 3D toon figure, built from simple shapes (no model
@@ -431,6 +431,8 @@ export interface SkaterPoseInput {
   stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt" | null;
   /** Grinding or sliding (not a stall): its family ("Crooked", "Boardslide"…). */
   grind?: GrindFamily | null;
+  /** A turning grind's board turned the FS way (poses grindBoardTurn): its FS posture. */
+  grindFS?: boolean;
   /** The grab being held, by name ("Indy"…), when grabbing. */
   grabName?: string | null;
   /** Just landed: 1 on touching down, easing to 0 (the landing posture). */
@@ -497,7 +499,7 @@ function ridePose(p: SkaterPoseInput): Posture {
   // (a trick: from "Agachado" as it pops, to the trick's own posture halfway, and back)
   if (p.trick) acc = trickPose(P, p.trick.id, Math.min(1, Math.max(0, p.trick.t)));
   if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
-  if (p.grind) acc = mixPosture(acc, P[grindPosture(p.grind)], 1);
+  if (p.grind) acc = mixPosture(acc, P[p.grindFS && grindTurns(p.grind) ? grindFsPosture(p.grind) : grindPosture(p.grind)], 1);
   const stall = p.stall ? STALLS[p.stall] : null;
   if (stall) acc = mixPosture(acc, P[stall], 1);
   if (p.landing) acc = mixPosture(acc, P.land, Math.min(1, p.landing));

@@ -30,7 +30,7 @@ import { boardOffset, buildSkater, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { loadRiderModels } from "./rider-models";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
-import { grindFamily, loadTriedPostures } from "../poses";
+import { grindBoardTurn, grindFamily, loadTriedPostures } from "../poses";
 import { encodeOutfit } from "../../outfit/types";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 import { WearLayer } from "./wear";
@@ -902,6 +902,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
         grind: s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null,
+        // (a turning grind: the FS posture when the board turns the FS way, in the rider's own frame,
+        // mirrored itself riding switch or goofy, and without the half turn of a fakie)
+        grindFS: (() => {
+          const f = s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null;
+          if (!f || !s.grind) return false;
+          const off = s.grind.boardOffset - (s.grind.fakie ? Math.PI : 0);
+          const got = Math.sign(Math.sin(off)) * (s.switchStance !== prefs.goofy() ? -1 : 1);
+          return got !== 0 && got === grindBoardTurn(f, true);
+        })(),
         grabName: s.grab?.name ?? null,
         landing: s.mode === "ride" ? Math.max(0, 1 - (elapsed - landedAt) / LAND_S) ** 2 : 0,
         manual: s.mode === "ride" && s.manual ? (s.manual.nose ? ("nose" as const) : ("tail" as const)) : null,
