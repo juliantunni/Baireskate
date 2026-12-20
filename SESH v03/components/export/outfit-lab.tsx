@@ -10,7 +10,7 @@ const RIDERS: CharacterId[] = ["gato_negro", "gato_gris", "gato_blanco"];
 /** Outfits to look at: one of each category's pieces at a time, worn together (row k = the k-th of each). */
 function rows(): Outfit[] {
   const out: Outfit[] = [{}];
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 7; k++) {
     const o: Outfit = {};
     for (const cat of ["gorra", "remera", "pantalon", "zapas"] as const) o[cat] = OUTFIT_ITEMS.filter((i) => i.category === cat)[k]?.id;
     out.push(o);
@@ -25,7 +25,11 @@ export function OutfitLab() {
     let stop = false;
     void (async () => {
       const THREE = await import("three");
-      const { buildSkater, poseSkater } = await import("@/lib/skate/render3d/skater3d");
+      const { buildSkater, poseSkater, writePose } = await import("@/lib/skate/render3d/skater3d");
+      const { DEFAULT_POSTURES } = await import("@/lib/skate/poses");
+      // ?pose=crouch (any posture id): the clothes on that posture instead of standing.
+      const poseId = new URLSearchParams(location.search).get("pose") as keyof typeof DEFAULT_POSTURES | null;
+      const posture = poseId ? DEFAULT_POSTURES[poseId] : undefined;
       const { applyOutfit } = await import("@/lib/skate/render3d/outfit3d");
       await (await import("@/lib/skate/render3d/rider-models")).loadRiderModels();
       const canvas = ref.current;
@@ -50,6 +54,7 @@ export function OutfitLab() {
         RIDERS.forEach((kind, c) => {
           const rig = buildSkater(kind);
           poseSkater(rig, rest, 0, 1);
+          if (posture) writePose(rig, posture);
           applyOutfit(rig, kind, outfit);
           scene.add(rig.root);
           for (const back of [0, 1]) {

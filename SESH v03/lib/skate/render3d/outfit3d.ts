@@ -4,6 +4,7 @@ import type { Outfit } from "../../outfit/types";
 import type { CharacterId } from "../prefs";
 import { PELVIS, type SkaterRig } from "./skater3d";
 import { toonMaterial } from "./toon";
+import { dressWrapped, type WrapData } from "./outfit-wrap";
 
 /**
  * Clothes on the riders, built like the riders themselves: a few simple toon shapes in flat colours
@@ -286,7 +287,7 @@ export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): 
   for (const o of worn.added) {
     o.removeFromParent();
     o.traverse((child) => {
-      if (child instanceof THREE.Mesh) child.geometry.dispose();
+      if (child instanceof THREE.Mesh && !child.userData.keepGeometry) child.geometry.dispose();
     });
   }
   for (const o of worn.hidden) o.visible = true;
@@ -302,8 +303,19 @@ export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): 
   const fit = (rig.root.userData.fit as Fit | undefined) ?? FIT[kind] ?? FIT.ardilla!;
   // A model rider's limbs and head: the frames measured on it (custom-rider fitClothes).
   const frames = rig.root.userData.fitFrames as Partial<Record<"frontLeg" | "backLeg" | "frontArm" | "backArm" | "head", THREE.Group>> | undefined;
+  const own = rig;
   if (frames) rig = { ...rig, ...frames };
   const get = (id: string | undefined) => (id ? OUTFIT_BY_ID.get(id) : undefined);
+  // A model rider (the cats): clothes moulded on its own shape (outfit-wrap.ts); only the headphones
+  // are the code-built ones, on its measured skull.
+  const wrap = rig.root.userData.wrap as WrapData | undefined;
+  if (wrap) {
+    dressWrapped(own, wrap, outfit, add);
+    const phones = get(outfit.gorra);
+    if (phones?.category === "gorra" && phones.style === "headphones") add(rig.head, headwear(phones, fit));
+    rig.root.userData.outfit = next;
+    return;
+  }
   const hat = get(outfit.gorra);
   if (hat?.category === "gorra") add(rig.head, headwear(hat, fit));
   const shirt = get(outfit.remera);

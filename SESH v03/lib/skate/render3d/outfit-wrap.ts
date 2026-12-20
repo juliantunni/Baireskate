@@ -1,0 +1,515 @@
+import * as THREE from "three";
+import { OUTFIT_BY_ID, type OutfitItem } from "../../outfit/catalog";
+import type { Outfit } from "../../outfit/types";
+import type { SkaterRig } from "./skater3d";
+import { toonMaterial } from "./toon";
+
+/**
+ * Clothes for the riders made in Blender (the cats): moulded on the rider's own shape. Each piece of
+ * clothing is sampled off the body part it's worn on (rays out from the part's axis, or from the
+ * skull's middle for hats, to its surface), smoothed, stood off it a little and given a thickness
+ * (an outer and an inner skin joined at the edges, like Blender's solidify), so it reads as cloth with
+ * body. Each lives in its body part, so it follows it through every posture.
+ *
+ * Measured once per rider model (collectWrap, when custom-rider bakes it); the shapes are cached per
+ * model and piece, so every player wearing the same thing shares them.
+ */
+
+type Limb = "frontLeg" | "backLeg" | "frontArm" | "backArm";
+type Part = "body" | "head" | Limb;
+const PARTS: readonly Part[] = ["body", "head", "frontLeg", "backLeg", "frontArm", "backArm"];
+
+interface Geo {
+  geometry: THREE.BufferGeometry;
+  matrix: THREE.Matrix4;
+}
+interface Axis {
+  /** Down the limb (to the foot or the paw), to its front (the toes, the chest side) and across. */
+  down: THREE.Vector3;
+  front: THREE.Vector3;
+  side: THREE.Vector3;
+  /** From the joint to the limb's end. */
+  len: number;
+  /** Which side the limb is on (+1: the rider's front side, x > 0). */
+  out: number;
+}
+export interface WrapData {
+  /** The model (its body's geometry), for the cache. */
+  key: string;
+  geos: Record<Part, Geo[]>;
+  limbs: Record<Limb, Axis>;
+  /** The torso, in the body's frame: its middle (x, z) and its height. */
+  torso: { x: number; z: number; minY: number; maxY: number; hip: number };
+  /** The skull, in the head's frame: its middle, radius and which way it looks. */
+  skull: { c: THREE.Vector3; r: number; front: THREE.Vector3; up: THREE.Vector3; side: THREE.Vector3 };
+}
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+/** A part's own meshes (not the parts hung under it), in its frame. */
+function geosOf(rig: SkaterRig, part: Part): Geo[] {
+  const o = rig[part];
+  const inv = new THREE.Matrix4().copy(o.matrixWorld).invert();
+  const others = new Set<THREE.Object3D>((["body", "head", "tail", "frontLeg", "backLeg", "frontArm", "backArm"] as const).filter((p) => p !== part).map((p) => rig[p]));
+  const out: Geo[] = [];
+  const walk = (n: THREE.Object3D) => {
+    if (others.has(n) || n.name === "fit") return;
+    if (n instanceof THREE.Mesh) out.push({ geometry: n.geometry as THREE.BufferGeometry, matrix: new THREE.Matrix4().multiplyMatrices(inv, n.matrixWorld) });
+    n.children.forEach(walk);
+  };
+  o.children.forEach(walk);
+  return out;
+}
+
+function pointsOf(geos: Geo[]): THREE.Vector3[] {
+  const out: THREE.Vector3[] = [];
+  for (const g of geos) {
+    const pos = g.geometry.attributes.position!;
+    for (let i = 0; i < pos.count; i++) out.push(V().fromBufferAttribute(pos, i).applyMatrix4(g.matrix));
+  }
+  return out;
+}
+
+/** Measures a model rider (at the pose it's baked in) for its clothes. */
+export function collectWrap(rig: SkaterRig, skull: { frame: THREE.Object3D; r: number }): WrapData {
+  rig.root.updateMatrixWorld(true);
+  const geos = Object.fromEntries(PARTS.map((p) => [p, geosOf(rig, p)])) as Record<Part, Geo[]>;
+  const limbs = {} as Record<Limb, Axis>;
+  for (const limb of ["frontLeg", "backLeg", "frontArm", "backArm"] as const) {
+    const pts = pointsOf(geos[limb]);
+    const c = pts.reduce((a, p) => a.add(p), V()).divideScalar(Math.max(1, pts.length));
+    const down = c.lengthSq() > 1e-6 ? c.clone().normalize() : V(0, -1, 0);
+    const len = Math.max(0.5, ...pts.map((p) => p.dot(down)));
+    const end = pts.filter((p) => p.dot(down) > len * 0.8);
+    const toe = end.reduce((a, p) => a.add(p.clone().addScaledVector(down, -p.dot(down))), V());
+    // (the chest side, in the limb's frame)
+    const chest = V(0, 0, 1).applyQuaternion(rig[limb].getWorldQuaternion(new THREE.Quaternion()).invert());
+    let front = limb.endsWith("Leg") && toe.lengthSq() > 1e-4 ? toe.normalize() : chest;
+    front = front.addScaledVector(down, -front.dot(down)).normalize();
+    const side = V().crossVectors(front, down.clone().negate()).normalize();
+    limbs[limb] = { down, front, side, len, out: Math.sign(rig[limb].position.x) || 1 };
+  }
+  const body = new THREE.Box3().setFromPoints(pointsOf(geos.body));
+  const torsoGroup = rig.body.userData.torso as THREE.Object3D | undefined;
+  const hip = (torsoGroup?.userData.hip as number | undefined) ?? 0;
+  // The skull frame (custom-rider headFrame) is in the head's frame.
+  skull.frame.updateMatrix();
+  const q = skull.frame.quaternion;
+  return {
+    key: geos.body[0]?.geometry.uuid ?? "?",
+    geos,
+    limbs,
+    torso: { x: (body.min.x + body.max.x) / 2, z: (body.min.z + body.max.z) / 2, minY: body.min.y, maxY: body.max.y, hip },
+    skull: { c: skull.frame.position.clone(), r: skull.r, front: V(1, 0, 0).applyQuaternion(q), up: V(0, 1, 0).applyQuaternion(q), side: V(0, 0, 1).applyQuaternion(q) },
+  };
+}
+
+// ---- Sampling the surface.
+
+const RAY_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+type Cast = (from: THREE.Vector3, dir: THREE.Vector3, max: number) => number | null;
+function caster(geos: Geo[]): Cast {
+  const meshes = geos.map((g) => {
+    const m = new THREE.Mesh(g.geometry, RAY_MAT);
+    m.matrixAutoUpdate = false;
+    m.matrix.copy(g.matrix);
+    m.matrixWorld.copy(g.matrix);
+    return m;
+  });
+  const rc = new THREE.Raycaster();
+  return (from, dir, max) => {
+    rc.set(from, dir);
+    rc.far = max;
+    const hits = rc.intersectObjects(meshes, false);
+    // The outermost surface (fur, a belly patch over the body…).
+    return hits.length ? hits[hits.length - 1]!.distance : null;
+  };
+}
+
+/** A grid of surface points (rows × columns, the columns going round) and the way each faces out. */
+interface Grid {
+  rows: number;
+  cols: number;
+  /** Where the ray started (the axis or the middle) and its direction, per point. */
+  from: THREE.Vector3[];
+  dir: THREE.Vector3[];
+  r: number[];
+}
+
+/** Fills the misses from their neighbours, then smooths the radii (the fur's bumps out). */
+function settle(g: Grid, passes: number, fallback: number): void {
+  const { rows, cols } = g;
+  const at = (i: number, j: number) => i * cols + ((j + cols) % cols);
+  for (let k = 0; k < rows * cols; k++) if (!Number.isFinite(g.r[k]!)) g.r[k] = NaN;
+  for (let pass = 0; pass < 4; pass++)
+    for (let i = 0; i < rows; i++)
+      for (let j = 0; j < cols; j++) {
+        if (!Number.isNaN(g.r[at(i, j)]!)) continue;
+        const near = [at(i, j - 1), at(i, j + 1), i > 0 ? at(i - 1, j) : -1, i < rows - 1 ? at(i + 1, j) : -1].map((n) => (n >= 0 ? g.r[n]! : NaN)).filter((v) => !Number.isNaN(v));
+        if (near.length) g.r[at(i, j)] = near.reduce((a, b) => a + b, 0) / near.length;
+      }
+  for (let k = 0; k < rows * cols; k++) if (Number.isNaN(g.r[k]!)) g.r[k] = fallback;
+  for (let pass = 0; pass < passes; pass++) {
+    const next = g.r.slice();
+    for (let i = 0; i < rows; i++)
+      for (let j = 0; j < cols; j++) {
+        let s = g.r[at(i, j)]! * 2;
+        let n = 2;
+        for (const [di, dj] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+          const ii = i + di;
+          if (ii < 0 || ii >= rows) continue;
+          s += g.r[at(ii, j + dj)]!;
+          n++;
+        }
+        next[at(i, j)] = s / n;
+      }
+    g.r = next;
+  }
+}
+
+/** Round an axis, from `t0` to `t1` along it: rings of rays out to the surface. */
+function tube(cast: Cast, origin: THREE.Vector3, down: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, t0: number, t1: number, rows: number, cols: number, max: number): Grid {
+  const g: Grid = { rows, cols, from: [], dir: [], r: [] };
+  for (let i = 0; i < rows; i++) {
+    const t = t0 + ((t1 - t0) * i) / (rows - 1);
+    const o = origin.clone().addScaledVector(down, t);
+    for (let j = 0; j < cols; j++) {
+      const a = (j / cols) * Math.PI * 2;
+      const d = front.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).normalize();
+      g.from.push(o);
+      g.dir.push(d);
+      g.r.push(cast(o, d, max) ?? NaN);
+    }
+  }
+  return g;
+}
+
+/** Round a middle point, from the latitude `lat0` to `lat1` (0: straight up `up`). */
+function shell(cast: Cast, c: THREE.Vector3, up: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, lat0: number, lat1: number | ((a: number) => number), rows: number, cols: number, max: number, clamp = Infinity): Grid {
+  const g: Grid = { rows, cols, from: [], dir: [], r: [] };
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) {
+      const a = (j / cols) * Math.PI * 2;
+      const end = typeof lat1 === "number" ? lat1 : lat1(a);
+      const lat = lat0 + ((end - lat0) * i) / (rows - 1);
+      const ring = front.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
+      const d = up.clone().multiplyScalar(Math.cos(lat)).addScaledVector(ring, Math.sin(lat)).normalize();
+      g.from.push(c);
+      g.dir.push(d);
+      const hit = cast(c, d, max);
+      g.r.push(hit === null ? NaN : Math.min(hit, clamp));
+    }
+  }
+  return g;
+}
+
+/**
+ * The solid: the rows from `i0` to `i1` stood `gap` off the surface (plus `extra(i, j)`), `thick`
+ * thick, both skins joined at the open edges. `capEnd`: closes the last row to a point (a seat).
+ */
+function solid(g: Grid, gap: number, thick: number, opts: { i0?: number; i1?: number; extra?: (i: number, j: number) => number; capEnd?: THREE.Vector3 | null; arc?: [number, number] } = {}): THREE.BufferGeometry {
+  const { cols } = g;
+  const i0 = opts.i0 ?? 0;
+  const i1 = opts.i1 ?? g.rows - 1;
+  // The columns: all the way round (closed), or an arc of them (a stripe).
+  const J: number[] = [];
+  if (opts.arc) for (let j = opts.arc[0]; j <= opts.arc[1]; j++) J.push(((j % cols) + cols) % cols);
+  else for (let j = 0; j <= cols; j++) J.push(j % cols);
+  const n = J.length;
+  const pos: number[] = [];
+  const point = (i: number, j: number, off: number) => {
+    const k = i * cols + j;
+    const e = opts.extra ? opts.extra(i, j) : 0;
+    return g.from[k]!.clone().addScaledVector(g.dir[k]!, g.r[k]! + off + e);
+  };
+  const rows = i1 - i0 + 1;
+  // Outer skin, then inner.
+  for (const off of [gap + thick, gap])
+    for (let i = i0; i <= i1; i++)
+      for (const j of J) {
+        const p = point(i, j, off);
+        pos.push(p.x, p.y, p.z);
+      }
+  const index: number[] = [];
+  const O = (i: number, c: number) => (i - i0) * n + c;
+  const I = (i: number, c: number) => rows * n + (i - i0) * n + c;
+  for (let i = i0; i < i1; i++)
+    for (let c = 0; c < n - 1; c++) {
+      index.push(O(i, c), O(i + 1, c), O(i + 1, c + 1), O(i, c), O(i + 1, c + 1), O(i, c + 1));
+      index.push(I(i, c), I(i + 1, c + 1), I(i + 1, c), I(i, c), I(i, c + 1), I(i + 1, c + 1));
+    }
+  // The edges: outer to inner.
+  const edge = (i: number) => {
+    for (let c = 0; c < n - 1; c++) index.push(O(i, c), I(i, c), I(i, c + 1), O(i, c), I(i, c + 1), O(i, c + 1));
+  };
+  edge(i0);
+  if (opts.capEnd) {
+    // Closed at the end: both skins to a point under it.
+    const base = pos.length / 3;
+    pos.push(opts.capEnd.x, opts.capEnd.y, opts.capEnd.z);
+    for (let c = 0; c < n - 1; c++) index.push(O(i1, c), base, O(i1, c + 1));
+  } else edge(i1);
+  if (opts.arc)
+    for (const c of [0, n - 1]) for (let i = i0; i < i1; i++) index.push(O(i, c), I(i, c), I(i + 1, c), O(i, c), I(i + 1, c), O(i + 1, c));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ---- The clothes.
+
+const materials = new Map<number, THREE.Material>();
+function mat(color: number): THREE.Material {
+  let m = materials.get(color);
+  if (!m) {
+    m = toonMaterial(color, { side: THREE.DoubleSide });
+    materials.set(color, m);
+  }
+  return m;
+}
+function mesh(geometry: THREE.BufferGeometry, color: number): THREE.Mesh {
+  const m = new THREE.Mesh(geometry, mat(color));
+  m.castShadow = true;
+  m.receiveShadow = true;
+  // (shared: applyOutfit's taking-off mustn't dispose of it)
+  m.userData.keepGeometry = true;
+  return m;
+}
+
+const cache = new Map<string, { geometry: THREE.BufferGeometry; color: "main" | "accent" | "white" }[]>();
+
+type Piece = { geometry: THREE.BufferGeometry; color: "main" | "accent" | "white" };
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/** The torso's part of a top (or of the trousers): rings down the body, from `top` to `bottom` (0: its top, 1: its bottom). */
+function torsoGrid(w: WrapData, top: number, bottom: number, rows: number): Grid {
+  const { x, z, minY, maxY } = w.torso;
+  const h = maxY - minY;
+  return tube(caster(w.geos.body), V(x, maxY, z), V(0, -1, 0), V(0, 0, 1), V(1, 0, 0), h * top, h * bottom, rows, 36, h * 2);
+}
+
+function limbGrid(w: WrapData, limb: Limb, t0: number, t1: number, rows: number): Grid {
+  const a = w.limbs[limb];
+  return tube(caster(w.geos[limb]), V(), a.down, a.front, a.side, a.len * t0, a.len * t1, rows, 24, a.len);
+}
+
+function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]> {
+  const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
+  const puffer = item.style === "puffer";
+  const gap = puffer ? 0.32 : 0.1;
+  const thick = puffer ? 0.42 : 0.22;
+  const neck = item.style === "tank" ? 0.16 : 0.07;
+  const hem = item.style === "puffer" || item.style === "hoodie" ? 0.8 : 0.72;
+  const g = torsoGrid(w, neck, hem, 16);
+  settle(g, 3, 1.5);
+  const rows = g.rows;
+  // A puffer's quilting: swells between the seams.
+  const quilt = puffer ? (i: number) => Math.max(0, Math.sin((i / (rows - 1)) * Math.PI * 4)) * 0.22 : () => 0;
+  out.body.push({ geometry: solid(g, gap, thick, { extra: (i) => quilt(i) + smooth(i / (rows - 1)) * 0.12 }), color: "main" });
+  // The collar and the hem: a rolled edge, a touch proud.
+  out.body.push({ geometry: solid(g, gap + thick * 0.6, thick * 0.9, { i0: 0, i1: 1 }), color: item.accent === item.color ? "main" : "accent" });
+  out.body.push({ geometry: solid(g, gap + thick * 0.5, thick * 0.8, { i0: rows - 2, i1: rows - 1, extra: () => 0.12 }), color: "main" });
+  if (puffer) {
+    // The zip down the front.
+    const zip = new THREE.BoxGeometry(0.18, (w.torso.maxY - w.torso.minY) * (hem - neck), 0.14);
+    const front = g.r[Math.floor(rows / 2) * g.cols]! + gap + thick + 0.25;
+    zip.translate(w.torso.x, w.torso.maxY - (w.torso.maxY - w.torso.minY) * ((neck + hem) / 2), w.torso.z + front);
+    out.body.push({ geometry: zip, color: "accent" });
+  }
+  if (item.style === "hoodie") {
+    // The hood down on the back, and its strings.
+    const h = w.torso.maxY - w.torso.minY;
+    const back = g.r[Math.floor(g.cols / 2)]!;
+    const hood = new THREE.TorusGeometry(h * 0.2, h * 0.09, 10, 20);
+    hood.rotateX(Math.PI / 2 - 0.5);
+    hood.translate(w.torso.x, w.torso.maxY - h * 0.06, w.torso.z - back * 0.75);
+    out.body.push({ geometry: hood, color: "main" });
+    for (const s of [-1, 1]) {
+      const str = new THREE.CapsuleGeometry(0.08, h * 0.25, 2, 6);
+      str.translate(w.torso.x + s * 0.35, w.torso.maxY - h * 0.25, w.torso.z + g.r[0]! + gap + thick + 0.05);
+      out.body.push({ geometry: str, color: "accent" });
+    }
+  }
+  const sleeve = item.style === "tank" ? 0 : item.style === "tee" ? 0.42 : 0.74;
+  if (sleeve)
+    for (const arm of ["frontArm", "backArm"] as const) {
+      const s = limbGrid(w, arm, 0.02, sleeve, 9);
+      settle(s, 2, 0.5);
+      // (a tee's sleeve opens a little at the end; a puffer's swells in three)
+      const swell = (i: number) => (item.style === "tee" ? (i / (s.rows - 1)) * 0.12 : puffer ? Math.max(0, Math.sin((i / (s.rows - 1)) * Math.PI * 3)) * 0.14 : 0);
+      out[arm].push({ geometry: solid(s, puffer ? 0.18 : gap, puffer ? 0.34 : thick, { extra: swell }), color: "main" });
+      out[arm].push({ geometry: solid(s, gap + thick * 0.5, thick * 0.9, { i0: s.rows - 2, i1: s.rows - 1 }), color: item.style === "tee" ? "main" : "accent" });
+    }
+  return out;
+}
+
+function bottomPieces(item: OutfitItem, w: WrapData, tucked: boolean): Record<"body" | Limb, Piece[]> {
+  const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
+  const gap = 0.08;
+  const thick = 0.22;
+  // The seat: from the waist down round the hips, closed underneath.
+  const g = torsoGrid(w, 0.5, 0.97, 9);
+  settle(g, 3, 1.2);
+  out.body.push({ geometry: solid(g, gap, thick, { capEnd: V(w.torso.x, w.torso.minY - 0.15, w.torso.z) }), color: "main" });
+  if (!tucked) out.body.push({ geometry: solid(g, gap + thick * 0.6, thick * 0.8, { i0: 0, i1: 1 }), color: "accent" });
+  const length = item.style === "shorts" ? 0.42 : 0.76;
+  const flare = item.style === "baggy" ? 0.55 : item.style === "cargo" ? 0.25 : item.style === "shorts" ? 0.3 : 0;
+  for (const leg of ["frontLeg", "backLeg"] as const) {
+    const a = w.limbs[leg];
+    const s = limbGrid(w, leg, 0, length, 11);
+    settle(s, 2, 0.6);
+    const loose = (i: number) => flare * smooth(i / (s.rows - 1)) + (item.style === "jogger" || item.style === "track" ? 0 : 0.08);
+    out[leg].push({ geometry: solid(s, gap, thick, { extra: (i) => loose(i) }), color: "main" });
+    if (item.style === "jogger" || item.style === "track") out[leg].push({ geometry: solid(s, gap + thick * 0.5, thick, { i0: s.rows - 2, i1: s.rows - 1 }), color: item.style === "jogger" ? "accent" : "main" });
+    else out[leg].push({ geometry: solid(s, gap + thick * 0.4, thick * 0.8, { i0: s.rows - 2, i1: s.rows - 1, extra: (i) => loose(i) }), color: "main" });
+    // The outside of the leg (its column round the axis).
+    const outDir = V(a.out, 0, 0).addScaledVector(a.down, -a.down.x * a.out).normalize();
+    const col = Math.round(((Math.atan2(outDir.dot(a.side), outDir.dot(a.front)) / (Math.PI * 2) + 1) % 1) * s.cols) % s.cols;
+    if (item.style === "track") {
+      // A stripe down the outside: the columns there, proud of the rest.
+      out[leg].push({ geometry: solid(s, gap + thick, 0.07, { arc: [col - 1, col + 1], extra: (i) => loose(i) }), color: "accent" });
+    }
+    if (item.style === "cargo") {
+      const i = Math.round((s.rows - 1) * 0.55);
+      const k = i * s.cols + col;
+      const p = s.from[k]!.clone().addScaledVector(s.dir[k]!, s.r[k]! + gap + thick + loose(i) + 0.15);
+      const pocket = new THREE.BoxGeometry(0.3, a.len * 0.22, a.len * 0.2);
+      const m = new THREE.Matrix4().makeBasis(s.dir[k]!, a.down.clone().negate(), V().crossVectors(s.dir[k]!, a.down.clone().negate()).normalize()).setPosition(p);
+      pocket.applyMatrix4(m);
+      out[leg].push({ geometry: pocket, color: "accent" });
+    }
+  }
+  return out;
+}
+
+function shoePieces(item: OutfitItem, w: WrapData): Record<Limb, Piece[]> {
+  const out: Record<Limb, Piece[]> = { frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
+  const chunky = item.style === "chunky";
+  for (const leg of ["frontLeg", "backLeg"] as const) {
+    const a = w.limbs[leg];
+    const cast = caster(w.geos[leg]);
+    // The foot's middle: the leg's last bit, toward the toes.
+    const pts = pointsOf(w.geos[leg]).filter((p) => p.dot(a.down) > a.len * 0.8);
+    const c = pts.reduce((s, p) => s.add(p), V()).divideScalar(Math.max(1, pts.length));
+    const up = a.down.clone().negate();
+    const top = item.style === "hightop" ? 0.18 : 0.3;
+    const g = shell(cast, c, up, a.front, a.side, Math.PI * top, Math.PI, 13, 28, a.len);
+    settle(g, 2, a.len * 0.15);
+    const soleFrom = Math.round(g.rows * 0.68);
+    out[leg].push({ geometry: solid(g, 0.06, 0.2, { i1: soleFrom }), color: "main" });
+    // The sole: thick, flat-ish underneath.
+    out[leg].push({ geometry: solid(g, 0.06, chunky ? 0.55 : 0.3, { i0: soleFrom, extra: (i) => (chunky ? 0.15 : 0.05) * ((i - soleFrom) / (g.rows - 1 - soleFrom)) }), color: item.accent === item.color ? "white" : "accent" });
+    if (item.style === "slipon") out[leg].push({ geometry: solid(g, 0.24, 0.06, { i0: soleFrom - 3, i1: soleFrom - 1 }), color: "accent" });
+    if (item.style === "hightop") {
+      const s = limbGrid(w, leg, 0.58, 0.8, 5);
+      settle(s, 2, 0.6);
+      out[leg].push({ geometry: solid(s, 0.06, 0.24), color: "main" });
+    }
+  }
+  return out;
+}
+
+function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
+  const { c, r, front, up, side } = w.skull;
+  const cast = caster(w.geos.head);
+  const out: Piece[] = [];
+  // The crown: as far down as the hat comes; the ears pass through (they're clamped out of it).
+  // (lower at the back and the sides than over the big eyes in front)
+  const edge = item.style === "beanie" ? [0.5, 0.62] : item.style === "bucket" ? [0.47, 0.6] : [0.44, 0.58];
+  const g = shell(cast, c, up, front, side, 0, (a) => Math.PI * (edge[0]! + (edge[1]! - edge[0]!) * (0.5 - 0.5 * Math.cos(a))), 12, 40, r * 3);
+  // A smooth dome, not the ears: each ring no farther out than the head's own round there.
+  for (let i = 0; i < g.rows; i++) {
+    const ring = g.r.slice(i * g.cols, (i + 1) * g.cols).filter((v) => !Number.isNaN(v)).sort((a, b) => a - b);
+    const low = ring.length ? ring[Math.floor(ring.length * 0.3)]! : r;
+    for (let j = 0; j < g.cols; j++) {
+      const k = i * g.cols + j;
+      g.r[k] = Number.isNaN(g.r[k]!) ? low : Math.min(g.r[k]!, low * 1.04);
+    }
+  }
+  settle(g, 6, r);
+  out.push({ geometry: solid(g, 0.1, 0.24), color: "main" });
+  const rim = (j: number) => g.from[(g.rows - 1) * g.cols + j]!.clone().addScaledVector(g.dir[(g.rows - 1) * g.cols + j]!, g.r[(g.rows - 1) * g.cols + j]! + 0.3);
+  if (item.style === "beanie") out.push({ geometry: solid(g, 0.3, 0.32, { i0: g.rows - 3, i1: g.rows - 1 }), color: "accent" });
+  if (item.style === "cap" || item.style === "cap-back") {
+    // The visor: a thick curved peak out from the crown's front edge (or the back).
+    const at = item.style === "cap" ? 0 : Math.floor(g.cols / 2);
+    const dir = item.style === "cap" ? front : front.clone().negate();
+    const base = rim(at);
+    // (half a disc on +x, its flat edge along the crown; tipped down a little)
+    const visor = new THREE.CylinderGeometry(r * 0.8, r * 0.8, 0.32, 24, 1, false, 0, Math.PI);
+    visor.scale(1.1, 1, 1.15);
+    visor.rotateZ(item.style === "cap" ? -0.22 : 0.3);
+    const across = V().crossVectors(dir, up).normalize();
+    visor.applyMatrix4(new THREE.Matrix4().makeBasis(dir, up, across).setPosition(base.clone().addScaledVector(dir, -r * 0.35)));
+    out.push({ geometry: visor, color: "accent" });
+    const button = new THREE.SphereGeometry(r * 0.12, 10, 8);
+    const topAt = c.clone().addScaledVector(up, g.r[0]! + 0.34);
+    button.translate(topAt.x, topAt.y, topAt.z);
+    out.push({ geometry: button, color: "accent" });
+  }
+  if (item.style === "bucket") {
+    // The brim all round, sloping down and out.
+    const b: Grid = { rows: 2, cols: g.cols, from: [], dir: [], r: [] };
+    for (const k of [0, 1])
+      for (let j = 0; j < g.cols; j++) {
+        const p = rim(j);
+        const out2 = p.clone().sub(c).addScaledVector(up, -p.clone().sub(c).dot(up)).normalize();
+        b.from.push(k === 0 ? p : p.clone().addScaledVector(out2, r * 0.5).addScaledVector(up, -r * 0.22));
+        b.dir.push(up.clone());
+        b.r.push(0);
+      }
+    out.push({ geometry: solid(b, 0, 0.18), color: "accent" });
+  }
+  return out;
+}
+
+/** Dresses a model rider (applyOutfit hands it `add`, that keeps what it puts on to take off later). */
+export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): boolean {
+  const get = (id: string | undefined) => (id ? OUTFIT_BY_ID.get(id) : undefined);
+  const torso = rig.body.userData.torso as THREE.Object3D | undefined;
+  // The torso's clothes in the torso (it turns on its own): the body's frame there is its rest, less the hip.
+  const bodyParent = torso ?? rig.body;
+  const put = (part: Part, pieces: Piece[], item: OutfitItem) => {
+    if (!pieces.length) return;
+    const g = new THREE.Group();
+    g.name = "clothes";
+    g.userData.notTorso = true;
+    if (part === "body" && torso) g.position.set(0, -w.torso.hip, 0);
+    for (const p of pieces) g.add(mesh(p.geometry, p.color === "main" ? item.color : p.color === "white" ? 0xf4f2ec : item.accent));
+    add(part === "body" ? bodyParent : rig[part], g);
+  };
+  const made = <T extends Record<string, Piece[]>>(id: string, build: () => T): T => {
+    const key = `${w.key}|${id}`;
+    const hit = cache.get(key) as unknown as T | undefined;
+    if (hit) return hit;
+    const built = build();
+    cache.set(key, built as unknown as Piece[]);
+    return built;
+  };
+  const shirt = get(outfit.remera);
+  const pants = get(outfit.pantalon);
+  if (pants?.category === "pantalon") {
+    const tucked = shirt?.category === "remera";
+    const p = made(`${pants.id}|${tucked}`, () => bottomPieces(pants, w, tucked));
+    for (const part of ["body", "frontLeg", "backLeg"] as const) put(part, p[part], pants);
+  }
+  if (shirt?.category === "remera") {
+    const p = made(shirt.id, () => topPieces(shirt, w));
+    for (const part of ["body", "frontArm", "backArm"] as const) put(part, p[part], shirt);
+  }
+  const kicks = get(outfit.zapas);
+  if (kicks?.category === "zapas") {
+    const p = made(kicks.id, () => shoePieces(kicks, w));
+    for (const part of ["frontLeg", "backLeg"] as const) put(part, p[part], kicks);
+  }
+  const hat = get(outfit.gorra);
+  // (the headphones: the code-built ones, on the skull frame; outfit3d does them)
+  if (hat?.category === "gorra" && hat.style !== "headphones") {
+    const p = made(hat.id, () => ({ head: hatPieces(hat, w) }));
+    put("head", p.head, hat);
+    return true;
+  }
+  return false;
+}

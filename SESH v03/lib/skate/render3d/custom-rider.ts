@@ -4,6 +4,7 @@ import { writePose, type SkaterRig } from "./skater3d";
 import { MODEL_POSE } from "../poses";
 import { toonMaterial } from "./toon";
 import type { Fit } from "./outfit3d";
+import { collectWrap } from "./outfit-wrap";
 
 /**
  * A rider made by hand in Blender (a .glb in metres, built on the mannequin: the guide "personajes 3D
@@ -323,6 +324,7 @@ function fitClothes(rig: SkaterRig): void {
   };
   rig.root.userData.fit = fit;
   rig.root.userData.fitFrames = frames;
+  rig.root.userData.wrap = collectWrap(rig, head);
 }
 
 // ---- The rider being tried, kept on this device.
