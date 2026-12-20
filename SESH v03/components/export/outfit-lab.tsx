@@ -37,9 +37,14 @@ export function OutfitLab() {
       THREE.ColorManagement.enabled = false;
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
       renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-      const outfits = rows();
-      const cell = 220;
-      const cols = RIDERS.length * 2;
+      // ?row=5: only that outfit; ?cell=500: bigger pictures (both for a close look).
+      const qs = new URLSearchParams(location.search);
+      const only = qs.get("row");
+      const outfits = only === null ? rows() : [rows()[Number(only)] ?? {}];
+      const cell = Number(qs.get("cell")) || 220;
+      // ?views=0.05,0.85: the camera's turns round the rider, in half turns.
+      const views = (qs.get("views") ?? "0.048,0.85").split(",").map(Number);
+      const cols = RIDERS.length * views.length;
       renderer.setSize(cell * cols, cell * outfits.length, false);
       renderer.setScissorTest(true);
       renderer.setClearColor(0xf4f2ec, 1);
@@ -57,16 +62,16 @@ export function OutfitLab() {
           if (posture) writePose(rig, posture);
           applyOutfit(rig, kind, outfit);
           scene.add(rig.root);
-          for (const back of [0, 1]) {
-            const a = back ? Math.PI * 0.85 : 0.15;
+          views.forEach((turn, back) => {
+            const a = Math.PI * turn;
             camera.position.set(Math.sin(a) * 34, 12, Math.cos(a) * 34);
             camera.lookAt(0, 6, 0);
-            const x = (c * 2 + back) * cell;
+            const x = (c * views.length + back) * cell;
             const y = (outfits.length - 1 - row) * cell;
             renderer.setViewport(x, y, cell, cell);
             renderer.setScissor(x, y, cell, cell);
             renderer.render(scene, camera);
-          }
+          });
           scene.remove(rig.root);
         });
       });

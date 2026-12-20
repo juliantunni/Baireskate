@@ -168,11 +168,12 @@ function settle(g: Grid, passes: number, fallback: number): void {
 }
 
 /** Round an axis, from `t0` to `t1` along it: rings of rays out to the surface. */
-function tube(cast: Cast, origin: THREE.Vector3, down: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, t0: number, t1: number, rows: number, cols: number, max: number): Grid {
+function tube(cast: Cast, origin: THREE.Vector3, down: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, t0: number, t1: number, rows: number, cols: number, max: number, centre?: (t: number) => THREE.Vector3): Grid {
   const g: Grid = { rows, cols, from: [], dir: [], r: [] };
   for (let i = 0; i < rows; i++) {
     const t = t0 + ((t1 - t0) * i) / (rows - 1);
     const o = origin.clone().addScaledVector(down, t);
+    if (centre) o.add(centre(t));
     for (let j = 0; j < cols; j++) {
       const a = (j / cols) * Math.PI * 2;
       const d = front.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).normalize();
@@ -292,21 +293,56 @@ function torsoGrid(w: WrapData, top: number, bottom: number, rows: number): Grid
 
 function limbGrid(w: WrapData, limb: Limb, t0: number, t1: number, rows: number): Grid {
   const a = w.limbs[limb];
-  return tube(caster(w.geos[limb]), V(), a.down, a.front, a.side, a.len * t0, a.len * t1, rows, 24, a.len);
+  return tube(caster(w.geos[limb]), V(), a.down, a.front, a.side, a.len * t0, a.len * t1, rows, 24, a.len, limbCentre(w, limb));
+}
+
+/** Where a limb's middle is, off its straight axis, along it: its pivot isn't on it (a cat's
+ * shoulder is inside the body), so rings round the axis alone come out lopsided and wide. */
+const centres = new WeakMap<WrapData, Partial<Record<Limb, (t: number) => THREE.Vector3>>>();
+function limbCentre(w: WrapData, limb: Limb): (t: number) => THREE.Vector3 {
+  const known = centres.get(w) ?? {};
+  centres.set(w, known);
+  const hit = known[limb];
+  if (hit) return hit;
+  const a = w.limbs[limb];
+  const bins = 16;
+  const sum = Array.from({ length: bins }, () => V());
+  const count = new Array<number>(bins).fill(0);
+  for (const p of pointsOf(w.geos[limb])) {
+    const t = p.dot(a.down);
+    const k = Math.floor((t / a.len) * bins);
+    if (k < 0 || k >= bins) continue;
+    sum[k]!.add(p.clone().addScaledVector(a.down, -t));
+    count[k]!++;
+  }
+  let at: (THREE.Vector3 | null)[] = sum.map((s, k) => (count[k]! > 8 ? s.divideScalar(count[k]!) : null));
+  // (the empty slices, near the pivot: the nearest full one's)
+  const firstFull = at.findIndex((v) => v);
+  if (firstFull < 0) at = at.map(() => V());
+  for (let k = 0; k < bins; k++) if (!at[k]) at[k] = (at[k - 1] ?? at[firstFull])!.clone();
+  let mid = at as THREE.Vector3[];
+  for (let pass = 0; pass < 2; pass++) mid = mid.map((v, k) => v.clone().multiplyScalar(2).add(mid[Math.max(0, k - 1)]!).add(mid[Math.min(bins - 1, k + 1)]!).multiplyScalar(0.25));
+  const fn = (t: number) => {
+    const x = Math.min(bins - 1, Math.max(0, (t / a.len) * bins - 0.5));
+    const k = Math.floor(x);
+    return mid[k]!.clone().lerp(mid[Math.min(bins - 1, k + 1)]!, x - k);
+  };
+  known[limb] = fn;
+  return fn;
 }
 
 function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]> {
   const out: Record<"body" | Limb, Piece[]> = { body: [], frontLeg: [], backLeg: [], frontArm: [], backArm: [] };
   const puffer = item.style === "puffer";
-  const gap = puffer ? 0.32 : 0.1;
-  const thick = puffer ? 0.42 : 0.22;
+  const gap = puffer ? 0.18 : 0.1;
+  const thick = puffer ? 0.34 : 0.22;
   const neck = item.style === "tank" ? 0.16 : 0.07;
   const hem = item.style === "puffer" || item.style === "hoodie" ? 0.8 : 0.72;
   const g = torsoGrid(w, neck, hem, 16);
   settle(g, 3, 1.5);
   const rows = g.rows;
   // A puffer's quilting: swells between the seams.
-  const quilt = puffer ? (i: number) => Math.max(0, Math.sin((i / (rows - 1)) * Math.PI * 4)) * 0.22 : () => 0;
+  const quilt = puffer ? (i: number) => Math.max(0, Math.sin((i / (rows - 1)) * Math.PI * 4)) * 0.16 : () => 0;
   out.body.push({ geometry: solid(g, gap, thick, { extra: (i) => quilt(i) + smooth(i / (rows - 1)) * 0.12 }), color: "main" });
   // The collar and the hem: a rolled edge, a touch proud.
   out.body.push({ geometry: solid(g, gap + thick * 0.6, thick * 0.9, { i0: 0, i1: 1 }), color: item.accent === item.color ? "main" : "accent" });
@@ -321,26 +357,58 @@ function topPieces(item: OutfitItem, w: WrapData): Record<"body" | Limb, Piece[]
   if (item.style === "hoodie") {
     // The hood down on the back, and its strings.
     const h = w.torso.maxY - w.torso.minY;
-    const back = g.r[Math.floor(g.cols / 2)]!;
-    const hood = new THREE.TorusGeometry(h * 0.2, h * 0.09, 10, 20);
-    hood.rotateX(Math.PI / 2 - 0.5);
-    hood.translate(w.torso.x, w.torso.maxY - h * 0.06, w.torso.z - back * 0.75);
+    // A thick pouch lying on the back below the collar (the big head hides the top of the back),
+    // rounder in the middle; its open lip at the top, lined, and its sides closed (solid()'s arc).
+    const mid = Math.floor(g.cols / 2);
+    const span = Math.round(g.cols * 0.26);
+    const from = 2;
+    const deep = Math.min(rows - 1, 11) - from;
+    const hood = solid(g, gap + thick * 0.8, 0.26, {
+      i0: from,
+      i1: from + deep,
+      arc: [mid - span, mid + span],
+      extra: (i, j) => {
+        let dj = Math.abs(j - mid);
+        dj = Math.min(dj, g.cols - dj);
+        const fall = Math.cos((Math.min(dj, span) / span) * (Math.PI / 2));
+        return (0.7 + 1.6 * Math.sin(((Math.PI * (i - from)) / deep) * 0.85 + 0.3)) * (0.25 + 0.75 * fall);
+      },
+    });
     out.body.push({ geometry: hood, color: "main" });
+    // The hood's inner lining showing at its lip (a darker accent strip).
+    out.body.push({ geometry: solid(g, gap + thick * 0.8, 0.3, { i0: from, i1: from + 1, arc: [mid - span + 1, mid + span - 1], extra: () => 0.75 }), color: "accent" });
     for (const s of [-1, 1]) {
       const str = new THREE.CapsuleGeometry(0.08, h * 0.25, 2, 6);
-      str.translate(w.torso.x + s * 0.35, w.torso.maxY - h * 0.25, w.torso.z + g.r[0]! + gap + thick + 0.05);
+      // (down the chest from the collar, on the shirt's front)
+      const k = Math.round((rows - 1) * ((0.3 - neck) / (hem - neck)));
+      str.translate(w.torso.x + s * 0.35, w.torso.maxY - h * 0.3, w.torso.z + g.r[k * g.cols]! + gap + thick + 0.1);
       out.body.push({ geometry: str, color: "accent" });
     }
   }
-  const sleeve = item.style === "tank" ? 0 : item.style === "tee" ? 0.42 : 0.74;
+  const sleeve = item.style === "tank" ? 0 : item.style === "tee" ? 0.42 : puffer ? 0.8 : 0.74;
   if (sleeve)
     for (const arm of ["frontArm", "backArm"] as const) {
       const s = limbGrid(w, arm, 0.02, sleeve, 9);
       settle(s, 2, 0.5);
+      // Straight down the arm: no wider than its upper half (the cats' arms widen into the paw).
+      const upper = s.r.slice(s.cols, Math.ceil(s.rows / 2) * s.cols).sort((a, b) => a - b);
+      const cap = (upper[Math.floor(upper.length * 0.8)] ?? 0.5) * 1.08;
+      s.r = s.r.map((v) => Math.min(v, cap));
       // (a tee's sleeve opens a little at the end; a puffer's swells in three)
-      const swell = (i: number) => (item.style === "tee" ? (i / (s.rows - 1)) * 0.12 : puffer ? Math.max(0, Math.sin((i / (s.rows - 1)) * Math.PI * 3)) * 0.14 : 0);
-      out[arm].push({ geometry: solid(s, puffer ? 0.18 : gap, puffer ? 0.34 : thick, { extra: swell }), color: "main" });
-      out[arm].push({ geometry: solid(s, gap + thick * 0.5, thick * 0.9, { i0: s.rows - 2, i1: s.rows - 1 }), color: item.style === "tee" ? "main" : "accent" });
+      const tee = item.style === "tee";
+      const last = s.rows - 1;
+      // A tee's sleeve opens a little at the end; a long one swells (a puffer's in three) and comes
+      // in to its cuff, which hugs the wrist (not a flared bell round the paw).
+      const swell = (i: number) => {
+        const t = i / last;
+        if (tee) return t * 0.12;
+        const puff = puffer ? Math.max(0, Math.sin(t * Math.PI * 3)) * 0.12 : 0.04;
+        return puff - smooth(Math.max(0, (t - 0.7) / 0.3)) * 0.12;
+      };
+      const sGap = puffer ? 0.06 : gap;
+      const sThick = puffer ? 0.22 : thick;
+      out[arm].push({ geometry: solid(s, sGap, sThick, { extra: swell }), color: "main" });
+      out[arm].push({ geometry: tee ? solid(s, gap + thick * 0.5, thick * 0.9, { i0: last - 1, i1: last, extra: swell }) : solid(s, 0.03, sThick * 0.8, { i0: last - 1, i1: last }), color: tee ? "main" : "accent" });
     }
   return out;
 }
@@ -465,6 +533,49 @@ function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
   return out;
 }
 
+/** Headphones: a band hugging the skull ear to ear (a little behind the ears), and a cup on each side. */
+function phonesPieces(item: OutfitItem, w: WrapData): Piece[] {
+  const { c, r, front, up, side } = w.skull;
+  const cast = caster(w.geos.head);
+  // The band's plane: up and side, leaned back so it passes behind the ears.
+  const lean = 0.32;
+  const top = up.clone().multiplyScalar(Math.cos(lean)).addScaledVector(front, -Math.sin(lean)).normalize();
+  const n = 25;
+  const dirs: THREE.Vector3[] = [];
+  const hits: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const a = -Math.PI / 2 + (Math.PI * k) / (n - 1);
+    const d = top.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).normalize();
+    dirs.push(d);
+    hits.push(cast(c, d, r * 3) ?? NaN);
+  }
+  // (the skull isn't round about its middle: no clamping, only the misses filled and smoothed)
+  const known = hits.filter((v) => !Number.isNaN(v));
+  const mean = known.length ? known.reduce((x, y) => x + y, 0) / known.length : r;
+  let rr = hits.map((h) => (Number.isNaN(h) ? mean : h));
+  for (let pass = 0; pass < 4; pass++) rr = rr.map((v, k) => (rr[Math.max(0, k - 1)]! + v * 2 + rr[Math.min(n - 1, k + 1)]!) / 4);
+  const pts = dirs.map((d, k) => c.clone().addScaledVector(d, rr[k]! + 0.3));
+  const out: Piece[] = [];
+  out.push({ geometry: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.26, 10, false), color: "main" });
+  for (const s of [-1, 1]) {
+    // The cup: on the side of the head, square to it, where the band comes down.
+    const end = pts[s < 0 ? 0 : n - 1]!;
+    const outward = side.clone().multiplyScalar(s);
+    const at = end.clone().addScaledVector(top, -r * 0.08);
+    const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), outward);
+    const cup = new THREE.CylinderGeometry(r * 0.38, r * 0.42, 0.7, 20);
+    cup.applyQuaternion(q);
+    cup.translate(at.x, at.y, at.z);
+    out.push({ geometry: cup, color: "main" });
+    const pad = new THREE.CylinderGeometry(r * 0.28, r * 0.28, 0.2, 20);
+    pad.applyQuaternion(q);
+    const pAt = at.clone().addScaledVector(outward, 0.42);
+    pad.translate(pAt.x, pAt.y, pAt.z);
+    out.push({ geometry: pad, color: "accent" });
+  }
+  return out;
+}
+
 /** Dresses a model rider (applyOutfit hands it `add`, that keeps what it puts on to take off later). */
 export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (parent: THREE.Object3D, o: THREE.Object3D) => void): boolean {
   const get = (id: string | undefined) => (id ? OUTFIT_BY_ID.get(id) : undefined);
@@ -505,9 +616,8 @@ export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (
     for (const part of ["frontLeg", "backLeg"] as const) put(part, p[part], kicks);
   }
   const hat = get(outfit.gorra);
-  // (the headphones: the code-built ones, on the skull frame; outfit3d does them)
-  if (hat?.category === "gorra" && hat.style !== "headphones") {
-    const p = made(hat.id, () => ({ head: hatPieces(hat, w) }));
+  if (hat?.category === "gorra") {
+    const p = made(hat.id, () => ({ head: hat.style === "headphones" ? phonesPieces(hat, w) : hatPieces(hat, w) }));
     put("head", p.head, hat);
     return true;
   }

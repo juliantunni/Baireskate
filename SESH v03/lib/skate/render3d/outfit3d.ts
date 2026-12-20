@@ -306,13 +306,10 @@ export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): 
   const own = rig;
   if (frames) rig = { ...rig, ...frames };
   const get = (id: string | undefined) => (id ? OUTFIT_BY_ID.get(id) : undefined);
-  // A model rider (the cats): clothes moulded on its own shape (outfit-wrap.ts); only the headphones
-  // are the code-built ones, on its measured skull.
+  // A model rider (the cats): clothes moulded on its own shape (outfit-wrap.ts).
   const wrap = rig.root.userData.wrap as WrapData | undefined;
   if (wrap) {
     dressWrapped(own, wrap, outfit, add);
-    const phones = get(outfit.gorra);
-    if (phones?.category === "gorra" && phones.style === "headphones") add(rig.head, headwear(phones, fit));
     rig.root.userData.outfit = next;
     return;
   }
