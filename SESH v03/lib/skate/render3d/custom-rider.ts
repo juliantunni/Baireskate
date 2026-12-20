@@ -5,6 +5,7 @@ import { MODEL_POSE } from "../poses";
 import { toonMaterial } from "./toon";
 import type { Fit } from "./outfit3d";
 import { collectWrap } from "./outfit-wrap";
+import { setupTail } from "./tail-physics";
 
 /**
  * A rider made by hand in Blender (a .glb in metres, built on the mannequin: the guide "personajes 3D
@@ -209,6 +210,7 @@ export async function parseRider(data: ArrayBuffer): Promise<CustomRider> {
       new THREE.Matrix4().copy(rig[piece].matrixWorld).invert().multiply(inRig(node)).decompose(own.position, own.quaternion, own.scale);
       rig[piece].add(own);
     }
+    setupTail(rig);
     fitClothes(rig);
     return rig;
   };

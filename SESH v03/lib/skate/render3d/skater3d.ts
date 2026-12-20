@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { stepTail } from "./tail-physics";
 import type { CharacterId } from "../prefs";
 import { toonMaterial } from "./toon";
 import type { TrickId } from "../tricks";
@@ -470,6 +471,8 @@ export function poseSkater(rig: SkaterRig, p: SkaterPoseInput, deck: number, sca
   root.rotation.set(0, -p.heading, 0);
   root.scale.set(scale, scale, p.switchStance && !p.walking ? -scale : scale);
   writePose(rig, p.walking ? walkPose(p) : ridePose(p));
+  // (a model rider's springy tail: tail-physics.ts)
+  if (rig.root.userData.tailSim) stepTail(rig, p.time);
 }
 
 /** The postures (lib/skate/poses.ts) mixed for what the rider is doing. */
