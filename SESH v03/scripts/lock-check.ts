@@ -94,6 +94,11 @@ check("across, nose over, edge on toes: FS boardslide", name(grind([[1, 0]], { a
 check("across, tail over, edge on toes: BS lipslide", name(grind([[-1, 0]], { angle: 1.4 })), "BS Lipslide");
 check("across, nose over, edge on heels: BS boardslide", name(grind([[-1, 0]], { angle: 1.4, frontside: false })), "BS Boardslide");
 check("tailslide by the side it's on", name(grind([[0, 1]], { angle: 1.4 })), "FS Tailslide");
+// The side is where you came in from, whichever way the board is swung across (Julián, 2026-12-20).
+check("across the other way, edge on toes: still FS", name(grind([[0, 1]], { angle: -1.4 })), "FS Tailslide");
+check("swung past square, edge on toes: still FS", name(grind([[0, -1]], { angle: 1.75 })), "FS Noseslide");
+check("across the other way, edge on heels: BS", name(grind([[0, 1]], { angle: -1.4, frontside: false })), "BS Tailslide");
+check("grind with the board a bit off, edge on heels: BS", name(grind(null, { angle: -0.3, frontside: false })), "BS 50-50 Grind");
 {
   const sim = grind([[0, 1]], { angle: 1.4 });
   const pose = boardPose(sim.s);

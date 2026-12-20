@@ -1793,8 +1793,15 @@ export class SkaterSim {
       const offset = (s.x - line.ax) * nx + (s.y - line.ay) * ny;
       const lateralV = s.vx * nx + s.vy * ny;
       const towardSign = Math.abs(offset) > 1 ? -Math.sign(offset) : Math.sign(lateralV) || 1;
-      const toeX = -Math.sin(s.heading);
-      const toeY = Math.cos(s.heading);
+      // Which way the rider faces (where their toes are) is the way they came in, not where the board
+      // is turned: a board swung across the edge (a boardslide, a lipslide) points its toes along it,
+      // either way round, and that's not a side. Lined up with the edge: forwards or fakie as it points;
+      // across it: as they were rolling when they popped (fakie or not).
+      const travel = Math.atan2(s.vy, s.vx);
+      const lined = Math.abs(Math.cos(angleDiff(s.heading, travel)));
+      const facing = Math.hypot(s.vx, s.vy) < 1 ? s.heading : lined > 0.5 ? (Math.cos(angleDiff(s.heading, travel)) >= 0 ? travel : travel + Math.PI) : travel + (s.fakie ? Math.PI : 0);
+      const toeX = -Math.sin(facing);
+      const toeY = Math.cos(facing);
       // Switch: the other foot leads, so toes and heels swap sides.
       // Goofy riders' toes point the other way (and switch flips it again).
       const frontside = (nx * toeX + ny * toeY) * towardSign * (s.switchStance !== prefs.goofy() ? -1 : 1) > 0;
