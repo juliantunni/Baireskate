@@ -3539,9 +3539,6 @@
   },
   "torso": {
    "ry": 23.05
-  },
-  "board": {
-   "ry": 180
   }
  },
  "grind_Lipslide": {
@@ -4763,9 +4760,6 @@
    "px": -0.9,
    "py": -0.12,
    "pz": 0.8
-  },
-  "board": {
-   "ry": 180
   }
  },
  "grind_FS_Lipslide": {
