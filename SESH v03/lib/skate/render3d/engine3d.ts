@@ -956,6 +956,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const g = slopeAt(s.x, s.y);
       surfaceUp.set(-g.x, 1, -g.y).normalize();
       tiltTarget.setFromUnitVectors(UP, surfaceUp);
+    } else if (s.mode === "grind" && s.grind && s.grind.style !== "stall" && !bailing && s.grind.line.hb !== s.grind.line.h) {
+      // Grinding down (or up) a sloped rail or hubba: rider and board pitched along it, the wheels on it.
+      const l = s.grind.line;
+      const k = (l.hb - l.h) / (l.length || 1);
+      surfaceUp.set(-l.dx * k, 1, -l.dy * k).normalize();
+      tiltTarget.setFromUnitVectors(UP, surfaceUp);
     } else {
       tiltTarget.identity();
     }
