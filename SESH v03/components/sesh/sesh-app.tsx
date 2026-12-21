@@ -70,7 +70,8 @@ export function SeshApp() {
           <TaskNotice />
           <AchievementNotice />
         </div>
-        <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))]">
+        {/* (over the gesture zone: on a short screen, a phone on its side, they reach down into it) */}
+        <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20">
           <HudButtons />
         </div>
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex flex-col items-center gap-3">

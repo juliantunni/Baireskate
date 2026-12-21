@@ -17,7 +17,7 @@
 import { clamp } from "./math";
 import { controls } from "./input";
 import { hud } from "./hud-store";
-import { FOV, ORBIT_DIST, photo } from "./photo";
+import { FOV, ORBIT_DIST, flyFree, photo } from "./photo";
 import { session } from "./session";
 import { questAction } from "../quests/action-event";
 
@@ -325,7 +325,7 @@ class Gamepads {
 
     if (phase === "photo" && photo.get().kind === "framing") {
       this.hudFocus = false;
-      this.photoPad(left, right, justDown);
+      this.photoPad(left, right, justDown, (i) => pad.buttons[i]?.value ?? 0);
     } else if (!inGame || overlay) {
       this.hudFocus = false;
       this.releaseGame();
@@ -358,16 +358,20 @@ class Gamepads {
   /**
    * Framing a photo: the right stick turns the camera (round your skater, or on itself in first
    * person), the left one zooms (up in, down out) and turns it too, slower; A shoots, B or pause
-   * leave (the same as the screen's buttons).
+   * leave (the same as the screen's buttons). Filming with the free camera: the left stick moves it, the right one
+   * turns it, L2 zooms out and R2 in.
    */
-  private photoPad(left: { x: number; y: number; m: number }, right: { x: number; y: number; m: number }, justDown: (i: number | null) => boolean): void {
+  private photoPad(left: { x: number; y: number; m: number }, right: { x: number; y: number; m: number }, justDown: (i: number | null) => boolean, trigger: (i: number) => number): void {
     const now = performance.now();
     const dt = Math.min(0.05, this.photoAt ? (now - this.photoAt) / 1000 : 0);
     this.photoAt = now;
     const cam = photo.camera;
     const turnX = right.x * 2.4 + left.x * 1.2;
     const turnY = right.y * 1.6;
-    if (cam.view === "orbit") {
+    if (cam.view === "free") {
+      // Filming, the free camera: the left stick moves it, the right one turns it, R2 zooms in and L2 out.
+      flyFree(cam, left, right, trigger(7) - trigger(6), dt);
+    } else if (cam.view === "orbit") {
       cam.yaw += turnX * dt;
       cam.pitch = Math.min(1.45, Math.max(-0.15, cam.pitch + turnY * dt));
       if (left.y) cam.dist = Math.min(ORBIT_DIST.max, Math.max(ORBIT_DIST.min, cam.dist * Math.exp(left.y * 1.5 * dt)));

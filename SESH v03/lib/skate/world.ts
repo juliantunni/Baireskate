@@ -1299,6 +1299,42 @@ export function rampForCoping(lineId: string): RampObstacle | null {
   return found && found.kind === "ramp" ? found : null;
 }
 
+/** How far above a shell's outside a rider still counts as on it (it's 3 thick: never reached from inside). */
+const ROOF_REACH = 2.5;
+
+/**
+ * The tops of the shells seen from outside (the tube, the crail's arch, the cradle's hood): solid to
+ * land and ride on. The heightfield under them is the floor inside, so these only count for someone
+ * at or above them (z): the highest one there, or -Infinity.
+ */
+export function roofAt(x: number, y: number, z: number): number {
+  let best = -Infinity;
+  for (const sh of SHELLS) {
+    let top = -Infinity;
+    if (sh.kind === "pipe") {
+      const L = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1;
+      const ux = (sh.bx - sh.ax) / L;
+      const uy = (sh.by - sh.ay) / L;
+      const t = (x - sh.ax) * ux + (y - sh.ay) * uy;
+      if (t < 0 || t > L) continue;
+      const d = Math.abs((x - sh.ax) * -uy + (y - sh.ay) * ux);
+      // (the crail's arch: up to the spine's hump over it)
+      const out = Math.max(sh.r + 3, sh.bridge ? sh.bridge.lip - sh.cz : 0);
+      if (d < out) top = sh.cz + Math.sqrt(out * out - d * d);
+    } else {
+      const qx = x - sh.cx;
+      const qy = y - sh.cy;
+      const flat = Math.hypot(qx, qy);
+      const out = sh.r + 3;
+      // The hood: the half of the ball behind its mouth (as shellAt has it).
+      if (flat >= out || (flat > 1e-6 && (qx * sh.dx + qy * sh.dy) / flat < Math.cos(sh.spread))) continue;
+      top = sh.cz + Math.sqrt(out * out - flat * flat);
+    }
+    if (top > 0 && z >= top - ROOF_REACH) best = Math.max(best, top);
+  }
+  return best;
+}
+
 /** Under a cradle's hood: the rim stretch it rises from (no coping there). */
 export function underHood(sh: Shell, x: number, y: number): boolean {
   if (sh.kind !== "sphere") return false;
