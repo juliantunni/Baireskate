@@ -52,6 +52,7 @@ import type { QuestSample } from "../../quests/types";
 import { buildFountains } from "./fountains";
 import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
+import { blendFromSnapshot, Ragdoll, snapshotRig } from "./ragdoll";
 import { animateNpc, animateProfe, buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
 
 const STEP = 1 / 120;
@@ -72,6 +73,8 @@ const BOARD_RIDE = 1.8;
 const BOARD_GRIND = 1.3;
 /** Grinds (on the trucks, not a slide on the deck): a touch higher, the trucks resting on the edge, not sunk in it. */
 const BOARD_TRUCKS = 1.8;
+/** Seconds getting up takes, from where the fall left you back into the posture. */
+const RAGDOLL_OUT_S = 0.35;
 /** Where the rider's feet go: on the deck, raised with the board. */
 const deckStand = (ride: number) => BOARD_STANDOFF - 1.2 + (ride - BOARD_GRIND);
 
@@ -966,6 +969,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   /** When the rider last touched down (the landing posture eases out from there). */
   let landedAt = -10;
   let wasBailing = false;
+  /** Falls with physics (ragdoll.ts): the one going now, the speed you had before it, and the ease back out. */
+  let ragdoll: Ragdoll | null = null;
+  let ragdollT = 0;
+  const preBailVel = new THREE.Vector3();
+  let ragdollLast: ReturnType<typeof snapshotRig> | null = null;
+  let ragdollOut: { snap: ReturnType<typeof snapshotRig>; at: number } | null = null;
   /** This frame's pose, also sent to the other players. */
   let lastPose: PoseState | null = null;
 
@@ -975,7 +984,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const stall = stallKind(s);
     const bailing = s.mode === "bail";
     if (bailing && !wasBailing) bailStarted = elapsed;
+    const bailBegan = bailing && !wasBailing;
     wasBailing = bailing;
+    if (!bailing) preBailVel.set(s.vx, s.vz, s.vy);
 
     const input = {
         x: s.x + Math.cos(pose.yaw) * pose.along,
@@ -1038,7 +1049,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (pose.pitch !== 0) board.rotateZ(pose.pitch * 0.32);
     // The posture's own change to the board (lib/skate/poses.ts: the postures editor).
     if (!s.onFoot && !bailing && !s.frame) boardOffset(rig, board, input.switchStance, stall === "noseblunt");
-    if (bailing) {
+    if (bailing && !ragdoll && !bailBegan) {
       board.rotation.set(Math.PI, -s.heading, 0);
       board.position.y = s.z + 1;
     }
@@ -1069,6 +1080,28 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         obj.position.copy(pivot).add(offset);
         obj.quaternion.premultiply(tilt);
       }
+    }
+    // Bailing: the body falls with physics from the pose it had (the board flies off on its own); up
+    // again, it eases back into the posture.
+    if (bailBegan && !s.onFoot) {
+      ragdoll = new Ragdoll(rig, preBailVel, board);
+      ragdollT = elapsed;
+      ragdollOut = null;
+    }
+    if (ragdoll && !bailing) {
+      ragdoll = null;
+      if (ragdollLast) ragdollOut = { snap: ragdollLast, at: elapsed };
+      ragdollLast = null;
+    }
+    if (ragdoll) {
+      const dt = elapsed - ragdollT;
+      ragdollT = elapsed;
+      ragdoll.step(dt, { x: s.x, z: s.y }, floorAt, board);
+      ragdollLast = snapshotRig(rig);
+    } else if (ragdollOut) {
+      const k = (elapsed - ragdollOut.at) / RAGDOLL_OUT_S;
+      if (k >= 1 || bailing) ragdollOut = null;
+      else blendFromSnapshot(rig, ragdollOut.snap, k * k * (3 - 2 * k));
     }
     // On a shell (the pipe, the cradle): stand on its wall, whichever way up that is.
     // Only what stands between the camera and the rider goes see-through.
