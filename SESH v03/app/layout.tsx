@@ -14,7 +14,7 @@ const TITLE = 'Sesh Play!'
 const DESCRIPTION = 'Multijugador online de skate para disfrutar con tus amigos y amigas. ¡Comparte tu mejor combo!'
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://seshplay.vercel.app'),
+  metadataBase: new URL('https://seshplay.com'),
   title: TITLE,
   description: DESCRIPTION,
   applicationName: TITLE,
@@ -25,18 +25,23 @@ export const metadata: Metadata = {
 }
 
 /**
- * The game moved to seshplay.vercel.app. On the old address this sends you
- * there and brings what this browser kept of you (your player, so your coins,
- * levels, skins and quests; your name and settings) in the link's #fragment
- * (which never reaches a server); there, it's put back and the fragment
- * dropped. Runs before anything else reads it. After the first move the old
- * address just sends you over (so old settings don't overwrite newer ones).
+ * The game lives at seshplay.com. On an old address (seshplay.vercel.app,
+ * villaluroskate.vercel.app, www.seshplay.com) this sends you there and brings
+ * what this browser kept of you (your player, so your coins, levels, skins and
+ * quests; your name and settings) in the link's #fragment (which never reaches
+ * a server); there, it's put back and the fragment dropped. Runs before
+ * anything else reads it. After the first move an old address just sends you
+ * over (so old settings don't overwrite newer ones). villaluroskate already
+ * moved its players to seshplay.vercel.app, so once moved it sends you there
+ * first (where your newer data is), which then carries it to seshplay.com.
+ * Previews and local keep working where they are.
  */
 const MOVE_SCRIPT = String.raw`(function(){try{
-var NEW="seshplay.vercel.app",OLD=["villaluroskate.vercel.app"];
-if(OLD.indexOf(location.hostname)>=0){
-var to="https://"+NEW+location.pathname+location.search;
-if(localStorage.getItem("sesh-moved")!=="1"){var d={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("sesh")===0&&k!=="sesh-moved")d[k]=localStorage.getItem(k);}
+var NEW="seshplay.com",H=location.hostname,MOVED=localStorage.getItem("sesh-moved")==="1";
+var OLD={"seshplay.vercel.app":NEW,"www.seshplay.com":NEW,"villaluroskate.vercel.app":MOVED?"seshplay.vercel.app":NEW};
+if(OLD.hasOwnProperty(H)){
+var to="https://"+OLD[H]+location.pathname+location.search;
+if(!MOVED){var d={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("sesh")===0&&k!=="sesh-moved")d[k]=localStorage.getItem(k);}
 localStorage.setItem("sesh-moved","1");
 to+="#carry="+btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
 location.replace(to);return;}

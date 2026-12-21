@@ -11,6 +11,6 @@ services:
     healthCheckPath: /health
     envVars:
       - key: ALLOWED_ORIGINS
-        value: https://*.vercel.app,https://*.v0.build,http://localhost:3000
+        value: https://seshplay.com,https://*.seshplay.com,https://*.vercel.app,https://*.v0.build,http://localhost:3000
       - key: MAX_PLAYERS
         value: "32"

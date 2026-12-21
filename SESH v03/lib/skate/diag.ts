@@ -3,7 +3,7 @@
  * The console over the picture (WebGL details, frames drawn, every error and warning, so a phone's
  * problem can be read off a screenshot) only with ?diag&consola: on its own it covered the game.
  */
-const PROD_HOSTS = new Set(["seshplay.vercel.app", "villaluroskate.vercel.app"]);
+const PROD_HOSTS = new Set(["seshplay.com", "www.seshplay.com", "seshplay.vercel.app", "villaluroskate.vercel.app"]);
 
 export function diagEnabled(): boolean {
   if (typeof window === "undefined" || !window.location) return false;

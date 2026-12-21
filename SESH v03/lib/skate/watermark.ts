@@ -3,7 +3,7 @@
  * (small), so whoever sees it shared knows where to play.
  */
 
-export const SESH_URL = "seshplay.vercel.app";
+export const SESH_URL = "seshplay.com";
 
 let logoImage: Promise<HTMLImageElement | null> | null = null;
 /** The SESH logo (public/sesh-logo.svg), loaded once. */
