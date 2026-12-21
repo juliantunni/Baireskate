@@ -27,7 +27,7 @@ export type ModelPart = "body" | "head" | "tail" | "frontLeg" | "backLeg" | "fro
 export type GarmentModel = Partial<Record<ModelPart, { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; color: number }[]>>;
 
 const UNITS_PER_METER = 15;
-const CATS = ["gato_negro", "gato_gris", "gato_blanco", "gato_bru", "gato_persia"] as const;
+const CATS = ["gato_negro", "gato_gris", "gato_blanco", "gato_bru", "gato_persia", "gato_brunito", "gato_garfield", "gato_vaca"] as const;
 const WORDS: [RegExp, ModelPart][] = [
   [/front_?arm|brazo_?del/i, "frontArm"],
   [/back_?arm|brazo_?tras/i, "backArm"],

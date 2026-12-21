@@ -10,8 +10,8 @@ import { AREAS } from "./world";
  * Google, the cockroach for guests. The squirrel, the rat and the old cat are only NPCs and older
  * saves now.
  */
-export type CharacterId = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia" | "cucaracha" | "ardilla" | "rata" | "gato";
-export type PlayerCat = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia";
+export type CharacterId = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia" | "gato_brunito" | "gato_garfield" | "gato_vaca" | "cucaracha" | "ardilla" | "rata" | "gato";
+export type PlayerCat = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia" | "gato_brunito" | "gato_garfield" | "gato_vaca";
 export type NaturalStance = "regular" | "goofy";
 export type TimeOfDay = "manana" | "atardecer" | "noche";
 
@@ -35,6 +35,9 @@ export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
   { id: "gato_blanco", name: "Gato blanco" },
   { id: "gato_bru", name: "Gato bru" },
   { id: "gato_persia", name: "Gato persa" },
+  { id: "gato_brunito", name: "Gato brunito" },
+  { id: "gato_garfield", name: "Gato naranja" },
+  { id: "gato_vaca", name: "Gato vaca" },
   { id: "cucaracha", name: "Cucaracha" },
   { id: "rata", name: "Rata" },
   { id: "gato", name: "Gato" },
@@ -52,7 +55,7 @@ const WIRE: Record<string, string> = { gato_negro: "gato", gato_gris: "rata", ga
 export const toWire = (id: CharacterId): string => WIRE[id] ?? id;
 export function fromWire(v: unknown): CharacterId {
   const back = Object.entries(WIRE).find(([, w]) => w === v)?.[0] as CharacterId | undefined;
-  return back ?? (v === "cucaracha" || v === "gato_bru" || v === "gato_persia" ? v : "gato_negro");
+  return back ?? (v === "cucaracha" || v === "gato_bru" || v === "gato_persia" || v === "gato_brunito" || v === "gato_garfield" || v === "gato_vaca" ? v : "gato_negro");
 }
 export const STANCES: readonly { id: NaturalStance; name: string }[] = [
   { id: "regular", name: "Regular" },
