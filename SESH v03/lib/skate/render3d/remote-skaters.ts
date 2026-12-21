@@ -85,6 +85,8 @@ interface Remote {
   rig: SkaterRig;
   board: BoardModel;
   lookRev: number;
+  /** How far in the past it's shown (ms): longer for riders whose states come less often. */
+  delay: number;
 }
 
 export interface RemoteTag {
@@ -120,7 +122,7 @@ export class RemoteSkaters {
     const board = buildBoardModel({ ...DEFAULT_BOARD, ...player.board, top: player.drawings?.top ?? null, bottom: player.drawings?.bottom ?? null });
     board.group.scale.setScalar(this.opts.boardScale);
     this.scene.add(rig.root, board.group);
-    return { rig, board, lookRev: player.lookRev };
+    return { rig, board, lookRev: player.lookRev, delay: DELAY_MS };
   }
 
   private remove(id: string): void {
@@ -153,8 +155,13 @@ export class RemoteSkaters {
       r.board.group.visible = shown;
       if (!shown || !latest) continue;
 
-      // The two states around (now - delay).
-      const t = now - DELAY_MS;
+      // The two states around (now - delay). Riders far away come fewer times a second (the live server
+      // sends them less): shown a little further in the past, so they still glide.
+      const n = Math.min(samples.length - 1, 4);
+      const gap = n > 0 ? (latest.at - (samples[samples.length - 1 - n]?.at ?? latest.at)) / n : 0;
+      // (a rider standing still is only repeated every few seconds: that isn't a slow stream)
+      if (gap < 600) r.delay += (Math.max(DELAY_MS, gap * 1.25 + 40) - r.delay) * 0.05;
+      const t = now - r.delay;
       let i = samples.length - 1;
       while (i > 0 && (samples[i]?.at ?? 0) > t) i -= 1;
       const a = samples[i] ?? latest;

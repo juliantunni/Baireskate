@@ -12,6 +12,7 @@ import { duel } from "./duel";
 import { fromWire, prefs, toWire, type CharacterId } from "../skate/prefs";
 import { cheer } from "../skate/audio/cheers";
 import { crew } from "./crew";
+import { unpackStates } from "./state-codec.mjs";
 
 /**
  * The live side of the park: other players riding right now (where they are,
@@ -255,12 +256,18 @@ class Net {
       return;
     }
     this.ws = ws;
+    // (where everyone rides comes packed, once per tick: state-codec.mjs)
+    ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       const look = this.look();
       this.lastLook = JSON.stringify(look);
-      ws.send(JSON.stringify({ t: "hello", player: legacy.player, best: hud.getSnapshot().bestLine, ...look, ...(crew.key ? { crew: crew.key } : {}) }));
+      ws.send(JSON.stringify({ t: "hello", player: legacy.player, best: hud.getSnapshot().bestLine, caps: ["bin"], ...look, ...(crew.key ? { crew: crew.key } : {}) }));
     };
     ws.onmessage = (event) => {
+      if (event.data instanceof ArrayBuffer) {
+        this.receiveStates(event.data);
+        return;
+      }
       try {
         this.receive(JSON.parse(String(event.data)) as Record<string, unknown>);
       } catch {
@@ -434,13 +441,10 @@ class Net {
       case "rtc":
         if (msg.data && typeof msg.data === "object") this.voiceHooks?.signal(String(msg.from ?? ""), msg.data as Record<string, unknown>);
         return;
-      case "s": {
-        const player = this.players.get(String(msg.id));
-        if (!player || !Array.isArray(msg.p)) return;
-        player.samples.push({ at: performance.now(), p: msg.p as number[] });
-        if (player.samples.length > MAX_SAMPLES) player.samples.shift();
+      case "s":
+        // (one state as JSON: an older live server)
+        if (Array.isArray(msg.p)) this.addSample(String(msg.id), msg.p as number[]);
         return;
-      }
       case "chat": {
         const text = String(msg.text ?? "");
         if (msg.system === true) {
@@ -505,6 +509,18 @@ class Net {
         if (Array.isArray(msg.ids)) legacy.receiveErase(msg.ids.map(String), String(msg.by ?? ""));
         return;
     }
+  }
+
+  private addSample(id: string, p: number[]): void {
+    const player = this.players.get(id);
+    if (!player) return;
+    player.samples.push({ at: performance.now(), p });
+    if (player.samples.length > MAX_SAMPLES) player.samples.shift();
+  }
+
+  /** Everyone's new states, packed (one message per tick from the live server). */
+  private receiveStates(data: ArrayBuffer): void {
+    for (const s of unpackStates(data) ?? []) this.addSample(`s${s.n}`, s.p);
   }
 
   /** Your state for the others (the engine calls it every frame; it goes out ~12 times a second). */

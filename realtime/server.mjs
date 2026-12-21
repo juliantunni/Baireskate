@@ -12,6 +12,7 @@ import { WebSocketServer } from "ws";
 import { createComps } from "./comp.mjs";
 import { createDuels } from "./duel.mjs";
 import { censor, cleanName } from "./profanity.mjs";
+import { packStates } from "./state-codec.mjs";
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS ?? 32);
@@ -79,6 +80,48 @@ const broadcast = (msg, except) => {
   const data = JSON.stringify(msg);
   for (const p of players.values()) if (p.id !== except) send(p.ws, data);
 };
+/**
+ * Where everyone rides goes out once per tick, packed (state-codec.mjs), to the games that can read it
+ * ("bin" in hello): only the states that changed since that player last got one, and fewer of them the
+ * further away the rider is (whoever is watching gets everyone at full rate). Older games get each
+ * state as it comes, as JSON, as before.
+ */
+const TICK_MS = 100;
+/** Ticks between two states of a rider this far away (game units: 15 = 1 m), and of one not on screen. */
+const NEAR = 300;
+const MID = 600;
+const EVERY = { near: 1, mid: 2, far: 4, hidden: 10 };
+/** A rider standing still sends the same state: it goes out again this often (ticks), so the games don't drop them as gone. */
+const KEEP = 30;
+const VISIBLE = 32;
+let tick = 0;
+const shownAt = (p) => (Array.isArray(p.p) && (Number(p.p[17]) & VISIBLE) !== 0 ? p.p : null);
+function every(to, from) {
+  const fp = shownAt(from);
+  if (!fp) return EVERY.hidden;
+  const tp = shownAt(to);
+  if (!tp) return EVERY.near;
+  const d = Math.hypot(fp[0] - tp[0], fp[2] - tp[2]);
+  return d < NEAR ? EVERY.near : d < MID ? EVERY.mid : EVERY.far;
+}
+function flushStates() {
+  tick += 1;
+  for (const to of players.values()) {
+    if (!to.bin || to.ws.readyState !== to.ws.OPEN) continue;
+    const out = [];
+    for (const from of players.values()) {
+      if (from.id === to.id || !from.p) continue;
+      const sent = to.sent.get(from.id);
+      if (sent && sent.seq === from.seq && tick - sent.tick < KEEP) continue;
+      if (sent && tick - sent.tick < every(to, from)) continue;
+      to.sent.set(from.id, { seq: from.seq, tick });
+      out.push({ n: from.num, p: from.p });
+    }
+    if (out.length) to.ws.send(packStates(out));
+  }
+}
+setInterval(flushStates, TICK_MS);
+
 /**
  * Crews (the game's server keeps who's in them): members online share a key, which only members are
  * given, and with it a private chat; voice set to "crew only" is heard (and seen as on) only by them.
@@ -271,6 +314,11 @@ wss.on("connection", (ws) => {
         best: cleanBest(msg.best),
         voice: false,
         voiceCrew: false,
+        // (packed states, once per tick: see flushStates)
+        bin: Array.isArray(msg.caps) && msg.caps.includes("bin"),
+        num: nextId - 1,
+        seq: 0,
+        sent: new Map(),
         crew: typeof msg.crew === "string" && CREW_KEY.test(msg.crew) ? msg.crew : "",
         crewAt: 0,
         chatAt: 0,
@@ -279,7 +327,7 @@ wss.on("connection", (ws) => {
         rtcBudget: RTC_BUDGET,
       };
       // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
-      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map((p) => ({ ...publicPlayer(p), voice: voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew"] });
+      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map((p) => ({ ...publicPlayer(p), voice: voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin"] });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);
@@ -292,9 +340,15 @@ wss.on("connection", (ws) => {
         if (me.budget <= 0 || !Array.isArray(msg.p) || msg.p.length > STATE_LEN) return;
         if (!msg.p.every((v) => typeof v === "number" && Number.isFinite(v))) return;
         me.budget -= 1;
-        me.p = msg.p;
         me.pAt = Date.now();
-        broadcast({ t: "s", id: me.id, p: msg.p }, me.id);
+        // (standing still sends the same state over and over: only a new one goes out packed)
+        const key = msg.p.join(",");
+        if (key !== me.pKey) me.seq += 1;
+        me.pKey = key;
+        me.p = msg.p;
+        // (older games: each state as it comes; the rest get it packed at the next tick)
+        let legacy = null;
+        for (const p of players.values()) if (p.id !== me.id && !p.bin) send(p.ws, (legacy ??= JSON.stringify({ t: "s", id: me.id, p: msg.p })));
         return;
       }
       case "look": {
@@ -381,6 +435,7 @@ wss.on("connection", (ws) => {
     duels.leave(me);
     dmLeave(me);
     players.delete(me.id);
+    for (const p of players.values()) p.sent.delete(me.id);
     comps.leave(me);
     broadcast({ t: "leave", id: me.id });
   });
