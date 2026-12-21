@@ -12,6 +12,8 @@ const FILES: Partial<Record<CharacterId, string>> = {
   gato_negro: "/models/riders/gato_negro.glb",
   gato_gris: "/models/riders/gato_gris.glb",
   gato_blanco: "/models/riders/gato_blanco.glb",
+  gato_bru: "/models/riders/gato_bru.glb",
+  gato_persia: "/models/riders/gato_persia.glb",
   cucaracha: "/models/riders/cucaracha.glb",
 };
 

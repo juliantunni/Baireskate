@@ -6,7 +6,6 @@ import { Crown, Trophy } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { champion, monthName } from "@/lib/legacy/champion";
 import type { MonthPrize, WeeklyEntry, WeeklyTop as WeeklyTopData } from "@/lib/legacy/types";
-import { CHARACTERS, fromWire } from "@/lib/skate/prefs";
 import { cn } from "@/lib/utils";
 import { GbcPanel } from "./ui/pixel";
 import { formatPoints } from "./use-hud";
@@ -26,7 +25,6 @@ function resetsIn(endsAt: number, now: number): string {
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-const characterName = (id: string) => CHARACTERS.find((c) => c.id === fromWire(id))?.name ?? "";
 
 /** "$120 + 50 prestigio" */
 function prizeText(p: MonthPrize): string {
@@ -121,11 +119,11 @@ export function WeeklyTop({ className, variant = "panel" }: { className?: string
                     {entry.name}
                     {self ? <span className="font-normal text-muted-foreground"> (vos)</span> : null}
                   </span>
-                  <span className="text-xs leading-snug text-muted-foreground">
-                    {characterName(entry.char)}
-                    {entry.prize ? ` · ${prizeText(entry.prize)}` : null}
-                    {!month && entry.points ? ` · +${entry.points} pts al mes` : null}
-                  </span>
+                  {entry.prize || (!month && entry.points) ? (
+                    <span className="text-xs leading-snug text-muted-foreground">
+                      {[entry.prize ? prizeText(entry.prize) : "", !month && entry.points ? `+${entry.points} pts al mes` : ""].filter(Boolean).join(" · ")}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 font-display text-[13px] leading-none tabular-nums">{month ? `${entry.points ?? 0} pts` : formatPoints(entry.best)}</span>
               </li>

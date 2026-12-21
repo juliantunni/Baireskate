@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { writePose, type SkaterRig } from "./skater3d";
 import { MODEL_POSE } from "../poses";
@@ -190,7 +191,7 @@ export async function parseRider(data: ArrayBuffer, opts: { springyTail?: boolea
       o.castShadow = true;
       o.receiveShadow = true;
     });
-    return own;
+    return mergeByMaterial(own);
   };
 
   const build = (): SkaterRig => {
@@ -220,6 +221,48 @@ export async function parseRider(data: ArrayBuffer, opts: { springyTail?: boolea
     return rig;
   };
   return { report, build };
+}
+
+/**
+ * A piece's meshes of the same material as one (a head modelled as forty tufts of fur is then a
+ * handful of draws, not forty: it adds up with a park full of riders).
+ */
+function mergeByMaterial(own: THREE.Group): THREE.Group {
+  own.updateMatrixWorld(true);
+  const groups = new Map<THREE.Material, THREE.Mesh[]>();
+  own.traverse((o) => {
+    if (o instanceof THREE.Mesh && !Array.isArray(o.material)) groups.set(o.material, [...(groups.get(o.material) ?? []), o]);
+  });
+  if (![...groups.values()].some((g) => g.length > 1)) return own;
+  const out = new THREE.Group();
+  own.traverse((o) => {
+    // (several materials on one mesh: as it is)
+    if (o instanceof THREE.Mesh && Array.isArray(o.material)) {
+      const m = new THREE.Mesh(o.geometry, o.material);
+      o.matrixWorld.decompose(m.position, m.quaternion, m.scale);
+      Object.assign(m, { castShadow: true, receiveShadow: true });
+      out.add(m);
+    }
+  });
+  for (const [material, meshes] of groups) {
+    const geos = meshes.map((m) => {
+      const src = m.geometry as THREE.BufferGeometry;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", src.attributes.position!.clone());
+      if (src.attributes.normal) g.setAttribute("normal", src.attributes.normal.clone());
+      if (src.index) g.setIndex(src.index.clone());
+      g.applyMatrix4(m.matrixWorld);
+      return g;
+    });
+    const plain = geos.some((g) => !g.index || !g.attributes.normal) ? geos.map((g) => (g.index ? g.toNonIndexed() : g)) : geos;
+    if (plain.some((g) => !g.attributes.normal)) plain.forEach((g) => g.computeVertexNormals());
+    const merged = mergeGeometries(plain, false);
+    if (!merged) return own;
+    const mesh = new THREE.Mesh(merged, material);
+    Object.assign(mesh, { castShadow: true, receiveShadow: true });
+    out.add(mesh);
+  }
+  return out;
 }
 
 // ---- Where the clothes go on a model rider.

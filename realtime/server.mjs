@@ -23,7 +23,7 @@ const ORIGINS = (process.env.ALLOWED_ORIGINS ?? "")
   .filter(Boolean)
   .map((o) => new RegExp(`^${o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`));
 
-const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha"]);
+const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha", "gato_bru", "gato_persia"]);
 const HEX = /^#[0-9a-f]{6}$/i;
 const ID = /^[\w-]{4,64}$/;
 const STATE_LEN = 32;

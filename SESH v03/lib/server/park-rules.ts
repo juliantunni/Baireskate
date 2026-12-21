@@ -115,7 +115,7 @@ export function cleanIds(ids: unknown): string[] {
   return Array.isArray(ids) ? ids.slice(0, 500).map(String) : [];
 }
 
-const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha"]);
+const CHARACTERS = new Set(["ardilla", "rata", "gato", "cucaracha", "gato_bru", "gato_persia"]);
 const AR_OFFSET_MS = 3 * 3600_000;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;

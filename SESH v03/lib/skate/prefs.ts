@@ -6,12 +6,12 @@
  */
 import { AREAS } from "./world";
 /**
- * The riders: the three cats (made in Blender, public/models/riders) for players signed in with
+ * The riders: the cats (made in Blender, public/models/riders) for players signed in with
  * Google, the cockroach for guests. The squirrel, the rat and the old cat are only NPCs and older
  * saves now.
  */
-export type CharacterId = "gato_negro" | "gato_gris" | "gato_blanco" | "cucaracha" | "ardilla" | "rata" | "gato";
-export type PlayerCat = "gato_negro" | "gato_gris" | "gato_blanco";
+export type CharacterId = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia" | "cucaracha" | "ardilla" | "rata" | "gato";
+export type PlayerCat = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia";
 export type NaturalStance = "regular" | "goofy";
 export type TimeOfDay = "manana" | "atardecer" | "noche";
 
@@ -33,6 +33,8 @@ export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
   { id: "gato_negro", name: "Gato negro" },
   { id: "gato_gris", name: "Gato gris" },
   { id: "gato_blanco", name: "Gato blanco" },
+  { id: "gato_bru", name: "Gato bru" },
+  { id: "gato_persia", name: "Gato persa" },
   { id: "cucaracha", name: "Cucaracha" },
   { id: "rata", name: "Rata" },
   { id: "gato", name: "Gato" },
@@ -42,14 +44,15 @@ export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
 export const PLAYER_CATS: readonly { id: PlayerCat; name: string }[] = CHARACTERS.filter((c): c is { id: PlayerCat; name: string } => c.id.startsWith("gato_"));
 export const isPlayerCat = (id: string): id is PlayerCat => PLAYER_CATS.some((c) => c.id === id);
 /**
- * On the wire (the live server and the combo ranking only know the first four ids): each cat goes as
- * one of the old ids, read back on the other side. Old clients see them as those.
+ * On the wire (the live server and the combo ranking only knew the first four ids): the first three cats
+ * go as one of the old ids, read back on the other side; the newer ones as themselves (an old game sees
+ * them as the black cat).
  */
 const WIRE: Record<string, string> = { gato_negro: "gato", gato_gris: "rata", gato_blanco: "ardilla" };
 export const toWire = (id: CharacterId): string => WIRE[id] ?? id;
 export function fromWire(v: unknown): CharacterId {
   const back = Object.entries(WIRE).find(([, w]) => w === v)?.[0] as CharacterId | undefined;
-  return back ?? (v === "cucaracha" ? "cucaracha" : "gato_negro");
+  return back ?? (v === "cucaracha" || v === "gato_bru" || v === "gato_persia" ? v : "gato_negro");
 }
 export const STANCES: readonly { id: NaturalStance; name: string }[] = [
   { id: "regular", name: "Regular" },
