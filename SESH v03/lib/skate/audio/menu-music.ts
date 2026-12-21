@@ -1,4 +1,4 @@
-import { sfx } from "./sfx";
+import { levelGain, sfx } from "./sfx";
 
 /**
  * The start screen's soundtrack: on a loop while you're on it, faded in and
@@ -51,7 +51,8 @@ class MenuMusic {
 
   private sync(): void {
     if (typeof window === "undefined") return;
-    const play = this.wanted && !sfx.muted;
+    const level = VOLUME * levelGain(sfx.musicLevel);
+    const play = this.wanted && !sfx.muted && level > 0;
     if (play) {
       const a = this.element();
       if (a.paused) {
@@ -60,7 +61,7 @@ class MenuMusic {
           () => {},
         );
       } else this.listen(false);
-      this.fadeTo(VOLUME);
+      this.fadeTo(level);
     } else if (this.audio) {
       this.fadeTo(0, () => this.audio?.pause());
     }
