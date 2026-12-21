@@ -46,6 +46,8 @@ jobs:
         run: npx tsx scripts/achievement-check.ts
       - name: progress-check (trucos aprendidos)
         run: npx tsx scripts/progress-check.ts
+      - name: tutorial-check (orden del tutorial y dibujos de S.K.A.T.E)
+        run: npx tsx scripts/tutorial-check.ts
       - name: outfit-check (ropa)
         run: npx tsx scripts/outfit-check.ts
       - name: skate-check

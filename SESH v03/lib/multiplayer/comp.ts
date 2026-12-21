@@ -260,6 +260,12 @@ class Comp {
     }
   }
 
+  /** In a competition that's counting down or on (the rest of the HUD's guides step aside). */
+  get playing(): boolean {
+    const v = this.view;
+    return (v.phase === "countdown" || v.phase === "live") && v.in;
+  }
+
   /** S.K.A.T.E: it's your go right now (to set or to match). */
   get skateTurn(): SkateState | null {
     const v = this.view;
@@ -467,7 +473,7 @@ class Comp {
             const who = last.who === me ? "Vos" : (v.players.find((p) => p.id === last.who)?.name ?? "Skater");
             if (last.letter) this.say(`${who}: ${last.letter.split("").join(".")}${last.why ? ` (${last.why})` : ""}`);
             else if (last.again) this.say(`${who}: última letra, otro intento${last.why ? ` (${last.why})` : ""}`);
-            else if (!last.ok && last.set) this.say(`${who} no puso truco${last.why ? ` (${last.why})` : ""}: pone el siguiente.`);
+            else if (!last.ok && last.set) this.say(`${who === "Vos" ? "No pusiste" : `${who} no puso`} truco${last.why ? ` (${last.why})` : ""}: pone el siguiente.`);
           }
           // Your go: from now (whatever line you're on is dropped).
           if (v.in && skate.turn === me && skate.go !== this.skateGo) {

@@ -9,7 +9,7 @@ import { dm } from "@/lib/multiplayer/dm";
 import { net, type ChatLine } from "@/lib/multiplayer/net";
 import { crew } from "@/lib/multiplayer/crew";
 import { cn } from "@/lib/utils";
-import { OnlinePlayers } from "./online-players";
+import { OnlinePlayers, VoiceToggle } from "./online-players";
 import { useHud } from "./use-hud";
 
 /** Whether the chat line is open (the HUD's chat button and the T / Enter keys open it). */
@@ -51,6 +51,42 @@ function useChannel(): ChatChannel {
   const ch = useSyncExternalStore(chatChannel.subscribe, chatChannel.get, () => "park" as const);
   const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
   return cv.crew ? ch : "park";
+}
+
+/** The lines to show of the channel in use (and the park's), without who you've blocked. */
+function useChatLines(): { ch: ChatChannel; parkLog: ChatLine[]; log: ChatLine[] } {
+  const view = useSyncExternalStore(net.subscribe, net.get, net.get);
+  const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
+  const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
+  const ch = useChannel();
+  // (the park muted: only your crew's lines, yours and the park's own news)
+  const parkLog = view.log.filter((line) => (!line.tag || !blockedList.includes(line.tag)) && (!net.parkMuted || line.self || line.system || crew.isMate(line.tag)));
+  if (ch === "park") return { ch, parkLog, log: parkLog };
+  return { ch, parkLog, log: cv.log.filter((line) => !line.tag || !blockedList.includes(line.tag)).map((line) => ({ ...line, system: false })) };
+}
+
+/** Park or crew: which chat you read (and write to). */
+function ChannelPicker({ ch, unread, onPick }: { ch: ChatChannel; unread: number; onPick?: () => void }) {
+  return (
+    <span className="flex h-6 overflow-hidden rounded-lg border-2 border-ink font-display text-[11px] uppercase leading-none" role="radiogroup" aria-label="Qué chat">
+      {(["park", "crew"] as const).map((c) => (
+        <button
+          key={c}
+          type="button"
+          role="radio"
+          aria-checked={ch === c}
+          onClick={() => {
+            chatChannel.set(c);
+            onPick?.();
+          }}
+          className={cn("flex items-center gap-1 px-1.5", ch === c ? "bg-secondary text-secondary-foreground" : "bg-card/90 text-card-foreground")}
+        >
+          {c === "park" ? "Park" : "Crew"}
+          {c === "crew" && unread > 0 && ch !== "crew" ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{unread}</span> : null}
+        </button>
+      ))}
+    </span>
+  );
 }
 
 /** How long a line stays in the log on screen. */
@@ -136,18 +172,13 @@ const TAB_KEY = "sesh-chat-tab";
  */
 export function ChatLog() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
-  const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
   const dms = useSyncExternalStore(dm.subscribe, dm.get, dm.get);
   const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
-  const ch = useChannel();
+  const { ch, parkLog, log } = useChatLines();
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const list = useRef<HTMLOListElement>(null);
-  // (the park muted: only your crew's lines, yours and the park's own news)
-  const parkLog = view.log.filter((line) => (!line.tag || !blockedList.includes(line.tag)) && (!net.parkMuted || line.self || line.system || crew.isMate(line.tag)));
-  const crewLog: ChatLine[] = cv.log.filter((line) => !line.tag || !blockedList.includes(line.tag)).map((line) => ({ ...line, system: false }));
-  const log = ch === "crew" ? crewLog : parkLog;
   const recent = log.filter((line) => now - line.at < LOG_MS).slice(-4);
   const newest = log.at(-1);
   const unseen = open || ch === "crew" ? 0 : parkLog.filter((line) => line.key > seen && !line.self).length;
@@ -206,27 +237,7 @@ export function ChatLog() {
           {unseen > 0 ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{unseen}</span> : null}
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
-        {cv.crew ? (
-          // Park or crew: which chat you read (and write to).
-          <span className="flex h-6 overflow-hidden rounded-lg border-2 border-ink font-display text-[11px] uppercase leading-none" role="radiogroup" aria-label="Qué chat">
-            {(["park", "crew"] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                role="radio"
-                aria-checked={ch === c}
-                onClick={() => {
-                  chatChannel.set(c);
-                  setSeen(view.log.at(-1)?.key ?? 0);
-                }}
-                className={cn("flex items-center gap-1 px-1.5", ch === c ? "bg-secondary text-secondary-foreground" : "bg-card/90 text-card-foreground")}
-              >
-                {c === "park" ? "Park" : "Crew"}
-                {c === "crew" && cv.unread > 0 && ch !== "crew" ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{cv.unread}</span> : null}
-              </button>
-            ))}
-          </span>
-        ) : null}
+        {cv.crew ? <ChannelPicker ch={ch} unread={cv.unread} onPick={() => setSeen(view.log.at(-1)?.key ?? 0)} /> : null}
         {open && net.canChat ? (
           <button
             type="button"
@@ -272,6 +283,97 @@ export function ChatLog() {
         </ol>
       )}
     </div>
+  );
+}
+
+/** The keyboard on a phone covers the bottom of the page: how many px (0: none). */
+function useKeyboardInset(): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const measure = () => setInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    measure();
+    vv.addEventListener("resize", measure);
+    vv.addEventListener("scroll", measure);
+    return () => {
+      vv.removeEventListener("resize", measure);
+      vv.removeEventListener("scroll", measure);
+    };
+  }, []);
+  return inset;
+}
+
+/**
+ * The chat at the bottom of the pause menu: the park's (or your crew's) last lines, one to write, and your
+ * voice, which goes on while you're paused. Lying down (short screens), just the last line and the box.
+ */
+export function PauseChat() {
+  const view = useSyncExternalStore(net.subscribe, net.get, net.get);
+  const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
+  const { ch, log } = useChatLines();
+  const [text, setText] = useState("");
+  const list = useRef<HTMLOListElement>(null);
+  const keyboard = useKeyboardInset();
+  const newest = log.at(-1)?.key;
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [newest, ch, keyboard]);
+  // Reading the crew's chat: its lines are read as they come.
+  useEffect(() => {
+    crew.reading = ch === "crew";
+    if (ch === "crew" && cv.unread) crew.read();
+    return () => {
+      crew.reading = false;
+    };
+  }, [ch, cv.unread]);
+  if (view.status === "off") return null;
+  return (
+    <section aria-label="Chat" className="flex w-full max-w-xs shrink-0 flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card p-2 text-card-foreground shadow-[3px_3px_0_0_var(--ink)] short:max-w-lg short:p-1.5" style={{ marginBottom: keyboard }}>
+      <div className="flex items-center gap-1.5 short:hidden">
+        <MessagesSquare className="size-4 shrink-0" aria-hidden="true" />
+        <span className="font-display text-[11px] uppercase leading-none">Chat</span>
+        {cv.crew ? <ChannelPicker ch={ch} unread={cv.unread} /> : null}
+        <span className="ml-auto text-xs tabular-nums text-muted-foreground">{net.canChat ? `${view.count} online` : "Sin conexión"}</span>
+      </div>
+      <ol ref={list} className="flex h-[min(6rem,14dvh)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-md bg-ink/60 p-1 short:h-7" aria-label={ch === "crew" ? "Chat de la crew" : "Chat del parque"} aria-live="polite">
+        {log.length === 0 ? <li className="px-1 text-xs text-card">{ch === "crew" ? "Nadie de la crew dijo nada todavía." : "Todavía nadie dijo nada."}</li> : null}
+        {log.map((line) => (
+          <Line key={line.key} line={line} reportable />
+        ))}
+      </ol>
+      <form
+        className="flex items-center gap-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ch === "crew") crew.say(text);
+          else net.say(text);
+          setText("");
+        }}
+      >
+        <input
+          value={text}
+          maxLength={120}
+          autoComplete="off"
+          enterKeyHint="send"
+          disabled={!net.canChat}
+          aria-label={ch === "crew" ? "Mensaje para la crew" : "Mensaje para el parque"}
+          placeholder={ch === "crew" ? "Decile algo a tu crew…" : "Decile algo al parque…"}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // (keys typed here aren't for the game)
+            event.stopPropagation();
+            if (event.key === "Escape") event.currentTarget.blur();
+            if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+          }}
+          className="h-10 min-w-0 flex-1 rounded-lg border-2 border-ink bg-card px-2 text-base outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-trim disabled:opacity-50 short:h-8"
+        />
+        <button type="submit" disabled={!net.canChat || !text.trim()} className="h-10 rounded-lg border-[3px] border-ink bg-secondary px-2 font-display text-[11px] uppercase leading-none text-secondary-foreground disabled:opacity-50 short:h-8">
+          Enviar
+        </button>
+        {net.canChat ? <VoiceToggle className="flex size-10 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-card short:size-8" /> : null}
+      </form>
+    </section>
   );
 }
 

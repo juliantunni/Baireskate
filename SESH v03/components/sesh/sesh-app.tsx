@@ -7,7 +7,7 @@ import { ComboDisplay } from "./combo-display";
 import { CompPanel } from "./comp-ui";
 import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
-import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestGesture, QuestTracker, QuestGuide, SkaterHint } from "./quest-ui";
+import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestGesture, QuestTracker, TutorialStep, QuestGuide, SkaterHint } from "./quest-ui";
 import { ClipEditor } from "./clip-ui";
 import { PhotoUI } from "./photo-ui";
 import { GameCanvas } from "./game-canvas";
@@ -60,6 +60,7 @@ export function SeshApp() {
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
           <OnlineBar />
+          <TutorialStep />
           <QuestTracker />
           <ChatLog />
           <DmWindow />

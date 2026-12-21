@@ -14,6 +14,7 @@ import { HowToPlay } from "./how-to-play";
 import { AchievementsPanel } from "./achievements-ui";
 import { ProgressPanel } from "./progress-ui";
 import { TricksPanel } from "./tricks-ui";
+import { PauseChat } from "./chat-box";
 import { NewsDot } from "./news-dot";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
@@ -66,13 +67,13 @@ export function PauseMenu() {
 
   return (
     <div
-      className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-ink/60 p-4"
+      className="pointer-events-auto absolute inset-0 z-20 flex flex-col items-center gap-3 bg-ink/60 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-4 short:gap-2 short:pt-2"
       // A tap outside the menu goes back to the game.
       onClick={(event) => {
         if (event.target === event.currentTarget) session.resume();
       }}
     >
-      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xs flex-col gap-4 overflow-y-auto overscroll-contain p-5 short:max-w-lg short:gap-2 short:p-3">
+      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="my-auto flex min-h-0 w-full max-w-xs flex-col gap-4 overflow-y-auto overscroll-contain p-5 short:max-w-lg short:gap-2 short:p-3">
         <PanelTitle id="pause-title" className="text-center">
           {wipe ? "Borrar mi cuenta" : confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : gfx ? "Gráficos" : "Pausa"}
         </PanelTitle>
@@ -239,6 +240,8 @@ export function PauseMenu() {
           </div>
         )}
       </GbcPanel>
+      {/* (always at the bottom, over whatever the menu shows) */}
+      <PauseChat />
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
       {pad ? <GamepadSettings onClose={() => setPad(false)} /> : null}
       {logros ? <AchievementsPanel onClose={() => setLogros(false)} /> : null}

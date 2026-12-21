@@ -44,9 +44,9 @@ import { buildRace } from "./race3d";
 import { net } from "../../multiplayer/net";
 import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
-import { DIOGENES_BUBBLE, NPCS, npc } from "../../quests/npc";
+import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
-import { anchors, questGuide, radialMenu, tapTargets } from "../screen-anchor";
+import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
 import { buildFountains } from "./fountains";
@@ -1493,8 +1493,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         h: heightAt(p.def.x, p.def.y) + p.def.height,
         name: "",
         // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
+        // (the tutorial's next one has its own pin instead)
         // (the "!" only from close enough to matter, not through half the park's walls)
-        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONÁ PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
+        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONÁ PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && npcView.tutor !== p.def.id && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
     showMarkers(elapsed);
@@ -1566,21 +1567,23 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (anchors.watched) {
       anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55) : null);
       // The quest's arrow: a pin over the spot when it's in view, an arrow at the edge pointing to it when not.
-      const target = shown ? quests.target() : null;
-      if (target) {
-        const h = heightAt(target.x, target.y) + 10;
-        const dist = Math.hypot(target.x - s.x, target.y - s.y) / 15;
-        const p = project(target.x, target.y, h);
+      const guideTo = (x: number, y: number, up: number): GuidePoint => {
+        const h = heightAt(x, y) + up;
+        const dist = Math.hypot(x - s.x, y - s.y) / 15;
+        const p = project(x, y, h);
         const margin = 36;
-        if (p && p.x > margin && p.x < viewW - margin && p.y > margin + 40 && p.y < viewH - margin) questGuide.at = { x: p.x, y: p.y, angle: 0, onScreen: true, dist };
-        else {
-          v.set(target.x, h, target.y).applyMatrix4(camera3.matrixWorldInverse);
-          const angle = Math.atan2(v.x, -v.z);
-          const rx = viewW / 2 - 44;
-          const ry = viewH / 2 - 70;
-          questGuide.at = { x: viewW / 2 + Math.sin(angle) * rx, y: viewH / 2 - Math.cos(angle) * ry, angle, onScreen: false, dist };
-        }
-      } else questGuide.at = null;
+        if (p && p.x > margin && p.x < viewW - margin && p.y > margin + 40 && p.y < viewH - margin) return { x: p.x, y: p.y, angle: 0, onScreen: true, dist };
+        v.set(x, h, y).applyMatrix4(camera3.matrixWorldInverse);
+        const angle = Math.atan2(v.x, -v.z);
+        // (clear of the HUD, up top: the clock, the steps, the buttons)
+        const ry = viewH / 2 - Math.max(70, viewH * 0.2);
+        return { x: viewW / 2 + Math.sin(angle) * (viewW / 2 - 44), y: viewH / 2 - Math.cos(angle) * ry, angle, onScreen: false, dist };
+      };
+      const target = shown ? quests.target() : null;
+      questGuide.at = target ? guideTo(target.x, target.y, 10) : null;
+      // The tutorial's, over who to talk to (not once you're next to them: their bubble says it).
+      const tutor = shown && npcView.tutor && npcView.near !== npcView.tutor ? NPC_BY_ID.get(npcView.tutor) : undefined;
+      tutorGuide.at = tutor ? guideTo(tutor.x, tutor.y, tutor.height + 5) : null;
       anchors.flush();
     }
   };

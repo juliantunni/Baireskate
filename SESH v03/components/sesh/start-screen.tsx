@@ -229,7 +229,7 @@ function FullMenu() {
 
         <div className="grid grid-cols-[1fr_auto] gap-3">
           <div className="relative overflow-hidden rounded-lg border-[3px] border-ink bg-[linear-gradient(#e4e2dd_0_52%,#bdbab4_52%_100%)] shadow-[3px_3px_0_0_var(--ink)]">
-            <RiderPreview character={shown.id} board={board} riderOnly goofy={current.stance === "goofy"} className="h-40" />
+            <RiderPreview character={shown.id} outfit={park.outfit} board={board} riderOnly goofy={current.stance === "goofy"} className="h-40" />
             <span className="sr-only" aria-live="polite">
               {shown.name}
             </span>

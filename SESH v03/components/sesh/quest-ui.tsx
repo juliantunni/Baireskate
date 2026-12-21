@@ -1,22 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TUTOR_NAME } from "@/lib/quests/tutorial";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
 import { OBJECTIVE_DONE, QUEST_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
 import { diagFlag } from "@/lib/skate/diag";
+import { comp } from "@/lib/multiplayer/comp";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import type { QuestHighlight } from "@/lib/quests/types";
-import { anchors, questGuide, radialMenu } from "@/lib/skate/screen-anchor";
+import { anchors, questGuide, radialMenu, tutorGuide } from "@/lib/skate/screen-anchor";
 import { BoardTuner } from "./board-tuner";
 import { StickDrawing, StickTip, goofyMove } from "./stick-tip";
 import { TapAway } from "./ui/tap-away";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
-const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], shop: false };
+const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false };
 const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
+
+/** In a competition: the quests and the tutorial step aside till it's over. */
+const useCompeting = () => useSyncExternalStore(comp.subscribe, () => comp.playing, () => false);
 
 /**
  * What a regular says: one line at a time (with the moves drawn when they explain
@@ -70,6 +75,7 @@ const ARROW =
 export function QuestTracker() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
+  const competing = useCompeting();
   const [howFor, setHowFor] = useState<string | null>(null);
   // Tasks just done: they stay a moment, struck out by a line drawn across, then fade away.
   const [struck, setStruck] = useState<{ key: string; label: string }[]>([]);
@@ -98,7 +104,7 @@ export function QuestTracker() {
       if (demo) clearInterval(demo);
     };
   }, []);
-  if (phase !== "playing") return null;
+  if (phase !== "playing" || competing) return null;
   const active = view.active;
   const left = active ? active.def.objectives.filter((o) => (active.progress[o.id] ?? 0) < o.goal) : [];
   const current = left[0];
@@ -218,7 +224,7 @@ export function MissionNotice() {
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">{notice.quest}</p>
         <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">
-          Ganaste {notice.reward}.{notice.talk ? ` Pasá a ver a ${npcName(notice.giver)}.` : ""}
+          Ganaste {notice.reward}.{notice.talk ? ` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.` : ""}
         </p>
       </div>
     </div>
@@ -321,7 +327,9 @@ export function QuestGesture() {
   const active = view.active;
   const current = active?.def.objectives.find((o) => (active.progress[o.id] ?? 0) < o.goal);
   const moves = (current?.tip?.moves ?? []).map((m) => (goofy ? goofyMove(m) : m));
-  const on = phase === "playing" && !talk.dialog && moves.length > 0;
+  // (in a competition you have something else to do; S.K.A.T.E draws its own trick)
+  const competing = useCompeting();
+  const on = phase === "playing" && !talk.dialog && moves.length > 0 && !competing;
   useEffect(() => {
     if (!on) return;
     const timer = setInterval(() => setBeat((b) => b + 1), GESTURE_EACH_S * 1000);
@@ -349,51 +357,80 @@ export function QuestGesture() {
 const GESTURE_EACH_S = 3.6;
 
 /**
- * Where to go for the quest step you're on, when it's done somewhere in particular: a pin with the
- * distance over the spot while it's in view, an arrow at the screen's edge pointing to it when it isn't.
- * Only the quest being followed (the HUD's arrows choose it).
+ * Where to go for the quest step you're on, when it's done somewhere in particular (only the quest being
+ * followed: the HUD's arrows choose it); and, in light blue, who to talk to next in the tutorial.
  */
 export function QuestGuide() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
+  const { tutor } = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
   const { phase } = useHud();
+  void view;
+  const competing = useCompeting();
+  if (phase !== "playing" || competing) return null;
+  return (
+    <>
+      {quests.target() ? <Guide guide={questGuide} color="var(--accent)" /> : null}
+      {tutor ? <Guide key={tutor} guide={tutorGuide} color={TUTORIAL_COLOR} label={`Hablar con ${TUTOR_NAME[tutor]}`} /> : null}
+    </>
+  );
+}
+
+/**
+ * A spot in the park: a pin with the distance over it while it's in view, an arrow at the screen's edge
+ * pointing to it when it isn't. Re-placed every frame; React only mounts it.
+ */
+function Guide({ guide, color, label }: { guide: typeof questGuide; color: string; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const arrow = useRef<HTMLDivElement>(null);
   const pin = useRef<HTMLDivElement>(null);
-  const label = useRef<HTMLSpanElement>(null);
-  const on = phase === "playing" && quests.target() !== null;
-  // (re-placed every frame; React only mounts it)
-  void view;
+  const text = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (!on) return;
     const place = () => {
-      const g = questGuide.at;
+      const g = guide.at;
       const el = ref.current;
-      if (!el || !arrow.current || !pin.current || !label.current) return;
+      if (!el || !arrow.current || !pin.current || !text.current) return;
       el.style.visibility = g ? "visible" : "hidden";
       if (!g) return;
       el.style.transform = `translate(${g.x}px, ${g.y}px)`;
       arrow.current.style.display = g.onScreen ? "none" : "block";
       arrow.current.style.transform = `translate(-50%, -50%) rotate(${g.angle}rad)`;
       pin.current.style.display = g.onScreen ? "flex" : "none";
-      label.current.textContent = g.dist < 1 ? "acá" : `${Math.round(g.dist)} m`;
+      text.current.textContent = g.dist < 1 ? "acá" : `${Math.round(g.dist)} m`;
     };
     place();
     return anchors.subscribe(place);
-  }, [on]);
-  if (!on) return null;
+  }, [guide]);
   return (
-    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[15]" style={{ visibility: "hidden" }}>
+    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[15]" style={{ visibility: "hidden", color }}>
       <div ref={arrow} className="absolute left-0 top-0">
         <svg width="34" height="34" viewBox="0 0 34 34" className="drop-shadow-[2px_2px_0_var(--ink)]">
-          <path d="M17 2 L31 28 L17 21 L3 28 Z" fill="var(--accent)" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
+          <path d="M17 2 L31 28 L17 21 L3 28 Z" fill="currentColor" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
         </svg>
       </div>
-      <div ref={pin} className="absolute left-0 top-0 -translate-x-1/2 -translate-y-full flex-col items-center">
-        <span ref={label} className="hud-ink whitespace-nowrap font-display text-[11px] leading-none text-accent" />
+      <div ref={pin} className="absolute left-0 top-0 -translate-x-1/2 -translate-y-full flex-col items-center gap-0.5">
+        {label ? <span className="hud-ink whitespace-nowrap font-display text-[11px] uppercase leading-none">{label}</span> : null}
+        <span ref={text} className="hud-ink whitespace-nowrap font-display text-[11px] leading-none" />
         <svg width="22" height="24" viewBox="0 0 22 24" className="quest-bob">
-          <path d="M3 3 L19 3 L11 21 Z" fill="var(--accent)" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
+          <path d="M3 3 L19 3 L11 21 Z" fill="currentColor" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
         </svg>
       </div>
     </div>
+  );
+}
+
+/** The tutorial's light blue (the quests' own marks are yellow). */
+const TUTORIAL_COLOR = "#7fd8ff";
+
+/** Who to talk to next in the tutorial, in the HUD's left column with the quest's steps. */
+export function TutorialStep() {
+  const { tutor, dialog } = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
+  const { phase } = useHud();
+  const competing = useCompeting();
+  if (phase !== "playing" || !tutor || dialog || competing) return null;
+  return (
+    <p className="hud-ink flex max-w-[min(15rem,60vw)] items-center gap-1.5 text-base font-semibold leading-tight" style={{ color: TUTORIAL_COLOR }} role="status">
+      <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
+      Hablar con {TUTOR_NAME[tutor]}
+    </p>
   );
 }

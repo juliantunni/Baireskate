@@ -314,7 +314,7 @@ export const QUESTS: readonly QuestDef[] = [
     description: "Abrir tu menú y escribir en el chat.",
     offer: [
       "Eh, vos, el nuevo. Si presionás sobre tu personaje se abre tu menú. Ahí tenés todo a mano.",
-      "De izquierda a derecha: caminar, el aerosol, las competencias, el play para grabar clips, la percha con tu ropa y tus tablas, el micrófono y el chat.",
+      "De izquierda a derecha: caminar, el aerosol, las competencias, el play para grabar clips, la cámara de fotos, la percha con tu ropa y tus tablas, tu crew, el micrófono y el chat.",
       "Arranquemos por saludar: abrí tu menú y escribí algo en el chat.",
     ],
     done: ["¡Bzzz! Ya te leyeron todos. Ojo con lo que decís, que yo me entero de todo."],

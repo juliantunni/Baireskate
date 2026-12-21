@@ -7,6 +7,9 @@ import { legacy } from "../legacy/client";
 import { track } from "../metrics";
 import { DAILY_COINS, STREAK_BONUS, STREAK_EVERY, dailyPay, dayNumber } from "./daily-picks";
 import { nextStreak } from "./achievements-watch";
+import { CREW_FOUND_SHARE, CREW_JOIN_SHARE } from "../crew/types";
+import { TRICK_TOTAL } from "../progress/catalog";
+import { TUTOR_NAME, tutorialAt, tutorialWaits, waitLines } from "./tutorial";
 import type { NpcId, QuestDef, Tip } from "./types";
 
 /**
@@ -18,6 +21,7 @@ import type { NpcId, QuestDef, Tip } from "./types";
  * - The rat, at the back on the left: graffiti.
  * - The fly: your menu (tap your skater) and using it: the chat, your board, a competition.
  * - The pigeon: the cameras.
+ * The first four are the tutorial, in order (tutorial.ts): Christian, the fly, the pigeon, the rat.
  * - Diógenes, the only human in the park: somewhere new every day, no "!", a quote a day (diogenes.ts).
  */
 
@@ -103,6 +107,15 @@ const CHRISTIAN_TIPS = [
   "Los domingos a la tarde se llena. Andá temprano si querés el bowl para vos.",
   "El top del mes da placas. Los del podio quedan para siempre.",
 ];
+/** The rat closes the tutorial: the crews, and what they ask for. */
+const CREWS = [
+  "Listo, ya te enseñamos todo. Te queda un secreto: las crews.",
+  "Una crew es tu grupo en el park: tienen chat y voz propios y se filman entre ustedes.",
+  `Para armar la tuya tenés que ser Profesional: ${Math.ceil(TRICK_TOTAL * CREW_FOUND_SHARE)} de los ${TRICK_TOTAL} trucos aprendidos. Con ${Math.ceil(TRICK_TOTAL * CREW_JOIN_SHARE)} ya sos Amateur y te pueden invitar.`,
+  "Cuántos llevás lo ves en la pausa, en Progreso. Dale, a patinar.",
+];
+/** Kept with who you've met: the rat told you about the crews. */
+const CREWS_TOLD = "rata:crews";
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
 /** Took his tips already (a lesson of his under way or done). */
 const christianStarted = () => QUESTS.some((q) => q.giver === "christian" && (quests.status(q.id) === "active" || quests.status(q.id) === "completed"));
@@ -110,9 +123,11 @@ const christianStarted = () => QUESTS.some((q) => q.giver === "christian" && (qu
 export interface NpcView {
   /** Who you're standing next to. */
   near: NpcId | null;
-  dialog: { npc: NpcId; lines: readonly DialogLine[]; index: number; options: readonly DialogOption[]; offer: string | null } | null;
+  dialog: { npc: NpcId; lines: readonly DialogLine[]; index: number; options: readonly DialogOption[]; offer: string | null; crews?: boolean } | null;
   /** Who has a quest for you (the "!" over their head). */
   hasQuest: readonly NpcId[];
+  /** Who to talk to now to go on with the tutorial (null: finished, or on one of their quests). */
+  tutor: NpcId | null;
   /** Christian's boards are open (shop and editor). */
   shop: boolean;
 }
@@ -135,7 +150,9 @@ const ALL_DONE: Record<NpcId, string> = {
 };
 
 class Npcs {
-  private view: NpcView = { near: null, dialog: null, hasQuest: [], shop: false };
+  private view: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false };
+  /** Whose turn it was when each one last sent you on, to alternate what they say. */
+  private sent = new Map<NpcId, number>();
   private listeners = new Set<() => void>();
   /** The completed quests they've congratulated you for. */
   private praised = new Set<string>();
@@ -148,6 +165,13 @@ class Npcs {
   private set(patch: Partial<NpcView>): void {
     this.view = { ...this.view, ...patch };
     this.listeners.forEach((l) => l());
+  }
+
+  /** Who the tutorial is at (null: finished). */
+  tutorialAt(): NpcId | null {
+    const at = tutorialAt((q) => quests.status(q) === "completed" && !quests.isHeld(q), this.met(CREWS_TOLD));
+    // (guests don't paint: met the rat, that's all she has for them)
+    return at === "rata" && !account.earns() && this.met(CREWS_TOLD) ? null : at;
   }
 
   /** Talking, or looking at Christian's boards: the game doesn't take the sticks. */
@@ -168,8 +192,12 @@ class Npcs {
       }
     }
     const busy = new Set(quests.get().ongoing.map((o) => QUEST_BY_ID.get(o.id)?.giver));
-    const hasQuest = NPCS.filter((n) => quests.next(n.id) !== null && !busy.has(n.id)).map((n) => n.id);
-    if (near !== this.view.near || hasQuest.join() !== this.view.hasQuest.join()) this.set({ near, hasQuest });
+    const at = this.tutorialAt();
+    const hasQuest = NPCS.filter((n) => quests.next(n.id) !== null && !busy.has(n.id) && !tutorialWaits(n.id, at)).map((n) => n.id);
+    // (signed in, what you've done elsewhere comes with the profile: not before it)
+    const known = account.get().status !== "loading" && (account.get().status !== "in" || legacy.get().coins !== null);
+    const tutor = known && at && !busy.has(at) ? at : null;
+    if (near !== this.view.near || tutor !== this.view.tutor || hasQuest.join() !== this.view.hasQuest.join()) this.set({ near, hasQuest, tutor });
     if (this.view.dialog && this.view.dialog.npc !== near) this.set({ dialog: null });
   }
 
@@ -185,6 +213,15 @@ class Npcs {
 
   private open(id: NpcId): void {
     const lines: DialogLine[] = [];
+    // The tutorial hasn't got to them yet (and there's nothing between you two): go see whose turn it is.
+    const at = this.tutorialAt();
+    const pending = quests.get().ongoing.some((o) => QUEST_BY_ID.get(o.id)?.giver === id) || quests.get().done.some((q) => !this.praised.has(q) && QUEST_BY_ID.get(q)?.giver === id);
+    if (at && tutorialWaits(id, at) && !pending) {
+      const n = this.sent.get(id) ?? (id === "rata" ? 1 : 0);
+      this.sent.set(id, n + 1);
+      this.set({ dialog: { npc: id, lines: [say(waitLines(at)[n % 2]!)], index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
+      return;
+    }
     if (!this.met(id)) {
       lines.push(...GREETING[id].map(say));
       this.markMet(id);
@@ -242,7 +279,10 @@ class Npcs {
     // The Rata teaches graffiti, and guests don't paint.
     if (id === "rata" && !account.earns()) {
       lines.push(say("¿Querés dejar tu marca en el park? Primero entrá con Google, si no tus graffitis no quedan."), say("Volvé cuando tengas cuenta y te enseño a pintar."));
-      this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
+      if (!this.met(CREWS_TOLD)) {
+        lines.push(...CREWS.slice(1).map(say));
+      }
+      this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Dale" }], offer: null, crews: true } });
       return;
     }
     this.quest(id, lines);
@@ -273,16 +313,22 @@ class Npcs {
       this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
       return;
     }
-    const next = quests.next(id);
+    const next = tutorialWaits(id, this.tutorialAt()) ? null : quests.next(id);
     if (next) {
       lines.push(say(`${next.offer[0] ?? ""}`), ...next.offer.slice(1).map(say));
-      if (id === "mosca" && quests.status("r1-graffiti") !== "completed") lines.push(say("Ah, y andá a ver a la Rata, al fondo a la izquierda. Te enseña a pintar y te regala una lata."));
       lines.push(say(`Si lo hacés, te llevás ${next.rewardText}.`));
       if (active) lines.push(say(`("${active.def.name}" sigue en curso: cambiás de misión con las flechitas, arriba a la izquierda.)`));
       this.offer(id, lines, next.id, true);
       return;
     }
-    if (id === "mosca" && quests.status("r1-graffiti") !== "completed") lines.push(say("¿Fuiste a ver a la Rata? Al fondo a la izquierda. Te enseña a pintar."));
+    // The end of the tutorial: the rat, once her own is done.
+    if (id === "rata" && !this.met(CREWS_TOLD) && this.tutorialAt() === "rata") {
+      lines.push(...CREWS.map(say));
+      this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "¡De una!" }], offer: null, crews: true } });
+      return;
+    }
+    const then = this.tutorialAt();
+    if (praised && then && then !== id) lines.push(say(`Ahora andá a ver a ${TUTOR_NAME[then]}: la flecha celeste te lleva.`));
     // (his goodbye is enough the day he hands you his board; a tip next time)
     else if (id !== "christian" || !praised) lines.push(say(id === "christian" ? pick(CHRISTIAN_TIPS) : ALL_DONE[id]));
     this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Nos vemos" }], offer: null } });
@@ -299,7 +345,11 @@ class Npcs {
   private advance(): void {
     const d = this.view.dialog;
     if (!d) return;
-    if (d.index < d.lines.length - 1) this.set({ dialog: { ...d, index: d.index + 1 } });
+    if (d.index < d.lines.length - 1) {
+      this.set({ dialog: { ...d, index: d.index + 1 } });
+      // (heard to the end: walking off halfway, she tells it again)
+      if (d.crews && d.index + 1 === d.lines.length - 1) this.markMet(CREWS_TOLD);
+    }
     // On the last line, E / B picks the first option.
     else this.choose(d.options[0]?.id ?? "close");
   }
@@ -352,19 +402,25 @@ class Npcs {
     if (this.view.shop) this.set({ shop: false });
   }
 
-  private met(id: NpcId): boolean {
-    try {
-      const all = JSON.parse(localStorage.getItem(MET_KEY) ?? "[]") as string[];
-      // (Christian's from before there were others)
-      return all.includes(id) || (id === "christian" && localStorage.getItem("sesh-profe-met") === "1");
-    } catch {
-      return true;
+  /** Who you've met (kept on this device; read once, it's asked every frame). */
+  private known: Set<string> | null = null;
+  private met(id: string): boolean {
+    if (!this.known) {
+      try {
+        this.known = new Set(JSON.parse(localStorage.getItem(MET_KEY) ?? "[]") as string[]);
+        // (Christian's from before there were others)
+        if (localStorage.getItem("sesh-profe-met") === "1") this.known.add("christian");
+      } catch {
+        this.known = new Set();
+      }
     }
+    return this.known.has(id);
   }
-  private markMet(id: NpcId): void {
+  private markMet(id: string): void {
+    if (this.met(id)) return;
+    this.known!.add(id);
     try {
-      const all = JSON.parse(localStorage.getItem(MET_KEY) ?? "[]") as string[];
-      localStorage.setItem(MET_KEY, JSON.stringify([...new Set([...all, id])]));
+      localStorage.setItem(MET_KEY, JSON.stringify([...this.known!]));
     } catch {
       // Fine: they'll introduce themselves again.
     }

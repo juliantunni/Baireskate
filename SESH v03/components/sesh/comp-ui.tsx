@@ -5,6 +5,9 @@ import { Trophy } from "lucide-react";
 import { RACE_LAPS, RACE_PASSES, RACE_RINGS, lapOfPass } from "@/lib/comp/course";
 import { PRESTIGE_PER_LEVEL, levelOf, levelProgress } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
+import { trickMoves } from "@/lib/progress/trick-moves";
+import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
+import { StickDrawing, goofyMove } from "./stick-tip";
 import { SKATE_WORD, comp, compModes, modeName, type CompView, type SkateState } from "@/lib/multiplayer/comp";
 import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
@@ -222,12 +225,13 @@ export function CompPanel() {
       );
     } else if (view.mode === "skate") {
       const k = view.skate;
-      const turnName = k?.turn === me ? "Vos" : (view.players.find((p) => p.id === k?.turn)?.name ?? "…");
+      const mine = k?.turn === me;
+      const turnName = mine ? "Vos" : (view.players.find((p) => p.id === k?.turn)?.name ?? "…");
       line = k ? (
         <>
           <span className="text-accent">{seconds(k.until - now)}s</span>
           <span>
-            {k.role === "set" ? `${turnName} pone` : `${turnName} copia: ${k.trick ?? ""}`}
+            {k.role === "set" ? `${turnName} ${mine ? "ponés" : "pone"}` : mine ? "Vos copiás" : `${turnName} copia: ${k.trick ?? ""}`}
             {k.second ? " (2º intento)" : ""}
           </span>
         </>
@@ -262,9 +266,12 @@ export function CompPanel() {
         ) : now - view.startsAt < 900 ? (
           <p className={BIG}>¡YA!</p>
         ) : view.mode === "skate" && view.skate?.turn === me && comp.skateTurn ? (
-          <p className="font-display text-2xl leading-none text-accent hud-ink">
-            {view.skate.role === "set" ? "¡Te toca! Poné un truco" : `¡Te toca! Copiá: ${view.skate.trick ?? ""}`}
+          <p className="text-center font-display text-xl leading-none text-accent hud-ink">
+            {view.skate.role === "set" ? "¡Te toca! Poné un truco" : "¡Te toca! Copiá:"}
           </p>
+        ) : null}
+        {view.mode === "skate" && view.phase === "live" && view.skate?.role === "match" && view.skate.trick && view.skate.setter !== me && !view.skate.out.includes(me) ? (
+          <SkateTrick name={view.skate.trick} mine={view.skate.turn === me} />
         ) : null}
         {note ? <p className="rounded-lg bg-ink/75 px-2 py-1 text-sm leading-snug text-card">{note}</p> : null}
       </div>
@@ -340,6 +347,28 @@ export function CompPanel() {
       {note}
     </p>
   ) : null;
+}
+
+/** S.K.A.T.E: how the trick to match is done, drawn (also while you wait for your go, fainter). On a phone lying down, off to the side: in the middle it'd cover the skater. */
+function SkateTrick({ name, mine }: { name: string; mine: boolean }) {
+  const goofy = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS).stance === "goofy";
+  const how = trickMoves(name, goofy);
+  if (!how) return null;
+  return (
+    <GbcPanel className={cn("flex max-w-[min(20rem,86vw)] flex-col items-center gap-1.5 px-3 py-2 short:fixed short:right-[4.75rem] short:top-2 short:max-w-[13rem] short:px-2 short:py-1", !mine && "opacity-75")} role="img" aria-label={`Cómo se hace ${name}`}>
+      <p className={cn("text-center font-display uppercase leading-none", mine ? "text-[15px]" : "text-[11px]")}>{name}</p>
+      <div className="flex items-start justify-center gap-2">
+        {how.moves.map((m, i) => (
+          <StickDrawing key={`${name}-${i}`} move={goofy ? goofyMove(m) : m} size="size-14 short:size-11" />
+        ))}
+      </div>
+      {how.notes.map((n) => (
+        <p key={n} className="text-center text-xs font-semibold leading-tight">
+          {n}
+        </p>
+      ))}
+    </GbcPanel>
+  );
 }
 
 /** S.K.A.T.E: everyone's letters (lit as they're taken), who's on. */

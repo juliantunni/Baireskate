@@ -53,6 +53,8 @@ export interface GuidePoint {
   dist: number;
 }
 export const questGuide: { at: GuidePoint | null } = { at: null };
+/** The same, to who to talk to next in the tutorial. */
+export const tutorGuide: { at: GuidePoint | null } = { at: null };
 
 /**
  * What a tap at this spot (CSS px, from the game view's top left) touches in
