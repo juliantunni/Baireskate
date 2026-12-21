@@ -5,7 +5,7 @@ import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
 import type { Outfit } from "@/lib/outfit/types";
 import type { CharacterId } from "@/lib/skate/prefs";
 
-const RIDERS: CharacterId[] = ["gato_negro", "gato_gris", "gato_blanco", "gato_bru", "gato_persia"];
+const RIDERS: CharacterId[] = ["gato_negro", "gato_gris", "gato_blanco", "gato_bru", "gato_persia", "gato_brunito", "gato_garfield", "gato_vaca"];
 
 /** Outfits to look at: one of each category's pieces at a time, worn together (row k = the k-th of each). */
 function rows(): Outfit[] {
