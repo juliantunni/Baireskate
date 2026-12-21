@@ -6,6 +6,7 @@ import { controls } from "@/lib/skate/input";
 import { radialMenu, tapTargets } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { useHud } from "./use-hud";
+import { useTouch } from "./use-touch";
 
 /** How far a drag reads as a full stick push, in CSS px. */
 const TRAVEL = 54;
@@ -34,6 +35,7 @@ interface Pt {
  */
 export function GestureZone({ active }: { active: boolean }) {
   const { phase } = useHud();
+  const touch = useTouch();
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [trail, setTrail] = useState<Pt[]>([]);
@@ -123,12 +125,15 @@ export function GestureZone({ active }: { active: boolean }) {
     >
       {hint ? (
         <div aria-hidden="true" className="pointer-events-none absolute bottom-[18%] left-1/2 flex -translate-x-1/2 flex-col items-center gap-3">
-          <span className="relative flex size-24 items-center justify-center">
-            <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card" />
-            <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card [animation-delay:0.6s]" />
-            <span className="size-10 rounded-full border-[3px] border-ink bg-card/90 shadow-[2px_2px_0_0_var(--ink)]" />
-          </span>
-          <span className="hud-ink font-display text-sm uppercase text-card">Tocá para avanzar</span>
+          {/* (the thumb's spot only on a touch screen; on a computer, just the words) */}
+          {touch ? (
+            <span className="relative flex size-24 items-center justify-center">
+              <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card" />
+              <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card [animation-delay:0.6s]" />
+              <span className="size-10 rounded-full border-[3px] border-ink bg-card/90 shadow-[2px_2px_0_0_var(--ink)]" />
+            </span>
+          ) : null}
+          <span className="hud-ink font-display text-sm uppercase text-card">{touch ? "Tocá para avanzar" : "W o click para avanzar"}</span>
         </div>
       ) : null}
       {origin ? (

@@ -80,6 +80,15 @@ const SPATIAL_REF = 45;
 const SAMPLE_BUS_GAIN = 1;
 
 const MUTE_KEY = "sesh:sfx-muted";
+// The player's own levels (pause menu), 0..1: effects + park, and music. Heard only; clips record at full level.
+const SFX_VOLUME_KEY = "sesh:sfx-volume";
+const MUSIC_VOLUME_KEY = "sesh:music-volume";
+function storedLevel(key: string): number {
+  const v = Number(window.localStorage.getItem(key) ?? "1");
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+}
+/** A slider's position to a gain: squared, so the low half isn't all near silence-or-loud. */
+export const levelGain = (v: number): number => v * v;
 /** Pause music (SeshPause), and how low the rest of the game goes under it. */
 const PAUSE_URLS = ["/audio/pause-theme.ogg", "/audio/pause-theme.mp3"];
 const PAUSE_PERIOD = 1388066 / 44100;
@@ -114,14 +123,20 @@ class SfxEngine {
   private mix: GainNode | null = null;
   /** The mute: duck -> speakers. */
   private out: GainNode | null = null;
-  /** Ducks the game under the pause music: mix -> duck -> out (clips record the mix, before it). */
+  /** Ducks the game under the pause music: mix -> duck -> volume -> out (clips record the mix, before it). */
   private duck: GainNode | null = null;
+  /** The player's effects volume. */
+  private sfxVol: GainNode | null = null;
+  sfxLevel = 1;
+  musicLevel = 1;
   private listeners = new Set<() => void>();
   muted = false;
 
   constructor() {
     if (typeof window === "undefined") return;
     this.muted = window.localStorage.getItem(MUTE_KEY) === "1";
+    this.sfxLevel = storedLevel(SFX_VOLUME_KEY);
+    this.musicLevel = storedLevel(MUSIC_VOLUME_KEY);
   }
 
   /** Browsers only allow audio after a user gesture; call from input handlers. */
@@ -134,8 +149,11 @@ class SfxEngine {
       this.out = this.ctx.createGain();
       this.out.gain.value = this.muted ? 0 : 1;
       this.out.connect(this.ctx.destination);
+      this.sfxVol = this.ctx.createGain();
+      this.sfxVol.gain.value = levelGain(this.sfxLevel);
+      this.sfxVol.connect(this.out);
       this.duck = this.ctx.createGain();
-      this.duck.connect(this.out);
+      this.duck.connect(this.sfxVol);
       this.mix = this.ctx.createGain();
       this.mix.connect(this.duck);
       this.master = this.ctx.createGain();
@@ -152,6 +170,25 @@ class SfxEngine {
     if (this.out) this.out.gain.value = muted ? 0 : 1;
     this.listeners.forEach((listener) => listener());
   }
+
+  /** Effects and park volume, 0..1 (kept on this device). */
+  setSfxVolume(level: number): void {
+    this.sfxLevel = Math.max(0, Math.min(1, level));
+    window.localStorage.setItem(SFX_VOLUME_KEY, String(this.sfxLevel));
+    if (this.ctx && this.sfxVol) this.sfxVol.gain.setTargetAtTime(levelGain(this.sfxLevel), this.ctx.currentTime, 0.03);
+    this.listeners.forEach((listener) => listener());
+  }
+
+  /** Music volume (menu and pause), 0..1 (kept on this device). */
+  setMusicVolume(level: number): void {
+    this.musicLevel = Math.max(0, Math.min(1, level));
+    window.localStorage.setItem(MUSIC_VOLUME_KEY, String(this.musicLevel));
+    if (this.ctx && this.pauseGain && this.pauseOn) this.pauseGain.gain.setTargetAtTime(PAUSE_MUSIC_GAIN * levelGain(this.musicLevel), this.ctx.currentTime, 0.03);
+    this.listeners.forEach((listener) => listener());
+  }
+
+  sfxVolume = (): number => this.sfxLevel;
+  musicVolume = (): number => this.musicLevel;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -224,7 +261,7 @@ class SfxEngine {
       this.pauseGain.gain.value = 0;
       this.pauseGain.connect(this.out);
     }
-    this.pauseGain.gain.setTargetAtTime(on ? PAUSE_MUSIC_GAIN : 0, t, on ? 0.35 : 0.2);
+    this.pauseGain.gain.setTargetAtTime(on ? PAUSE_MUSIC_GAIN * levelGain(this.musicLevel) : 0, t, on ? 0.35 : 0.2);
     if (!on || this.pauseSource) return;
     this.pauseBuffer ??= loadMusic(ctx, PAUSE_URLS);
     void this.pauseBuffer.then((buffer) => {

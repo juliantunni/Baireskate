@@ -1,4 +1,5 @@
-import { isAdmin } from "@/lib/server/admin";
+import { hasMetricsToken, isAdmin } from "@/lib/server/admin";
+import { parkStore } from "@/lib/server/park-db";
 import { cleanEvent, metricsSummary, recordEvent } from "@/lib/server/metrics";
 
 export const dynamic = "force-dynamic";
@@ -26,11 +27,21 @@ export async function POST(request: Request): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
-/** The summary for the admin page (`?env=preview` to look at the preview's own numbers). */
+/**
+ * The summary for the admin page (`?env=preview` to look at the preview's own numbers), with the
+ * reports waiting for the moderators. Also read-only with `Authorization: Bearer <METRICS_TOKEN>`.
+ */
 export async function GET(request: Request): Promise<Response> {
-  if (!isAdmin(request)) return Response.json({ error: "no" }, { status: 401 });
+  if (!isAdmin(request) && !hasMetricsToken(request)) return Response.json({ error: "no" }, { status: 401 });
   const env = new URL(request.url).searchParams.get("env") ?? "production";
   if (!["production", "preview", "development"].includes(env)) return Response.json({ error: "env" }, { status: 400 });
-  const summary = await metricsSummary(env);
-  return Response.json({ summary }, { headers: { "cache-control": "no-store" } });
+  const [summary, waiting] = await Promise.all([metricsSummary(env), parkStore.reports().catch(() => null)]);
+  const reports = waiting
+    ? {
+        pending: waiting.length,
+        byKind: { chat: waiting.filter((r) => r.kind === "chat").length, graffiti: waiting.filter((r) => r.kind === "graffiti").length },
+        latest: waiting.slice(0, 10).map((r) => ({ kind: r.kind, name: r.name ?? "", text: r.text ?? "", at: r.at })),
+      }
+    : null;
+  return Response.json({ summary, reports }, { headers: { "cache-control": "no-store" } });
 }

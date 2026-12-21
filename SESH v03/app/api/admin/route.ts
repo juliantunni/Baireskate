@@ -16,7 +16,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return Response.json({ error: "pedido inválido" }, { status: 400 });
   }
-  const result = checkLogin(request, password);
+  const result = await checkLogin(request, password);
   if (result === "off") return Response.json({ error: "El acceso de moderación no está configurado (falta ADMIN_PASSWORD)." }, { status: 503 });
   if (result === "locked") return Response.json({ error: "Demasiados intentos. Probá de nuevo en 10 minutos." }, { status: 429 });
   if (result === "wrong") return Response.json({ error: "Contraseña incorrecta." }, { status: 401 });

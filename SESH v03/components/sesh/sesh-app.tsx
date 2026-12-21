@@ -26,6 +26,7 @@ import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
 import { useHud } from "./use-hud";
+import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
 
 /**
@@ -46,6 +47,8 @@ export function SeshApp() {
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
   const pad = usePadActive();
+  // A computer (no touch): the on-screen stick steps aside (WASD and the mouse do it).
+  const touch = useTouch();
   const shopOpen = useSyncExternalStore(shop.subscribe, () => shop.get().open, () => false);
   useEffect(startMetrics, []);
 
@@ -85,7 +88,7 @@ export function SeshApp() {
         {pad || watching ? null : <GestureZone active={playing} />}
         {/* The left stick (kept in its place, invisible, with a joystick). */}
         <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
-          <div className={pad ? "invisible" : undefined}>
+          <div className={pad || !touch ? "invisible" : undefined}>
             <MoveStick active={playing || watching} />
           </div>
         </div>

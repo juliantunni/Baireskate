@@ -8,6 +8,7 @@ import { TIMES } from "@/lib/skate/prefs";
 import { GRAPHICS, graphics, graphicsChoices } from "@/lib/skate/graphics";
 import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
+import { sfx } from "@/lib/skate/audio/sfx";
 import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
 import { AchievementsPanel } from "./achievements-ui";
@@ -50,6 +51,8 @@ export function PauseMenu() {
   };
   // Online the park is everyone's: you can only take your own graffiti down, and the floor stays as ridden.
   const { shared, admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const sfxLevel = useSyncExternalStore(sfx.subscribe, sfx.sfxVolume, () => 1);
+  const musicLevel = useSyncExternalStore(sfx.subscribe, sfx.musicVolume, () => 1);
   const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
 
   const clean = (what: Clean) => {
@@ -209,6 +212,11 @@ export function PauseMenu() {
                 </div>
               </div>
             ) : null}
+            {/* Volumes, kept on this device (the speaker button up top still mutes it all). */}
+            <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 short:col-span-2" role="group" aria-label="Volumen">
+              <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
+              <Level label="Música" value={musicLevel} onChange={(v) => sfx.setMusicVolume(v)} />
+            </div>
             <PixelButton tone="paper" onClick={() => session.start()}>
               Reiniciar
             </PixelButton>
@@ -231,5 +239,27 @@ export function PauseMenu() {
       {logros ? <AchievementsPanel onClose={() => setLogros(false)} /> : null}
       {progreso ? <ProgressPanel onClose={() => setProgreso(false)} /> : null}
     </div>
+  );
+}
+
+/** One volume: drag it, or on a joystick left / right (5% a step). */
+function Level({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="flex flex-col gap-0.5 text-sm">
+      <span className="flex justify-between font-display text-[12px] uppercase leading-none">
+        <span>{label}</span>
+        <span className="tabular-nums">{Math.round(value * 100)}%</span>
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.05}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label={`Volumen de ${label.toLowerCase()}`}
+        className="h-7 w-full accent-[var(--primary)]"
+      />
+    </label>
   );
 }
