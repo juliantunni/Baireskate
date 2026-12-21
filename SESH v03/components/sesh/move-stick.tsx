@@ -13,7 +13,8 @@ const DEAD_ZONE = 0.18;
  * Left stick: sideways steers (and spins in the air), back brakes
  * (powerslide when fast), forward held at a quarter pipe or bowl lip rides out
  * over it. Pushing is the kick
- * button above it.
+ * button above it. On a narrow phone it's drawn smaller, so it never reaches into the gesture zone
+ * (gesture-zone.tsx: the right 48%); how far the thumb travels stays the same.
  */
 export function MoveStick({ active }: { active: boolean }) {
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -63,14 +64,14 @@ export function MoveStick({ active }: { active: boolean }) {
       onPointerUp={release}
       onPointerCancel={release}
       className={cn(
-        "pointer-events-auto relative flex size-[11.875rem] shrink-0 touch-none items-center justify-center rounded-full border-[3px] border-ink bg-muted",
+        "pointer-events-auto relative flex size-[min(11.875rem,calc(51vw-max(1rem,7vw)))] shrink-0 touch-none items-center justify-center rounded-full border-[3px] border-ink bg-muted",
         // Half see-through, so the park shows behind them (fainter still while not riding).
         active ? "opacity-50" : "opacity-25",
       )}
     >
       <span
         aria-hidden="true"
-        className="relative size-20 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
+        className="relative size-[42%] rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]"
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
       />
       <span className="sr-only">Stick izquierdo: a los lados gira, atrás frena, adelante sale de una transición</span>

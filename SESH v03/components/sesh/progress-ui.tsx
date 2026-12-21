@@ -102,7 +102,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
   return (
     <div
       data-pad-menu
-      className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center p-4"
+      className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/80 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

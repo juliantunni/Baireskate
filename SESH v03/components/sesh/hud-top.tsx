@@ -179,6 +179,8 @@ export function HudButtons() {
 const ARC_R = 92;
 const ARC_R_WIDE = 128;
 const ARC_GAP = 60;
+/** What each button is, under it. */
+const ARC_LABELS: Record<string, string> = { foot: "Caminar", graffiti: "Graffiti", comp: "Compes", clip: "Clip", photo: "Foto", shop: "Ropa", crew: "Crew", voice: "Voz", chat: "Chat" };
 
 /**
  * The menu round your skater (tap them to open it, again or anywhere else to
@@ -352,6 +354,9 @@ export function RadialMenu() {
             style={{ left: Math.cos(a) * r, top: Math.sin(a) * r - 30, animationDelay: `${i * 40}ms` }}
           >
             {item.node}
+            <span aria-hidden="true" className="hud-ink pointer-events-none absolute left-1/2 top-[46px] -translate-x-1/2 whitespace-nowrap font-display text-[11px] leading-none text-card">
+              {item.key === "foot" && onFoot ? "Tabla" : ARC_LABELS[item.key]}
+            </span>
           </div>
         );
       })}

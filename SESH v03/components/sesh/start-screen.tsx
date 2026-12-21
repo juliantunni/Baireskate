@@ -90,7 +90,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
               />
             </label>
             <p role="note" className="rounded-lg border-[3px] border-ink bg-accent px-3 py-2 text-sm leading-snug shadow-[3px_3px_0_0_var(--ink)]">
-              Como invitado <strong>no ganás monedas</strong> y <strong>no se guarda tu progreso</strong>. Para eso, entrá con Google.
+              Las monedas que ganes como invitado quedan <strong>sin guardar</strong> hasta que entres con Google. Podés hacerlo después, desde el juego.
             </p>
             <PixelButton type="submit" className="py-3.5 text-[15px]">
               ¡A la pista!

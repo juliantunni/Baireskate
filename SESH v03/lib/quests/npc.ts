@@ -53,7 +53,7 @@ function placeDiogenes(now = Date.now()): ReturnType<typeof diogenesToday> {
 }
 placeDiogenes();
 (NPCS as NpcDef[]).push(DIOGENES);
-/** What Diógenes mutters when you come close (instead of "PRESIONA PARA HABLAR"). */
+/** What Diógenes mutters when you come close (instead of "PRESIONÁ PARA HABLAR"). */
 export const DIOGENES_BUBBLE = "chhst, eh.. chchh";
 export const NPC_BY_ID = new Map(NPCS.map((n) => [n.id, n]));
 export const npcName = (id: NpcId) => NPC_BY_ID.get(id)?.name ?? id;

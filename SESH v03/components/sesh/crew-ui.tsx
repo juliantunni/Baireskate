@@ -53,7 +53,8 @@ export function SkaterNewsDot() {
   const view = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
   const { phase } = useHud();
   const fresh = useNews("skater");
-  const on = !open && phase === "playing" && (fresh || (!view.crew && view.invites.length > 0));
+  // (what's new is the crews: only once you can be in one, not on someone's first minute)
+  const on = !open && phase === "playing" && ((fresh && view.tricks >= JOIN) || (!view.crew && view.invites.length > 0));
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!on) return;

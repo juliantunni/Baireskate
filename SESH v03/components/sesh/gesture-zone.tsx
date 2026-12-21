@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
+import { learned } from "@/lib/progress/learned";
+import { npc } from "@/lib/quests/npc";
+import { quests } from "@/lib/quests/tracker";
+import type { StickMove } from "@/lib/quests/types";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { controls } from "@/lib/skate/input";
 import { radialMenu, tapTargets } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
+import { StickDrawing } from "./stick-tip";
 import { useHud } from "./use-hud";
 import { useTouch } from "./use-touch";
 
@@ -16,6 +21,9 @@ const TAP_PX = 14;
 const TRAIL_MS = 320;
 /** The "tap here" hint goes once you've pushed off this many times. */
 const HINT_TAPS = 3;
+/** Then, until the first trick is landed: the ollie, drawn. */
+const FIRST_TRICK: StickMove = { stick: "der", path: [[0, 0.6], [0, -1]] };
+const NONE: readonly string[] = [];
 
 interface Pt {
   x: number;
@@ -31,10 +39,14 @@ interface Pt {
  *   tap again to let go).
  * - Slide and let go: flicks for tricks, as before (up: ollie; diagonals: flips…).
  * - Hold down / up: manual / nose manual. Hold a direction in the air: grab.
- * At the start of every session it pulses until you've pushed off a few times.
+ * At the start of every session it pulses until you've pushed off a few times; then, for someone who
+ * hasn't landed a trick yet, it shows the ollie (a quest's own drawing takes over once there is one).
  */
 export function GestureZone({ active }: { active: boolean }) {
-  const { phase } = useHud();
+  const { phase, onFoot } = useHud();
+  const tricks = useSyncExternalStore(learned.subscribe, learned.get, () => NONE);
+  const following = useSyncExternalStore(quests.subscribe, () => quests.get().active !== null, () => false);
+  const talking = useSyncExternalStore(npc.subscribe, () => npc.get().dialog !== null, () => false);
   const touch = useTouch();
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -99,9 +111,22 @@ export function GestureZone({ active }: { active: boolean }) {
     setTimeout(() => setTrail([]), 200);
   };
 
+  // On a computer W pushes too: it counts for the hint.
+  useEffect(() => {
+    if (phase !== "playing") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || (event.code !== "KeyW" && event.code !== "ArrowUp")) return;
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      setTaps((n) => n + 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase]);
+
   const half = TRAVEL + 10;
   const path = trail.map((p) => `${(half + p.x).toFixed(1)},${(half + p.y).toFixed(1)}`).join(" ");
   const hint = active && phase === "playing" && taps < HINT_TAPS;
+  const trickHint = active && phase === "playing" && !hint && !origin && !onFoot && !following && !talking && tricks.length === 0;
 
   return (
     <div
@@ -124,7 +149,7 @@ export function GestureZone({ active }: { active: boolean }) {
       className="pointer-events-auto absolute bottom-0 right-0 top-[38%] w-[48%] touch-none select-none"
     >
       {hint ? (
-        <div aria-hidden="true" className="pointer-events-none absolute bottom-[18%] left-1/2 flex -translate-x-1/2 flex-col items-center gap-3">
+        <div aria-hidden="true" className="pointer-events-none absolute bottom-[18%] left-1/2 flex w-40 max-w-full -translate-x-1/2 flex-col items-center gap-3 text-center">
           {/* (the thumb's spot only on a touch screen; on a computer, just the words) */}
           {touch ? (
             <span className="relative flex size-24 items-center justify-center">
@@ -134,6 +159,12 @@ export function GestureZone({ active }: { active: boolean }) {
             </span>
           ) : null}
           <span className="hud-ink font-display text-sm uppercase text-card">{touch ? "Tocá para avanzar" : "W o click para avanzar"}</span>
+        </div>
+      ) : null}
+      {trickHint ? (
+        <div aria-hidden="true" className="pointer-events-none absolute bottom-[18%] left-1/2 flex w-40 max-w-full -translate-x-1/2 flex-col items-center gap-2 text-center">
+          <StickDrawing move={FIRST_TRICK} size="size-24" caption={false} />
+          <span className="hud-ink font-display text-sm uppercase leading-tight text-card">{touch ? "Ollie: deslizá para arriba" : "Ollie: click y arrastrá para arriba"}</span>
         </div>
       ) : null}
       {origin ? (

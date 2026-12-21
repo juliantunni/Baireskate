@@ -165,9 +165,9 @@ export function PauseMenu() {
             </PixelButton>
           </div>
         ) : (
-          // (a phone lying down: two columns, so it all fits)
-          <div className="flex flex-col gap-2 short:grid short:grid-cols-2">
-            <PixelButton autoFocus onClick={() => session.resume()} className="short:col-span-2">
+          // Two columns, so it all fits without scrolling (small phones, a phone lying down).
+          <div className="grid grid-cols-2 gap-2 [&>button]:px-2 [&>button]:text-[13px]">
+            <PixelButton autoFocus onClick={() => session.resume()} className="col-span-2 py-3.5 short:py-2.5">
               Seguir
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setHelp(true)}>
@@ -192,7 +192,7 @@ export function PauseMenu() {
             </PixelButton>
             {admin ? (
               // Moderators: the park's light by hand (it follows the clock where you are otherwise).
-              <div className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2 short:col-span-2" role="group" aria-label="Momento del día (moderación)">
+              <div className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2 col-span-2" role="group" aria-label="Momento del día (moderación)">
                 <span className="font-display text-[11px] uppercase leading-none text-muted-foreground">Momento del día</span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {[{ id: null, name: "Según la hora" } as const, ...TIMES].map((t) => {
@@ -213,7 +213,7 @@ export function PauseMenu() {
               </div>
             ) : null}
             {/* Volumes, kept on this device (the speaker button up top still mutes it all). */}
-            <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 short:col-span-2" role="group" aria-label="Volumen">
+            <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label="Volumen">
               <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
               <Level label="Música" value={musicLevel} onChange={(v) => sfx.setMusicVolume(v)} />
             </div>
@@ -223,7 +223,7 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => session.quit()}>
               Menú
             </PixelButton>
-            <div className="mt-1 flex justify-center gap-3 text-[11px] text-muted-foreground">
+            <div className="col-span-2 mt-1 flex justify-center gap-3 text-[11px] text-muted-foreground">
               <a href="/legal" target="_blank" rel="noopener" className="underline">
                 Privacidad y términos
               </a>

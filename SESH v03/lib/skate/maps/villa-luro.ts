@@ -637,6 +637,12 @@ const rails: readonly Rail[] = [
   { ...rail("hubba-bank", 674.7, 1191.5, 726.9, 1243.6, 6, altoFloor(726.9, 1243.6) + 6, "concrete"), width: 18.89 * S },
 ];
 
+/**
+ * Facing down the park from the entrance, a little off square: straight ahead (Math.PI) the first pushes
+ * ended dead against the entrepiso's stairs; this way they pass by Christian and out to the open floor.
+ */
+const START_HEADING = Math.PI + 0.24;
+
 export const VILLA_LURO: MapDef = {
   id: "villa-luro",
   name: "Villa Luro",
@@ -646,11 +652,11 @@ export const VILLA_LURO: MapDef = {
   obstacles,
   rails,
   slowZones: [],
-  spawn: { x: gx(1935), y: gy(900), heading: Math.PI },
+  spawn: { x: gx(1935), y: gy(900), heading: START_HEADING },
   // Where you can start (start screen), by level. World units; each on a floor, facing something to ride.
   areas: [
     // Beginners start at the park's entrance.
-    { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: Math.PI },
+    { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: START_HEADING },
     { id: "amateur", name: "Amateur", x: 794 + ORIGIN, y: 268 + ORIGIN, heading: 0.6 },
     { id: "avanzado", name: "Avanzado", x: 653 + ORIGIN, y: 177 + ORIGIN, heading: Math.PI },
     { id: "pro", name: "Profesional", x: 330 + ORIGIN, y: 265 + ORIGIN, heading: 1.1 },

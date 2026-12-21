@@ -65,7 +65,7 @@ export function NpcDialog() {
  * notice when a quest is done.
  */
 const ARROW =
-  "flex size-6 shrink-0 items-center justify-center rounded-md border-2 border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none";
+  "relative before:absolute before:-inset-2.5 before:content-[''] flex size-6 shrink-0 items-center justify-center rounded-md border-2 border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none";
 
 export function QuestTracker() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
@@ -141,7 +141,7 @@ export function QuestTracker() {
                     <button
                       type="button"
                       onClick={() => setHowFor((id) => (id === o.id ? null : o.id))}
-                      className="pointer-events-auto flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] [-webkit-text-stroke:0] focus-visible:outline-2 focus-visible:outline-trim"
+                      className="pointer-events-auto relative before:absolute before:-inset-2.5 before:content-[''] flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] [-webkit-text-stroke:0] focus-visible:outline-2 focus-visible:outline-trim"
                       aria-expanded={showing !== null}
                       aria-label={`Cómo se hace: ${o.label}`}
                     >

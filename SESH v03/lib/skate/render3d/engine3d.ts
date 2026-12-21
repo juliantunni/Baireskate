@@ -1475,7 +1475,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         name: "",
         // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
         // (the "!" only from close enough to matter, not through half the park's walls)
-        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONA PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
+        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONÁ PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
     showMarkers(elapsed);
