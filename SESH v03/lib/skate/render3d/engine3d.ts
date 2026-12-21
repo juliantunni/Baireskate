@@ -52,6 +52,7 @@ import type { QuestSample } from "../../quests/types";
 import { buildFountains } from "./fountains";
 import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
+import { ComicImpacts } from "./comic-impact";
 import { blendFromSnapshot, Ragdoll, snapshotRig } from "./ragdoll";
 import { animateNpc, animateProfe, buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
 
@@ -973,6 +974,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let ragdoll: Ragdoll | null = null;
   let ragdollT = 0;
   const preBailVel = new THREE.Vector3();
+  const boardLast = new THREE.Object3D();
+  /** The comic book hits where a fall lands. */
+  const comics = new ComicImpacts(scene);
+  let comicsT = 0;
   let ragdollLast: ReturnType<typeof snapshotRig> | null = null;
   let ragdollOut: { snap: ReturnType<typeof snapshotRig>; at: number } | null = null;
   /** This frame's pose, also sent to the other players. */
@@ -1093,15 +1098,29 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (ragdollLast) ragdollOut = { snap: ragdollLast, at: elapsed };
       ragdollLast = null;
     }
+    comics.update(elapsed - comicsT);
+    comicsT = elapsed;
     if (ragdoll) {
       const dt = elapsed - ragdollT;
       ragdollT = elapsed;
-      ragdoll.step(dt, { x: s.x, z: s.y }, floorAt, board);
+      const hit = ragdoll.step(dt, { x: s.x, z: s.y, vx: s.vx, vz: s.vy }, floorAt, board);
+      if (hit) {
+        comics.spawn(hit.at, hit.strength);
+        overlay.dust(hit.at.x, hit.at.z, hit.at.y - 1.5, Math.round(8 + 10 * hit.strength), 0.8 + hit.strength);
+      }
       ragdollLast = snapshotRig(rig);
+      boardLast.position.copy(board.position);
+      boardLast.quaternion.copy(board.quaternion);
     } else if (ragdollOut) {
       const k = (elapsed - ragdollOut.at) / RAGDOLL_OUT_S;
       if (k >= 1 || bailing) ragdollOut = null;
-      else blendFromSnapshot(rig, ragdollOut.snap, k * k * (3 - 2 * k));
+      else {
+        const e = k * k * (3 - 2 * k);
+        blendFromSnapshot(rig, ragdollOut.snap, e);
+        // (the board comes back to your feet as you get up)
+        board.position.lerpVectors(boardLast.position, board.position, e);
+        board.quaternion.slerpQuaternions(boardLast.quaternion, board.quaternion.clone(), e);
+      }
     }
     // On a shell (the pipe, the cradle): stand on its wall, whichever way up that is.
     // Only what stands between the camera and the rider goes see-through.

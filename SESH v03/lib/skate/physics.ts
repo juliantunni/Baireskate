@@ -408,6 +408,9 @@ const WALK_AIR_GRIP = 1.5;
 const WALK_JUMP = 58;
 /** Steepest slope you can walk up (rise over run): quarters and bowl walls are too steep. */
 const WALK_MAX_SLOPE = 0.9;
+/** Bailing: how fast sliding on your body slows you (units/s²: about 1 m at top speed, a few cm slow), and the tallest ledge you slide onto rather than stop against. */
+const BAIL_FRICTION = 260;
+const BAIL_STEP = 1.5;
 /** Step down further than this and you fall instead of stepping. */
 const WALK_STEP_DOWN = 2.5;
 
@@ -2046,19 +2049,56 @@ export class SkaterSim {
     if (s.grab) this.events.push({ type: "grabEnd" });
     s.manual = null;
     s.grab = null;
-    s.vx *= 0.5;
-    s.vy *= 0.5;
+    // (falling on the floor the hit takes half the speed; in the air you keep it till you come down)
+    this.bailDown = s.z <= this.floor() + 0.5;
+    if (this.bailDown) {
+      s.vx *= 0.5;
+      s.vy *= 0.5;
+    }
     this.events.push({ type: "bail", reason });
   }
 
+  /** Bailing: whether you've hit the floor yet (the hit, and the count to getting up, start there). */
+  private bailDown = false;
+
   private bailStep(dt: number): void {
     const s = this.s;
-    // (the count starts once you're down: a long fall still leaves you on the floor a while)
-    if (s.z <= this.floor() + 0.01) s.bailTime -= dt;
-    const decay = Math.exp(-dt * 3.2);
-    s.vx *= decay;
-    s.vy *= decay;
+    const ground0 = this.floor();
+    const down = s.z <= ground0 + 0.01;
+    if (down) {
+      if (!this.bailDown) {
+        // The hit: most of the speed goes into it.
+        this.bailDown = true;
+        s.vx *= 0.5;
+        s.vy *= 0.5;
+      }
+      // The count to getting up runs once you're down (a long fall still leaves you there a while).
+      s.bailTime -= dt;
+      // Sliding on your body: friction slows you at a steady rate (fast, you slide a way; slow, you
+      // stop where you fell), and a slope pulls you down it, never up.
+      const g = slopeAt(s.x, s.y);
+      const gx = clamp(g.x, -1.5, 1.5);
+      const gy = clamp(g.y, -1.5, 1.5);
+      const k = 1 / (1 + gx * gx + gy * gy);
+      s.vx -= PHYS.gravity * gx * k * dt;
+      s.vy -= PHYS.gravity * gy * k * dt;
+      const sp = Math.hypot(s.vx, s.vy);
+      const slow = Math.min(sp, BAIL_FRICTION * dt);
+      if (sp > 1e-6) {
+        s.vx -= (s.vx / sp) * slow;
+        s.vy -= (s.vy / sp) * slow;
+      }
+    }
+    const fx = s.x;
+    const fy = s.y;
     this.moveXY(dt);
+    // A body sliding doesn't climb onto a ledge: it stops against it.
+    if (this.floor() > s.z + BAIL_STEP) {
+      s.x = fx;
+      s.y = fy;
+      s.vx *= -0.15;
+      s.vy *= -0.15;
+    }
     const ground = this.floor();
     if (s.z > ground) {
       s.vz -= PHYS.airGravity * dt;
