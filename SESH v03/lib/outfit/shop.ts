@@ -144,7 +144,7 @@ class Shop {
       this.refresh({ busy: false, error });
       return;
     }
-    track("buy", { id, price: item.price });
+    track("buy", { id, price: item.price, ...(item.weekly ? { weekly: 1 } : {}) });
     this.refresh({ busy: false });
     await this.wear(id);
   }

@@ -1,13 +1,31 @@
 import { legacy } from "./legacy/client";
 import { hud } from "./skate/hud-store";
 import { METRICS_OFF_KEY } from "./metrics-off";
+import { LOGIN_EVENT_KEY } from "./account";
 
 /**
  * Anonymous play metrics (see lib/server/metrics.ts): the browser's random
  * player id and what happened, nothing else. Fire and forget: a lost event
  * never bothers the player.
  */
-export type MetricKind = "visit" | "skate" | "quest" | "clip_rec" | "clip_share" | "clip_download" | "achievement" | "shop_open" | "buy" | "chusmear" | "session";
+export type MetricKind =
+  | "visit"
+  | "skate"
+  | "quest"
+  | "clip_rec"
+  | "clip_share"
+  | "clip_download"
+  | "achievement"
+  | "shop_open"
+  | "buy"
+  | "chusmear"
+  | "session"
+  /** Talked to Diógenes and got the day's coins (`streak`, `coins`). */
+  | "daily"
+  /** A challenge of the day done (`id`, `tier` 1-3). */
+  | "reto"
+  /** Signed in with Google from the game (`moved`: coins earned as a guest that went to the account). */
+  | "guest_login";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */
@@ -39,6 +57,16 @@ export function startMetrics(): void {
   if (started || typeof window === "undefined") return;
   started = true;
   track("visit");
+  // A sign-in just now (account.ts left it): counted as the account's player.
+  try {
+    const login = localStorage.getItem(LOGIN_EVENT_KEY);
+    if (login) {
+      localStorage.removeItem(LOGIN_EVENT_KEY);
+      track("guest_login", { moved: Number((JSON.parse(login) as { moved?: unknown }).moved) || 0 });
+    }
+  } catch {
+    // Not counted.
+  }
   let skated = false;
   const follow = () => {
     if (skated || hud.getSnapshot().phase !== "playing") return;
