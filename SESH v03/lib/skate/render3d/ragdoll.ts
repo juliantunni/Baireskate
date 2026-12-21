@@ -71,7 +71,7 @@ const TRUNK_DAMP = 0.03;
 /** A floor this much higher than a point is a ledge's side: the point stops against it, it doesn't climb it. */
 const LEDGE = 1.5;
 /** Falling at least this fast (units/s), the trunk's landing is a hit (the comic burst). */
-const HIT_SPEED = 28;
+const HIT_SPEED = 18;
 /** The board: its thickness off the floor and off the body, its bounce, and its grip on the floor. */
 const BOARD_R = 0.7;
 const BOARD_BOUNCE = 0.35;
@@ -111,7 +111,7 @@ export class Ragdoll {
     const fwd = V().set(1, 0, 0).transformDirection(body.matrixWorld);
     fwd.y = 0;
     const flat = V().set(vel.x, 0, vel.z);
-    const pitch = flat.lengthSq() > 400 ? flat.clone().multiplyScalar(0.25) : fwd.normalize().multiplyScalar(9);
+    const pitch = flat.lengthSq() > 400 ? flat.clone().multiplyScalar(0.25) : fwd.normalize().multiplyScalar(20);
     this.hip = mk(hip, 1.5, vel);
     this.chest = mk(at(0, 5.2, 0), 2, vel.clone().addScaledVector(pitch, 0.6));
     this.head = mk(at(0.3, 8.6, 0.2), 2, vel.clone().add(pitch));
@@ -187,7 +187,7 @@ export class Ragdoll {
     const h = SUBSTEP;
     const ends = [...this.limbs.values()].map((l) => l.end);
     const all: P[] = [...this.trunk, ...ends];
-    const fallSpeed = (this.hip.prev.y - this.hip.x.y + this.chest.prev.y - this.chest.x.y) / 2 / h;
+    const falling = new Map(this.trunk.map((p) => [p, (p.prev.y - p.x.y) / h] as const));
     for (const p of all) {
       const vx = p.x.x - p.prev.x;
       const vy = p.x.y - p.prev.y;
@@ -242,9 +242,10 @@ export class Ragdoll {
         p.prev.z = p.x.z - (p.x.z - p.prev.z) * GRIP;
       }
       if (p.prev.y < p.x.y) p.prev.y = p.x.y;
-      if (!this.hit && (p === this.hip || p === this.chest) && fallSpeed > HIT_SPEED) {
+      const fall = falling.get(p) ?? 0;
+      if (!this.hit && fall > HIT_SPEED) {
         this.hit = true;
-        this.impact = { at: p.x.clone(), strength: Math.min(1, fallSpeed / 160) };
+        this.impact = { at: this.hip.x.clone(), strength: Math.min(1, fall / 160) };
       }
     }
   }

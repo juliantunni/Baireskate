@@ -408,8 +408,10 @@ const WALK_AIR_GRIP = 1.5;
 const WALK_JUMP = 58;
 /** Steepest slope you can walk up (rise over run): quarters and bowl walls are too steep. */
 const WALK_MAX_SLOPE = 0.9;
-/** Bailing: how fast sliding on your body slows you (units/s²: about 1 m at top speed, a few cm slow), and the tallest ledge you slide onto rather than stop against. */
-const BAIL_FRICTION = 260;
+/** Bailing: how fast sliding on your body slows you (units/s²: a meter and a half at top speed, a few cm slow), and the tallest ledge you slide onto rather than stop against. */
+const BAIL_FRICTION = 150;
+/** Share of the speed the hit on the floor leaves you to slide with. */
+const BAIL_KEEP = 0.75;
 const BAIL_STEP = 1.5;
 /** Step down further than this and you fall instead of stepping. */
 const WALK_STEP_DOWN = 2.5;
@@ -2052,8 +2054,8 @@ export class SkaterSim {
     // (falling on the floor the hit takes half the speed; in the air you keep it till you come down)
     this.bailDown = s.z <= this.floor() + 0.5;
     if (this.bailDown) {
-      s.vx *= 0.5;
-      s.vy *= 0.5;
+      s.vx *= BAIL_KEEP;
+      s.vy *= BAIL_KEEP;
     }
     this.events.push({ type: "bail", reason });
   }
@@ -2069,8 +2071,8 @@ export class SkaterSim {
       if (!this.bailDown) {
         // The hit: most of the speed goes into it.
         this.bailDown = true;
-        s.vx *= 0.5;
-        s.vy *= 0.5;
+        s.vx *= BAIL_KEEP;
+        s.vy *= BAIL_KEEP;
       }
       // The count to getting up runs once you're down (a long fall still leaves you there a while).
       s.bailTime -= dt;
