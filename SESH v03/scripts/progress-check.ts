@@ -1,10 +1,10 @@
 /**
- * "Progreso", headless: `npx tsx scripts/progress-check.ts`. Every trick the game can name is in the
+ * "Trucos", headless: `npx tsx scripts/progress-check.ts`. Every trick the game can name is in the
  * catalog (and nothing else), what counts as learned, and the server keeping them for the public card.
  */
 import assert from "node:assert/strict";
-import { TRICKS, DOUBLES, BIGSPINS } from "../lib/skate/tricks";
-import { TRICK_CATALOG, TRICK_TOTAL, grindKey, trickKey, trickLevel } from "../lib/progress/catalog";
+import { TRICKS, DOUBLES, BIGSPINS, GRABS } from "../lib/skate/tricks";
+import { TRICK_CATALOG, TRICK_TOTAL, grindKey, isGrab, trickKey, trickLevel } from "../lib/progress/catalog";
 import { learnedFrom } from "../lib/progress/learned";
 import { applyProfileOp, publicCardOf } from "../lib/server/park-rules";
 import type { QuestInput, QuestSample } from "../lib/quests/types";
@@ -35,7 +35,12 @@ check("cada truco del juego (y sus dobles y bigspins) está, en cualquier stance
   for (const n of [...Object.values(DOUBLES), ...Object.values(BIGSPINS).map((b) => b.name)]) assert.ok(trickKey(n), n);
   assert.equal(trickKey("Switch Fakie Kickflip"), "Kickflip");
   assert.equal(trickKey("Late Shove-it"), "Pop Shuvit");
-  assert.equal(trickKey("Melon"), null);
+});
+check("los 8 grabs del juego están, en Flat y Air", () => {
+  const names = Object.values(GRABS);
+  assert.equal(names.length, 8);
+  for (const n of names) assert.ok(isGrab(n) && TRICK_CATALOG.find((t) => t.id === n)?.tab === "trucos", n);
+  assert.equal(TRICK_CATALOG.filter((t) => isGrab(t.id)).length, 8);
 });
 check("grinds por lado; stalls sin lado", () => {
   for (const side of ["FS", "BS"]) for (const g of ["50-50 Grind", "5-0 Grind", "Nosegrind", "Crooked Grind", "Overcrook Grind", "Feeble Grind", "Smith Grind", "Noseslide", "Tailslide", "Boardslide", "Lipslide"]) assert.ok(grindKey(`Switch ${side} ${g}`, false), `${side} ${g}`);
@@ -59,6 +64,16 @@ check("un truco cuenta al caer, no si te caés; un grind o stall al engancharte"
   learnedFrom(trick("Ollie"), pending);
   assert.deepEqual(learnedFrom(ev({ type: "grindStart", name: "FS 5-0 Grind", style: "grind", kind: "rail" }), pending), ["Ollie", "FS 5-0 Grind"]);
   assert.deepEqual(learnedFrom(ev({ type: "grindStart", name: "BS Invert", style: "stall", kind: "coping" }), pending), ["Invert"]);
+});
+check("un grab cuenta al caer, no si te caés, y un 360 shove-it no se lo lleva", () => {
+  const pending = new Set<string>();
+  learnedFrom(ev({ type: "grabStart", name: "Indy" } as SkateEvent), pending);
+  learnedFrom(ev({ type: "bail", reason: "x" }), pending);
+  assert.deepEqual(learnedFrom(LAND, pending), []);
+  learnedFrom(trick("Pop Shuvit"), pending);
+  learnedFrom(ev({ type: "grabStart", name: "Melon" } as SkateEvent), pending);
+  learnedFrom(trick("360 Shove-it", true), pending);
+  assert.deepEqual(learnedFrom(LAND, pending), ["Melon", "360 Shove-it"]);
 });
 check("un 360 shove-it reemplaza al shove-it del mismo salto", () => {
   const pending = new Set<string>();

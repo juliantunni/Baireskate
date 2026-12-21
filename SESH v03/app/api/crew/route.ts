@@ -6,7 +6,7 @@ import type { CrewOp } from "@/lib/crew/types";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const OPS = new Set<CrewOp["op"]>(["get", "create", "invite", "uninvite", "accept", "decline", "leave", "kick", "rename"]);
+const OPS = new Set<CrewOp["op"]>(["get", "create", "invite", "uninvite", "accept", "decline", "leave", "kick", "rename", "title"]);
 
 /** Crews (lib/server/crew-rules.ts): always as yourself, signed in with Google. */
 export async function POST(request: Request): Promise<Response> {

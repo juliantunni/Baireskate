@@ -13,6 +13,7 @@ import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
 import { AchievementsPanel } from "./achievements-ui";
 import { ProgressPanel } from "./progress-ui";
+import { TricksPanel } from "./tricks-ui";
 import { NewsDot } from "./news-dot";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
@@ -29,6 +30,7 @@ export function PauseMenu() {
   const [pad, setPad] = useState(false);
   const [logros, setLogros] = useState(false);
   const [progreso, setProgreso] = useState(false);
+  const [trucos, setTrucos] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [gfx, setGfx] = useState(false);
   const gfxChoice = useSyncExternalStore(graphics.subscribe, graphics.choice, () => "auto" as const);
@@ -167,19 +169,22 @@ export function PauseMenu() {
         ) : (
           // Two columns, so it all fits without scrolling (small phones, a phone lying down).
           <div className="grid grid-cols-2 gap-2 [&>button]:px-2 [&>button]:text-[13px]">
-            <PixelButton autoFocus onClick={() => session.resume()} className="col-span-2 py-3.5 short:py-2.5">
+            <PixelButton autoFocus onClick={() => session.resume()} className="col-span-2 py-3.5 short:col-span-1 short:py-2.5">
               Seguir
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setHelp(true)}>
-              Cómo jugar
-            </PixelButton>
-            <PixelButton tone="paper" onClick={() => setProgreso(true)} className="relative">
+            <PixelButton tone="paper" onClick={() => setProgreso(true)} className="col-span-2 short:col-span-1">
               Progreso
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => setTrucos(true)} className="relative">
+              Trucos
               <NewsDot spot="truco" />
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setLogros(true)} className="relative">
               Logros
               <NewsDot spot="logro" />
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => setHelp(true)}>
+              Cómo jugar
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setCleaning(true)}>
               {shared ? "Borrar mis graffitis" : "Limpiar el parque"}
@@ -237,6 +242,7 @@ export function PauseMenu() {
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
       {pad ? <GamepadSettings onClose={() => setPad(false)} /> : null}
       {logros ? <AchievementsPanel onClose={() => setLogros(false)} /> : null}
+      {trucos ? <TricksPanel onClose={() => setTrucos(false)} /> : null}
       {progreso ? <ProgressPanel onClose={() => setProgreso(false)} /> : null}
     </div>
   );

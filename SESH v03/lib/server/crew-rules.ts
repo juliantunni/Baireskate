@@ -66,7 +66,7 @@ export function viewOf(crew: StoredCrew, player: string): CrewView {
     invited: Object.entries(crew.invites).map(([tag, i]) => ({ tag, name: i.name })),
   };
 }
-const inviteOf = (crew: StoredCrew): CrewInvite => ({ id: crew.id, name: crew.name, by: Object.entries(crew.members).find(([id]) => id === crew.boss)?.[1].name ?? "" });
+const inviteOf = (crew: StoredCrew): CrewInvite => ({ id: crew.id, name: crew.name, by: crew.members[crew.boss]?.name ?? "", byTag: crew.members[crew.boss]?.tag ?? "" });
 
 /** Applies one crew request (throws a message for the player when it's refused). */
 export async function applyCrewOp(tx: CrewTx, op: CrewOp): Promise<{ crew: CrewView | null; invites: CrewInvite[]; tricks: number }> {
@@ -163,6 +163,14 @@ export async function applyCrewOp(tx: CrewTx, op: CrewOp): Promise<{ crew: CrewV
       const name = playerName(op.me);
       if (!mine || !member || !name || member.name === name) break;
       member.name = name;
+      await tx.save(mine);
+      break;
+    }
+    case "title": {
+      if (!mine || mine.boss !== player) throw new Error("Solo quien armó la crew le cambia el nombre");
+      const name = crewName(op.name);
+      if (mine.name === name) break;
+      mine.name = name;
       await tx.save(mine);
       break;
     }

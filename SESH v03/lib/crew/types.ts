@@ -37,6 +37,8 @@ export interface CrewInvite {
   id: string;
   name: string;
   by: string;
+  /** The public tag of who invited you. */
+  byTag: string;
 }
 
 export interface CrewState {
@@ -57,4 +59,6 @@ export type CrewOp =
   | { op: "leave"; player: string }
   | { op: "kick"; player: string; tag: string }
   /** Your name as it is now (you changed it since you joined). */
-  | { op: "rename"; player: string; me: string };
+  | { op: "rename"; player: string; me: string }
+  /** The crew's new name (whoever made it). */
+  | { op: "title"; player: string; name: string };

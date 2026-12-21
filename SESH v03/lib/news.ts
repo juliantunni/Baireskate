@@ -1,6 +1,6 @@
 /**
  * What's new for you, as little red dots on the HUD until you've seen it: an achievement just
- * unlocked or a trick just learned (the dot on the pause button, then on Logros / Progreso, then the
+ * unlocked or a trick just learned (the dot on the pause button, then on Logros / Trucos, then the
  * item glows in its list), and the game's updates (a new feature, a new season's clothes…): a dot on
  * the way to it, and a short explanation where it is, until you've read it. Kept on this device.
  */
@@ -23,7 +23,7 @@ export const UPDATES: readonly GameUpdate[] = [
     title: "Nuevo: las crews",
     text: [
       "Una crew es tu grupo de amigos en el park: tienen su propio chat de texto y de voz, privado, y pueden filmarse clips entre ustedes.",
-      "Para armar una crew tenés que ser Profesional (aprender 3/4 de los trucos de Progreso). Para que te inviten, alcanza con ser Amateur (1/4).",
+      "Para armar una crew tenés que ser Profesional (aprender 3/4 de los de Trucos). Para que te inviten, alcanza con ser Amateur (1/4).",
       "Se entra con Google: las invitaciones y tu crew quedan guardadas en tu cuenta.",
     ],
   },

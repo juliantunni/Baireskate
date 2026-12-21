@@ -87,6 +87,12 @@ await check("an invitation nudge, and 'look again' for the crew", async () => {
   await b.next((m) => m.t === "cup");
   await none(c, (m) => m.t === "cup");
 });
+await check("an invitation right after a 'look again' still gets there", async () => {
+  await wait(1600);
+  a.send({ t: "cup", key: KEY });
+  a.send({ t: "cinvite", to: c.id });
+  await c.next((m) => m.t === "cinvite");
+});
 await check("voice for the crew only: on for them, off for the rest; the handshake only between them", async () => {
   c.send({ t: "voice", on: true });
   await a.next((m) => m.t === "voice" && m.id === c.id && m.on === true);

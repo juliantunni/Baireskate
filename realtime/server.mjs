@@ -159,8 +159,9 @@ function crewMessage(me, msg) {
     case "cinvite": {
       // (only a nudge: the invitation itself is on the game's server)
       const to = players.get(String(msg.to ?? ""));
-      if (!to || to.id === me.id || !me.crew || now - me.crewAt < 1500) return;
-      me.crewAt = now;
+      if (!to || to.id === me.id || !me.crew || now - me.inviteAt < 1500) return;
+      // (its own clock: inviting also sends the crew a "look again", which used to swallow this)
+      me.inviteAt = now;
       send(to.ws, { t: "cinvite", from: me.id, name: me.name });
       return;
     }
@@ -321,6 +322,7 @@ wss.on("connection", (ws) => {
         sent: new Map(),
         crew: typeof msg.crew === "string" && CREW_KEY.test(msg.crew) ? msg.crew : "",
         crewAt: 0,
+        inviteAt: 0,
         chatAt: 0,
         alive: true,
         budget: 40,

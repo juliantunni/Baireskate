@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Minus, X } from "lucide-react";
+import { crew } from "@/lib/multiplayer/crew";
 import { dm } from "@/lib/multiplayer/dm";
 import { controls } from "@/lib/skate/input";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,7 @@ import { useHud } from "./use-hud";
  */
 export function DmWindow() {
   const view = useSyncExternalStore(dm.subscribe, dm.get, dm.get);
+  const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
   const { phase } = useHud();
   const [text, setText] = useState("");
   const list = useRef<HTMLOListElement>(null);
@@ -26,6 +28,7 @@ export function DmWindow() {
   }, [shown, chat?.lines.length]);
 
   if (!shown || !chat) return null;
+  const invite = chat.invite;
   const canWrite = chat.state === "new" || chat.state === "open";
 
   return (
@@ -35,9 +38,12 @@ export function DmWindow() {
         <button type="button" onClick={() => dm.minimize()} aria-label="Minimizar" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink">
           <Minus className="size-4" aria-hidden="true" />
         </button>
-        <button type="button" onClick={() => dm.close(chat.id)} aria-label="Cerrar la conversación" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink">
-          <X className="size-4" aria-hidden="true" />
-        </button>
+        {/* (an invitation is answered, not closed) */}
+        {invite ? null : (
+          <button type="button" onClick={() => dm.close(chat.id)} aria-label="Cerrar la conversación" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink">
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        )}
       </div>
       {chat.lines.length ? (
         <ol ref={list} className="flex max-h-[min(11rem,26dvh)] flex-col gap-1 overflow-y-auto" aria-label="Mensajes">
@@ -57,7 +63,31 @@ export function DmWindow() {
         <p className="text-sm leading-snug text-muted-foreground">Escribile: le llega como pedido y tiene que aceptar para que puedan hablar.</p>
       )}
       {chat.note ? <p className="text-xs leading-snug text-muted-foreground">{chat.note}</p> : null}
-      {chat.state === "asked" ? (
+      {invite ? (
+        <>
+          {cv.error ? (
+            <p role="alert" className="text-xs font-semibold leading-snug text-destructive">
+              {cv.error}
+            </p>
+          ) : null}
+          <div className="flex gap-2">
+            <PixelButton className="flex-1 px-2 py-2" disabled={cv.busy} onClick={() => void crew.accept(invite.id)}>
+              ¡Dale!
+            </PixelButton>
+            <PixelButton
+              tone="paper"
+              className="flex-1 px-2 py-2"
+              disabled={cv.busy}
+              onClick={() => {
+                dm.refuseInvite(chat.id);
+                void crew.decline(invite.id);
+              }}
+            >
+              Nope
+            </PixelButton>
+          </div>
+        </>
+      ) : chat.state === "asked" ? (
         <div className="flex gap-2">
           <PixelButton className="flex-1 px-2 py-2" onClick={() => dm.accept(chat.id)}>
             Aceptar

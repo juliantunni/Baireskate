@@ -169,6 +169,7 @@ class Net {
     duel.attach((msg) => this.send(msg));
     dm.attach((msg) => this.send({ t: "dm", ...msg }));
     dm.tagOf = (id) => this.players.get(id)?.tag ?? "";
+    dm.idOf = (tag) => (tag ? ([...this.players.entries()].find(([, p]) => p.tag === tag)?.[0] ?? "") : "");
     comp.attach((msg) => this.send(msg), () => this.selfId);
     crew.link = {
       key: (key) => {

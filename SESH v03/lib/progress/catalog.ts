@@ -1,15 +1,15 @@
 import type { StickMove, Tip } from "../quests/types";
 
 /**
- * Every trick there is to learn ("Progreso" in the pause menu, and the count others see when they look you
- * up): the flip tricks, the grinds and slides, and the stalls. Each with how it's done. One you've landed
+ * Every trick there is to learn ("Trucos" in the pause menu, and the count others see when they look you
+ * up): the flip tricks and the grabs, the grinds and slides, and the stalls. Each with how it's done. One you've landed
  * (or locked into, a grind or a stall) counts as learned, whatever the stance: a switch kickflip is a
  * kickflip learned.
  */
 
 export type TrickTab = "trucos" | "grinds" | "stalls";
 export const TRICK_TABS: readonly { id: TrickTab; label: string }[] = [
-  { id: "trucos", label: "Trucos" },
+  { id: "trucos", label: "Flat y Air" },
   { id: "grinds", label: "Grinds y Slides" },
   { id: "stalls", label: "Stalls" },
 ];
@@ -63,6 +63,22 @@ const TRICKS: TrickEntry[] = [
   trick("FS Bigspin", "FS Bigspin", "Un FS 360 shove-it girando el cuerpo 180 para el mismo lado.", [der("FS 360 Shove-it", [[0, 0], [1, 0]]), SPIN]),
 ];
 
+// --- Grabs: a direction held in the air (tricks.ts, GRABS) --------------------------------
+const GRAB_ENTRIES: TrickEntry[] = (
+  [
+    ["Nosegrab", "para arriba", [0, -1]],
+    ["Tailgrab", "para abajo", [0, 1]],
+    ["Melon", "a la izquierda", [-1, 0]],
+    ["Indy", "a la derecha", [1, 0]],
+    ["Japan", "en diagonal, arriba a la izquierda", [-D, -D]],
+    ["Airwalk", "en diagonal, arriba a la derecha", [D, -D]],
+    ["Stalefish", "en diagonal, abajo a la izquierda", [-D, D]],
+    ["Benihana", "en diagonal, abajo a la derecha", [D, D]],
+  ] as const
+).map(([id, where, to]) => trick(id, id, `En el aire (mejor saliendo de una rampa), llevá el dedo ${where} y mantenelo. Soltalo antes de caer.`, [der(id, [[0, 0], to], true)]));
+const GRAB_IDS = new Set(GRAB_ENTRIES.map((t) => t.id));
+export const isGrab = (id: string): boolean => GRAB_IDS.has(id);
+
 // --- Grinds and slides: FS and BS of each ---------------------------------------------
 const ALONG = "Llegá casi paralelo al borde y, en el aire, tocá la zona derecha.";
 const ACROSS = "Llegá cruzado al borde (casi de costado) y, en el aire, tocá la zona derecha.";
@@ -100,7 +116,7 @@ const STALLS: TrickEntry[] = [
   ["Nose Blunt", "Llegá volando al coping girando más de media vuelta y cargá la punta (dedo para arriba).", [SPIN, LOAD_NOSE]],
 ].map(([id, text, moves]) => ({ id: id as string, name: id as string, tab: "stalls" as const, tip: { text: text as string, moves: moves as readonly StickMove[] } }));
 
-export const TRICK_CATALOG: readonly TrickEntry[] = [...TRICKS, ...GRIND_ENTRIES, ...STALLS];
+export const TRICK_CATALOG: readonly TrickEntry[] = [...TRICKS, ...GRAB_ENTRIES, ...GRIND_ENTRIES, ...STALLS];
 export const TRICK_BY_ID = new Map(TRICK_CATALOG.map((t) => [t.id, t]));
 export const TRICK_TOTAL = TRICK_CATALOG.length;
 

@@ -39,16 +39,16 @@ const tx: CrewTx = {
 const run = (op: CrewOp) => applyCrewOp(tx, op);
 const refused = async (op: CrewOp, re: RegExp) => assert.rejects(() => run(op), re);
 
-player("pro-player", 43);
-player("ama-player", 15);
+player("pro-player", 49);
+player("ama-player", 17);
 player("ama-player-2", 20);
 player("beginner-1", 3);
 player("avanzado-1", 30);
 
-await check("levels: Profesional makes a crew (43 of 57), Amateur is invited (15)", () => {
-  assert.equal(ids.length, 57);
-  assert.ok(canFound(43) && !canFound(42));
-  assert.ok(canJoin(15) && !canJoin(14));
+await check("levels: Profesional makes a crew (49 of 65), Amateur is invited (17)", () => {
+  assert.equal(ids.length, 65);
+  assert.ok(canFound(49) && !canFound(48));
+  assert.ok(canJoin(17) && !canJoin(16));
 });
 await check("names: 3 to 20 letters, no insults", () => {
   assert.equal(crewName("  Los   Pibes "), "Los Pibes");
@@ -79,7 +79,7 @@ await check("invites: Amateur or more, signed in, not in another crew", async ()
 await check("the invited see it, accept, and get the key", async () => {
   const seen = await run({ op: "get", player: "ama-player" });
   assert.equal(seen.crew, null);
-  assert.deepEqual(seen.invites, [{ id: crewId, name: "Villa Luro Crew", by: "Juli" }]);
+  assert.deepEqual(seen.invites, [{ id: crewId, name: "Villa Luro Crew", by: "Juli", byTag: authorTag("pro-player") }]);
   const r = await run({ op: "accept", player: "ama-player", crew: crewId, me: "Ama" });
   assert.equal(r.crew?.key, key);
   assert.equal(r.crew?.boss, false);
@@ -92,6 +92,14 @@ await check("a new name of yours reaches the crew (only your own)", async () => 
   assert.deepEqual(r.crew?.members.map((m) => m.name), ["Juli", "Ama Nueva"]);
   assert.equal(r.crew?.key, key);
   assert.equal((await run({ op: "rename", player: "ama-player-2", me: "Nadie" })).crew, null);
+});
+await check("the crew's name: changed only by who made it, checked like a new one", async () => {
+  await refused({ op: "title", player: "ama-player", name: "La Mía" }, /Solo quien/);
+  await assert.rejects(() => run({ op: "title", player: "pro-player", name: "ab" }));
+  const r = await run({ op: "title", player: "pro-player", name: "  Los  del Tonel " });
+  assert.equal(r.crew?.name, "Los del Tonel");
+  assert.equal(r.crew?.key, key);
+  assert.equal((await run({ op: "get", player: "ama-player" })).crew?.name, "Los del Tonel");
 });
 await check("someone taken out: the key changes", async () => {
   const r = await run({ op: "kick", player: "pro-player", tag: authorTag("ama-player") });

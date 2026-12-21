@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Crown, LoaderCircle, MessageCircle, Mic, UserMinus, UserPlus, Video, X } from "lucide-react";
+import { Crown, LoaderCircle, MessageCircle, Mic, Pencil, UserMinus, UserPlus, Video, X } from "lucide-react";
 import { UsersThree } from "@phosphor-icons/react";
 import { account } from "@/lib/account";
+import { learned } from "@/lib/progress/learned";
 import { TRICK_TOTAL } from "@/lib/progress/catalog";
-import { CREW_FOUND_SHARE, CREW_JOIN_SHARE, CREW_MAX, CREW_NAME_MAX } from "@/lib/crew/types";
+import { CREW_FOUND_SHARE, CREW_JOIN_SHARE, CREW_MAX, CREW_NAME_MAX, CREW_NAME_MIN } from "@/lib/crew/types";
 import { crew, crewPanel } from "@/lib/multiplayer/crew";
+import { dm } from "@/lib/multiplayer/dm";
 import { net } from "@/lib/multiplayer/net";
 import { blocked } from "@/lib/multiplayer/block";
 import { news } from "@/lib/news";
@@ -47,33 +49,54 @@ export function CrewButton({ className, onPick }: { className: string; onPick: (
   );
 }
 
-/** Something new in the menu round the skater (a new feature): a red dot over their head, until you open it. */
-export function SkaterNewsDot() {
+/**
+ * Something new in the menu round the skater: they say so, with an orange speech bubble like the NPCs'
+ * ("!"). Tapping it opens the menu (tapping them does too), and there the red dot marks the button.
+ * HTML, not drawn in the park: clips and photos don't get it.
+ */
+export function SkaterNewsBubble() {
   const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   const view = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
-  const { phase } = useHud();
+  const { phase, grinding, manualing } = useHud();
   const fresh = useNews("skater");
   // (what's new is the crews: only once you can be in one, not on someone's first minute)
-  const on = !open && phase === "playing" && ((fresh && view.tricks >= JOIN) || (!view.crew && view.invites.length > 0));
-  const ref = useRef<HTMLSpanElement>(null);
+  const count = useSyncExternalStore(learned.subscribe, learned.get, learned.get).length;
+  const wanted = (fresh && crew.can && count >= JOIN) || (!view.crew && view.invites.length > 0);
+  // (over their head goes the balance too: that one first)
+  const on = wanted && !open && phase === "playing" && !grinding && !manualing;
+  const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!on) return;
     const place = () => {
       const p = anchors.get("skater");
       const el = ref.current;
       if (!el) return;
-      el.style.visibility = p ? "visible" : "hidden";
+      // (what they just said in the chat takes the same place)
+      const talking = !!net.ownChat && net.ownChat.until > Date.now();
+      el.style.visibility = p && !talking ? "visible" : "hidden";
       // Over their head (the anchor is their middle).
-      if (p) el.style.transform = `translate(${p.x}px, ${p.y - 34 * Math.max(0.6, Math.min(1.6, p.scale))}px)`;
+      if (p) el.style.transform = `translate(${p.x}px, ${p.y - 30 * Math.max(0.6, Math.min(1.6, p.scale))}px) translate(-50%, -100%)`;
     };
     place();
     return anchors.subscribe(place);
   }, [on]);
   if (!on) return null;
   return (
-    <span ref={ref} className="pointer-events-none fixed left-0 top-0 z-20 -ml-2 -mt-2" style={{ visibility: "hidden" }} aria-hidden="true">
-      <span className="news-dot block size-4 rounded-full border-2 border-ink bg-[#ff3b3b] shadow-[0_0_8px_2px_rgb(255_59_59/0.6)]" />
-    </span>
+    <button
+      ref={ref}
+      type="button"
+      onClick={() => radialMenu.set(true)}
+      aria-label="Hay algo nuevo: abrir tu menú"
+      className="pointer-events-auto fixed left-0 top-0 z-20 flex h-12 w-12 items-end justify-center pb-2 focus-visible:outline-4 focus-visible:outline-trim"
+      style={{ visibility: "hidden" }}
+    >
+      <span className="news-dot relative flex h-8 min-w-8 items-center justify-center rounded-lg border-2 border-ink bg-primary px-2 font-display text-lg leading-none text-primary-foreground shadow-[2px_2px_0_0_var(--ink)]">
+        !
+        <svg aria-hidden="true" viewBox="0 0 14 10" className="absolute left-1/2 top-[calc(100%-1px)] h-2.5 w-3.5 -translate-x-1/2 overflow-visible">
+          <path d="M0,0 L7,9 L14,0" fill="var(--primary)" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" />
+        </svg>
+      </span>
+    </button>
   );
 }
 
@@ -130,10 +153,13 @@ export function CrewPanel() {
   const [name, setName] = useState("");
   const [leaving, setLeaving] = useState(false);
   const [inviting, setInviting] = useState(false);
+  /** The crew's new name while it's being changed (null: it isn't). */
+  const [title, setTitle] = useState<string | null>(null);
   const close = () => {
     crewPanel.set(false);
     setLeaving(false);
     setInviting(false);
+    setTitle(null);
     crew.clearError();
   };
   useEffect(() => {
@@ -149,12 +175,14 @@ export function CrewPanel() {
   useEffect(() => {
     if (open && phase !== "playing" && phase !== "paused") crewPanel.set(false);
   }, [open, phase]);
-  // Invited while riding: a notice (the crew button and your skater get the red dot).
+  // Invited while in another conversation: a notice (it comes as a private message, on screen otherwise).
   useEffect(() => {
     net.onCrewInvite = () => {
       const inv = crew.get().invites[0];
       if (!inv || crew.get().crew) return;
-      hud.update({ notice: { text: `Te invitaron a la crew ${inv.name}: abrila desde el menú de tu skater`, id: Date.now() } });
+      const { chats, active, minimized } = dm.get();
+      if (!minimized && chats.find((c) => c.id === active)?.invite) return;
+      hud.update({ notice: { text: `${inv.by || "Alguien"} te invita a su crew: te dejó un mensaje`, id: Date.now() } });
     };
     return () => {
       net.onCrewInvite = null;
@@ -178,14 +206,56 @@ export function CrewPanel() {
     <div data-pad-menu className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="crew-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-sm flex-col gap-3 overflow-y-auto p-4 [scrollbar-width:none] *:shrink-0 [&::-webkit-scrollbar]:hidden">
         <div className="flex items-center justify-between gap-2">
-          <PanelTitle id="crew-title" className="flex min-w-0 items-center gap-2">
-            <UsersThree className="size-6 shrink-0" weight="bold" aria-hidden="true" />
-            <span className="truncate">{mine ? mine.name : "Crew"}</span>
-          </PanelTitle>
+          <div className="flex min-w-0 items-center gap-2">
+            <PanelTitle id="crew-title" className="flex min-w-0 items-center gap-2">
+              <UsersThree className="size-6 shrink-0" weight="bold" aria-hidden="true" />
+              <span className="truncate">{mine ? mine.name : "Crew"}</span>
+            </PanelTitle>
+            {mine?.boss && title === null ? (
+              <button type="button" onClick={() => setTitle(mine.name)} aria-label="Cambiar el nombre de la crew" title="Cambiar el nombre" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card">
+                <Pencil className="size-4" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
           <button type="button" onClick={close} aria-label="Cerrar" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
+        {mine?.boss && title !== null ? (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void crew.title(title).then((ok) => ok && setTitle(null));
+            }}
+          >
+            <input
+              value={title}
+              autoFocus
+              maxLength={CREW_NAME_MAX}
+              autoComplete="off"
+              aria-label="Nombre nuevo de la crew"
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="rounded-lg border-[3px] border-ink bg-card px-2 py-2 text-base outline-none focus-visible:outline-4 focus-visible:outline-trim"
+            />
+            <div className="flex gap-2">
+              <PixelButton type="submit" className="flex-1" disabled={view.busy || title.trim().length < CREW_NAME_MIN}>
+                {view.busy ? "Guardando…" : "Guardar"}
+              </PixelButton>
+              <PixelButton
+                tone="paper"
+                className="flex-1"
+                onClick={() => {
+                  setTitle(null);
+                  crew.clearError();
+                }}
+              >
+                Cancelar
+              </PixelButton>
+            </div>
+          </form>
+        ) : null}
         <UpdateNote />
         {view.error ? (
           <p role="alert" className="rounded-md border-2 border-ink bg-destructive/15 px-2 py-1.5 text-xs font-semibold leading-snug">
@@ -228,7 +298,7 @@ export function CrewPanel() {
             <section className="flex flex-col gap-2 rounded-lg border-[3px] border-ink bg-card p-3 shadow-[3px_3px_0_0_var(--ink)]">
               <Need have={view.tricks} need={JOIN} label="Amateur: te pueden invitar" />
               <Need have={view.tricks} need={FOUND} label="Profesional: armás tu crew" />
-              <p className="text-[11px] leading-snug text-muted-foreground">Los trucos se cuentan en Progreso (menú de pausa).</p>
+              <p className="text-[11px] leading-snug text-muted-foreground">Los que ya aprendiste están en la pausa, en Trucos.</p>
             </section>
             {view.tricks >= FOUND ? (
               <form

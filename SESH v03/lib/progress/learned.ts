@@ -1,10 +1,10 @@
 import { legacy } from "../legacy/client";
 import type { QuestInput } from "../quests/types";
 import { news } from "../news";
-import { grindKey, trickKey, TRICK_BY_ID } from "./catalog";
+import { grindKey, isGrab, trickKey, TRICK_BY_ID } from "./catalog";
 
 /**
- * The tricks you've learned ("Progreso"): a trick landed, or a grind, slide or stall locked into, counts
+ * The tricks you've learned ("Trucos"): a trick or a grab landed, or a grind, slide or stall locked into, counts
  * once. Kept on this device and sent to the server (signed in), which keeps them for the count others see.
  */
 
@@ -19,8 +19,12 @@ export function learnedFrom(input: QuestInput, pending: Set<string>): string[] {
   if (e.type === "trick") {
     const key = trickKey(e.trick.name);
     // (a 360 shove-it takes the place of the first shove-it: that one wasn't landed)
-    if (e.replaces) pending.clear();
+    if (e.replaces) for (const id of pending) if (!isGrab(id)) pending.delete(id);
     if (key) pending.add(key);
+    return [];
+  }
+  if (e.type === "grabStart") {
+    if (isGrab(e.name)) pending.add(e.name);
     return [];
   }
   if (e.type === "bail") {

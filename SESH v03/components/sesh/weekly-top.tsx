@@ -33,10 +33,10 @@ function prizeText(p: MonthPrize): string {
 
 /** The week's skaters by biggest combo (all of them, scrolling; the top 5 score points for the month); it starts over every Monday. With a tab for the month's five, and what the top 3 win. */
 /** `menu`: bare on the start screen's paper (no panel), each row its own card. */
-export function WeeklyTop({ className, variant = "panel" }: { className?: string; variant?: "panel" | "menu" }) {
+export function WeeklyTop({ className, variant = "panel", initial = "week" }: { className?: string; variant?: "panel" | "menu"; initial?: "week" | "month" }) {
   const menu = variant === "menu";
   const Frame = menu ? "section" : GbcPanel;
-  const [tab, setTab] = useState<"week" | "month">("week");
+  const [tab, setTab] = useState<"week" | "month">(initial);
   const week = useSWR("/api/park?top=1", fetchTop, { refreshInterval: 30_000, revalidateOnFocus: true });
   const monthly = useSyncExternalStore(champion.subscribe, champion.get, () => null);
   const monthFailed = useSyncExternalStore(champion.subscribe, champion.error, () => false);

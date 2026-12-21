@@ -1,5 +1,6 @@
 import { account } from "../account";
 import { legacy } from "../legacy/client";
+import { dm } from "./dm";
 import { prefs } from "../skate/prefs";
 import type { CrewInvite, CrewOp, CrewState, CrewView } from "../crew/types";
 
@@ -96,6 +97,14 @@ class Crew {
     account.subscribe(follow);
     follow();
     prefs.subscribe(() => this.syncName());
+    // Invitations come up as private messages, and go when they're answered.
+    const offer = () => {
+      if (this.view.ready) dm.syncInvites(this.view.invites, this.view.crew);
+    };
+    this.subscribe(offer);
+    dm.onInvite = (answered) => {
+      if (answered || !this.view.busy) void this.refresh();
+    };
   }
 
   /** Signed in with Google (crews are saved in your account). */
@@ -154,7 +163,11 @@ class Crew {
   }
   async invite(target: { id: string; tag: string; name: string }): Promise<boolean> {
     const ok = await this.send({ op: "invite", player: legacy.player, tag: target.tag, name: target.name });
-    if (ok) this.link?.nudge(target.id);
+    if (ok) {
+      this.link?.nudge(target.id);
+      // It reaches them as a private message from you (dm.ts).
+      dm.sendInvite(target.id, target.name, target.tag);
+    }
     return ok;
   }
   uninvite(tag: string): Promise<boolean> {
@@ -165,6 +178,10 @@ class Crew {
   }
   decline(id: string): Promise<boolean> {
     return this.send({ op: "decline", player: legacy.player, crew: id });
+  }
+  /** The crew's name, changed by whoever made it. */
+  title(name: string): Promise<boolean> {
+    return this.send({ op: "title", player: legacy.player, name });
   }
   leave(): Promise<boolean> {
     return this.send({ op: "leave", player: legacy.player });
