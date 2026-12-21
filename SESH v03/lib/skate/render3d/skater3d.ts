@@ -497,7 +497,9 @@ function ridePose(p: SkaterPoseInput): Posture {
   // (strongest halfway through), tic-tacs, stalls (as they are, the crouch not under them), landing.
   if (p.manual) acc = mixPosture(acc, p.manual === "nose" ? P.noseManual : P.manual, 1);
   // (a trick: from "Agachado" as it pops, to the trick's own posture halfway, and back)
-  if (p.trick) acc = trickPose(P, p.trick.id, Math.min(1, Math.max(0, p.trick.t)));
+  // (not while grabbing: a grab only starts once the flip is done, and the trick's end, back to
+  // "Agachado", would take over the grab's posture: a grab right off an ollie on flat)
+  if (p.trick && !p.grabbing) acc = trickPose(P, p.trick.id, Math.min(1, Math.max(0, p.trick.t)));
   if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
   if (p.grind) acc = mixPosture(acc, P[p.grindFS && grindTurns(p.grind) ? grindFsPosture(p.grind) : grindPosture(p.grind)], 1);
   const stall = p.stall ? STALLS[p.stall] : null;
