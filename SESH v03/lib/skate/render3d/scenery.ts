@@ -950,7 +950,8 @@ export function buildBars(): THREE.Group {
   const edges: Seg[] = [];
   const hubbaEdge = new Set(RAILS.filter((r) => r.material === "concrete").flatMap((r) => [`${r.id}-l`, `${r.id}-r`]));
   for (const line of GRIND_LINES) {
-    if (line.kind === "ledge" && hubbaEdge.has(line.id)) edges.push({ ax: line.ax, ay: line.ay, az: line.h + 0.1, bx: line.bx, by: line.by, bz: line.hb + 0.1 });
+    // (its top a hair proud of the hubba's, which is at the line: as the cajón's)
+    if (line.kind === "ledge" && hubbaEdge.has(line.id)) edges.push({ ax: line.ax, ay: line.ay, az: line.h - 0.8, bx: line.bx, by: line.by, bz: line.hb - 0.8 });
   }
   for (const o of OBSTACLES) {
     if (o.kind !== "box" || !o.metalEdges) continue;
@@ -977,7 +978,8 @@ export function buildBars(): THREE.Group {
     ...[...concrete].map(([width, list]) => [list, HUBBA_TONE, width, 7, true] as const),
   ] as const) {
     if (segs.length === 0) continue;
-    const mesh = new THREE.Mesh(sweepBars(chainSegments(segs), w, thick, ground), toonMaterial(color));
+    // (a concrete hubba's top right at its grind edges' height, where you grind and land on it: physics)
+    const mesh = new THREE.Mesh(sweepBars(chainSegments(segs), w, thick, ground, ground ? 0 : 0.9), toonMaterial(color));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -1169,7 +1171,7 @@ function sweepPipe(runs: BarPoint[][], radius: number): THREE.BufferGeometry {
  * own strip (crisp edges along the bar, smooth round its bends); open runs get end caps.
  */
 /** `ground`: the bar is a solid block down to the floor under it (a concrete hubba), not a bar `thick` deep. */
-function sweepBars(runs: BarPoint[][], w: number, thick: number, ground = false): THREE.BufferGeometry {
+function sweepBars(runs: BarPoint[][], w: number, thick: number, ground = false, above = 0.9): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
   const quad = (a: number, b: number, c: number, d: number) => indices.push(a, b, c, a, c, d);
@@ -1228,7 +1230,7 @@ function sweepBars(runs: BarPoint[][], w: number, thick: number, ground = false)
       const sgn = c === 0 || c === 3 ? 1 : -1;
       const x = p.x + o.x * sgn;
       const y = p.y + o.y * sgn;
-      const top = p.z + 0.9;
+      const top = p.z + above;
       const z = c < 2 ? top : ground ? Math.min(top - 0.5, terrainAt(x, y) - 1) : top - thick;
       return [x, z, y];
     };
