@@ -272,7 +272,8 @@ export function CrewPanel() {
                     <li key={m.tag} className="flex items-center gap-2 rounded-lg border-2 border-ink bg-card px-2 py-1.5">
                       <span className={cn("size-2.5 shrink-0 rounded-full border-2 border-ink", here || me ? "bg-[#7ad35a]" : "bg-muted")} aria-label={here || me ? "En el park" : "No está"} role="img" />
                       <span className="flex min-w-0 flex-1 items-center gap-1 text-sm font-bold leading-snug">
-                        <span className="truncate">{m.name}</span>
+                        {/* (riding now: the name they have now, even before the crew gets it) */}
+                        <span className="truncate">{here?.name || m.name}</span>
                         {m.boss ? <Crown className="size-3.5 shrink-0" aria-label="Armó la crew" /> : null}
                         {me ? <span className="text-xs font-normal text-muted-foreground">(vos)</span> : null}
                         {here?.voice ? <Mic className="size-3.5 shrink-0 opacity-70" aria-label="Con voz" /> : null}

@@ -87,6 +87,12 @@ await check("the invited see it, accept, and get the key", async () => {
   assert.equal(r.crew?.invited.length, 0);
   await refused({ op: "accept", player: "ama-player-2", crew: crewId, me: "X" }, /ya no está/);
 });
+await check("a new name of yours reaches the crew (only your own)", async () => {
+  const r = await run({ op: "rename", player: "ama-player", me: "Ama Nueva" });
+  assert.deepEqual(r.crew?.members.map((m) => m.name), ["Juli", "Ama Nueva"]);
+  assert.equal(r.crew?.key, key);
+  assert.equal((await run({ op: "rename", player: "ama-player-2", me: "Nadie" })).crew, null);
+});
 await check("someone taken out: the key changes", async () => {
   const r = await run({ op: "kick", player: "pro-player", tag: authorTag("ama-player") });
   assert.equal(r.crew?.members.length, 1);

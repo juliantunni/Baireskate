@@ -158,6 +158,14 @@ export async function applyCrewOp(tx: CrewTx, op: CrewOp): Promise<{ crew: CrewV
       await tx.save(mine);
       break;
     }
+    case "rename": {
+      const member = mine?.members[player];
+      const name = playerName(op.me);
+      if (!mine || !member || !name || member.name === name) break;
+      member.name = name;
+      await tx.save(mine);
+      break;
+    }
     default:
       throw new Error("operación desconocida");
   }

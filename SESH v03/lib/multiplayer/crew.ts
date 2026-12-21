@@ -95,6 +95,7 @@ class Crew {
     };
     account.subscribe(follow);
     follow();
+    prefs.subscribe(() => this.syncName());
   }
 
   /** Signed in with Google (crews are saved in your account). */
@@ -132,9 +133,21 @@ class Crew {
     }
   }
 
-  refresh(): Promise<boolean> {
-    if (!this.can) return Promise.resolve(false);
-    return this.send({ op: "get", player: legacy.player });
+  async refresh(): Promise<boolean> {
+    if (!this.can) return false;
+    const ok = await this.send({ op: "get", player: legacy.player });
+    if (ok) this.syncName();
+    return ok;
+  }
+
+  /** The name you joined with goes out of date when you change yours: the crew gets the new one. */
+  private renamed = "";
+  private syncName(): void {
+    const me = this.view.crew?.members.find((m) => m.tag === legacy.myTag);
+    const name = prefs.get().name.trim();
+    if (!me || !name || me.name === name || this.view.busy || this.renamed === name) return;
+    this.renamed = name;
+    void this.send({ op: "rename", player: legacy.player, me: name });
   }
   create(name: string): Promise<boolean> {
     return this.send({ op: "create", player: legacy.player, name, me: prefs.get().name });

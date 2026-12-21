@@ -55,4 +55,6 @@ export type CrewOp =
   | { op: "accept"; player: string; crew: string; me: string }
   | { op: "decline"; player: string; crew: string }
   | { op: "leave"; player: string }
-  | { op: "kick"; player: string; tag: string };
+  | { op: "kick"; player: string; tag: string }
+  /** Your name as it is now (you changed it since you joined). */
+  | { op: "rename"; player: string; me: string };

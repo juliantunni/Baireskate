@@ -1335,6 +1335,11 @@ export function roofAt(x: number, y: number, z: number): number {
   return best;
 }
 
+/** The ground under someone at height z: the heightfield, or a shell's top when they're up on it. */
+export function floorAt(x: number, y: number, z: number): number {
+  return Math.max(heightAt(x, y), roofAt(x, y, z));
+}
+
 /** Under a cradle's hood: the rim stretch it rises from (no coping there). */
 export function underHood(sh: Shell, x: number, y: number): boolean {
   if (sh.kind !== "sphere") return false;

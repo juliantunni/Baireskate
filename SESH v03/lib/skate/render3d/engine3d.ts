@@ -21,12 +21,12 @@ import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
 import { PARK as PARK_OUTLINE } from "../maps/villa-luro";
-import { AREAS, SHELLS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
+import { AREAS, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { TRICKS } from "../tricks";
-import { boardOffset, buildSkater, poseSkater } from "./skater3d";
+import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { loadRiderModels } from "./rider-models";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
@@ -88,10 +88,6 @@ const SKATER_HEIGHT = 12.5;
 const BOARD_SCALE = 0.85;
 /** Seconds the landing posture takes to ease back into rolling. */
 const LAND_S = 0.4;
-/** On foot: the rider's feet on the ground, and where the carried board sits (beside the hip, out to the side). */
-const WALK_STANDOFF = 0.4;
-const CARRY_SIDE = 3.1;
-const CARRY_HEIGHT = 4.6;
 
 /** How much the world outside the park is blurred while you play (1 = as much as the pause). */
 const OUTSIDE_BLUR = 0.55;
@@ -1024,7 +1020,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       };
     if (s.onFoot) {
       // On foot: standing on the ground, the board under the arm.
-      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
+      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > floorAt(s.x, s.y, s.z) + 0.3 });
     }
     lastPose = input;
     const ride = s.grind ? (s.grind.style === "grind" || s.grind.style === "crooked" ? BOARD_TRUCKS : BOARD_GRIND) : BOARD_RIDE;
@@ -1045,12 +1041,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       board.position.y = s.z + 1;
     }
     if (s.onFoot) {
-      // Carried at the side on its edge, nose a little down, swaying with the stride.
-      const side = CARRY_SIDE * SKATER_SCALE;
-      board.position.set(s.x + Math.sin(s.heading) * side, s.z + CARRY_HEIGHT * SKATER_SCALE, s.y - Math.cos(s.heading) * side);
-      board.rotation.set(0, -s.heading, 0);
-      board.rotateX(Math.PI / 2);
-      board.rotateZ(-0.25 + Math.sin((s.pushClock / 14) * Math.PI * 2) * 0.05);
+      // Carried at the side, then moved as the walking postures say (the postures editor).
+      carryBoard(board, s.x, s.y, s.z, s.heading, s.pushClock, SKATER_SCALE);
+      boardOffset(rig, board, false);
     }
     // On a slope: tilt rider and board about where the wheels touch, so they stand square to it.
     if (s.mode === "ride" && !bailing && !s.frame && !s.onFoot) {
@@ -1256,7 +1249,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         if (pass !== null) {
           const ring = ringOfPass(pass);
           const i = RACE_RINGS.indexOf(ring);
-          if (throughRing(i, racePrev, sim.s, sim.s.z - heightAt(sim.s.x, sim.s.y))) {
+          if (throughRing(i, racePrev, sim.s, sim.s.z - floorAt(sim.s.x, sim.s.y, sim.s.z))) {
             comp.passed(pass);
             // (the race ring has no sound for now)
           }

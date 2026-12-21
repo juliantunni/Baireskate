@@ -453,6 +453,20 @@ const tmp = new THREE.Vector3();
  * Moves and turns `board` (already where the game puts it) by the posture's change for the board,
  * in its own frame. The rider's last poseSkater gave it; `mirror` for riding switch or goofy.
  */
+/** On foot: how high the rider's feet stand over the ground. */
+export const WALK_STANDOFF = 0.4;
+/** Walking, the board carried at the side (rider units from the feet): how far out, how high. */
+export const CARRY = { side: 3.1, height: 4.6 };
+
+/** On foot: the board carried at the side on its edge, nose a little down, swaying with the stride (before the posture's change). */
+export function carryBoard(board: THREE.Object3D, x: number, y: number, z: number, heading: number, stride: number, scale = 1): void {
+  const side = CARRY.side * scale;
+  board.position.set(x + Math.sin(heading) * side, z + CARRY.height * scale, y - Math.cos(heading) * side);
+  board.rotation.set(0, -heading, 0);
+  board.rotateX(Math.PI / 2);
+  board.rotateZ(-0.25 + Math.sin((stride / 14) * Math.PI * 2) * 0.05);
+}
+
 export function boardOffset(rig: SkaterRig, board: THREE.Object3D, mirror: boolean, turned = false): void {
   const j = rig.root.userData.board as Joint | undefined;
   if (!j || (!j.rx && !j.ry && !j.rz && !j.px && !j.py && !j.pz)) return;

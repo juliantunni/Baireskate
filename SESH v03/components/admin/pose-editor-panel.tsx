@@ -398,7 +398,7 @@ export function PoseEditorPanel() {
     let stop = false;
     let cleanup = () => {};
     void (async () => {
-      const [{ buildSkater, poseSkater, boardOffset }, { buildBoardModel }, { ToonPost }, custom] = await Promise.all([
+      const [{ buildSkater, poseSkater, boardOffset, carryBoard, WALK_STANDOFF }, { buildBoardModel }, { ToonPost }, custom] = await Promise.all([
         import("@/lib/skate/render3d/skater3d"),
         import("@/lib/skate/render3d/board-model"),
         import("@/lib/skate/render3d/toon"),
@@ -735,7 +735,6 @@ export function PoseEditorPanel() {
         const { piece: pp, id: pid, table: tb } = live.current;
         e.preventDefault();
         if (!pp) return setNote("Elegí una pieza primero (click en el muñeco).");
-        if (pp === "board" && pid.startsWith("walk")) return;
         if (pp === "board" && k === "s") return setNote("La tabla no se estira.");
         const start = { ...tb[pid][pp] };
         measure(pp, start);
@@ -829,11 +828,15 @@ export function PoseEditorPanel() {
         if (!mv && input.trick && live.current.scrub !== null) input.trick = { ...input.trick, t: live.current.scrub };
         const base = boardBase(input);
         poseSkater(rig, { ...input, x: base.along, lift: base.riderLift }, input.walking ? 0 : DECK, 1);
-        board.group.visible = !input.walking;
-        board.group.position.set(base.along, 1.8 * BOARD_SCALE + base.lift, 0);
-        board.group.rotation.set(0, -(base.yaw ?? 0), 0);
-        board.group.rotateX(base.roll);
-        if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
+        if (input.walking) {
+          // Carried, as in the park (the rider's feet there stand WALK_STANDOFF over the floor).
+          carryBoard(board.group, 0, 0, -WALK_STANDOFF, 0, input.pushClock);
+        } else {
+          board.group.position.set(base.along, 1.8 * BOARD_SCALE + base.lift, 0);
+          board.group.rotation.set(0, -(base.yaw ?? 0), 0);
+          board.group.rotateX(base.roll);
+          if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
+        }
         boardOffset(rig, board.group, false);
         // A no comply 180: the game turns the rider and board round by itself (the posture doesn't), so
         // moving, the whole stage swings round as in the park (physics noComply, TURNAROUND_S).
@@ -869,7 +872,7 @@ export function PoseEditorPanel() {
         board.group.localToWorld(noseTag.position.set(7.4, 0.6, 0));
         board.group.localToWorld(tailTag.position.set(-7.4, 0.6, 0));
         // The gizmo's stand-in, where the active piece is (unless it's being dragged).
-        if (target && gmode !== "off" && !modalRef.current && !(pp === "board" && input.walking)) {
+        if (target && gmode !== "off" && !modalRef.current) {
           if (!gz.dragging) {
             const parent = target.parent ?? scene;
             if (proxyParent !== parent) {
@@ -952,8 +955,7 @@ export function PoseEditorPanel() {
     if (!trick) return;
     change((t) => ({ ...t, _keys: { ...(t._keys ?? {}), [trick]: { on: true, at } } }));
   };
-  const walking = id.startsWith("walk");
-  const usable = piece !== null && !(walking && piece === "board");
+  const usable = piece !== null;
   const joint = piece ? table[id][piece] : null;
   const edited = useMemo(() => changes(table), [table]);
   const set = (k: keyof Joint, v: number) => {
@@ -1281,7 +1283,6 @@ export function PoseEditorPanel() {
             Shift + click suma piezas que siguen a la activa (naranja), como si colgaran de ella. Click afuera del muñeco deselecciona.
           </p>
           {piece === null ? <p className="text-sm text-primary">Elegí una pieza.</p> : null}
-          {piece === null || usable ? null : <p className="text-sm text-primary">Caminando, la tabla va bajo el brazo: no se mueve desde acá.</p>}
           {piece === "board" && usable ? (
             <p className="text-sm text-muted-foreground">Se suma a donde el juego ya pone la tabla en ese momento. X va hacia la nariz, Y hacia arriba.</p>
           ) : null}
