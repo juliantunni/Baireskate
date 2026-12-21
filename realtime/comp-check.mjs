@@ -144,7 +144,8 @@ await check("passes out of order don't count", async () => {
 });
 await check("real passes count, and everyone in the race sees the progress", async () => {
   a.at(ringOf(0).x, ringOf(0).y);
-  await wait(30);
+  // (from the grid at a believable speed: the time since the start depends on the timers above)
+  await wait((Math.hypot(ringOf(0).x - RACE_GRID[0].x, ringOf(0).y - RACE_GRID[0].y) / 400) * 1000 + 30);
   a.send({ t: "comp", op: "ring", id: raceId, k: 0 });
   const pr = await b.next(comp("progress"));
   assert.equal(pr.progress[a.id], 1);
