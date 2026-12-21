@@ -70,6 +70,8 @@ const BOARD_STANDOFF = 3;
 const BOARD_RIDE = 1.8;
 /** On a rail, ledge or coping the trucks sit on it (the axle at -1.3), as before. */
 const BOARD_GRIND = 1.3;
+/** Grinds (on the trucks, not a slide on the deck): a touch higher, the trucks resting on the edge, not sunk in it. */
+const BOARD_TRUCKS = 1.8;
 /** Where the rider's feet go: on the deck, raised with the board. */
 const deckStand = (ride: number) => BOARD_STANDOFF - 1.2 + (ride - BOARD_GRIND);
 
@@ -926,7 +928,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > heightAt(s.x, s.y) + 0.3 });
     }
     lastPose = input;
-    const ride = s.grind ? BOARD_GRIND : BOARD_RIDE;
+    const ride = s.grind ? (s.grind.style === "grind" || s.grind.style === "crooked" ? BOARD_TRUCKS : BOARD_GRIND) : BOARD_RIDE;
     poseSkater(rig, input, s.onFoot ? WALK_STANDOFF : deckStand(ride) * BOARD_SCALE, SKATER_SCALE);
 
     const ax = Math.cos(pose.yaw) * pose.along;
