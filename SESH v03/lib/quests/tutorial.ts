@@ -2,11 +2,12 @@ import type { NpcId } from "./types";
 
 /**
  * The tutorial: the park's regulars, one after the other. Until you're done with one, the next ones send
- * you back to them. Being done with one is having done all their quests; the Rata's also takes going back
- * to her: she closes it, telling you about the crews.
+ * you back to them. Being done with one is having done the quests listed here (Christian's Combos is
+ * optional: it's for those who already ride well); the Rata's also takes going back to her: she closes
+ * it, telling you about the crews.
  */
 export const TUTORIAL: readonly { npc: NpcId; quests: readonly string[] }[] = [
-  { npc: "christian", quests: ["c1-ollie", "c2-flat", "c3-grinds", "c4-combos"] },
+  { npc: "christian", quests: ["c1-ollie", "c2-flat", "c3-grinds"] },
   { npc: "mosca", quests: ["m1-chat", "m2-tabla", "m3-comp"] },
   { npc: "paloma", quests: ["p1-camara", "p2-foto"] },
   { npc: "rata", quests: ["r1-graffiti"] },

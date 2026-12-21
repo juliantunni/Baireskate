@@ -20,9 +20,9 @@ const check = (label: string, fn: () => void) => {
 };
 
 console.log("Tutorial");
-check("Christian, Mosca, Paloma, Rata, con todas las misiones del park, cada una de quien la da", () => {
+check("Christian, Mosca, Paloma, Rata, con todas las misiones del park menos Combos (opcional), cada una de quien la da", () => {
   assert.deepEqual(TUTORIAL.map((t) => t.npc), ["christian", "mosca", "paloma", "rata"]);
-  assert.deepEqual(TUTORIAL.flatMap((t) => t.quests).sort(), [...CURRENT_QUESTS].sort());
+  assert.deepEqual(TUTORIAL.flatMap((t) => t.quests).sort(), CURRENT_QUESTS.filter((q) => q !== "c4-combos").sort());
   for (const t of TUTORIAL) for (const q of t.quests) assert.equal(QUESTS.find((x) => x.id === q)?.giver, t.npc);
 });
 check("de a uno, y la Rata lo cierra cuando cuenta lo de las crews", () => {

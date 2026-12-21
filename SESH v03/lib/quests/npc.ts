@@ -317,6 +317,9 @@ class Npcs {
     if (next) {
       lines.push(say(`${next.offer[0] ?? ""}`), ...next.offer.slice(1).map(say));
       lines.push(say(`Si lo hacés, te llevás ${next.rewardText}.`));
+      // (theirs left over once the tutorial's further on: Christian's Combos)
+      const further = this.tutorialAt();
+      if (further && further !== id && TUTOR_NAME[id]) lines.push(say(`Esta es opcional: si preferís seguir, ${TUTOR_NAME[further]} te espera.`));
       if (active) lines.push(say(`("${active.def.name}" sigue en curso: cambiás de misión con las flechitas, arriba a la izquierda.)`));
       this.offer(id, lines, next.id, true);
       return;
