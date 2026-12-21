@@ -457,7 +457,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Toward the sun it flares more (the light coming in is the sun's).
     flareAt.set(fx * 2 - 1, 1 - fy * 2, 0.5).unproject(camera3);
     flareDir.copy(flareAt).sub(camera3.position).normalize();
-    const toward = night ? 0.6 : 0.35 + 0.65 * Math.max(0, flareDir.dot(lights.sunDir)) ** 2;
+    // Only looking toward the sun (within ~60° of it): the light through a window with the sun behind you
+    // makes no flare. At night, the lamps.
+    const toward = night ? 0.6 : Math.max(0, (flareDir.dot(lights.sunDir) - 0.5) / 0.5) ** 1.5;
     const size = Math.min(1, (sw / 9) * 1.2);
     flareWant = { x: fx, y: fy, k: Math.min(1, size * toward * (night ? 0.55 : 1.1)) };
   };

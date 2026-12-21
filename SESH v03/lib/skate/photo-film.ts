@@ -44,19 +44,19 @@ export function drawFlare(ctx: CanvasRenderingContext2D, w: number, h: number, f
   ctx.globalCompositeOperation = "lighter";
   // The glow.
   const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, s * 0.5);
-  glow.addColorStop(0, rgba(f.color, 0.9 * k));
-  glow.addColorStop(0.06, rgba(f.color, 0.45 * k));
-  glow.addColorStop(0.3, rgba(f.color, 0.08 * k));
+  glow.addColorStop(0, rgba(f.color, 0.55 * k));
+  glow.addColorStop(0.05, rgba(f.color, 0.22 * k));
+  glow.addColorStop(0.3, rgba(f.color, 0.05 * k));
   glow.addColorStop(1, rgba(f.color, 0));
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
   // The starburst: thin rays from the aperture's blades, tapering out.
-  const rays = 12;
+  const rays = 6;
   for (let i = 0; i < rays; i++) {
     const a = (i / rays) * Math.PI * 2 + 0.3;
-    const len = s * (i % 2 ? 0.16 : 0.32) * (0.7 + 0.3 * k);
+    const len = s * 0.09 * (0.7 + 0.3 * k);
     const g = ctx.createLinearGradient(sx, sy, sx + Math.cos(a) * len, sy + Math.sin(a) * len);
-    g.addColorStop(0, rgba("#ffffff", 0.55 * k));
+    g.addColorStop(0, rgba("#ffffff", 0.22 * k));
     g.addColorStop(1, rgba(f.color, 0));
     ctx.strokeStyle = g;
     ctx.lineWidth = Math.max(1, s * 0.0025);
