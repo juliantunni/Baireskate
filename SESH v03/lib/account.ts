@@ -23,6 +23,9 @@ import { DELETE_CONFIRM } from "./legal";
 const PLAYER_KEY = "sesh-player";
 /** What guests are told when they try to paint (graffiti needs an account). */
 export const GRAFFITI_NEEDS_LOGIN = "Para dejar tu marca tenés que entrar con Google";
+/** A sign-in waiting to be counted in the metrics (lib/metrics.ts). */
+export const LOGIN_EVENT_KEY = "sesh-login-event";
+
 let view: AccountView = { status: "loading", configured: false, name: "", guest: false, result: null };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<AccountView>) => {
@@ -52,7 +55,16 @@ export const account = {
       const url = new URL(window.location.href);
       const result = url.searchParams.get("login");
       if (result) {
+        // Just signed in: the metrics count it once the game starts (after a reload, as the account's player).
+        if (result === "ok") {
+          try {
+            localStorage.setItem(LOGIN_EVENT_KEY, JSON.stringify({ moved: Number(url.searchParams.get("moved")) || 0 }));
+          } catch {
+            // No storage: not counted.
+          }
+        }
         url.searchParams.delete("login");
+        url.searchParams.delete("moved");
         window.history.replaceState(null, "", url.toString());
       }
       try {

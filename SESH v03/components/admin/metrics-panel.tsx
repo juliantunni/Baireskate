@@ -5,6 +5,7 @@ import type { MetricsSummary } from "@/lib/server/metrics";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 import { METRICS_OFF_KEY } from "@/lib/metrics-off";
+import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
 
 const ENVS = [
   { id: "production", label: "Producción" },
@@ -152,6 +153,64 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                 </table>
               )}
               <p className="mt-1 text-[12px] text-muted-foreground">Día 1 / Día 7: qué parte volvió a abrir el juego al día siguiente / a la semana. “—”: todavía no pasó ese tiempo.</p>
+            </div>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="overflow-x-auto">
+              <h3 className="mb-1 font-display text-[13px] uppercase">Ganchos diarios (últimos 14)</h3>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className={th}>Día</th>
+                    <th className={th} title="Hablaron con Diógenes y cobraron el día">Diógenes</th>
+                    <th className={th} title="La racha más larga entre los que cobraron ese día">Racha máx.</th>
+                    <th className={th} title="Retos del día cumplidos: fácil / medio / difícil">Retos F/M/D</th>
+                    <th className={th} title="Entraron con Google desde el juego (cuántos traían monedas de invitado)">Logins</th>
+                    <th className={th} title="Compras en la sección Esta semana, y monedas gastadas ahí">Shop semanal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.engagement.map((e) => {
+                    const empty = e.daily + e.retos[0] + e.retos[1] + e.retos[2] + e.logins + e.weeklyBuys === 0;
+                    return (
+                      <tr key={e.day} className={cn(empty && "text-muted-foreground")}>
+                        <td className={td}>{e.day.slice(5)}</td>
+                        <td className={td}>{e.daily}</td>
+                        <td className={td}>{e.topStreak || "—"}</td>
+                        <td className={td}>{e.retos.join(" / ")}</td>
+                        <td className={td}>{e.logins ? `${e.logins} (${e.loginsWithCoins} con $)` : 0}</td>
+                        <td className={td}>{e.weeklyBuys ? `${e.weeklyBuys} · $${e.weeklyCoins}` : 0}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="overflow-x-auto">
+              <h3 className="mb-1 font-display text-[13px] uppercase">Lo más comprado de Esta semana (14 días)</h3>
+              {data.weeklyItems.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Nadie compró en la sección semanal todavía.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      <th className={th}>Prenda</th>
+                      <th className={th}>Compras</th>
+                      <th className={th}>Monedas</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.weeklyItems.map((w) => (
+                      <tr key={w.id}>
+                        <td className={td}>{OUTFIT_ITEMS.find((o) => o.id === w.id)?.name ?? w.id}</td>
+                        <td className={td}>{w.buys}</td>
+                        <td className={td}>${w.coins}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <p className="mt-1 text-[12px] text-muted-foreground">Cuentan desde que se agregaron estas métricas (21/12); los días anteriores salen en 0.</p>
             </div>
           </div>
         </>

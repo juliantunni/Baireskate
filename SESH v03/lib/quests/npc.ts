@@ -4,6 +4,7 @@ import { diogenesToday } from "./diogenes";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
 import { legacy } from "../legacy/client";
+import { track } from "../metrics";
 import { DAILY_COINS, STREAK_BONUS, STREAK_EVERY, dailyPay, dayNumber } from "./daily-picks";
 import { nextStreak } from "./achievements-watch";
 import type { NpcId, QuestDef, Tip } from "./types";
@@ -196,7 +197,9 @@ class Npcs {
       achievements.talkedToDiogenes();
       lines.push({ text: `“${quote.text}”`, by: `${quote.author}, ${quote.year}` });
       if (firstToday && account.earns()) {
-        void legacy.claimDaily();
+        void legacy.claimDaily().then((paid) => {
+          if (paid && paid.coins > 0) track("daily", { streak: paid.streak, coins: paid.coins });
+        });
         const { coins, bonus } = dailyPay(streak);
         lines.push(
           say(

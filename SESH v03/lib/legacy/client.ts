@@ -665,8 +665,8 @@ class LegacyClient {
     }
   }
 
-  /** Talked to Diógenes: the day's coins and the streak (the server pays once a day). Resolves to the streak, or null. */
-  async claimDaily(): Promise<number | null> {
+  /** Talked to Diógenes: the day's coins and the streak (the server pays once a day). Resolves to the streak and what it paid, or null. */
+  async claimDaily(): Promise<{ streak: number; coins: number } | null> {
     if (!account.earns()) return null;
     try {
       const { profile, coins } = await post<{ profile?: PlayerProfile; coins?: number }>({ op: "daily", player: this.player });
@@ -675,7 +675,7 @@ class LegacyClient {
         this.earnedId += 1;
         this.set({ earned: { coins, id: this.earnedId } });
       }
-      return profile?.daily?.streak ?? null;
+      return profile?.daily ? { streak: profile.daily.streak, coins: coins ?? 0 } : null;
     } catch (error) {
       if (!(error instanceof Refused)) this.set({ online: false });
       return null;
