@@ -2053,7 +2053,8 @@ export class SkaterSim {
 
   private bailStep(dt: number): void {
     const s = this.s;
-    s.bailTime -= dt;
+    // (the count starts once you're down: a long fall still leaves you on the floor a while)
+    if (s.z <= this.floor() + 0.01) s.bailTime -= dt;
     const decay = Math.exp(-dt * 3.2);
     s.vx *= decay;
     s.vy *= decay;
