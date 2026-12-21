@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -114,6 +114,22 @@ export interface MetricsDay {
   sessions: number;
 }
 
+/** The daily hooks, per day: Diógenes, the challenges, sign-ins and the weekly shop. */
+export interface MetricsEngagementDay {
+  day: string;
+  /** Talked to Diógenes and got the day's coins, and the longest streak among them. */
+  daily: number;
+  topStreak: number;
+  /** Challenges of the day done, by tier (easy, medium, hard). */
+  retos: [number, number, number];
+  /** Signed in with Google from the game, and how many of them brought coins earned as a guest. */
+  logins: number;
+  loginsWithCoins: number;
+  /** Buys in the weekly shop, and the coins spent there. */
+  weeklyBuys: number;
+  weeklyCoins: number;
+}
+
 export interface MetricsCohort {
   day: string;
   players: number;
@@ -126,6 +142,9 @@ export interface MetricsSummary {
   env: string;
   days: MetricsDay[];
   cohorts: MetricsCohort[];
+  engagement: MetricsEngagementDay[];
+  /** The weekly shop's pieces bought in those days (most first). */
+  weeklyItems: { id: string; buys: number; coins: number }[];
   totals: { players: number; skaters: number; quests: number; clips: number; shares: number };
 }
 
@@ -179,6 +198,31 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       from firsts f where f.first_day > ${today} - 30
       group by f.first_day order by f.first_day desc`),
   );
+  const num = (key: string) => sql.raw(`case when data->>'${key}' ~ '^[0-9]+$' then (data->>'${key}')::int end`);
+  const hooks = rows<Record<string, unknown>>(
+    await db.execute(sql`
+      select to_char(day, 'YYYY-MM-DD') as day,
+        count(*) filter (where kind = 'daily') as daily,
+        coalesce(max(${num("streak")}) filter (where kind = 'daily'), 0) as top_streak,
+        count(*) filter (where kind = 'reto' and data->>'tier' = '1') as r1,
+        count(*) filter (where kind = 'reto' and data->>'tier' = '2') as r2,
+        count(*) filter (where kind = 'reto' and data->>'tier' = '3') as r3,
+        count(*) filter (where kind = 'guest_login') as logins,
+        count(*) filter (where kind = 'guest_login' and coalesce(${num("moved")}, 0) > 0) as logins_coins,
+        count(*) filter (where kind = 'buy' and data->>'weekly' = '1') as weekly_buys,
+        coalesce(sum(${num("price")}) filter (where kind = 'buy' and data->>'weekly' = '1'), 0) as weekly_coins
+      from metrics_events
+      where env = ${env} and day > ${today} - ${days}::int and kind in ('daily', 'reto', 'guest_login', 'buy')
+      group by day`),
+  );
+  const hookDay = new Map(hooks.map((r) => [String(r.day), r]));
+  const items = rows<Record<string, unknown>>(
+    await db.execute(sql`
+      select data->>'id' as id, count(*) as buys, coalesce(sum(${num("price")}), 0) as coins
+      from metrics_events
+      where env = ${env} and day > ${today} - ${days}::int and kind = 'buy' and data->>'weekly' = '1'
+      group by data->>'id' order by count(*) desc limit 20`),
+  );
   const tot = rows<Record<string, unknown>>(
     await db.execute(sql`
       select count(distinct player) as players,
@@ -204,6 +248,20 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       sessions: n(byDay.get(String(r.day))?.sessions),
     })),
     cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7) })),
+    engagement: daily.map((d) => {
+      const r = hookDay.get(String(d.day)) ?? {};
+      return {
+        day: String(d.day),
+        daily: n(r.daily),
+        topStreak: n(r.top_streak),
+        retos: [n(r.r1), n(r.r2), n(r.r3)] as [number, number, number],
+        logins: n(r.logins),
+        loginsWithCoins: n(r.logins_coins),
+        weeklyBuys: n(r.weekly_buys),
+        weeklyCoins: n(r.weekly_coins),
+      };
+    }),
+    weeklyItems: items.map((r) => ({ id: String(r.id ?? "?"), buys: n(r.buys), coins: n(r.coins) })),
     totals: { players: n(tot.players), skaters: n(tot.skaters), quests: n(tot.quests), clips: n(tot.clips), shares: n(tot.shares) },
   };
 }

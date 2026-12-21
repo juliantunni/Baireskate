@@ -2,7 +2,7 @@ import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { dailyQuest, dailyQuests } from "./daily";
-import { dayNumber, parseDailyQuest } from "./daily-picks";
+import { DAILY_POOL, dayNumber, parseDailyQuest } from "./daily-picks";
 import { QUEST_REWARDS } from "./rewards";
 import { track } from "../metrics";
 import { achievements } from "./achievements";
@@ -339,7 +339,10 @@ class QuestTracker {
     this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver, talk: !def.daily } };
     this.emit();
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<QuestDoneEvent>(QUEST_DONE, { detail: { quest: def.id, name: def.name } }));
-    track("quest", { id: def.id });
+    // (the day's challenges apart: they'd swamp the park's quests in the numbers)
+    const daily = parseDailyQuest(def.id);
+    if (daily) track("reto", { id: daily.challenge, tier: DAILY_POOL.find((d) => d.id === daily.challenge)?.tier ?? 0 });
+    else track("quest", { id: def.id });
     this.checkAll();
     // Handed over when you talk to them again: kept till then.
     if (def.payOnTalk) {

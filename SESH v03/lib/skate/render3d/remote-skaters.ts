@@ -76,6 +76,8 @@ export function encodeState(
     pose.trick ? TRICK_IDS.indexOf(pose.trick.id) : -1,
     pose.grind ? GRIND_FAMILIES.indexOf(pose.grind) : -1,
     pose.grabName ? GRAB_NAMES.indexOf(pose.grabName) : -1,
+    // (slot 27, added later: a turning grind's FS posture; older players don't send it, so BS)
+    pose.grindFS ? 1 : 0,
   ];
 }
 
@@ -188,6 +190,7 @@ export class RemoteSkaters {
           bail: bail < 0 ? null : bail,
           landing: lerp(23),
           grind: GRIND_FAMILIES[near[25] ?? -1] ?? null,
+          grindFS: near[27] === 1,
           grabName: GRAB_NAMES[near[26] ?? -1] ?? null,
           manual: flags & MANUAL ? "tail" : flags & NOSE_MANUAL ? "nose" : null,
           trick: flags & TRICK_FLIP && TRICK_IDS[near[24] ?? -1] ? { id: TRICK_IDS[near[24]!]!, t: lerp(22) } : null,
