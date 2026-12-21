@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserSquare, X } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
 import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
+import { drawFlare } from "@/lib/skate/photo-film";
 import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
@@ -15,7 +16,7 @@ import { PixelButton } from "./ui/pixel";
 const IDLE: PhotoState = { kind: "idle" };
 const usePhoto = () => useSyncExternalStore(photo.subscribe, photo.get, () => IDLE);
 /** Re-render on any change of the store (the filter, the camera's view). */
-const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
+const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
 const IDLE_CLIP: ClipState = { kind: "idle" };
 
 /** The Polaroid's proportions, of the photo's side: the border round it and the wide bottom. */
@@ -149,6 +150,8 @@ function Framing() {
         onWheel={(e) => zoom(Math.exp(e.deltaY * 0.0012))}
         aria-hidden="true"
       />
+      <FlareLayer />
+      {photo.reflex ? <Viewfinder /> : null}
       {preview ? (
         <div
           className="pointer-events-none absolute"
@@ -177,8 +180,11 @@ function Framing() {
             </p>
           ) : (
           <div className="flex flex-1 items-center justify-center gap-1.5" role="radiogroup" aria-label="Filtro">
-            <Chip on={!preview} onClick={() => photo.setPolaroid(false)}>
+            <Chip on={!preview && !photo.reflex} onClick={() => { photo.setPolaroid(false); photo.setReflex(false); }}>
               Normal
+            </Chip>
+            <Chip on={photo.reflex} onClick={() => photo.setReflex(true)}>
+              Reflex
             </Chip>
             <Chip on={preview} onClick={() => photo.setPolaroid(true)}>
               <UserSquare className="size-4" weight="bold" aria-hidden="true" />
@@ -219,6 +225,49 @@ function Framing() {
       </div>
       {guard.dialog}
     </div>
+  );
+}
+
+/** The sun's lens flare over the live view, as it'll go into the photo (the engine updates it each frame). */
+function FlareLayer() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const c = ref.current;
+      if (!c) return;
+      const w = Math.round(c.clientWidth * Math.min(2, window.devicePixelRatio || 1) * 0.5);
+      const h = Math.round(c.clientHeight * Math.min(2, window.devicePixelRatio || 1) * 0.5);
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+      if (photo.flare) drawFlare(ctx, w, h, photo.flare);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return <canvas ref={ref} className="pointer-events-none absolute inset-0 size-full" aria-hidden="true" />;
+}
+
+/** The reflex's viewfinder: the frame's corners, the focus circle and its points. */
+function Viewfinder() {
+  return (
+    <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth="0.25" vectorEffect="non-scaling-stroke">
+        <path d="M8 14 V8 H14 M86 8 H92 V14 M92 86 V92 H86 M14 92 H8 V86" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 2 }} />
+        <ellipse cx="50" cy="50" rx="4" ry="6" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 1.5 }} />
+      </g>
+      <g fill="rgba(255,255,255,0.7)">
+        {[[50, 50], [35, 50], [65, 50], [50, 38], [50, 62], [28, 40], [72, 40], [28, 60], [72, 60]].map(([x, y]) => (
+          <rect key={`${x}-${y}`} x={x! - 0.35} y={y! - 0.5} width="0.7" height="1" />
+        ))}
+      </g>
+    </svg>
   );
 }
 

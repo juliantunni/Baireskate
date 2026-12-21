@@ -400,6 +400,84 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Depth of field: how much now (eases in and out), the strong look (pause, clip editor) or the soft one (filming).
   // Photo mode (photo.ts): on, and the camera placed from its settings each frame.
   let photoing = false;
+  // The photo's lens flare: from the light the camera sees. The park is under a roof, so that's the
+  // outside through its windows and openings (the sky's colour on the picture), brighter toward the
+  // sun, and at night the lamps (the brightest spots): read off a tiny copy of the frame every few frames.
+  const flareProbe = document.createElement("canvas");
+  flareProbe.width = 48;
+  flareProbe.height = 27;
+  const flareCtx = flareProbe.getContext("2d", { willReadFrequently: true });
+  const flareDir = new THREE.Vector3();
+  const flareAt = new THREE.Vector3();
+  let flareFrame = 0;
+  let flareWant: { x: number; y: number; k: number } | null = null;
+  const probeFlare = () => {
+    if (!flareCtx || flareFrame++ % 4 !== 0) return;
+    const W = flareProbe.width;
+    const H = flareProbe.height;
+    flareCtx.drawImage(canvas, 0, 0, W, H);
+    const px = flareCtx.getImageData(0, 0, W, H).data;
+    const night = lights.sun.intensity < Math.PI * 0.2;
+    const bg = background;
+    const br = bg.r * 255, bgG = bg.g * 255, bb = bg.b * 255;
+    // Light per cell: the sky seen through an opening (by day), or a lamp (at night).
+    const light = new Float32Array(W * H);
+    let total = 0;
+    for (let i = 0; i < W * H; i++) {
+      const r = px[i * 4]!, g = px[i * 4 + 1]!, b = px[i * 4 + 2]!;
+      const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+      const v = night ? (lum > 0.8 ? lum : 0) : Math.hypot(r - br, g - bgG, b - bb) < 38 && lum > 0.45 ? lum : 0;
+      light[i] = v;
+      total += v;
+    }
+    if (total < 0.5) {
+      flareWant = null;
+      return;
+    }
+    // The brightest patch (3x3 cells), and the light's centre round it.
+    let best = -1;
+    let bi = 0;
+    for (let y = 1; y < H - 1; y++)
+      for (let x = 1; x < W - 1; x++) {
+        let sum = 0;
+        for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) sum += light[(y + j) * W + x + k]!;
+        if (sum > best) {
+          best = sum;
+          bi = y * W + x;
+        }
+      }
+    const bx = bi % W;
+    const by = Math.floor(bi / W);
+    let sx = 0, sy = 0, sw = 0;
+    for (let y = Math.max(0, by - 4); y <= Math.min(H - 1, by + 4); y++)
+      for (let x = Math.max(0, bx - 4); x <= Math.min(W - 1, bx + 4); x++) {
+        const v = light[y * W + x]!;
+        sx += (x + 0.5) * v;
+        sy += (y + 0.5) * v;
+        sw += v;
+      }
+    const fx = sx / sw / W;
+    const fy = sy / sw / H;
+    // Toward the sun it flares more (the light coming in is the sun's).
+    flareAt.set(fx * 2 - 1, 1 - fy * 2, 0.5).unproject(camera3);
+    flareDir.copy(flareAt).sub(camera3.position).normalize();
+    const toward = night ? 0.6 : 0.35 + 0.65 * Math.max(0, flareDir.dot(lights.sunDir)) ** 2;
+    const size = Math.min(1, (sw / 9) * 1.2);
+    flareWant = { x: fx, y: fy, k: Math.min(1, size * toward * (night ? 0.55 : 1.1)) };
+  };
+  const updateFlare = () => {
+    const prev = photo.flare;
+    const want = flareWant;
+    const k = (prev?.k ?? 0) + ((want?.k ?? 0) - (prev?.k ?? 0)) * 0.2;
+    if (!want && k < 0.01) {
+      photo.flare = null;
+      return;
+    }
+    const x = want ? (prev ? prev.x + (want.x - prev.x) * 0.35 : want.x) : prev!.x;
+    const y = want ? (prev ? prev.y + (want.y - prev.y) * 0.35 : want.y) : prev!.y;
+    photo.flare = { x, y, k, color: `#${lights.sun.color.getHexString()}` };
+  };
+
   const photoPivot = new THREE.Vector3();
   const placePhotoCamera = () => {
     const pc = photo.camera;
@@ -1381,6 +1459,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       post.outside += ((on ? OUTSIDE_BLUR : 0) - post.outside) * Math.min(1, dtMs / 400);
       if (!on && post.outside < 0.01) post.outside = 0;
     }
+    // Photo mode: the lens flare (photo-film.ts), eased toward where the light was last seen.
+    if (photoing && photo.get().kind === "framing") updateFlare();
+    else if (photo.flare) photo.flare = null;
     if (diagNoPost) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera3);
@@ -1410,7 +1491,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     );
     // Recording a clip: this frame, while the WebGL picture is still there to copy.
     if (clips.recording) clips.frame(canvas, overlay.canvas);
-    // The shutter in photo mode: this frame, as drawn.
+    // Photo mode's flare: where the light is on this frame (as drawn), then the shutter.
+    if (photoing && photo.get().kind === "framing") probeFlare();
     if (photo.wantsShot) photo.take(canvas);
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {

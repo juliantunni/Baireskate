@@ -9,6 +9,7 @@
  * marker (nothing says you can), download, share, edit again or throw away. Nothing is uploaded.
  */
 
+import { drawFlare, reflexFilm, type Flare } from "./photo-film";
 import { questAction } from "../quests/action-event";
 import { diagEnabled } from "./diag";
 
@@ -19,7 +20,7 @@ export type PhotoState =
   /** Framing the shot (the park still, the camera yours). */
   | { kind: "framing" }
   /** The shot, developed: `image` the picture as it goes in the frame (filter on, if Polaroid). */
-  | { kind: "result"; image: HTMLCanvasElement; polaroid: boolean; at: number };
+  | { kind: "result"; image: HTMLCanvasElement; polaroid: boolean; reflex: boolean; at: number };
 
 /** The camera's settings while framing (read by the engine every frame; not React state). */
 export interface PhotoCamera {
@@ -66,6 +67,10 @@ class Photo {
   /** Polaroid: being looked at (the frame over the view), and bought for this photo (one use). */
   polaroid = false;
   polaroidPaid = false;
+  /** The reflex camera's film for the developed photo (free; not with the Polaroid). */
+  reflex = false;
+  /** The sun's lens flare right now (the engine, each frame while framing), or none. */
+  flare: Flare | null = null;
   /** The frame's window on the screen (0..1 of the view), while the Polaroid is on: what the photo keeps. */
   frame: { x: number; y: number; w: number; h: number } | null = null;
   private shot: ((canvas: HTMLCanvasElement) => void) | null = null;
@@ -93,6 +98,8 @@ class Photo {
     this.camera = freshCamera();
     this.polaroid = false;
     this.polaroidPaid = false;
+    this.reflex = false;
+    this.flare = null;
     this.set({ kind: "framing" });
   }
   close(): void {
@@ -106,6 +113,12 @@ class Photo {
   }
   setPolaroid(on: boolean): void {
     this.polaroid = on;
+    if (on) this.reflex = false;
+    this.changed();
+  }
+  setReflex(on: boolean): void {
+    this.reflex = on;
+    if (on) this.polaroid = false;
     this.changed();
   }
   paidPolaroid(): void {
@@ -117,10 +130,13 @@ class Photo {
   shoot(): void {
     if (this.state.kind !== "framing" || this.shot || this.film) return;
     const polaroid = this.polaroid;
+    const reflex = this.reflex;
     const frame = this.frame;
     this.shot = (canvas) => {
       this.shot = null;
-      this.set({ kind: "result", image: develop(canvas, polaroid ? frame : null, polaroid), polaroid, at: Date.now() });
+      // (the flare as it is at the shutter, into the photo)
+      const image = develop(canvas, polaroid ? frame : null, polaroid, reflex, this.flare);
+      this.set({ kind: "result", image, polaroid, reflex, at: Date.now() });
       questAction("photoShot");
     };
   }
@@ -141,7 +157,7 @@ const MAX_SIDE = 2048;
  * the instant-film look: lifted blacks, cooled shadows and warm highlights, a little washed out,
  * soft, darker in the corners, and grain.
  */
-function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: number; h: number } | null, polaroid: boolean): HTMLCanvasElement {
+function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: number; h: number } | null, polaroid: boolean, reflex: boolean, flare: Flare | null): HTMLCanvasElement {
   const sx = frame ? frame.x * view.width : 0;
   const sy = frame ? frame.y * view.height : 0;
   const sw = frame ? frame.w * view.width : view.width;
@@ -157,7 +173,10 @@ function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: numb
   if (polaroid) ctx.filter = "blur(0.6px)";
   ctx.drawImage(view, sx, sy, sw, sh, 0, 0, w, h);
   ctx.filter = "none";
+  // The sun's flare, where it is on this crop.
+  if (flare) drawFlare(ctx, w, h, { ...flare, x: (flare.x * view.width - sx) / sw, y: (flare.y * view.height - sy) / sh });
   if (polaroid) instantFilm(ctx, w, h);
+  else if (reflex) reflexFilm(ctx, w, h);
   return c;
 }
 
