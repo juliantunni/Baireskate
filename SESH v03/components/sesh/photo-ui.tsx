@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserSquare, X } from "@phosphor-icons/react";
+import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserFocus, UserSquare, VideoCamera, X } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
 import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
 import { session } from "@/lib/skate/session";
@@ -137,6 +137,7 @@ function Framing() {
   // (the clip just filmed: its editor, over the park; back here after)
   if (film && clip.kind !== "idle" && clip.kind !== "recording" && clip.kind !== "error") return null;
   const recording = clip.kind === "recording";
+  const free = !!film && cam.view === "free";
   return (
     <div data-pad-menu role="dialog" aria-label={film ? `Filmando a ${film.name}` : "Modo foto"} className="pointer-events-auto fixed inset-0 z-40 select-none text-white">
       {/* The view: drag to turn, pinch or the wheel to zoom. */}
@@ -201,7 +202,24 @@ function Framing() {
         ) : (
           <button type="button" onClick={shoot} className="size-[72px] rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" />
         )}
-        {film ? null : (
+        {film ? (
+          <button
+            type="button"
+            onClick={() => {
+              cam.view = free ? "orbit" : "free";
+              cam.at = null;
+              cam.move = { x: 0, y: 0 };
+              cam.turn = { x: 0, y: 0 };
+              photo.changed();
+            }}
+            aria-pressed={free}
+            className={cn("absolute flex size-12 items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]", free ? "bottom-[calc(max(1.5rem,env(safe-area-inset-bottom))+9rem)] right-[max(1.5rem,env(safe-area-inset-right))]" : "right-[max(1.5rem,12vw)]")}
+            aria-label={free ? `Cámara siguiendo a ${film.name}` : "Cámara libre"}
+            title={free ? `Seguir a ${film.name}` : "Cámara libre"}
+          >
+            {free ? <UserFocus className="size-9" weight="bold" aria-hidden="true" /> : <VideoCamera className="size-9" weight="bold" aria-hidden="true" />}
+          </button>
+        ) : (
         <button
           type="button"
           onClick={() => {
@@ -217,7 +235,58 @@ function Framing() {
         </button>
         )}
       </div>
+      {free ? (
+        <>
+          <FlyStick className="left-[max(1rem,env(safe-area-inset-left))]" label="Mover la cámara" onMove={(x, y) => { cam.move = { x, y }; }} />
+          <FlyStick className="right-[max(1rem,env(safe-area-inset-right))]" label="Girar la cámara" onMove={(x, y) => { cam.turn = { x, y }; }} />
+        </>
+      ) : null}
       {guard.dialog}
+    </div>
+  );
+}
+
+/** Knob travel of the free camera's sticks (CSS px). */
+const FLY_TRAVEL = 44;
+
+/** One of the free camera's on-screen sticks: -1..1 each way while held, back to 0 when let go. */
+function FlyStick({ className, label, onMove }: { className: string; label: string; onMove: (x: number, y: number) => void }) {
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const center = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => () => onMove(0, 0), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const steer = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!center.current) return;
+    const dx = e.clientX - center.current.x;
+    const dy = e.clientY - center.current.y;
+    const d = Math.hypot(dx, dy);
+    const k = d > FLY_TRAVEL ? FLY_TRAVEL / d : 1;
+    setKnob({ x: dx * k, y: dy * k });
+    const m = Math.min(1, d / FLY_TRAVEL);
+    // (a little dead zone, then the rest eased in: slow moves for a smooth shot)
+    const eased = m < 0.15 ? 0 : ((m - 0.15) / 0.85) ** 1.6;
+    onMove(d ? (dx / d) * eased : 0, d ? (dy / d) * eased : 0);
+  };
+  const release = () => {
+    center.current = null;
+    setKnob({ x: 0, y: 0 });
+    onMove(0, 0);
+  };
+  return (
+    <div
+      role="presentation"
+      aria-label={label}
+      onPointerDown={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        center.current = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        steer(e);
+      }}
+      onPointerMove={steer}
+      onPointerUp={release}
+      onPointerCancel={release}
+      className={cn("absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] flex size-32 touch-none items-center justify-center rounded-full border-[3px] border-ink bg-muted/50", className)}
+    >
+      <span aria-hidden="true" className="size-14 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
     </div>
   );
 }

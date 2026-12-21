@@ -12,6 +12,7 @@ import {
   SHELLS,
   bowlAt,
   heightAt,
+  roofAt,
   inPool,
   onVertWall,
   hoodPlane,
@@ -521,7 +522,7 @@ export class SkaterSim {
   private boardOn(): void {
     const s = this.s;
     // In the air you land on it first.
-    if (s.z > heightAt(s.x, s.y) + 0.5) return;
+    if (s.z > this.floor() + 0.5) return;
     s.onFoot = false;
     s.mode = "ride";
     s.vz = 0;
@@ -539,7 +540,7 @@ export class SkaterSim {
     const m = acceptInput ? controls.moveVector() : { x: 0, y: 0 };
     // (no pushing on foot: a kick now doesn't wait for the board)
     if (acceptInput) controls.takeKick();
-    const ground0 = heightAt(s.x, s.y);
+    const ground0 = this.floor();
     const grounded = s.z <= ground0 + 0.05 && s.vz <= 0;
 
     const turn = Math.abs(m.x) > 0.15 ? m.x : 0;
@@ -573,7 +574,7 @@ export class SkaterSim {
     this.moveXY(dt);
     s.pushClock += Math.hypot(s.x - before.x, s.y - before.y);
 
-    const ground = heightAt(s.x, s.y);
+    const ground = this.floor();
     const airborne = s.vz > 0 || s.z > ground + (grounded ? WALK_STEP_DOWN : 0.05);
     if (airborne) {
       s.vz -= PHYS.airGravity * dt;
@@ -667,7 +668,7 @@ export class SkaterSim {
     const surf = slopeAt(s.x, s.y);
     // On a wall at any speed (like the cradle); on a bowl's flat floor only rolling, so tic-tacs still work there.
     const onWall = Math.hypot(surf.x, surf.y) > 0.15;
-    const inBowl = onWall ? speed > 5 : heightAt(s.x, s.y) < -0.5 && speed >= TIC_TAC_MAX_SPEED;
+    const inBowl = onWall ? speed > 5 : this.floor() < -0.5 && speed >= TIC_TAC_MAX_SPEED;
     if (onWall && speed > 5 && !s.braking && !s.manual) {
       // On a wall the board points where you're going (as in the cradle), forwards or fakie.
       const going = Math.atan2(s.vy, s.vx);
@@ -818,7 +819,7 @@ export class SkaterSim {
     if (this.enterShell(prevX, prevY)) return;
     // Roll-on: pressing grind right as you reach a coping or an edge at your height locks onto it.
     if (acceptInput && controls.grindPressedWithin(PHYS.grindPressWindow) && this.tryRollOn()) return;
-    const ground = heightAt(s.x, s.y);
+    const ground = this.floor();
     if (this.transitionLip(prevX, prevY, acceptInput)) return;
     const predicted = s.z + s.groundVz * dt;
     // Up against a wall the ground stops rising because you stopped, not because you passed a lip.
@@ -888,7 +889,7 @@ export class SkaterSim {
       if (r >= bowl.rim - 0.5) {
         const out = { x: dx / r, y: dy / r };
         const uphill = s.vx * out.x + s.vy * out.y;
-        if (acceptInput && controls.exitIntent()) return this.flyOut(out, uphill, Math.max(s.z, heightAt(s.x, s.y)), null);
+        if (acceptInput && controls.exitIntent()) return this.flyOut(out, uphill, Math.max(s.z, this.floor()), null);
         s.x = bowl.cx + out.x * (bowl.rim - 1);
         s.y = bowl.cy + out.y * (bowl.rim - 1);
         if (uphill < 30 && !(acceptInput && controls.lipLockHeld())) return this.peakAtLip(out);
@@ -910,7 +911,7 @@ export class SkaterSim {
     // Out through the rim onto the deck (not just from one pool into another's floor, as where two overlap).
     // A vert lobe's rim counts on its own: other lobes' soft edges can reach past it onto the deck.
     const vertLobe = pool?.lobes.find((l) => l.vert && l.depth > 0 && lobeDistance(l, prevX, prevY).d < l.r && lobeDistance(l, s.x, s.y).d >= l.r);
-    if (pool && (vertLobe || !inPool(pool, s.x, s.y)) && heightAt(s.x, s.y) > -2) {
+    if (pool && (vertLobe || !inPool(pool, s.x, s.y)) && this.floor() > -2) {
       // The lobe whose wall you were riding: the one you were deepest inside.
       let best = vertLobe ?? pool.lobes[0];
       let bestInside = -Infinity;
@@ -927,7 +928,7 @@ export class SkaterSim {
       const uphill = s.vx * out.x + s.vy * out.y;
       if (acceptInput && controls.exitIntent()) {
         if (vertLobe) s.groundVz = Math.max(s.groundVz, Math.max(0, uphill) * VERT_LAUNCH_SLOPE);
-        return this.flyOut(out, uphill, Math.max(s.z, heightAt(s.x, s.y)), null);
+        return this.flyOut(out, uphill, Math.max(s.z, this.floor()), null);
       }
       // Up a vert wall the ground's climb rate means nothing (it's near vertical): launch from the speed instead,
       // the way a transition as steep as the others' lips would.
@@ -1001,7 +1002,7 @@ export class SkaterSim {
       s.vx -= out.x * outward;
       s.vy -= out.y * outward;
     }
-    s.z = heightAt(s.x, s.y);
+    s.z = this.floor();
     s.groundVz = 0;
     return true;
   }
@@ -1144,7 +1145,7 @@ export class SkaterSim {
     if (Math.hypot(s.vx, s.vy) > 5) s.heading = Math.atan2(s.vy, s.vx);
     this.wallFrame(w.nx, w.ny);
     // Back down onto the ground (the transition, or the floor): ride on along the wall.
-    const ground = heightAt(s.x, s.y);
+    const ground = this.floor();
     if (s.z <= ground && s.vz <= 0) {
       this.wallLeftAt = this.time;
       s.wall = null;
@@ -1303,7 +1304,7 @@ export class SkaterSim {
       return;
     }
     s.mode = "ride";
-    s.z = heightAt(s.x, s.y);
+    s.z = this.floor();
     s.vx = -out.x * 50;
     s.vy = -out.y * 50;
     s.groundVz = 0;
@@ -1326,7 +1327,7 @@ export class SkaterSim {
         s.vx -= out.nx * into;
         s.vy -= out.ny * into;
       }
-      if (s.mode === "ride") s.z = heightAt(s.x, s.y);
+      if (s.mode === "ride") s.z = this.floor();
     }
   }
 
@@ -1536,7 +1537,7 @@ export class SkaterSim {
 
     if (s.vz <= 40 && acceptInput && controls.grindPressedWithin(PHYS.grindPressWindow) && (this.trySnapGrind() || this.trySnapStall())) return;
 
-    const ground = heightAt(s.x, s.y);
+    const ground = this.floor();
     if (s.z <= ground) this.land(ground);
   }
 
@@ -2031,7 +2032,7 @@ export class SkaterSim {
     if (s.shell) {
       s.shell = null;
       s.frame = null;
-      s.z = Math.max(s.z, heightAt(s.x, s.y));
+      s.z = Math.max(s.z, this.floor());
     }
     if (s.mode === "grind") this.events.push({ type: "grindEnd" });
     s.mode = "bail";
@@ -2057,7 +2058,7 @@ export class SkaterSim {
     s.vx *= decay;
     s.vy *= decay;
     this.moveXY(dt);
-    const ground = heightAt(s.x, s.y);
+    const ground = this.floor();
     if (s.z > ground) {
       s.vz -= PHYS.airGravity * dt;
       s.z = Math.max(ground, s.z + s.vz * dt);
@@ -2108,9 +2109,18 @@ export class SkaterSim {
     return { nx: qx / dist, ny: qy / dist, nz: qz / dist, dist, within, cx: sh.cx, cy: sh.cy, cz: sh.cz };
   }
 
+  /** The ground under you: the heightfield, or a shell's top when you're up on its outside. */
+  private floor(): number {
+    const s = this.s;
+    const h = heightAt(s.x, s.y);
+    return s.shell ? h : Math.max(h, roofAt(s.x, s.y, s.z));
+  }
+
   /** Rolling (or flying) into a shell: from here on it carries you, upside down if you're fast enough. */
   private enterShell(_prevX: number, _prevY: number): boolean {
     const s = this.s;
+    // On (or over) a shell's outside: that's its roof, not a way in.
+    if (roofAt(s.x, s.y, s.z) > -Infinity) return false;
     for (let id = 0; id < SHELLS.length; id++) {
       const sh = SHELLS[id]!;
       const at = this.shellAt(id, s.x, s.y, s.z);

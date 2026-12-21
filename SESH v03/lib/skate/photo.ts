@@ -12,7 +12,8 @@
 import { questAction } from "../quests/action-event";
 import { diagEnabled } from "./diag";
 
-export type PhotoView = "orbit" | "first";
+/** "free": filming a crew mate, a camera flown anywhere (sticks to move and turn, the zoom as a field of view). */
+export type PhotoView = "orbit" | "first" | "free";
 
 export type PhotoState =
   | { kind: "idle" }
@@ -37,6 +38,38 @@ export interface PhotoCamera {
   fisheye: number;
   /** Set when the engine places the camera for the first time (from the chase cam it was on). */
   placed: boolean;
+  /** Free camera: where it is (three.js coordinates, y up; null until the engine puts it where the view was). */
+  at: { x: number; y: number; z: number } | null;
+  /** Free camera: the on-screen sticks (-1..1; move: x sideways, y back; turn: x right, y down). */
+  move: { x: number; y: number };
+  turn: { x: number; y: number };
+}
+
+/** Free camera speeds: game units a second (15 = 1 m), radians a second. */
+const FLY_SPEED = 110;
+const FLY_TURN = 1.9;
+
+/**
+ * Flies the free camera for dt seconds: forward along where it looks (up and down too), sideways
+ * level; turning slower the more it's zoomed in. `zoom` > 0 closes in (field of view narrower).
+ */
+export function flyFree(cam: PhotoCamera, move: { x: number; y: number }, turn: { x: number; y: number }, zoom: number, dt: number): void {
+  if (!cam.at) return;
+  const k = cam.fov / FOV.base;
+  cam.lookYaw += turn.x * FLY_TURN * k * dt;
+  cam.lookPitch = Math.min(1.4, Math.max(-1.4, cam.lookPitch - turn.y * FLY_TURN * 0.8 * k * dt));
+  const cp = Math.cos(cam.lookPitch);
+  const fx = Math.cos(cam.lookYaw) * cp;
+  const fy = Math.sin(cam.lookPitch);
+  const fz = Math.sin(cam.lookYaw) * cp;
+  // (sideways: square to where it looks, on the level)
+  const sx = -Math.sin(cam.lookYaw);
+  const sz = Math.cos(cam.lookYaw);
+  const step = FLY_SPEED * dt;
+  cam.at.x += (fx * -move.y + sx * move.x) * step;
+  cam.at.y += fy * -move.y * step;
+  cam.at.z += (fz * -move.y + sz * move.x) * step;
+  if (zoom) cam.fov = Math.min(FOV.max, Math.max(FOV.min, cam.fov * Math.exp(-zoom * 1.2 * dt)));
 }
 
 export const ORBIT_DIST = { min: 18, max: 260 };
@@ -57,7 +90,7 @@ export function focusSlider(d: number): number {
   return 0.04 + k * 0.96;
 }
 
-const freshCamera = (): PhotoCamera => ({ view: "orbit", yaw: 0, pitch: 0.35, dist: 70, lookYaw: 0, lookPitch: 0, fov: FOV.base, focus: 0, fisheye: 0, placed: false });
+const freshCamera = (): PhotoCamera => ({ view: "orbit", yaw: 0, pitch: 0.35, dist: 70, lookYaw: 0, lookPitch: 0, fov: FOV.base, focus: 0, fisheye: 0, placed: false, at: null, move: { x: 0, y: 0 }, turn: { x: 0, y: 0 } });
 
 class Photo {
   private state: PhotoState = { kind: "idle" };

@@ -19,7 +19,7 @@ import { spectate } from "../spectate";
 import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
-import { ORBIT_DIST, focusDistance, focusSlider, photo } from "../photo";
+import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
 import { PARK as PARK_OUTLINE } from "../maps/villa-luro";
 import { AREAS, SHELLS, WORLD_H, WORLD_W, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
@@ -401,6 +401,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Photo mode (photo.ts): on, and the camera placed from its settings each frame.
   let photoing = false;
   const photoPivot = new THREE.Vector3();
+  let freeAt = 0;
   const placePhotoCamera = () => {
     const pc = photo.camera;
     const s = sim.s;
@@ -428,7 +429,27 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       pc.placed = true;
       photo.changed();
     }
-    if (pc.view === "orbit") {
+    if (pc.view === "free") {
+      // Filming, the free camera: it starts where the view was, looking the same way.
+      if (!pc.at) {
+        const dir = new THREE.Vector3();
+        camera3.getWorldDirection(dir);
+        pc.at = { x: camera3.position.x, y: camera3.position.y, z: camera3.position.z };
+        pc.lookYaw = Math.atan2(dir.z, dir.x);
+        pc.lookPitch = Math.asin(Math.min(1, Math.max(-1, dir.y)));
+        pc.fov = camera.fovYDegrees;
+      }
+      const now = performance.now();
+      flyFree(pc, pc.move, pc.turn, 0, Math.min(0.05, freeAt ? (now - freeAt) / 1000 : 0));
+      freeAt = now;
+      // (not under the floor, nor off into the sky)
+      pc.at.y = Math.min(400, Math.max(pc.at.y, heightAt(pc.at.x, pc.at.z) + 1.5));
+      camera3.position.set(pc.at.x, pc.at.y, pc.at.z);
+      const cp = Math.cos(pc.lookPitch);
+      camera3.lookAt(pc.at.x + Math.cos(pc.lookYaw) * cp, pc.at.y + Math.sin(pc.lookPitch), pc.at.z + Math.sin(pc.lookYaw) * cp);
+      camera3.fov = pc.fov;
+    } else if (pc.view === "orbit") {
+      freeAt = 0;
       const cp = Math.cos(pc.pitch);
       camera3.position.set(photoPivot.x + Math.cos(pc.yaw) * cp * pc.dist, photoPivot.y + Math.sin(pc.pitch) * pc.dist, photoPivot.z + Math.sin(pc.yaw) * cp * pc.dist);
       // (not under the floor)
