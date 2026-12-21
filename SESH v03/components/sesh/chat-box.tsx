@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, Crown, Flag, Mail, MessagesSquare } from "lucide-react";
+import type { Phase } from "@/lib/skate/hud-store";
 import { controls } from "@/lib/skate/input";
 import { legacy } from "@/lib/legacy/client";
 import { blocked } from "@/lib/multiplayer/block";
@@ -164,19 +165,25 @@ function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
 
 /** The chat tab is open (the history) or minimized; remembered on this device. */
 const TAB_KEY = "sesh-chat-tab";
+/** The last park line read: kept between the HUD's log and photo mode's. */
+let lastSeen = 0;
 
 /**
  * The park's chat, under who's online. Minimized: a tab, and the newest lines
  * for a few seconds. Open: the whole conversation (scroll back to follow it),
  * where a line can be reported. Your private conversations show up as chips.
  */
-export function ChatLog() {
+export function ChatLog({ minimized = false }: { /** Start as a tab, whatever was remembered. */ minimized?: boolean }) {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
   const dms = useSyncExternalStore(dm.subscribe, dm.get, dm.get);
   const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
   const { ch, parkLog, log } = useChatLines();
   const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState(0);
+  const [seen, setSeenState] = useState(() => lastSeen);
+  const setSeen = (key: number) => {
+    lastSeen = key;
+    setSeenState(key);
+  };
   const [now, setNow] = useState(() => Date.now());
   const list = useRef<HTMLOListElement>(null);
   const recent = log.filter((line) => now - line.at < LOG_MS).slice(-4);
@@ -187,14 +194,18 @@ export function ChatLog() {
   useEffect(() => {
     if (open && ch === "crew" && cv.unread) crew.read();
   }, [open, ch, cv.unread]);
+  useEffect(() => () => {
+    crew.reading = false;
+  }, []);
 
   useEffect(() => {
+    if (minimized) return;
     try {
       setOpen(localStorage.getItem(TAB_KEY) === "open");
     } catch {
       // (no storage: minimized)
     }
-  }, []);
+  }, [minimized]);
   const toggle = () => {
     const next = !open;
     setOpen(next);
@@ -224,7 +235,7 @@ export function ChatLog() {
   const chips = dms.chats.filter((c) => dms.minimized || c.id !== dms.active);
 
   return (
-    <div className="flex max-w-[min(18rem,60vw)] flex-col items-start gap-1.5">
+    <div className="flex max-w-[min(18rem,60vw,100%)] flex-col items-start gap-1.5">
       <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
         <button
           type="button"
@@ -267,7 +278,7 @@ export function ChatLog() {
       {open ? (
         <ol
           ref={list}
-          className="pointer-events-auto flex max-h-[min(14rem,32dvh)] w-[min(18rem,60vw)] flex-col items-stretch gap-1 overflow-y-auto rounded-lg border-2 border-ink bg-ink/60 p-1"
+          className="pointer-events-auto flex max-h-[min(14rem,32dvh)] w-[min(18rem,60vw)] max-w-full flex-col items-stretch gap-1 overflow-y-auto rounded-lg border-2 border-ink bg-ink/60 p-1"
           aria-label={ch === "crew" ? "Chat de la crew" : "Chat del parque"}
         >
           {log.length === 0 ? <li className="px-1 text-xs text-card/80">{ch === "crew" ? "Nadie de la crew dijo nada todavía." : "Todavía nadie dijo nada."}</li> : null}
@@ -377,6 +388,9 @@ export function PauseChat() {
   );
 }
 
+/** Where a chat line can be written with ChatInput (the pause menu has its own box). */
+const TYPING: readonly Phase[] = ["playing", "watching", "photo"];
+
 /** The line to type in (open with T or Enter while riding; Enter sends, Esc closes). */
 export function ChatInput() {
   const { phase } = useHud();
@@ -389,10 +403,11 @@ export function ChatInput() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (chatPanel.get() || !net.canChat || (phase !== "playing" && phase !== "watching") || event.repeat) return;
+      if (chatPanel.get() || !net.canChat || !TYPING.includes(phase) || event.repeat) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (event.code === "KeyT" || event.code === "Enter") {
+      // (in photo mode, Enter is the button you're on: the shutter)
+      if (event.code === "KeyT" || (event.code === "Enter" && phase !== "photo")) {
         event.preventDefault();
         chatPanel.set(true);
       }
@@ -403,7 +418,7 @@ export function ChatInput() {
 
   // Leaving the ride (pause, graffiti) or losing the server closes it.
   useEffect(() => {
-    if ((phase !== "playing" && phase !== "watching") || !online) chatPanel.set(false);
+    if (!TYPING.includes(phase) || !online) chatPanel.set(false);
   }, [phase, online]);
 
   useEffect(() => {

@@ -1488,6 +1488,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const talkingHere = npcView.dialog?.npc === p.def.id || (npcView.shop && p.def.id === "christian");
       return {
         id: `npc:${p.def.id}`,
+        npc: true,
         x: p.def.x,
         y: p.def.y,
         h: heightAt(p.def.x, p.def.y) + p.def.height,
@@ -1560,6 +1561,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     );
     // Recording a clip: this frame, while the WebGL picture is still there to copy.
     if (clips.recording) clips.frame(canvas, overlay.canvas);
+    // (after it: the chat is for the screen, not for the clip)
+    overlay.bubbles();
     // Photo mode's flare: where the light is on this frame (as drawn), then the shutter.
     if (photoing && photo.get().kind === "framing") probeFlare();
     if (photo.wantsShot) photo.take(canvas);

@@ -47,6 +47,8 @@ export interface PlayerTag {
   h: number;
   name: string;
   chat: string | null;
+  /** The bubble is the game's own (an NPC's), not chat: it does go into a clip. */
+  npc?: boolean;
   /** Their level (shown after the name), when over 1. */
   lvl?: number;
   /** The name's colour (red for a zombie); paper otherwise. */
@@ -175,6 +177,22 @@ export class Overlay2D {
     }
   }
 
+  /** What players are saying this frame, drawn last (`bubbles`). */
+  private readonly said: { x: number; bottom: number; text: string }[] = [];
+
+  /**
+   * What players are saying, over their heads. On its own, after `update`: a clip copies the overlay in
+   * between, so the chat is on screen while you record but never in the video.
+   */
+  bubbles(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    for (const b of this.said) this.bubble(ctx, b.x, b.bottom, b.text);
+    ctx.textAlign = "start";
+  }
+
   update(
     dt: number,
     project: Projector,
@@ -196,6 +214,7 @@ export class Overlay2D {
     if (!ctx) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
+    this.said.length = 0;
     ctx.imageSmoothingEnabled = false;
 
     // Particles live in world space.
@@ -238,7 +257,11 @@ export class Overlay2D {
         ctx.fillText(label, Math.round(s.x), y);
         if (p.champ) this.crown(ctx, Math.round(s.x - ctx.measureText(label).width / 2 - 9), y - 5);
       }
-      if (p.chat) this.bubble(ctx, s.x, p.name ? y - 14 : y, p.chat);
+      if (p.chat) {
+        const bottom = p.name ? y - 14 : y;
+        if (p.npc) this.bubble(ctx, s.x, bottom, p.chat);
+        else this.said.push({ x: s.x, bottom, text: p.chat });
+      }
     }
 
     // Balance meter over your head (no name tag), and what you just said.
@@ -247,7 +270,7 @@ export class Overlay2D {
     this.speedShown = lerp(this.speedShown, skater.speed ?? 0, 1 - Math.exp(-dt * 10));
     // (drawn by the HUD, over the left stick: components/sesh/speedometer.tsx)
     speedo.value = skater.speed != null ? this.speedShown : null;
-    if (head && skater.chat) this.bubble(ctx, head.x, head.y - (skater.balance !== null ? 22 : 8), skater.chat);
+    if (head && skater.chat) this.said.push({ x: head.x, bottom: head.y - (skater.balance !== null ? 22 : 8), text: skater.chat });
     ctx.textAlign = "start";
 
     // Floating trick names rise and fade.

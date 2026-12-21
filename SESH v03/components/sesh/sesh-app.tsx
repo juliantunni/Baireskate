@@ -62,8 +62,13 @@ export function SeshApp() {
           <OnlineBar />
           <TutorialStep />
           <QuestTracker />
-          <ChatLog />
-          <DmWindow />
+          {/* (photo mode shows them itself, over its own controls) */}
+          {photoing ? null : (
+            <>
+              <ChatLog />
+              <DmWindow />
+            </>
+          )}
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
         <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+5.5rem)] z-20 flex flex-col items-center gap-4">
@@ -82,7 +87,7 @@ export function SeshApp() {
           <CompPanel />
           <PlayerMenuPanel />
           <NpcDialog />
-          <ChatInput />
+          {photoing ? null : <ChatInput />}
         </div>
 
         {/* (with a joystick too: the same moves, as a reference) */}

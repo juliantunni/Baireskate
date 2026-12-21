@@ -9,6 +9,8 @@ import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
+import { ChatInput, ChatLog } from "./chat-box";
+import { DmWindow } from "./dm-window";
 import { FilterBuy, useDiscardGuard } from "./filter-buy";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
 import { PixelButton } from "./ui/pixel";
@@ -30,15 +32,41 @@ export function PhotoUI() {
   return (
     <>
       {state.kind === "framing" ? <Framing /> : <Result state={state} />}
+      <PhotoChat framing={state.kind === "framing"} />
       {state.kind === "result" ? <div key={state.at} className="photo-flash pointer-events-none fixed inset-0 z-50 bg-white" aria-hidden="true" /> : null}
     </>
   );
 }
 
+/**
+ * The chat while you frame, film or look at the photo: HTML over the park, so it's never in the picture or
+ * the clip (both are taken from the game's own canvas). Under the sliders; lying down, in the corner.
+ */
+function PhotoChat({ framing }: { framing: boolean }) {
+  const clip = useSyncExternalStore(clips.subscribe, clips.get, () => IDLE_CLIP);
+  // (the clip's editor is up)
+  if (photo.film && clip.kind !== "idle" && clip.kind !== "recording" && clip.kind !== "error") return null;
+  return (
+    <div
+      className={cn(
+        "pointer-events-none fixed left-[max(0.75rem,env(safe-area-inset-left))] z-[41] flex flex-col items-start gap-2 short:top-[max(0.75rem,env(safe-area-inset-top))] short:max-w-[10.5rem]",
+        framing ? "top-[calc(max(0.75rem,env(safe-area-inset-top))+7.5rem)]" : "top-[max(0.75rem,env(safe-area-inset-top))]",
+      )}
+    >
+      <ChatInput />
+      {/* (over the finished photo it starts as a tab, so it isn't covered) */}
+      <ChatLog key={framing ? "framing" : "result"} minimized={!framing} />
+      <DmWindow />
+    </div>
+  );
+}
+
 /** Where the Polaroid's frame sits on the screen (CSS px), between the controls at the top and the shutter. */
 function polaroidRect(w: number, h: number) {
-  const top = 150;
-  const bottom = 130;
+  // (lying down, the shutter is at the right: the frame has the height under the sliders)
+  const short = h <= 520;
+  const top = short ? 112 : 150;
+  const bottom = short ? 16 : 130;
   const room = Math.max(120, h - top - bottom);
   const side = Math.min(w * 0.8, room / (1 + BORDER + BOTTOM)) ;
   const cardW = side * (1 + 2 * BORDER);
@@ -170,7 +198,8 @@ function Framing() {
         />
       ) : null}
 
-      <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      {/* (lying down: the chat to its left, the shutter to its right) */}
+      <div className={cn("absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] short:pl-[calc(max(0.75rem,env(safe-area-inset-left))+11.5rem)]", !film && "short:pr-[calc(max(1.5rem,env(safe-area-inset-right))+6rem)]")}>
         <div className="flex w-full max-w-md items-center gap-2">
           <button type="button" onClick={guard.ask} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink/40" aria-label="Salir del modo foto">
             <X className="size-5" weight="bold" aria-hidden="true" />
@@ -188,7 +217,7 @@ function Framing() {
               Reflex
             </Chip>
             <Chip on={preview} onClick={() => photo.setPolaroid(true)}>
-              <UserSquare className="size-4" weight="bold" aria-hidden="true" />
+              <UserSquare className="size-4 max-[480px]:hidden short:hidden" weight="bold" aria-hidden="true" />
               Polaroid
             </Chip>
             {preview && !photo.polaroidPaid ? <FilterBuy item="filter:polaroid" nudge={nudge} onPaid={() => photo.paidPolaroid()} /> : null}
@@ -199,7 +228,7 @@ function Framing() {
         <Slider icon={<Fish className="size-5" weight="bold" aria-hidden="true" />} label="Ojo de pez" value={fisheye} onChange={(v) => { setFisheye(v); cam.fisheye = v; }} />
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className={cn("absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]", !film && "short:left-auto short:right-[max(1.5rem,env(safe-area-inset-right))] short:top-0 short:flex-col short:gap-5 short:pb-0")}>
         {film ? (
           // (the same label as the shutter: the joystick's A presses it)
           <button type="button" onClick={shoot} className="flex size-[72px] items-center justify-center rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" title={recording ? "Terminar el clip" : "Grabar"}>
@@ -234,7 +263,7 @@ function Framing() {
             photo.changed();
           }}
           aria-pressed={cam.view === "first"}
-          className="absolute right-[max(1.5rem,12vw)] flex size-12 items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
+          className="absolute right-[max(1.5rem,12vw)] flex size-12 short:static items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
           aria-label={cam.view === "first" ? "Cámara alrededor del personaje" : "Cámara en primera persona"}
         >
           <CameraRotate className="size-9" weight="bold" aria-hidden="true" />
@@ -348,7 +377,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
       aria-checked={on}
       onClick={onClick}
       className={cn(
-        "flex items-center gap-1.5 rounded-md border-[3px] px-2.5 py-1 font-display text-sm uppercase leading-none",
+        "flex items-center gap-1.5 rounded-md border-[3px] px-2.5 py-1 font-display text-sm uppercase leading-none max-[480px]:px-1.5 max-[480px]:text-xs",
         on ? "border-white bg-ink text-white" : "border-ink bg-[#f6f4ea] text-ink",
       )}
     >
