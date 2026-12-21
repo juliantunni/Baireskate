@@ -2,20 +2,31 @@ import * as THREE from "three";
 import type { SkaterRig } from "./skater3d";
 
 /**
- * A springy tail for the model riders (the cats): the tail's meshes skinned to a chain of bones
- * along it, and each frame the chain lags behind the rider's moves (pushes, turns, landings) and
- * springs back, a bit stiffer at the root. The posture's own tail turn stays: the chain hangs off it.
+ * A living tail for the model riders (the cats): the tail's meshes skinned to a chain of bones
+ * along it, and each frame the chain lags a little behind the rider's moves (pushes, turns,
+ * landings) and settles back without bouncing, stiffer at the root, each bone bending only so far,
+ * with a slow swish of its own. The posture's own tail turn stays: the chain hangs off it.
  *
  * setupTail() at build (the rider at its baked pose); stepTail() after each pose (poseSkater does it).
  */
 
 const BONES = 6;
-/** Spring toward the rest shape (1/s²) at the root and at the tip, and damping (1/s). */
-const STIFF_ROOT = 260;
-const STIFF_TIP = 70;
-const DAMP = 9;
+/**
+ * Spring toward the rest shape (1/s²) at the root and at the tip. A cat's tail is muscle on bone: it
+ * follows the body with a short lag and settles without bouncing, so the damping is near critical
+ * (DAMPING_RATIO of it, per bone) instead of a fixed one that let it wobble like jelly.
+ */
+const STIFF_ROOT = 520;
+const STIFF_TIP = 150;
+const DAMPING_RATIO = 0.85;
+/** How far one bone bends from its rest (rad): a spine bends, it doesn't fold like rubber. */
+const MAX_BEND = 0.42;
 /** A little sag (game units/s²). */
-const GRAVITY = 6;
+const GRAVITY = 4;
+/** The tail's own life: a slow swish side to side running root to tip (rad, 1/s, rad per bone). */
+const SWISH = 0.1;
+const SWISH_SPEED = 1.3;
+const SWISH_LAG = 0.55;
 
 interface TailSim {
   bones: THREE.Bone[];
@@ -131,6 +142,8 @@ const tmp = V();
 const target = V();
 const base = V();
 const q = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
+const restDir = V();
 
 /** One frame of the tail's springs, `time` the game clock (s). Call after the rig is posed. */
 export function stepTail(rig: SkaterRig, time: number): void {
@@ -157,12 +170,16 @@ export function stepTail(rig: SkaterRig, time: number): void {
     // Where this joint would sit with this bone at rest (the bones before it already bent).
     restAt(k, target);
     base.setFromMatrixPosition(b.matrixWorld);
-    const stiff = STIFF_ROOT + ((STIFF_TIP - STIFF_ROOT) * k) / Math.max(1, bones.length - 1);
+    // (the swish: the rest point swung about the vertical, more toward the tip, a beat later each bone)
+    const f = k / Math.max(1, bones.length - 1);
+    target.sub(base).applyAxisAngle(UP, SWISH * (0.4 + f) * Math.sin(time * SWISH_SPEED - k * SWISH_LAG)).add(base);
+    const stiff = STIFF_ROOT + (STIFF_TIP - STIFF_ROOT) * f;
+    const damp = 2 * DAMPING_RATIO * Math.sqrt(stiff);
     const x = sim.x[k]!;
     const v = sim.v[k]!;
     const s = rig.root.scale.x || 1;
     for (let n = 0; n < steps; n++) {
-      tmp.copy(target).sub(x).multiplyScalar(stiff).addScaledVector(v, -DAMP);
+      tmp.copy(target).sub(x).multiplyScalar(stiff).addScaledVector(v, -damp);
       tmp.y -= GRAVITY * s;
       v.addScaledVector(tmp, h);
       x.addScaledVector(v, h);
@@ -175,7 +192,15 @@ export function stepTail(rig: SkaterRig, time: number): void {
     // Turn the bone toward it: the joint in the bone's own (unturned) frame.
     pa.copy(b.matrixWorld).invert();
     tmp.copy(x).applyMatrix4(pa).normalize();
-    q.setFromUnitVectors(rest[k]!.clone().normalize(), tmp);
+    restDir.copy(rest[k]!).normalize();
+    const bend = restDir.angleTo(tmp);
+    if (bend > MAX_BEND) {
+      // (bent past what a spine does: held there, and the joint's speed with it)
+      tmp.lerpVectors(restDir, tmp, MAX_BEND / bend).normalize();
+      x.copy(tmp).multiplyScalar(rest[k]!.length()).applyMatrix4(b.matrixWorld);
+      v.multiplyScalar(0.5);
+    }
+    q.setFromUnitVectors(restDir, tmp);
     b.quaternion.copy(q);
     b.updateMatrixWorld(true);
   }
