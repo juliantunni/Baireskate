@@ -825,6 +825,32 @@ type FenceRuns = { mesh: { positions: number[]; uvs: number[]; indices: number[]
 
 let chainTexture: THREE.CanvasTexture | null = null;
 /** Chain-link mesh: a diamond lattice of galvanised wire on a transparent ground. */
+/**
+ * The entrance's fence: right behind where you start, so the camera sits outside it. Drawn only with
+ * the camera inside the park; from outside it'd cover the whole view.
+ */
+let gate: THREE.Group | null = null;
+let gateX = Infinity;
+
+/** The mesh and the posts of some runs of fence. */
+function fenceMeshes(runs: FenceRuns): THREE.Group {
+  const g = new THREE.Group();
+  const fg = new THREE.BufferGeometry();
+  fg.setAttribute("position", new THREE.Float32BufferAttribute(runs.mesh.positions, 3));
+  fg.setAttribute("uv", new THREE.Float32BufferAttribute(runs.mesh.uvs, 2));
+  fg.setIndex(runs.mesh.indices);
+  fg.computeVertexNormals();
+  const mat = toonMaterial(0xb8bec8, { side: THREE.DoubleSide, map: chainLink() });
+  mat.alphaTest = 0.45;
+  const mesh = new THREE.Mesh(fg, mat);
+  // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
+  // and big solid blots across the park. The posts still cast theirs.
+  mesh.castShadow = false;
+  g.add(noInk(mesh));
+  g.add(pieces(runs.posts, toonMaterial(0x8e959f)));
+  return g;
+}
+
 /** World units one diamond of the fence mesh spans (15 units are a metre). */
 const FENCE_DIAMOND = 1.6;
 
@@ -933,6 +959,7 @@ export function buildObstacles(): THREE.Group {
   const solid: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
   const fence = { positions: [] as number[], colors: [] as number[], indices: [] as number[] };
   const fenceRuns: FenceRuns = { mesh: { positions: [], uvs: [], indices: [] }, posts: [] };
+  const gateRuns: FenceRuns = { mesh: { positions: [], uvs: [], indices: [] }, posts: [] };
   const fences: Extract<Obstacle, { kind: "box" }>[] = [];
   const columns: MeshData[] = [];
   const tint = new THREE.Color();
@@ -946,7 +973,11 @@ export function buildObstacles(): THREE.Group {
     // The map's own limits stand outside the fence: nothing to draw, but for the entrance's, which you
     // can reach (it closes the opening: chain-link like the rest).
     if (isConcreteMap && o.kind === "box" && o.id.startsWith("wall-")) {
-      if (o.id === "wall-e") fenceRun(fenceRuns, [{ x: o.x0, y: o.y0 }, { x: o.x0, y: o.y1 }], o.h);
+      // (apart from the others: seen from outside it isn't drawn, see `gate`)
+      if (o.id === "wall-e") {
+        gateX = o.x0;
+        fenceRun(gateRuns, [{ x: o.x0, y: o.y0 }, { x: o.x0, y: o.y1 }], o.h);
+      }
       continue;
     }
     if (o.kind === "box" && o.top !== "fence") {
@@ -1019,20 +1050,11 @@ export function buildObstacles(): THREE.Group {
       g.add(fadeable(mesh, glass));
     }
   }
-  if (fenceRuns.mesh.indices.length > 0) {
-    const fg = new THREE.BufferGeometry();
-    fg.setAttribute("position", new THREE.Float32BufferAttribute(fenceRuns.mesh.positions, 3));
-    fg.setAttribute("uv", new THREE.Float32BufferAttribute(fenceRuns.mesh.uvs, 2));
-    fg.setIndex(fenceRuns.mesh.indices);
-    fg.computeVertexNormals();
-    const mat = toonMaterial(0xb8bec8, { side: THREE.DoubleSide, map: chainLink() });
-    mat.alphaTest = 0.45;
-    const mesh = new THREE.Mesh(fg, mat);
-    // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
-    // and big solid blots across the park. The posts still cast theirs.
-    mesh.castShadow = false;
-    g.add(noInk(mesh));
-    g.add(pieces(fenceRuns.posts, toonMaterial(0x8e959f)));
+  if (fenceRuns.mesh.indices.length > 0) g.add(fenceMeshes(fenceRuns));
+  gate = null;
+  if (gateRuns.mesh.indices.length > 0) {
+    gate = fenceMeshes(gateRuns);
+    g.add(gate);
   }
   if (fence.indices.length > 0) {
     const fg = new THREE.BufferGeometry();
@@ -1704,6 +1726,7 @@ export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: 
 }
 
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
+  if (gate) gate.visible = eye.x < gateX - 2;
   const now = performance.now();
   // Across the view, level with the ground.
   across.set(rider.z - eye.z, 0, eye.x - rider.x);
