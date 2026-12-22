@@ -72,6 +72,8 @@ jobs:
         run: npx tsx scripts/stall-check.ts
       - name: account-check (borrar mi cuenta y filtro de insultos)
         run: npx tsx scripts/account-check.mts
+      - name: podium-check (polaroid del podio del mes)
+        run: npx tsx scripts/podium-check.mts
       - name: switch-check (otra cuenta en el mismo dispositivo)
         run: npx tsx scripts/switch-check.mts
       - name: crew-check (crews)

@@ -24,6 +24,9 @@ import {
   type ParkOp,
   type ParkReport,
   type PlayerProfile,
+  type Podium,
+  type PodiumBoards,
+  type PodiumEntry,
   type PublicCard,
   type WearMark,
 } from "@/lib/legacy/types";
@@ -317,6 +320,38 @@ export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): Boar
   if (!profile || !profile.boards?.length) return null;
   return profile.boards.find((b) => b.id === profile.activeBoard) ?? profile.boards[0] ?? null;
 }
+
+/** A podium as it's kept: with who each one is, so a deleted account can leave it, and the boards apart. */
+export interface StoredPodium {
+  month: string;
+  top: (PodiumEntry & { player: string })[];
+  boards: PodiumBoards;
+}
+
+/** The month's Polaroid: its first three with what they wear and ride right now. */
+export function podiumOf(month: string, ranked: readonly { player: string; name: string; char: string }[], profileOf: (player: string) => Partial<PlayerProfile> | undefined): StoredPodium {
+  const boards: PodiumBoards = {};
+  const top = ranked.slice(0, MONTHLY_PAID).map(({ player, name, char }, i) => {
+    const profile = profileOf(player);
+    const board = publicBoardOf(profile);
+    // (the grip's drawing isn't seen: the board hangs from their hand)
+    if (board) boards[i + 1] = { ...board, top: null };
+    return { place: i + 1, player, name, char, outfit: profile?.outfit ?? {} };
+  });
+  return { month, top, boards };
+}
+
+/** Without someone who deleted their account (null: nobody left in it). */
+export function podiumWithout(podium: StoredPodium, player: string): StoredPodium | null {
+  const gone = podium.top.filter((e) => e.player === player).map((e) => String(e.place));
+  const top = podium.top.filter((e) => e.player !== player);
+  if (!top.length) return null;
+  return { ...podium, top, boards: Object.fromEntries(Object.entries(podium.boards).filter(([place]) => !gone.includes(place))) };
+}
+
+/** As everyone sees it: no player ids. */
+export const publicPodium = ({ month, top }: Pick<StoredPodium, "month" | "top">): Podium => ({ month, top: top.map(({ place, name, char, outfit }) => ({ place, name, char, outfit })) });
+export const MONTH_ID = /^\d{4}-\d{2}$/;
 
 /** Podium places that make a ranking plaque. */
 export const PLAQUE_PLACES = 3;

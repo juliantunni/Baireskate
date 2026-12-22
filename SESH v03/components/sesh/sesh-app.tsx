@@ -28,6 +28,7 @@ import { CrtOverlay } from "./ui/crt-overlay";
 import { useHudStage } from "./hud-stage";
 import { NextSesh, PresenceNotice } from "./presence-ui";
 import { useHud } from "./use-hud";
+import { PodiumGallery } from "./podium-ui";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
@@ -122,6 +123,7 @@ export function SeshApp() {
       <SkaterHint />
       {painting || photoing ? null : <QuestGuide />}
       <NpcShop />
+      <PodiumGallery />
       <GamepadBadge />
       <CrtOverlay />
     </main>

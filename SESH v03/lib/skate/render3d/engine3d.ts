@@ -23,6 +23,8 @@ import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
+import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
+import { podiums } from "../../legacy/podiums";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { TRICKS } from "../tricks";
 import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater } from "./skater3d";
@@ -106,6 +108,8 @@ export interface SkateEngine {
 const SKATER_SCALE = 1;
 /** Height of the top of the figure above the board, for the name tag. */
 const SKATER_HEIGHT = 12.5;
+/** The bubble over the fence's Polaroids, this far above their middle. */
+const WALL_BUBBLE = 10;
 /** Board size relative to its full 12-unit (80 cm) length. */
 const BOARD_SCALE = 0.85;
 /** Seconds the landing posture takes to ease back into rolling. */
@@ -243,6 +247,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     return { def, rig, facing: def.heading };
   });
+  // The monthly podiums' Polaroids, on the fence by the entrance.
+  scene.add(buildPodiumWall());
   // The race course (shown while you race).
   const race = buildRace(scene);
   let racePrev = { x: 0, y: 0 };
@@ -623,7 +629,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (event.target instanceof HTMLElement && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) return;
     const phase = hud.getSnapshot().phase;
     // Looking at Christian's boards: that panel has the keys.
-    if (npc.get().shop) return;
+    if (npc.get().shop || podiums.get().open) return;
     // Talking to someone: E (or Space) goes on, Esc walks away; the board waits.
     if (npc.talking && phase === "playing") {
       if (event.code === "KeyE" || event.code === "Space") npc.interact();
@@ -633,6 +639,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (event.code === "KeyE" && !event.repeat && phase === "playing" && npc.get().near) {
       npc.interact();
+      return;
+    }
+    if (event.code === "KeyE" && !event.repeat && phase === "playing" && podiums.get().near) {
+      podiums.open();
       return;
     }
     if (event.code === "KeyR" && phase === "playing") {
@@ -747,6 +757,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const onBody = middle && Math.hypot(at.x - middle.x, at.y - middle.y) < Math.max(PICK_PX * 1.6, middle.scale * 9);
       if (onBubble || onBody) {
         npc.interact(near);
+        return true;
+      }
+    }
+    // The Polaroids on the fence, or the bubble over them.
+    if (podiums.get().near && !npc.talking) {
+      const wall = project(PODIUM_WALL.x, PODIUM_WALL.y, PODIUM_WALL.h);
+      const top = project(PODIUM_WALL.x, PODIUM_WALL.y, PODIUM_WALL.h + WALL_BUBBLE);
+      const onWall = wall && Math.hypot(at.x - wall.x, at.y - wall.y) < Math.max(PICK_PX, wall.scale * 8);
+      const onBubble = top && Math.abs(at.x - top.x) < 120 && at.y > top.y - 56 && at.y < top.y + 8;
+      if (onWall || onBubble) {
+        podiums.open();
         return true;
       }
     }
@@ -1364,7 +1385,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!menu && phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
-        sim.step(STEP, playing && !npc.talking && !comp.frozen);
+        sim.step(STEP, playing && !npc.talking && !podiums.get().open && !comp.frozen);
         // On the start line for the countdown: nobody moves.
         if (comp.frozen) Object.assign(sim.s, { vx: 0, vy: 0 });
         // Carrera: through the next ring?
@@ -1556,6 +1577,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // The regulars: who you're next to; they turn to face you when you come over.
     if (playing) npc.update(s.x, s.y);
     else npc.close();
+    // (someone to talk to goes first)
+    podiums.setNear(playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
+    if (!playing) podiums.close();
     const npcView = npc.get();
     const npcTags = people.map((p) => {
       const near = npcView.near === p.def.id;
@@ -1591,6 +1615,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONÁ PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && npcView.tutor !== p.def.id && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
+    if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: "PRESIONÁ PARA VER" });
     showMarkers(elapsed);
     lights.follow(s.x, s.z, s.y);
     if (diag) {

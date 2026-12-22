@@ -4,12 +4,12 @@ import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWee
 import { CAN_INK } from "@/lib/legacy/paint";
 import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
-import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -322,6 +322,57 @@ export class NeonParkStore implements ParkStore {
     this.awarded.add(month);
   }
 
+  private podiumsReady: Promise<unknown> | null = null;
+
+  private podiumsTable(): Promise<unknown> {
+    // (the boards apart: their drawings weigh, and the list doesn't need them)
+    this.podiumsReady ??= this.db
+      .execute(sql`create table if not exists park_podiums (month text primary key, top jsonb not null, boards jsonb not null default '{}'::jsonb)`)
+      .catch((error: unknown) => {
+        this.podiumsReady = null;
+        throw error;
+      });
+    return this.podiumsReady;
+  }
+
+  /** Closed months looked at by this server: their podium is kept, or nobody skated. */
+  private snapped = new Set<string>();
+
+  /**
+   * The Polaroid of every month already paid, taken once. Apart from the prizes, so a month another
+   * version of the game paid (or one that failed halfway) still gets its picture.
+   */
+  private async snapPodiums(): Promise<void> {
+    const { prev } = monthOf();
+    if (this.snapped.has(prev)) return;
+    await this.awardMonth(prev);
+    const paid = await this.db.execute(sql`select substr(id, 13) as month from park_resets where id like 'month-award:%' and substr(id, 13) not in (select month from park_podiums)`);
+    for (const month of paid.rows.map((r) => String(r.month))) {
+      const ranked = rankMonth(await this.monthWeeks(month)).slice(0, MONTHLY_PAID);
+      if (!ranked.length) continue;
+      const players = ranked.map((r) => r.player);
+      const rows = await this.db.select({ id: parkProfiles.id, data: PUBLIC_DATA }).from(parkProfiles).where(inArray(parkProfiles.id, players));
+      const podium = podiumOf(month, ranked, (id) => rows.find((r) => r.id === id)?.data);
+      await this.db.execute(sql`insert into park_podiums (month, top, boards) values (${month}, ${JSON.stringify(podium.top)}::jsonb, ${JSON.stringify(podium.boards)}::jsonb) on conflict do nothing`);
+    }
+    this.snapped.add(prev);
+  }
+
+  async podiums(): Promise<Podiums> {
+    await this.ensure();
+    await this.podiumsTable();
+    await this.snapPodiums();
+    const { month, endsAt } = monthOf();
+    const { rows } = await this.db.execute(sql`select month, top from park_podiums order by month desc`);
+    return { podiums: rows.map((r) => publicPodium({ month: String(r.month), top: r.top as StoredPodium["top"] })), next: { month, endsAt } };
+  }
+
+  async podiumBoards(month: string): Promise<PodiumBoards> {
+    await this.podiumsTable();
+    const { rows } = await this.db.execute(sql`select boards from park_podiums where month = ${month}`);
+    return (rows[0]?.boards as PodiumBoards | undefined) ?? {};
+  }
+
   async apply(op: ParkOp): Promise<ApplyResult> {
     await this.ensure();
     if (PROFILE_OPS.has(op.op)) {
@@ -523,7 +574,15 @@ export class NeonParkStore implements ParkStore {
     // Their graffiti, as when they erase it themselves (everyone's game drops it).
     await this.apply({ op: "clearGraffiti", player });
     await this.accountsTable();
+    await this.podiumsTable();
     await this.db.transaction(async (tx) => {
+      // Off the podium Polaroids they're in.
+      const { rows } = await tx.execute(sql`select month, top, boards from park_podiums where top @> ${JSON.stringify([{ player }])}::jsonb for update`);
+      for (const row of rows as unknown as StoredPodium[]) {
+        const left = podiumWithout(row, player);
+        if (left) await tx.execute(sql`update park_podiums set top = ${JSON.stringify(left.top)}::jsonb, boards = ${JSON.stringify(left.boards)}::jsonb where month = ${row.month}`);
+        else await tx.execute(sql`delete from park_podiums where month = ${row.month}`);
+      }
       await tx.delete(parkProfiles).where(eq(parkProfiles.id, player));
       // Every week's ranking (the monthly one is made of them).
       await tx.delete(parkWeekly).where(eq(parkWeekly.player, player));

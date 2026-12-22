@@ -2,12 +2,12 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { PARK_SHIFT, shiftMark, shiftStroke } from "./park-shift";
 import path from "node:path";
 import { getDb } from "@/lib/db";
-import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop } from "@/lib/legacy/types";
+import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -29,6 +29,10 @@ export interface ParkStore {
   weekly(): Promise<WeeklyTop>;
   /** This month's best (and its prizes), and last month's champion. Pays last month's prizes if nobody has yet. */
   monthly(): Promise<MonthlyTop>;
+  /** The podium of every closed month, newest first. */
+  podiums(): Promise<Podiums>;
+  /** The boards in one of them, by place. */
+  podiumBoards(month: string): Promise<PodiumBoards>;
   /**
    * The player id a Google account plays as (lib/server/account.ts). The first
    * time, it's the id this device had (`device`), so its progress carries over,
@@ -84,6 +88,8 @@ interface Saved {
   months?: Record<string, Ranked>;
   /** Months whose prizes are paid. */
   monthAwards?: string[];
+  /** Each closed month's podium. */
+  podiums?: Record<string, StoredPodium>;
   /** Crews by id. */
   crews?: Record<string, StoredCrew>;
 }
@@ -216,6 +222,26 @@ class FileParkStore implements ParkStore {
     this.scheduleSave();
   }
 
+  async podiums(): Promise<Podiums> {
+    const { month, endsAt, prev } = monthOf();
+    const s = await this.serial(async () => {
+      const state = await this.load();
+      this.awardMonth(state, prev);
+      const ranked = this.monthRanking(state, prev);
+      if (ranked.length && !state.podiums?.[prev]) {
+        state.podiums = { ...state.podiums, [prev]: podiumOf(prev, ranked, (id) => state.profiles[id]) };
+        this.scheduleSave();
+      }
+      return state;
+    });
+    const podiums = Object.values(s.podiums ?? {}).sort((a, b) => b.month.localeCompare(a.month));
+    return { podiums: podiums.map(publicPodium), next: { month, endsAt } };
+  }
+
+  async podiumBoards(month: string): Promise<PodiumBoards> {
+    return (await this.load()).podiums?.[month]?.boards ?? {};
+  }
+
   async publicBoard(tag: string): Promise<BoardDesign | null> {
     const s = await this.load();
     return publicBoardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
@@ -308,6 +334,11 @@ class FileParkStore implements ParkStore {
       delete s.profiles[player];
       delete s.weekly.entries[player];
       for (const ranked of [...Object.values(s.weeks ?? {}), ...Object.values(s.months ?? {})]) delete ranked[player];
+      for (const podium of Object.values(s.podiums ?? {})) {
+        const left = podiumWithout(podium, player);
+        if (left) s.podiums![podium.month] = left;
+        else delete s.podiums![podium.month];
+      }
       for (const [sub, a] of Object.entries(s.accounts ?? {})) if (a.player === player) delete s.accounts![sub];
       s.strokes = s.strokes.filter((k) => k.author !== player);
       s.rev += 1;

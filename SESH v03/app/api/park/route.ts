@@ -1,5 +1,5 @@
 import { parkStore } from "@/lib/server/park-db";
-import { ID, authorTag, cleanReport } from "@/lib/server/park-rules";
+import { ID, MONTH_ID, authorTag, cleanReport } from "@/lib/server/park-rules";
 import type { ParkOp } from "@/lib/legacy/types";
 import { verifyWin } from "@/lib/server/comp-verify";
 import { isAdmin } from "@/lib/server/admin";
@@ -24,6 +24,7 @@ const failure = (error: unknown, status: number) => {
  * `?since=<rev>&seq=<last wear mark>`: what changed since then (`{ rev }` alone when nothing did).
  * `?wear=1`: the floor's picture with the marks after it.
  * `?top=1`: this week's top 5.
+ * `?podiums=1`: the podium of every closed month; `?podium=<YYYY-MM>`: the boards in one of them.
  * `?board=<tag>`: the board that player rides, if they show it (`{ board: null }` if not).
  * `?card=<tag>`: that player's public card ("Chusmear": board, level, achievements, wins, plaques).
  */
@@ -38,6 +39,9 @@ export async function GET(request: Request): Promise<Response> {
     const card = params.get("card");
     if (card !== null) return Response.json({ card: await parkStore.publicCard(card) }, shared(30));
     if (tag !== null) return Response.json({ board: await parkStore.publicBoard(tag) }, shared(30));
+    if (params.get("podiums")) return Response.json(await parkStore.podiums(), shared(60));
+    const podium = params.get("podium");
+    if (podium !== null) return Response.json(MONTH_ID.test(podium) ? await parkStore.podiumBoards(podium) : {}, shared(600));
     if (params.get("top") === "month") return Response.json(await parkStore.monthly(), shared(60));
     if (params.get("top")) return Response.json(await parkStore.weekly(), shared(20));
     const since = Math.max(0, Number(params.get("since")) || 0);

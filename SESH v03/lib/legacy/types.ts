@@ -294,6 +294,28 @@ export interface MonthlyTop {
   champion: (WeeklyEntry & { month: string }) | null;
 }
 
+/** Someone on a month's podium, as they were when it was taken. */
+export interface PodiumEntry {
+  /** 1, 2 or 3 (a deleted account leaves its step empty). */
+  place: number;
+  name: string;
+  char: string;
+  outfit: Outfit;
+}
+/** A closed month's podium: its Polaroid hangs on the fence by the entrance. */
+export interface Podium {
+  /** YYYY-MM */
+  month: string;
+  top: PodiumEntry[];
+}
+/** GET /api/park?podiums=1, newest first, and the month being played now. */
+export interface Podiums {
+  podiums: Podium[];
+  next: { month: string; endsAt: number };
+}
+/** GET /api/park?podium=<month>: the boards they carry, by place (apart: their drawings weigh). */
+export type PodiumBoards = Record<string, BoardDesign>;
+
 /** Wear canvas resolution: pixels per world unit. */
 export const WEAR_PX = 3;
 /** When this many points of marks pile up after the base, a client folds them into a new base. */
