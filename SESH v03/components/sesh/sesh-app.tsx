@@ -75,7 +75,7 @@ export function SeshApp() {
           )}
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
-        <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+5.5rem)] z-20 flex flex-col items-center gap-4">
+        <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+6.25rem)] z-20 flex flex-col items-center gap-4">
           <PresenceNotice />
           <MissionNotice />
           <TaskNotice />
