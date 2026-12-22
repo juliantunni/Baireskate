@@ -20,8 +20,7 @@ import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
-import { PARK as PARK_OUTLINE } from "../maps/villa-luro";
-import { AREAS, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
+import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
@@ -96,42 +95,9 @@ const BOARD_SCALE = 0.85;
 const LAND_S = 0.4;
 
 /** How much the world outside the park is blurred while you play (1 = as much as the pause). */
-const OUTSIDE_BLUR = 0.55;
-/** The park seen from above, white inside (a little past its walls) fading out: the blur leaves it sharp. */
-function parkMask(): { texture: THREE.Texture; rect: THREE.Vector4 } | null {
-  if (typeof document === "undefined" || PARK_OUTLINE.length < 3) return null;
-  const PAD = 80;
-  const SCALE = 0.4;
-  const rect = new THREE.Vector4(-PAD, -PAD, WORLD_W + PAD * 2, WORLD_H + PAD * 2);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(rect.z * SCALE);
-  canvas.height = Math.ceil(rect.w * SCALE);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.filter = "blur(6px)";
-  ctx.fillStyle = "#fff";
-  ctx.strokeStyle = "#fff";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 30 * SCALE;
-  ctx.beginPath();
-  PARK_OUTLINE.forEach((p, i) => {
-    const x = (p.x - rect.x) * SCALE;
-    const y = (p.y - rect.y) * SCALE;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.flipY = false;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  return { texture, rect };
-}
+const OUTSIDE_BLUR = 0.75;
+/** Seconds the haze takes to clear when you're back in the park from its limit. */
+const BACK_IN_S = 0.7;
 
 /**
  * The 3D engine, toon version (v03): same game (physics, input, score, HUD,
@@ -363,7 +329,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   camera3.layers.enable(NO_INK_LAYER);
   const post = new ToonPost({ fxaa: !diagFlag("nofxaa") });
-  post.park = parkMask();
+  post.map.set(WORLD_W, WORLD_H, OUTSIDE);
   let viewW = 1;
   let viewH = 1;
   const resize = () => {
@@ -970,7 +936,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
   };
 
-  const resetRun = () => {
+  /** Seconds left of the haze clearing (see BACK_IN_S). */
+  let backIn = 0;
+  /** On the board at the start, standing on its floor. */
+  const toStart = () => {
     sim.reset();
     quests.resetRun();
     // Start in the area picked on the start screen, standing on its floor.
@@ -981,9 +950,25 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       sim.s.heading = area.heading;
       sim.s.z = heightAt(area.x, area.y);
     }
+    racePrev = { x: sim.s.x, y: sim.s.y };
     camera.snapYaw(sim.s.heading);
-    combo.reset();
     accumulator = 0;
+  };
+  /** Past the limit out there: back in the park as if you'd restarted (the session goes on: best combo, coins). */
+  const backInside = () => {
+    toStart();
+    combo.discard();
+    pendingNames = [];
+    lastFlickLabel = -1;
+    trail.length = 0;
+    endAir();
+    sfx.silenceLoops();
+    backIn = BACK_IN_S;
+  };
+  const resetRun = () => {
+    toStart();
+    combo.reset();
+    backIn = 0;
     controls.releaseAll();
     hud.update({ timeLeft: SESSION_SECONDS });
   };
@@ -1383,6 +1368,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         if (playing) quests.step(questSample(), STEP);
         accumulator -= STEP;
       }
+      if (OUTSIDE > 0 && outsideBy(sim.s.x, sim.s.y) > OUTSIDE) backInside();
     }
 
     const s = sim.s;
@@ -1595,6 +1581,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const on = LEVELS[graphics.level()].outsideBlur && !diagFlag("nodof") && !photoing && (phase === "playing" || phase === "watching" || phase === "paused");
       post.outside += ((on ? OUTSIDE_BLUR : 0) - post.outside) * Math.min(1, dtMs / 400);
       if (!on && post.outside < 0.01) post.outside = 0;
+    }
+    // The haze round it, in the sky's colour; closing in on you at the limit, and clearing once you're back in.
+    post.haze.copy(fog.color);
+    backIn = Math.max(0, backIn - dtMs / 1000);
+    {
+      const near = menu || watching || OUTSIDE <= 0 ? 0 : THREE.MathUtils.smoothstep(outsideBy(s.x, s.y), OUTSIDE * 0.7, OUTSIDE);
+      post.veil = Math.max(near * 0.95, menu ? 0 : backIn / BACK_IN_S);
     }
     // Photo mode: the lens flare (photo-film.ts), eased toward where the light was last seen.
     if (photoing && photo.get().kind === "framing") updateFlare();

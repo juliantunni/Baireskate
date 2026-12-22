@@ -1,6 +1,6 @@
 import { TILE } from "../constants";
 import { diagLog } from "../diag";
-import { WORLD_H as PARK_H, WORLD_W as PARK_W } from "../world";
+import { OUTSIDE, WORLD_H as PARK_H, WORLD_W as PARK_W } from "../world";
 import { clamp, wrapAngle } from "../math";
 
 /**
@@ -235,8 +235,8 @@ export class Camera {
     }
     const kz = 1 - Math.exp((-this.lastDtMs / 1000) * (airborne ? Z_RATE_AIR : Z_RATE_GROUND));
     this.focusZ = this.hasFocus ? this.focusZ + (height - this.focusZ) * kz : height;
-    const cx = clamp(worldX + this.fx * this.view.lead, EDGE_INSET, PARK_W - EDGE_INSET);
-    const cy = clamp(worldY + this.fy * this.view.lead, EDGE_INSET, PARK_H - EDGE_INSET);
+    const cx = clamp(worldX + this.fx * this.view.lead, EDGE_INSET - OUTSIDE, PARK_W + OUTSIDE - EDGE_INSET);
+    const cy = clamp(worldY + this.fy * this.view.lead, EDGE_INSET - OUTSIDE, PARK_H + OUTSIDE - EDGE_INSET);
     if (!this.hasFocus || Math.hypot(cx - this.focusX, cy - this.focusY) > SNAP_DISTANCE) {
       this.focusX = cx;
       this.focusY = cy;

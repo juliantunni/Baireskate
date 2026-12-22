@@ -1,4 +1,4 @@
-import { box, lobe, orientedBox, perimeter, polyLobe, pool, ramp, type BoxObstacle, type Lobe, type MapDef, type Obstacle, type Rail, type RampDir, type Shell } from "./types";
+import { box, lobe, orientedBox, polyLobe, pool, ramp, type BoxObstacle, type Lobe, type MapDef, type Obstacle, type Rail, type RampDir, type Shell } from "./types";
 import * as PLAN from "./villa-luro-shapes";
 import type { Pt } from "./villa-luro-shapes";
 
@@ -515,7 +515,6 @@ const bump = (px: number, py: number, r: number): Lobe => {
 };
 
 const obstacles: readonly Obstacle[] = [
-  ...perimeter("fence", WIDTH, HEIGHT),
   ...outlineFence(),
   // Gradas along the top of the park and down its right side.
   ...gradas("gradas-nw", [427, 539], [967, 90], [800, 600]),
@@ -648,6 +647,7 @@ export const VILLA_LURO: MapDef = {
   name: "Villa Luro",
   width: WIDTH,
   height: HEIGHT,
+  outside: m(10),
   theme: "underpass",
   obstacles,
   rails,

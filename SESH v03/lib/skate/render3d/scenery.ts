@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, mulberry32 } from "../math";
-import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
+import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, OUTSIDE, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, outsideBy, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
@@ -98,6 +98,7 @@ function groundTexture(): THREE.CanvasTexture {
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.flipY = false;
+  texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping;
   texture.anisotropy = 8;
   texture.needsUpdate = true;
   return texture;
@@ -552,8 +553,9 @@ export function buildGround(): THREE.Mesh {
       }
       const h = inside ? terrainAt(x, y) : 0;
       positions.set([x, h, y], i * 3);
-      uvs.set([clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1)], i * 2);
-      if (!inside) tint.copy(GROUND_OUT);
+      // (past the map the same concrete carries on, mirrored: no seam)
+      uvs.set([x / WORLD_W, y / WORLD_H], i * 2);
+      if (!inside) tint.copy(GROUND_DECK).lerp(GROUND_OUT, 0.35 * clamp(outsideBy(x, y) / 60, 0, 1));
       else tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
       // The inside of a slot is in its own shadow.
       if (inside && h < -1 && slotAt(x, y)) tint.multiplyScalar(0.62);
@@ -825,12 +827,20 @@ type FenceRuns = { mesh: { positions: number[]; uvs: number[]; indices: number[]
 
 let chainTexture: THREE.CanvasTexture | null = null;
 /** Chain-link mesh: a diamond lattice of galvanised wire on a transparent ground. */
-/**
- * The entrance's fence: right behind where you start, so the camera sits outside it. Drawn only with
- * the camera inside the park; from outside it'd cover the whole view.
- */
-let gate: THREE.Group | null = null;
-let gateX = Infinity;
+/** The fence nearer than this to the camera isn't drawn: it'd stand between it and the rider. */
+const fenceClear = { value: 0 };
+
+function clearNear(mat: THREE.Material): THREE.Material {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uClear = fenceClear;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", "uniform float uClear;\nvoid main() {")
+      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+  // (in a grain, not a hard line across it)
+  if (vViewPosition.z + fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 12.0 < uClear) discard;`);
+  };
+  return mat;
+}
 
 /** The mesh and the posts of some runs of fence. */
 function fenceMeshes(runs: FenceRuns): THREE.Group {
@@ -842,12 +852,13 @@ function fenceMeshes(runs: FenceRuns): THREE.Group {
   fg.computeVertexNormals();
   const mat = toonMaterial(0xb8bec8, { side: THREE.DoubleSide, map: chainLink() });
   mat.alphaTest = 0.45;
+  clearNear(mat);
   const mesh = new THREE.Mesh(fg, mat);
   // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
   // and big solid blots across the park. The posts still cast theirs.
   mesh.castShadow = false;
   g.add(noInk(mesh));
-  g.add(pieces(runs.posts, toonMaterial(0x8e959f)));
+  g.add(noInk(pieces(runs.posts, clearNear(toonMaterial(0x8e959f)))));
   return g;
 }
 
@@ -959,7 +970,6 @@ export function buildObstacles(): THREE.Group {
   const solid: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
   const fence = { positions: [] as number[], colors: [] as number[], indices: [] as number[] };
   const fenceRuns: FenceRuns = { mesh: { positions: [], uvs: [], indices: [] }, posts: [] };
-  const gateRuns: FenceRuns = { mesh: { positions: [], uvs: [], indices: [] }, posts: [] };
   const fences: Extract<Obstacle, { kind: "box" }>[] = [];
   const columns: MeshData[] = [];
   const tint = new THREE.Color();
@@ -968,16 +978,6 @@ export function buildObstacles(): THREE.Group {
     if (o.kind === "box" && o.hidden) continue;
     if (o.kind === "box" && o.top === "fence" && o.quad) {
       fences.push(o);
-      continue;
-    }
-    // The map's own limits stand outside the fence: nothing to draw, but for the entrance's, which you
-    // can reach (it closes the opening: chain-link like the rest).
-    if (isConcreteMap && o.kind === "box" && o.id.startsWith("wall-")) {
-      // (apart from the others: seen from outside it isn't drawn, see `gate`)
-      if (o.id === "wall-e") {
-        gateX = o.x0;
-        fenceRun(gateRuns, [{ x: o.x0, y: o.y0 }, { x: o.x0, y: o.y1 }], o.h);
-      }
       continue;
     }
     if (o.kind === "box" && o.top !== "fence") {
@@ -1051,11 +1051,6 @@ export function buildObstacles(): THREE.Group {
     }
   }
   if (fenceRuns.mesh.indices.length > 0) g.add(fenceMeshes(fenceRuns));
-  gate = null;
-  if (gateRuns.mesh.indices.length > 0) {
-    gate = fenceMeshes(gateRuns);
-    g.add(gate);
-  }
   if (fence.indices.length > 0) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute("position", new THREE.Float32BufferAttribute(fence.positions, 3));
@@ -1726,7 +1721,7 @@ export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: 
 }
 
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
-  if (gate) gate.visible = eye.x < gateX - 2;
+  fenceClear.value = eye.distanceTo(rider);
   const now = performance.now();
   // Across the view, level with the ground.
   across.set(rider.z - eye.z, 0, eye.x - rider.x);
@@ -2313,12 +2308,13 @@ function outskirts(): THREE.Group {
     poles.push(at(new THREE.BoxGeometry(22, 1.4, 1.4), x, H - 1, y, 1, 1, 1, yaw).translate(Math.cos(yaw) * 10, 0, -Math.sin(yaw) * 10));
     heads.push(at(new THREE.BoxGeometry(9, 2.5, 4), x + Math.cos(yaw) * 21, H - 2.5, y - Math.sin(yaw) * 21, 1, 1, 1, yaw));
   };
-  // The pavements all round, just outside the park's block.
+  // All round, just past where you can ride to (none stands in your way).
+  const D = OUTSIDE + 45;
   const sides: { from: [number, number]; to: [number, number]; out: [number, number] }[] = [
-    { from: [-60, -40], to: [WORLD_W + 60, -40], out: [0, -1] },
-    { from: [-60, WORLD_H + 40], to: [WORLD_W + 60, WORLD_H + 40], out: [0, 1] },
-    { from: [-40, -60], to: [-40, WORLD_H + 60], out: [-1, 0] },
-    { from: [WORLD_W + 40, -60], to: [WORLD_W + 40, WORLD_H + 60], out: [1, 0] },
+    { from: [-D, -D], to: [WORLD_W + D, -D], out: [0, -1] },
+    { from: [-D, WORLD_H + D], to: [WORLD_W + D, WORLD_H + D], out: [0, 1] },
+    { from: [-D, -D], to: [-D, WORLD_H + D], out: [-1, 0] },
+    { from: [WORLD_W + D, -D], to: [WORLD_W + D, WORLD_H + D], out: [1, 0] },
   ];
   for (const side of sides) {
     const [ax, ay] = side.from;
