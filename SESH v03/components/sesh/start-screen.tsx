@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
-import { Users } from "lucide-react";
+import { Trophy, Users } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
 import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
@@ -16,8 +16,7 @@ import { HowToPlay } from "./how-to-play";
 import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
-import { WeeklyCard } from "./weekly-card";
-import { WeeklyTop } from "./weekly-top";
+import { RankPopup } from "./weekly-top";
 
 const fetchOnline = async (url: string): Promise<number | null> => {
   const res = await fetch(url, { cache: "no-store" });
@@ -82,7 +81,6 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:w-1/2" />
 
         <div className="mt-auto flex w-full flex-col gap-3 short:my-auto short:w-1/2">
-          <WeeklyCard className="mb-1" />
           <PixelButton tone="paper" disabled={loading || !configured} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
             <span className="flex items-center gap-2 text-[15px] leading-none">
               <GoogleMark />
@@ -160,11 +158,13 @@ function GoogleMark() {
 
 /**
  * Your menu: your character standing in the park, dressed as in the game and board in hand (the arrows
- * change who rides), your name, level, best combo and coins, Skate, and the ranking. Further down, the
- * stance, watching and how to play.
+ * change who rides), your name, level, best combo and coins, Skate, the stance and the ranking (a pop-up). Further down,
+ * watching and how to play.
  */
 function FullMenu() {
   const [help, setHelp] = useState(false);
+  const [rank, setRank] = useState(false);
+  const closeRank = useCallback(() => setRank(false), []);
   const me = useSyncExternalStore(account.subscribe, account.get, account.get);
   const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
@@ -232,7 +232,7 @@ function FullMenu() {
     <div ref={scroller} className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto text-card-foreground">
       <MenuFilm />
       <div className="relative min-h-full">
-        {/* (the park fades into the dark under the ranking) */}
+        {/* (the park fades into the dark under the buttons) */}
         <div aria-hidden="true" className="menu-fade pointer-events-none absolute inset-0" />
         <div className="relative mx-auto flex w-full max-w-xs flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -240,7 +240,7 @@ function FullMenu() {
 
           <div ref={stage} className="relative h-[clamp(9.5rem,36dvh,22rem)]">
             <span className="sr-only" aria-live="polite">
-              {shown.name}
+              Personaje {viewing + 1} de {PLAYER_CATS.length}
             </span>
             <StageArrow side="left" label="Personaje anterior" onClick={() => browse(-1)} />
             <StageArrow side="right" label="Personaje siguiente" onClick={() => browse(1)} />
@@ -281,10 +281,7 @@ function FullMenu() {
             Patinar
           </PixelButton>
 
-          <WeeklyCard className="mt-4" />
-          <WeeklyTop variant="menu" className="mt-6" />
-
-          <div className="mt-6 grid grid-cols-2 gap-3">
+          <div className="mt-3 grid grid-cols-2 gap-3">
             <div className="col-span-2 grid grid-cols-2 gap-2" role="group" aria-label="Stance">
               {STANCES.map((option) => {
                 const active = option.id === current.stance;
@@ -304,6 +301,10 @@ function FullMenu() {
                 );
               })}
             </div>
+            <PixelButton tone="paper" onClick={() => setRank(true)} className="col-span-2 flex-row gap-2 py-2.5">
+              <Trophy className="size-5 shrink-0" aria-hidden="true" />
+              Rank
+            </PixelButton>
             <PixelButton tone="paper" onClick={() => session.watch()} className="flex-row gap-2 px-2 py-2">
               <Users className="size-5 shrink-0" aria-hidden="true" />
               <span className="flex flex-col items-start gap-0.5">
@@ -330,6 +331,7 @@ function FullMenu() {
         </div>
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+      {rank ? <RankPopup onClose={closeRank} /> : null}
     </div>
   );
 }

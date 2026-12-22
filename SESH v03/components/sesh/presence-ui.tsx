@@ -16,7 +16,7 @@ export function PresenceNotice() {
   if (!notice || phase !== "playing" || competing) return null;
   const canWave = net.features.includes("wave");
   return (
-    <div key={notice.key} role="status" className="flex max-w-[80vw] items-center gap-2 rounded-lg border-[3px] border-ink bg-card py-1 pl-2.5 pr-1 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
+    <div key={notice.key} role="status" className="flex max-w-[80vw] items-center gap-2 rounded-lg short:fixed short:left-1/2 short:top-2 short:max-w-[45vw] short:-translate-x-1/2 border-[3px] border-ink bg-card py-1 pl-2.5 pr-1 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
       {notice.kind === "wave" ? <Hand className="size-4 shrink-0" aria-hidden="true" /> : <UserRound className="size-4 shrink-0" aria-hidden="true" />}
       <span className="min-w-0 truncate py-1.5 text-sm font-semibold leading-tight">
         {notice.name} {notice.kind === "wave" ? "te saludó" : "entró al park"}

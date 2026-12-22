@@ -7,7 +7,7 @@ import { PRESTIGE_PER_LEVEL, levelOf, levelProgress } from "@/lib/comp/prestige"
 import { legacy } from "@/lib/legacy/client";
 import { trickMoves } from "@/lib/progress/trick-moves";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
-import { StickDrawing, goofyMove } from "./stick-tip";
+import { StickDrawing, byHand, goofyMove } from "./stick-tip";
 import { SKATE_WORD, comp, compModes, modeName, type CompView, type SkateState } from "@/lib/multiplayer/comp";
 import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
@@ -252,7 +252,8 @@ export function CompPanel() {
       );
     }
     return (
-      <div className="flex flex-col items-center gap-2" aria-live="polite">
+      // (S.K.A.T.E on a phone lying down: to the left a bit, clear of the trick's drawings at the right)
+      <div className={cn("flex flex-col items-center gap-2", view.mode === "skate" && "short:mr-20 short:*:max-w-[15rem]")} aria-live="polite">
         <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg border-[3px] border-ink bg-ink/85 px-3 py-1.5 font-display text-[13px] leading-none text-foreground tabular-nums">
           <span className="uppercase">{modeName(view.mode)}</span>
           <span className="text-muted-foreground">·</span>
@@ -358,7 +359,7 @@ function SkateTrick({ name, mine }: { name: string; mine: boolean }) {
     <GbcPanel className={cn("flex max-w-[min(20rem,86vw)] flex-col items-center gap-1.5 px-3 py-2 short:fixed short:right-[4.75rem] short:top-2 short:max-w-[13rem] short:px-2 short:py-1", !mine && "opacity-75")} role="img" aria-label={`Cómo se hace ${name}`}>
       <p className={cn("text-center font-display uppercase leading-none", mine ? "text-[15px]" : "text-[11px]")}>{name}</p>
       <div className="flex items-start justify-center gap-2">
-        {how.moves.map((m, i) => (
+        {byHand(how.moves).map((m, i) => (
           <StickDrawing key={`${name}-${i}`} move={goofy ? goofyMove(m) : m} size="size-14 short:size-11" />
         ))}
       </div>

@@ -15,6 +15,7 @@ import { news } from "@/lib/news";
 import { session } from "@/lib/skate/session";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { legacy } from "@/lib/legacy/client";
+import { useCompeting } from "./quest-ui";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { chatChannel, chatPanel } from "./chat-box";
@@ -62,7 +63,8 @@ export function SkaterNewsBubble() {
   const count = useSyncExternalStore(learned.subscribe, learned.get, learned.get).length;
   const wanted = (fresh && crew.can && count >= CREW_FOUND_TRICKS) || (!view.crew && view.invites.length > 0);
   // (over their head goes the balance too: that one first)
-  const on = wanted && !open && phase === "playing" && !grinding && !manualing;
+  const competing = useCompeting();
+  const on = wanted && !competing && !open && phase === "playing" && !grinding && !manualing;
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!on) return;

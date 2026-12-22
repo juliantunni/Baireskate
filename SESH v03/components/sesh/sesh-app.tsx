@@ -28,6 +28,7 @@ import { CrtOverlay } from "./ui/crt-overlay";
 import { useHudStage } from "./hud-stage";
 import { NextSesh, PresenceNotice } from "./presence-ui";
 import { useHud } from "./use-hud";
+import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
 
@@ -65,6 +66,8 @@ export function SeshApp() {
           {stage.people ? <OnlineBar /> : null}
           <TutorialStep />
           <QuestTracker />
+          <WeeklyNotice />
+          <PresenceNotice />
           {/* (photo mode shows them itself, over its own controls) */}
           {photoing ? null : (
             <>
@@ -76,7 +79,6 @@ export function SeshApp() {
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
         <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+6.25rem)] z-20 flex flex-col items-center gap-4">
-          <PresenceNotice />
           <MissionNotice />
           <TaskNotice />
           <AchievementNotice />
