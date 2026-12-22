@@ -1,3 +1,4 @@
+import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
 import { diagEnabled, diagFlag, diagLog, diagStatus } from "../diag";
 import { simplifyFloor } from "./simplify";
@@ -105,30 +106,6 @@ export interface SkateEngine {
   destroy(): void;
 }
 
-
-/**
- * A try (Julián, 22-dic): riders smaller next to the park, so it feels bigger. ?escala=0.7 (or ?chicos,
- * 0.7) on the address: kept on this device until ?escala=1. Only how they're drawn (you, the others
- * and the boards): the physics, the camera and the NPCs stay as they are.
- */
-/** Riders at 0.6 of their built size (Julián, 22-dic), so the park feels bigger. */
-const RIDER_SIZE_DEFAULT = 0.6;
-const RIDER_SIZE = (() => {
-  if (typeof window === "undefined") return 1;
-  try {
-    const q = new URLSearchParams(window.location.search);
-    const asked = q.has("chicos") ? 0.7 : q.has("escala") ? Number(q.get("escala")) : NaN;
-    if (Number.isFinite(asked) && asked >= 0.3 && asked <= 1.5) {
-      if (asked === RIDER_SIZE_DEFAULT) localStorage.removeItem("sesh-escala");
-      else localStorage.setItem("sesh-escala", String(asked));
-      return asked;
-    }
-    const kept = Number(localStorage.getItem("sesh-escala"));
-    return Number.isFinite(kept) && kept >= 0.3 && kept <= 1.5 ? kept : RIDER_SIZE_DEFAULT;
-  } catch {
-    return RIDER_SIZE_DEFAULT;
-  }
-})();
 /** The NPCs' size (Christian and the rest): as built. */
 const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */

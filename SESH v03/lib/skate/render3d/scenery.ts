@@ -1,3 +1,4 @@
+import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, mulberry32 } from "../math";
@@ -1242,7 +1243,8 @@ function chainSegments(segs: ReadonlyArray<{ ax: number; ay: number; az: number;
 }
 
 /** Coping pipe radius (world units; 15 are a metre). */
-const COPING_RADIUS = 0.9;
+/** The coping bar, as thick against the board as at full size (smaller riders, a thinner bar). */
+const COPING_RADIUS = 0.9 * RIDER_SIZE;
 
 /**
  * A round pipe swept along runs of points (centred on them), its rings kept upright and widened
