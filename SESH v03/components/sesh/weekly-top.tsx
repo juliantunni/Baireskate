@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import { Crown, Trophy } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { champion, monthName } from "@/lib/legacy/champion";
 import type { MonthPrize, WeeklyEntry, WeeklyTop as WeeklyTopData } from "@/lib/legacy/types";
 import { cn } from "@/lib/utils";
-import { GbcPanel } from "./ui/pixel";
+import { CloseButton } from "./ui/close-button";
+import { GbcPanel, PanelTitle } from "./ui/pixel";
 import { formatPoints } from "./use-hud";
 
 export const fetchTop = async (url: string): Promise<WeeklyTopData> => {
@@ -31,9 +32,28 @@ function prizeText(p: MonthPrize): string {
   return p.prestige ? `$${p.coins} + ${p.prestige} prestigio` : `$${p.coins}`;
 }
 
+/** The ranking in a pop-up. Esc, the X or a tap outside closes it. */
+export function RankPopup({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <div data-pad-menu role="dialog" aria-modal="true" aria-labelledby="rank-title" className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-ink/70 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <WeeklyTop onClose={onClose} className="max-h-full w-full max-w-sm overflow-y-auto" />
+    </div>
+  );
+}
+
 /** The week's skaters by biggest combo (all of them, scrolling; the top 5 score points for the month); it starts over every Monday. With a tab for the month's five, and what the top 3 win. */
-/** `menu`: bare on the start screen's paper (no panel), each row its own card. */
-export function WeeklyTop({ className, variant = "panel", initial = "week" }: { className?: string; variant?: "panel" | "menu"; initial?: "week" | "month" }) {
+/** `menu`: bare on a panel of someone else's, each row its own card. `onClose`: a pop-up, with its close button. */
+export function WeeklyTop({ className, variant = "panel", initial = "week", onClose }: { className?: string; variant?: "panel" | "menu"; initial?: "week" | "month"; onClose?: () => void }) {
   const menu = variant === "menu";
   const Frame = menu ? "section" : GbcPanel;
   const [tab, setTab] = useState<"week" | "month">(initial);
@@ -51,8 +71,14 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
   return (
     <Frame className={cn("flex flex-col gap-3", !menu && "p-4", className)}>
       <div className="flex flex-col gap-1">
-        <div className={cn("flex items-center justify-between gap-2", menu && "flex-col")}>
-          <h2 className={cn("font-display uppercase tracking-wide", menu ? "hud-ink text-xl leading-none text-white" : "text-xs leading-relaxed")}>{menu ? "Rank" : month ? "Top 5 del mes" : "Top de la semana"}</h2>
+        {onClose ? (
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <PanelTitle id="rank-title">Rank</PanelTitle>
+            <CloseButton onClick={onClose} />
+          </div>
+        ) : null}
+        <div className={"flex items-center justify-between gap-2"}>
+          <h2 className={cn("font-display uppercase tracking-wide", menu ? "text-[13px] leading-relaxed" : "text-xs leading-relaxed")}>{month ? "Top 5 del mes" : "Top de la semana"}</h2>
           <div className="flex shrink-0 gap-1" role="tablist" aria-label="Ranking">
             {(["week", "month"] as const).map((t) => (
               <button
@@ -68,7 +94,7 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
             ))}
           </div>
         </div>
-        <p className={cn("text-xs leading-snug", menu ? "text-center text-white/80" : "text-muted-foreground")}>
+        <p className={"text-xs leading-snug text-muted-foreground"}>
           {month
             ? data
               ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana. Premio para los 3 primeros; el 1º se lleva la placa de campeón.`
@@ -78,7 +104,7 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
               : "Se reinicia todos los lunes a las 00:00. El top 5 suma puntos para el mes."}
         </p>
         {month && monthly?.champion ? (
-          <p className={cn("flex items-center gap-1.5 text-xs font-semibold leading-snug", menu && "justify-center text-white")}>
+          <p className={"flex items-center gap-1.5 text-xs font-semibold leading-snug"}>
             <Trophy className="size-3.5 shrink-0 fill-accent text-ink" aria-hidden="true" />
             Campeón de {monthName(monthly.champion.month)}: {monthly.champion.name}
           </p>
@@ -86,13 +112,13 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
       </div>
 
       {isLoading && !data ? (
-        <p className={cn("text-sm leading-relaxed", menu ? "text-center text-white/80" : "text-muted-foreground")}>Cargando ranking…</p>
+        <p className={"text-sm leading-relaxed text-muted-foreground"}>Cargando ranking…</p>
       ) : error && !data ? (
-        <p className={cn("text-sm leading-relaxed", menu ? "text-center text-white/80" : "text-muted-foreground")}>No se pudo cargar el ranking.</p>
+        <p className={"text-sm leading-relaxed text-muted-foreground"}>No se pudo cargar el ranking.</p>
       ) : !data || data.top.length === 0 ? (
-        <p className={cn("text-sm leading-relaxed", menu ? "text-center text-white/80" : "text-muted-foreground")}>{month ? "Nadie patinó este mes todavía." : "Nadie patinó esta semana todavía. El primer combo se lleva la corona."}</p>
+        <p className={"text-sm leading-relaxed text-muted-foreground"}>{month ? "Nadie patinó este mes todavía." : "Nadie patinó esta semana todavía. El primer combo se lleva la corona."}</p>
       ) : (
-        <ol className={cn("flex flex-col overflow-y-auto", !month && (menu ? "max-h-[15rem] pr-2" : "max-h-[22rem] pr-1"), menu ? "gap-2.5" : "gap-1.5")} aria-label={month ? "Mejores skaters del mes" : "Mejores skaters de la semana"}>
+        <ol className={cn("flex flex-col overflow-y-auto", !month && (menu ? "max-h-[15rem] pr-2" : onClose ? "pr-1" : "max-h-[22rem] pr-1"), menu ? "gap-2.5" : "gap-1.5")} aria-label={month ? "Mejores skaters del mes" : "Mejores skaters de la semana"}>
           {data.top.map((entry, i) => {
             const self = mine !== "" && entry.tag === mine;
             return (

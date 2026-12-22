@@ -1,5 +1,5 @@
 /**
- * The week's news ("Novedad de la semana"): the card on the home screen, in your menu and in the pause.
+ * The week's news ("Novedad de la semana"): the card that comes up when you get into the park, and stays in the pause.
  * To publish a new one, change only this file: the texts, and a new `id` (whoever had closed the old one
  * sees the new one). Who won last week and when this one closes come on their own from the ranking.
  */
@@ -8,14 +8,14 @@ export interface WeeklyNews {
   id: string;
   /** Short: it goes on one or two lines. */
   title: string;
-  /** What's new, a line each (three at most). */
+  /** What's new, a line each (three at most). Characters have no name in the game: don't name them. */
   text: readonly string[];
 }
 
 export const WEEKLY: WeeklyNews = {
-  id: "2026-12-21",
-  title: "Cinco gatos nuevos",
-  text: ["Bru, Persa, Brunito, Naranja y Vaca: elegí el tuyo en tu menú.", "Caídas con física, y modo foto con filtro Reflex.", "Armá tu crew con solo 15 trucos."],
+  id: "2026-12-21-b",
+  title: "Novedades",
+  text: ["5 gatos nuevos para elegir.", "Caídas con física, y modo foto con filtro Reflex.", "Armá tu crew con solo 15 trucos."],
 };
 
 /**

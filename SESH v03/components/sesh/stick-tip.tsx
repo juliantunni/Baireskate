@@ -9,6 +9,11 @@ export function goofyMove(move: StickMove): StickMove {
   return move.stick === "der" ? { ...move, path: move.path.map(([x, y]) => [-x, y] as const) } : move;
 }
 
+/** As the hands are: the left stick's drawings to the left, the right one's to the right (each hand's in order). */
+export function byHand(moves: readonly StickMove[]): StickMove[] {
+  return [...moves.filter((m) => m.stick === "izq"), ...moves.filter((m) => m.stick === "der")];
+}
+
 /** The words of a tip whose right-stick moves go to a side: "a la izquierda" and "a la derecha" swap for goofy. */
 function goofyText(text: string): string {
   return text.replace(/(a|por|desde) la (izquierda|derecha)/g, (_, pre: string, side: string) => `${pre} la ${side === "izquierda" ? "derecha" : "izquierda"}`);
@@ -81,7 +86,7 @@ export function StickTip({ tip: given, text = false }: { tip: Tip; text?: boolea
   const goofy = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS).stance === "goofy";
   const sideways = (given.moves ?? []).some((m) => m.stick === "der" && m.path.some(([x]) => Math.abs(x) > 0.2));
   const tip: Tip = goofy ? { ...given, moves: given.moves?.map(goofyMove), text: sideways ? goofyText(given.text) : given.text } : given;
-  const moves = tip.moves ?? [];
+  const moves = byHand(tip.moves ?? []);
   const label = moves.map((m) => `${m.label ?? ""} ${m.stick === "izq" ? "con el stick izquierdo" : "en la zona derecha"}${m.tap ? ", un toque" : m.hold ? ", mantenido" : ""}`).join("; ");
   return (
     <div className="flex flex-col gap-1">
