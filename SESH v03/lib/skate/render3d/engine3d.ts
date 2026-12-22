@@ -1082,15 +1082,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     hud.update({ timeLeft: SESSION_SECONDS });
   };
 
-  // World -> CSS pixels for the overlay (approximate near the edges: it ignores the fisheye).
+  // World -> CSS pixels for the overlay, through the fisheye like the picture (names stay on the riders).
   const v = new THREE.Vector3();
   const project: Projector = (x, y, h) => {
     v.set(x, h, y).applyMatrix4(camera3.matrixWorldInverse);
     if (v.z > -3) return null;
     const depth = -v.z;
     v.applyMatrix4(camera3.projectionMatrix);
-    const scale = viewH / (2 * Math.tan((camera3.fov * Math.PI) / 360) * depth);
-    return { x: ((v.x + 1) / 2) * viewW, y: ((1 - v.y) / 2) * viewH, scale };
+    const lens = post.throughLens(v.x, v.y);
+    const scale = (viewH / (2 * Math.tan((camera3.fov * Math.PI) / 360) * depth)) * lens.grow;
+    return { x: ((lens.x + 1) / 2) * viewW, y: ((1 - lens.y) / 2) * viewH, scale };
   };
 
   const shellFwd = new THREE.Vector3();

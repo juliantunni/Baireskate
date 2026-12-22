@@ -547,6 +547,30 @@ export class ToonPost {
     if (this.material.uniforms.uAspect) this.material.uniforms.uAspect.value = w / h;
   }
 
+  /**
+   * Where a point of the scene (NDC, -1..1) shows on the screen through the fisheye (NDC): the inverse of
+   * fisheyeUv, so labels over the riders follow the bent picture. Also how much bigger it shows there.
+   */
+  throughLens(x: number, y: number): { x: number; y: number; grow: number } {
+    const k = Number(this.material.uniforms.uFisheye?.value ?? 0);
+    if (!(k > 0)) return { x, y, grow: 1 };
+    const ax = Number(this.material.uniforms.uAspect?.value ?? 1);
+    const d2 = ax * ax + 1;
+    const edge = Math.max(ax, 1);
+    const c = 1 + (k * edge * edge) / d2;
+    // q (1 + k r2(q)) / c = p: solved by iterating q = p c / (1 + k r2(q)).
+    let qx = x;
+    let qy = y;
+    for (let i = 0; i < 8; i++) {
+      const r2 = (qx * qx * ax * ax + qy * qy) / d2;
+      const f = c / (1 + k * r2);
+      qx = x * f;
+      qy = y * f;
+    }
+    const r2 = (qx * qx * ax * ax + qy * qy) / d2;
+    return { x: qx, y: qy, grow: c / (1 + 3 * k * r2) };
+  }
+
   /** The lens: off (0), or how strong its barrel is (the chase cams look through a fisheye; the close one more). */
   setFisheye(strength: number): void {
     if (this.material.uniforms.uFisheye) this.material.uniforms.uFisheye.value = Math.max(0, strength);
