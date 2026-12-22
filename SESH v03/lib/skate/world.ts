@@ -1240,7 +1240,29 @@ function poolCoping(p: PoolObstacle): GrindLine[] {
       lines.push({ ...line(id(i), "coping", a.x, a.y, b.x, b.y, ha, undefined, hb), next, prev, bar: !pool, pool, out, bowlId: p.id });
     });
   });
-  return lines;
+  return withoutMouthStubs(lines);
+}
+
+/** A coping piece shorter than this beside a tube's mouth is a leftover: cut off on both sides, too short to grind. */
+const MOUTH_STUB = 30;
+/** A single loose block anywhere (where two bowls' rims meet) goes too. */
+const LONE_STUB = 8;
+
+/** The rims without the loose bits of coping left between lobes and at either side of a full pipe's mouths. */
+function withoutMouthStubs(lines: GrindLine[]): GrindLine[] {
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  const drop = new Set<string>();
+  const byMouth = (x: number, y: number) =>
+    SHELLS.some((sh) => sh.kind === "pipe" && !sh.bridge && (Math.hypot(x - sh.ax, y - sh.ay) < sh.r + 20 || Math.hypot(x - sh.bx, y - sh.by) < sh.r + 20));
+  for (const start of lines) {
+    if (start.kind !== "coping" || start.prev) continue;
+    const chain: GrindLine[] = [];
+    for (let l: GrindLine | undefined = start; l; l = l.next ? byId.get(l.next) : undefined) chain.push(l);
+    const end = chain[chain.length - 1]!;
+    const length = chain.reduce((a, l) => a + l.length, 0);
+    if (length < LONE_STUB || (length < MOUTH_STUB && (byMouth(start.ax, start.ay) || byMouth(end.bx, end.by)))) for (const l of chain) drop.add(l.id);
+  }
+  return lines.filter((l) => !drop.has(l.id));
 }
 
 function buildGrindLines(): GrindLine[] {

@@ -110,6 +110,8 @@ export interface NpcRig {
   head: THREE.Group;
   /** Their own idle motion (smoke, a bobbing head…), every frame. */
   tick?: (time: number) => void;
+  /** What moves on its own besides the body and the head (the game bakes the rest together: mergeJoints). */
+  joints?: readonly THREE.Object3D[];
 }
 
 export function buildProfe(): NpcRig {
@@ -285,6 +287,7 @@ export function buildRataNpc(): NpcRig & { prop: THREE.Group } {
     root,
     body: rig.body,
     head: rig.head,
+    joints: [rig.tail],
     tick: (t) => {
       rig.tail.rotation.x = 0.15 + Math.sin(t * 2.4) * 0.12;
     },
@@ -642,6 +645,7 @@ export function buildDiogenes(): NpcRig & { prop: THREE.Group } {
     body,
     head,
     prop,
+    joints: [lantern],
     tick: (t) => {
       // The lantern swings a little; he mutters (the head nods now and then).
       lantern.rotation.x = Math.sin(t * 1.3) * 0.12;
