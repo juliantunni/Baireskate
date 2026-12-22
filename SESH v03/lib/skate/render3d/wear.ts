@@ -9,7 +9,8 @@ import { NO_INK_LAYER } from "./toon";
  * Floor wear (Legacy): the concrete greys a little wherever wheels roll, and
  * powerslides, foot brakes and slams leave rubber and scuff marks. All of it is
  * painted, seen from above, onto canvases laid over the ground (multiplied
- * over it, so white = clean concrete), and kept on the park server.
+ * over it, so white = clean concrete), and kept on the park server. The same
+ * layer lays the concrete's grain over the floor.
  *
  * The floor is split into tiles so a new mark only re-uploads the tile it's on.
  */
@@ -21,7 +22,7 @@ const TILE_PAD = 8;
 /** Uploads to the GPU at most this often. */
 const UPLOAD_S = 0.2;
 
-/** Dirt from rolling: a faint band under the board (passes over it don't darken it further). */
+/** Dirt from rolling: a faint band under the board (passes over it build up, to a ceiling). */
 const DIRT = { step: 5, w: 3.2, a: 0.05 };
 /** Powerslide rubber: one thin line per truck (wheels about 0.6 units wide; the trucks sit 3 either side of the middle). */
 const SKID = { step: 1, w: 0.6, a: 0.16, truck: 3 };
@@ -34,12 +35,50 @@ const MAX_MARK_POINTS = 80;
 /** Too steep (the deep end's walls): marks seen from above would smear down them. */
 const MAX_MARK_SLOPE = 1.6;
 
-/** The texture has one channel: the same darkening on all three. */
+/**
+ * The texture has one channel: how much has been laid there, marks multiplied over each other (so
+ * passes over the same line build up, the way grime does). Drawn, it eases into a ceiling (WEAR_CAP)
+ * instead of going black: a line ridden back and forth a hundred times is a deep grey, never a black
+ * band. A little warmer than grey (the dirt's brown), and over it the concrete's grain (concrete.png,
+ * laid from the three sides by the surface's slope, so the walls get it too).
+ */
+const WEAR_CAP = 0.36;
+/** concrete.png: world units one tile spans (15 are a metre), its average grey, and how much its grain shows. */
+const CONCRETE_TILE = 60;
+const CONCRETE_MEAN = 0.4;
+const CONCRETE_GAIN = 5;
 const GREY_MAP = /* glsl */ `
 #ifdef USE_MAP
-  diffuseColor.rgb *= vec3(texture2D(map, vMapUv).r);
+  float d = 1.0 - texture2D(map, vMapUv).r;
+  float dark = ${WEAR_CAP.toFixed(2)} * (1.0 - exp(-d / ${WEAR_CAP.toFixed(2)}));
+  vec3 wear = vec3(1.0) - dark * vec3(0.9, 1.0, 1.15);
+  vec3 an = abs(normalize(vWearN));
+  an /= an.x + an.y + an.z;
+  vec3 p = vWearP / ${CONCRETE_TILE.toFixed(1)};
+  float c = texture2D(uConcrete, p.xz).g * an.y + texture2D(uConcrete, p.xy).g * an.z + texture2D(uConcrete, p.zy).g * an.x;
+  float grain = clamp(1.0 + (c - uConcreteMean) * ${CONCRETE_GAIN.toFixed(1)}, 0.8, 1.15);
+  diffuseColor.rgb *= wear * grain;
 #endif
 `;
+let concrete: { value: THREE.Texture } | null = null;
+const concreteMean = { value: 0 };
+/** concrete.png, shared by every tile (until it loads, a plain white one: no grain). */
+function concreteTexture(): { value: THREE.Texture } {
+  if (concrete) return concrete;
+  const blank = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  blank.needsUpdate = true;
+  concrete = { value: blank };
+  concreteMean.value = 1;
+  new THREE.TextureLoader().load("/concrete.png", (t) => {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.NoColorSpace;
+    t.anisotropy = 8;
+    concrete!.value = t;
+    concreteMean.value = CONCRETE_MEAN;
+  });
+  return concrete;
+}
 
 const INK: Record<WearKind, string> = {
   dirt: "74,68,60",
@@ -150,6 +189,7 @@ export class WearLayer {
         g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
         g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
         g.setIndex(indices);
+        g.computeVertexNormals();
         g.computeBoundingSphere();
         // Multiplied over what's already drawn: white leaves the floor as it is, grey darkens it.
         const material = new THREE.MeshBasicMaterial({
@@ -168,7 +208,14 @@ export class WearLayer {
         });
         material.toneMapped = false;
         material.onBeforeCompile = (shader) => {
-          shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", GREY_MAP);
+          shader.uniforms.uConcrete = concreteTexture();
+          shader.uniforms.uConcreteMean = concreteMean;
+          shader.vertexShader = shader.vertexShader
+            .replace("void main() {", "varying vec3 vWearP;\nvarying vec3 vWearN;\nvoid main() {")
+            .replace("#include <project_vertex>", "#include <project_vertex>\n  vWearP = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vWearN = normal;");
+          shader.fragmentShader = shader.fragmentShader
+            .replace("void main() {", "uniform sampler2D uConcrete;\nuniform float uConcreteMean;\nvarying vec3 vWearP;\nvarying vec3 vWearN;\nvoid main() {")
+            .replace("#include <map_fragment>", GREY_MAP);
         };
         const mesh = new THREE.Mesh(g, material);
         mesh.layers.set(NO_INK_LAYER);
@@ -242,10 +289,9 @@ export class WearLayer {
       ctx.globalAlpha = 1;
       if (m.kind === "clean") ctx.strokeStyle = `rgba(${INK.clean},${m.a})`;
       else {
-        // The mark's own tone (its ink over clean concrete), drawn "darken": going over the same line
-        // again leaves it as it was instead of piling up darker and darker (riding back and forth in a
-        // bowl left a black band); only a darker mark shows over a lighter one.
-        ctx.globalCompositeOperation = "darken";
+        // The mark's own tone (its ink over clean concrete), multiplied: going over the same line builds
+        // it up (the shader eases that into a ceiling, so it never ends a black band).
+        ctx.globalCompositeOperation = "multiply";
         ctx.strokeStyle = toneOf(m.kind, m.a);
       }
       ctx.lineWidth = m.w;
