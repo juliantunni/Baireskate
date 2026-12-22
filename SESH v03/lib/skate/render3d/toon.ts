@@ -168,6 +168,8 @@ uniform mat4 uCamWorld;
 uniform vec3 uMap;
 uniform vec3 uHaze;
 uniform float uVeil;
+uniform float uSpeedLines;
+uniform float uTime;
 varying vec2 vUv;
 ${worldGlsl}
 float viewZ(vec2 uv) {
@@ -224,6 +226,37 @@ void main() {
   color = mix(color, uHaze, uVeil);
   // Bail flash.
   color = mix(color, vec3(1.0, 0.45, 0.4), uHit * 0.35);
+  // Speed lines: a few hairline white streaks rushing out from the middle with the camera (each lives
+  // a moment, then another takes its place somewhere else), subtle and sparse.
+  if (uSpeedLines > 0.0) {
+    vec2 p = (vUv - 0.5) / uTexel;
+    float R = length(p);
+    float maxR = length(0.5 / uTexel);
+    float turn = atan(p.y, p.x) / 6.2831853 + 0.5;
+    const float bins = 64.0;
+    float id = floor(turn * bins);
+    const float life = 0.55;
+    float h0 = fract(sin(id * 91.17) * 43758.5453);
+    float cycle = uTime / life + h0;
+    float c = floor(cycle);
+    float f = fract(cycle);
+    float h = fract(sin(id * 12.9898 + c * 78.233) * 43758.5453);
+    float h2 = fract(sin(id * 39.3468 + c * 11.135) * 24634.6345);
+    float lit = step(1.0 - 0.2 * uSpeedLines, h);
+    // (its angle somewhere in its slice, its head running out and speeding up, a long thin tail)
+    float a = ((id + 0.15 + 0.7 * h2) / bins - 0.5) * 6.2831853;
+    float head = mix(0.25, 1.35, f * f) * maxR;
+    float len = (0.22 + 0.25 * h) * maxR;
+    float across = abs(p.x * sin(a) - p.y * cos(a));
+    float onDir = step(0.0, p.x * cos(a) + p.y * sin(a));
+    float alongK = clamp((R - (head - len)) / len, 0.0, 1.0) * step(R, head);
+    float there = lit * onDir * alongK * smoothstep(0.22, 0.4, R / maxR) * sin(f * 3.14159) * uSpeedLines;
+    // (a faint shade either side, so they read on the pale concrete too)
+    float shadeK = there * (1.0 - smoothstep(1.0, 3.0, across)) * 0.18;
+    float line = there * (1.0 - smoothstep(0.6, 1.4, across));
+    color *= 1.0 - shadeK;
+    color = mix(color, vec3(1.0), line * 0.9);
+  }
   color = mix(vec3(0.07, 0.07, 0.09), color * shade, lens);
   gl_FragColor = vec4(color, 1.0);
 }
@@ -390,6 +423,8 @@ export class ToonPost {
         uMap: { value: this.map },
         uHaze: { value: this.haze },
         uVeil: { value: 0 },
+        uSpeedLines: { value: 0 },
+        uTime: { value: 0 },
         uInvProj: { value: new THREE.Matrix4() },
         uCamWorld: { value: new THREE.Matrix4() },
       },
@@ -446,6 +481,13 @@ export class ToonPost {
   setFisheye(strength: number): void {
     if (this.material.uniforms.uFisheye) this.material.uniforms.uFisheye.value = Math.max(0, strength);
     if (this.dofMaterial.uniforms.uFisheye) this.dofMaterial.uniforms.uFisheye.value = Math.max(0, strength);
+  }
+
+  /** White speed lines from the edges: 0 (none) to 1 (going flat out). */
+  setSpeedLines(amount: number, time: number): void {
+    const u = this.material.uniforms;
+    if (u.uSpeedLines) u.uSpeedLines.value = Math.max(0, Math.min(1, amount));
+    if (u.uTime) u.uTime.value = time;
   }
 
   hit(now: number): void {

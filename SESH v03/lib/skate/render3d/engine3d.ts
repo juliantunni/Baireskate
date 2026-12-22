@@ -77,6 +77,23 @@ const BOARD_GRIND = 1.3;
 const BOARD_TRUCKS = 1.8;
 /** Seconds getting up takes, from where the fall left you back into the posture. */
 const RAGDOLL_OUT_S = 0.35;
+/**
+ * Speed on the chase cams (share of the top push speed): from SPEED_FROM the lens opens up to
+ * SPEED_FOV degrees wider and bends SPEED_BEND more (full SPEED_SPAN later); from LINES_FROM the speed
+ * lines come in. Easing in and out (ms).
+ */
+const SPEED_FROM = 0.65;
+const SPEED_SPAN = 0.5;
+const SPEED_FOV = 12;
+const SPEED_BEND = 0.22;
+const LINES_FROM = 0.92;
+const LINES_SPAN = 0.25;
+const SPEED_IN_MS = 500;
+const SPEED_OUT_MS = 350;
+const smooth01 = (t: number) => {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * (3 - 2 * k);
+};
 /** Where the rider's feet go: on the deck, raised with the board. */
 const deckStand = (ride: number) => BOARD_STANDOFF - 1.2 + (ride - BOARD_GRIND);
 
@@ -1188,6 +1205,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let currentView: CameraMode | null = null;
   /** 0 = chase cam, 1 = high view (eased between them going in and out of the deep end). */
   let camBlend = cameraMode.get() === "alta" ? 1 : 0;
+  /** How much of the speed lens (0..1) and of the speed lines is on, eased. */
+  let speedFx = 0;
+  let speedLines = 0;
   let appliedBlend = -1;
   let inDeep = false;
   /** Seconds the camera takes to rise out of (or settle back into) the chase view. */
@@ -1474,6 +1494,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
+    // Speed (chase cams): picking up speed the lens opens wider and bends more; flat out, white lines
+    // rush in from the edges.
+    const chase = playing && !watching && !painting && !photoing && view !== "alta" && camBlend < 0.5;
+    const fast = chase && s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
+    const ease = (to: number, from: number) => from + (to - from) * (1 - Math.exp(-dtMs / (to > from ? SPEED_IN_MS : SPEED_OUT_MS)));
+    speedFx = ease(smooth01((fast - SPEED_FROM) / SPEED_SPAN), speedFx);
+    speedLines = ease(smooth01((fast - LINES_FROM) / LINES_SPAN), speedLines);
+    if (!menu && !painting && !photoing) {
+      const fov = camera.fovYDegrees + SPEED_FOV * speedFx;
+      if (Math.abs(camera3.fov - fov) > 0.01) {
+        camera3.fov = fov;
+        camera3.updateProjectionMatrix();
+      }
+      if (currentView) post.setFisheye(FISHEYE[currentView] + SPEED_BEND * speedFx);
+    }
+    post.setSpeedLines(speedLines, elapsed);
     camera3.updateMatrixWorld();
     if (painting) {
       painter.updateCamera();
