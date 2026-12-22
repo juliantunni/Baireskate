@@ -7,7 +7,7 @@ import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
 import { PLAIN_CELL, WHITE_CELL, cellUV, drawPiece, drawTag, graffitiAtlas, paintConcrete } from "./graffiti";
 import { mergeStatic } from "./merge-static";
-import { noInk, toonMaterial } from "./toon";
+import { inkCutout, noInk, toonMaterial } from "./toon";
 
 /**
  * World meshes for the 3D renderer. Game coordinates are (x, y) on the floor
@@ -861,8 +861,9 @@ function fenceMeshes(runs: FenceRuns): THREE.Group {
   // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
   // and big solid blots across the park. The posts still cast theirs.
   mesh.castShadow = false;
-  g.add(noInk(mesh));
-  g.add(noInk(pieces(runs.posts, toonMaterial(0x8e959f))));
+  // (inked with its holes; the posts like anything solid)
+  g.add(inkCutout(mesh, chainLink()));
+  g.add(pieces(runs.posts, toonMaterial(0x8e959f)));
   return g;
 }
 
