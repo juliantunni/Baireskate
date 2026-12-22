@@ -226,7 +226,8 @@ class Net {
     if (this.view.status !== "off") this.set({ status: "connecting", count: 0, roster: [] });
   }
 
-  private look(): RemoteLook {
+  /** How you look to the others. */
+  look(): RemoteLook {
     const board = legacy.activeBoard();
     // (a guest's boards aren't saved on the server: nothing to show)
     // (every board is public now)

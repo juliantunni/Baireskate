@@ -49,6 +49,8 @@ import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
+import { LINES_PER_SPOT } from "../../home-lines";
+import { homeBots } from "../home-bots";
 import { MENU_PARK_FOV, MENU_RIDER, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
@@ -431,6 +433,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   });
   // Other players riding the park right now.
   const remotes = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
+  const botSkaters = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
   net.start();
   const camera = new Camera();
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
@@ -686,12 +689,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const combo = new ComboTracker();
   // Dev-only test hook: put {"x","y","heading", ...} in <body data-sesh-teleport> and fire a "sesh:teleport"
   // event to move the skater (works from browser tooling that can't reach page globals).
+  const placeAt = (data: Partial<typeof sim.s>) => {
+    Object.assign(sim.s, { vx: 0, vy: 0, vz: 0, mode: "ride" }, data);
+    sim.s.z = data.z ?? heightAt(sim.s.x, sim.s.y);
+    camera.snapYaw(sim.s.heading);
+  };
   const onTeleport = () => {
     try {
       const data = JSON.parse(document.body.dataset.seshTeleport ?? "{}") as Partial<typeof sim.s>;
-      Object.assign(sim.s, { vx: 0, vy: 0, vz: 0, mode: "ride" }, data);
-      sim.s.z = data.z ?? heightAt(sim.s.x, sim.s.y);
-      camera.snapYaw(sim.s.heading);
+      placeAt(data);
       document.body.dataset.seshState = JSON.stringify({ x: sim.s.x, y: sim.s.y, z: sim.s.z, mode: sim.s.mode });
     } catch {
       // Ignore malformed test input.
@@ -1370,6 +1376,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
   if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay } });
   let diagFrame = 0;
+  const botTool = homeBots.tool();
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;
   if (diagFlag("noshadow")) renderer.shadowMap.enabled = false;
@@ -1380,6 +1387,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     last = now;
     elapsed += dtMs / 1000;
     if (session.consumeReset()) resetRun();
+    const go = botTool ? homeBots.takeGo() : null;
+    if (go) placeAt(go);
     // Camera picked in the HUD: the high view, or the chase cam through a fisheye. Down in the deep end the
     // chase cam would be inside its walls, so there it eases up to the high view (keeping the fisheye lens)
     // and back down once you're out of it, flying out or rolling back into the next bowl.
@@ -1643,6 +1652,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const sound = { grind: grindSound, powerslide: wasPowerslide, stallConcrete: sg !== null && sg.style === "stall" && onConcrete(sg.line) } as const;
     if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown, sound), shown !== wasShown);
     wasShown = shown;
+    if (botTool && playing) {
+      homeBots.here = { x: sim.s.x, y: sim.s.y, heading: sim.s.heading };
+      const pose = lastPose;
+      if (pose) homeBots.feed(now, () => encodeState(rig.root, board, pose, true, sound));
+    }
+    // The riders behind the home (once the park's up: they don't hold it back).
+    const home = menu && menuView.stage() === "park" && menuView.ready();
+    homeBots.tick(now, home, graphics.level() === "baja" ? 1 : LINES_PER_SPOT);
+    botSkaters.update(homeBots.players, now, elapsed);
     const zombies = comp.zombies;
     const tags = remotes.update(net.players, now, elapsed).map((t) => (zombies.includes(t.id) ? { ...t, color: ZOMBIE_RED } : t));
     lastTags = tags;
@@ -1815,6 +1833,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       observer.disconnect();
       painter.dispose();
       remotes.dispose();
+      botSkaters.dispose();
       wear.dispose();
       unsubscribeBoard();
       unsubscribeCheer();

@@ -14,6 +14,10 @@ export interface StageRect {
 
 /** A place of the park: where the camera is, and what it looks at (x, y on the floor, z up). */
 export interface MenuSpot {
+  /** The recorded lines are kept by it (lib/home-lines.ts). */
+  id: string;
+  /** For the recorder only: the game never shows it. */
+  label: string;
   from: { x: number; y: number; z: number };
   to: { x: number; y: number; z: number };
 }
@@ -21,24 +25,32 @@ export interface MenuSpot {
 /** The places the home shows, one per visit. Framed for a phone and for a wide screen: what matters is in the middle. */
 export const MENU_SPOTS: readonly MenuSpot[] = [
   // From the bottom fence along the park, to the entrepiso.
-  { from: { x: 645, y: 515, z: 28 }, to: { x: 860, y: 408, z: 6 } },
+  { id: "entrepiso", label: "Vista al entrepiso", from: { x: 645, y: 515, z: 28 }, to: { x: 860, y: 408, z: 6 } },
   // The cradle, from the pro bowl's rim.
-  { from: { x: 400, y: 265, z: 42 }, to: { x: 170, y: 205, z: 5 } },
+  { id: "cradle", label: "Cradle", from: { x: 400, y: 265, z: 42 }, to: { x: 170, y: 205, z: 5 } },
   // The piletón alto: the pyramid and its hubbas.
-  { from: { x: 735, y: 60, z: 40 }, to: { x: 850, y: 230, z: -5 } },
+  { id: "piramide", label: "Pirámide", from: { x: 735, y: 60, z: 40 }, to: { x: 850, y: 230, z: -5 } },
   // The crail and the intermediate bowls.
-  { from: { x: 560, y: 330, z: 45 }, to: { x: 640, y: 170, z: -5 } },
+  { id: "crail", label: "Crail", from: { x: 560, y: 330, z: 45 }, to: { x: 640, y: 170, z: -5 } },
   // The pro bowl's deep end.
-  { from: { x: 270, y: 450, z: 50 }, to: { x: 400, y: 340, z: -25 } },
+  { id: "honda", label: "Parte honda", from: { x: 270, y: 450, z: 50 }, to: { x: 400, y: 340, z: -25 } },
   // The tube, over the intermediate bowls.
-  { from: { x: 700, y: 310, z: 40 }, to: { x: 470, y: 140, z: 0 } },
+  { id: "tubo", label: "Tubo", from: { x: 700, y: 310, z: 40 }, to: { x: 470, y: 140, z: 0 } },
 ];
 export const MENU_PARK_FOV = 62;
+/** Is (x, y) inside the picture from there, side to side, on a screen this wide for its height? (Not whether something's in the way.) */
+export function inSpotView(spot: MenuSpot, x: number, y: number, aspect: number): boolean {
+  const half = Math.atan(Math.tan((MENU_PARK_FOV * Math.PI) / 360) * aspect);
+  const { from, to } = spot;
+  const off = Math.atan2(y - from.y, x - from.x) - Math.atan2(to.y - from.y, to.x - from.x);
+  return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < half;
+}
 /** The last place shown on this device. */
 const SPOT_KEY = "sesh-menu-spot";
 
 let spot = 0;
 let home = false;
+let forced: MenuSpot | null = null;
 let stage: MenuStage = "park";
 let rect: StageRect | null = null;
 let ready = false;
@@ -50,7 +62,11 @@ export const menuView = {
   setStage(next: MenuStage): void {
     stage = next;
   },
-  spot: (): MenuSpot => MENU_SPOTS[spot]!,
+  spot: (): MenuSpot => forced ?? MENU_SPOTS[spot]!,
+  /** Always this one (the recorder looking at its lines), until it's null. */
+  forceSpot(id: string | null): void {
+    forced = MENU_SPOTS.find((s) => s.id === id) ?? null;
+  },
   /** On the home screen or not (every frame). Each time you get there, another place than the last (the first one, anywhere). */
   setHome(on: boolean): void {
     const arrived = on && !home;
