@@ -50,6 +50,7 @@ import { MENU_PARK, MENU_RIDER, menuLap, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
+import { tileForCulling } from "./merge-static";
 import { buildFountains } from "./fountains";
 import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
@@ -172,12 +173,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const obstacles = buildObstacles();
   const bars = buildBars();
   const scenery = buildScenery();
-  scene.add(ground, obstacles, bars, scenery, buildFountains(), buildDrainPipe());
+  scene.add(obstacles, bars, scenery, buildFountains(), buildDrainPipe());
   // Water round the fountains, and the wet marks you leave after riding through it.
   const puddles = new Puddles();
   scene.add(puddles.group);
   // Legacy: the floor wears with use and the park can be painted; both kept on the park server.
   const wear = new WearLayer(ground);
+  // (in tiles, so the half of the park behind the camera isn't drawn)
+  scene.add(tileForCulling(ground, 340));
   scene.add(wear.group);
   legacy.start();
   const lights = addToonLights(scene);
@@ -1250,7 +1253,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   const diag = diagEnabled();
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
-  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, puddles, sim, overlay } });
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay } });
   let diagFrame = 0;
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;

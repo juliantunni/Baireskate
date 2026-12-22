@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { DRAIN_PIPE } from "../maps/villa-luro";
+import { mergeStatic } from "./merge-static";
 import { toonMaterial } from "./toon";
 
 /**
@@ -25,7 +26,7 @@ export function buildDrainPipe(): THREE.Group {
   path.add(new THREE.LineCurve3(toward(B, C, bend), toward(C, B, bend)));
   path.add(new THREE.QuadraticBezierCurve3(toward(C, B, bend), C, toward(C, D, bend)));
   path.add(new THREE.LineCurve3(toward(C, D, bend), D));
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(path, 96, r, 12, false), steel));
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(path, 64, r, 10, false), steel));
   // Couplings: a ring every so often up the column, and either side of each bend.
   const ring = new THREE.CylinderGeometry(r * 1.25, r * 1.25, 1.2, 12);
   const at = (p: THREE.Vector3, along: THREE.Vector3) => {
@@ -44,5 +45,5 @@ export function buildDrainPipe(): THREE.Group {
     o.castShadow = false;
     o.receiveShadow = true;
   });
-  return g;
+  return mergeStatic(g);
 }
