@@ -34,6 +34,13 @@ const MAX_MARK_POINTS = 80;
 /** Too steep (the deep end's walls): marks seen from above would smear down them. */
 const MAX_MARK_SLOPE = 1.6;
 
+/** The texture has one channel: the same darkening on all three. */
+const GREY_MAP = /* glsl */ `
+#ifdef USE_MAP
+  diffuseColor.rgb *= vec3(texture2D(map, vMapUv).r);
+#endif
+`;
+
 const INK: Record<WearKind, string> = {
   dirt: "74,68,60",
   skid: "22,20,20",
@@ -107,7 +114,7 @@ export class WearLayer {
         const canvas = document.createElement("canvas");
         canvas.width = Math.ceil((x1 - x0) * WEAR_PX);
         canvas.height = Math.ceil((y1 - y0) * WEAR_PX);
-        const ctx = canvas.getContext("2d", { willReadFrequently: false });
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) throw new Error("no 2d canvas");
         ctx.fillStyle = "#fff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -115,6 +122,8 @@ export class WearLayer {
         // Canvas rows run down the park's y: no flip, v = (y - y0) / height.
         texture.flipY = false;
         texture.colorSpace = THREE.NoColorSpace;
+        // One channel on the GPU (how dark), a quarter of the memory: every mark is a near-grey.
+        texture.format = THREE.RedFormat;
         texture.anisotropy = 8;
         const tile: Tile = { x0, y0, x1, y1, canvas, ctx, texture, dirty: false };
         this.tiles.push(tile);
@@ -158,6 +167,9 @@ export class WearLayer {
           polygonOffsetUnits: -2,
         });
         material.toneMapped = false;
+        material.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", GREY_MAP);
+        };
         const mesh = new THREE.Mesh(g, material);
         mesh.layers.set(NO_INK_LAYER);
         mesh.renderOrder = 1;

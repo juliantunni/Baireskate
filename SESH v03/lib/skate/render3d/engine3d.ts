@@ -49,7 +49,7 @@ import { MENU_PARK, MENU_RIDER, menuLap, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
-import { tileForCulling } from "./merge-static";
+import { mergeJoints, tileForCulling } from "./merge-static";
 import { buildFountains } from "./fountains";
 import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
@@ -212,6 +212,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const BUILD: Record<NpcId, () => NpcRig & { prop?: THREE.Group }> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
   const people = NPCS.map((def) => {
     const rig = BUILD[def.id]();
+    // Dozens of small pieces each, drawn three times a frame (picture, ink, shadow): one per moving part.
+    mergeJoints(rig.root, [rig.body, rig.head, ...(rig.joints ?? [])]);
+    if (rig.prop) mergeJoints(rig.prop, []);
     rig.root.scale.setScalar(SKATER_SCALE);
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;

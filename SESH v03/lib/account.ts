@@ -26,6 +26,49 @@ export const GRAFFITI_NEEDS_LOGIN = "Para dejar tu marca tenés que entrar con G
 /** A sign-in waiting to be counted in the metrics (lib/metrics.ts). */
 export const LOGIN_EVENT_KEY = "sesh-login-event";
 
+/**
+ * What this device keeps for whoever plays on it (progress shown before the server answers, the
+ * board and clothes cached, who you've met, the news you've read…): another player's (signing in
+ * with a different account, or out) starts without it, and gets their own back from the server.
+ */
+const PLAYER_KEYS = [
+  "sesh-quests",
+  "sesh-npc-met",
+  "sesh-profe-met",
+  "sesh-learned",
+  "sesh-achievements",
+  "sesh-achievement-counts",
+  "sesh-diogenes-streak",
+  "sesh-news",
+  "sesh-news-read",
+  "sesh-boards",
+  "sesh-outfit",
+  "sesh-name-kept",
+  "sesh-blocked",
+  "sesh-muted-voices",
+];
+/** Each player's name and rider on this device (the server doesn't keep them): back when they are. */
+const NAMES_KEY = "sesh-names";
+const PREFS_KEY = "sesh-prefs";
+
+/** This device goes from one player to another: the last one's things put away, the next one's name back. */
+export function switchPlayer(from: string | null, to: string | null): void {
+  try {
+    const names = JSON.parse(localStorage.getItem(NAMES_KEY) ?? "{}") as Record<string, { name?: string; character?: string }>;
+    const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Record<string, unknown>;
+    if (from) names[from] = { name: String(prefs.name ?? ""), character: String(prefs.character ?? "") };
+    const back = to ? names[to] : undefined;
+    prefs.name = back?.name ?? "";
+    if (back?.character) prefs.character = back.character;
+    else delete prefs.character;
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    localStorage.setItem(NAMES_KEY, JSON.stringify(names));
+    for (const key of PLAYER_KEYS) localStorage.removeItem(key);
+  } catch {
+    // No storage: nothing kept to mix up.
+  }
+}
+
 let view: AccountView = { status: "loading", configured: false, name: "", guest: false, result: null };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<AccountView>) => {
@@ -72,6 +115,7 @@ export const account = {
         const me = (await res.json()) as { configured: boolean; account: { name: string; player: string } | null };
         // Logged in on a device that had another id: play as the account's from now on (a reload picks it up everywhere).
         if (me.account && localStorage.getItem(PLAYER_KEY) !== me.account.player) {
+          switchPlayer(localStorage.getItem(PLAYER_KEY), me.account.player);
           localStorage.setItem(PLAYER_KEY, me.account.player);
           window.location.reload();
           return;
@@ -93,6 +137,7 @@ export const account = {
   /** Log out: this device starts over as a new player (your progress stays with your account). */
   async signOut(): Promise<void> {
     await fetch("/api/auth/me", { method: "DELETE" }).catch(() => undefined);
+    switchPlayer(localStorage.getItem(PLAYER_KEY), null);
     localStorage.removeItem(PLAYER_KEY);
     window.location.reload();
   },

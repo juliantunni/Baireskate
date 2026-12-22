@@ -658,6 +658,26 @@ export function buildGround(): THREE.Mesh {
       normals.setXYZ(i, normal.x, normal.y, normal.z);
     }
   }
+  // The tube's channel runs askew to the grid: its steep walls shaded in saw teeth. Their normals come
+  // from the floor's slope too, taken two cells wide and on past the rim, so it eases evenly up to the deck.
+  for (const sh of SHELLS) {
+    if (sh.kind !== "pipe" || sh.bridge) continue;
+    const len = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1;
+    const ux = (sh.bx - sh.ax) / len;
+    const uy = (sh.by - sh.ay) / len;
+    const rim = Math.sqrt(Math.max(0, sh.r * sh.r - sh.cz * sh.cz)) + GROUND_STEP * 2 + 1;
+    const reach = GROUND_STEP * 2;
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i);
+      const y = at.getZ(i);
+      const t = (x - sh.ax) * ux + (y - sh.ay) * uy;
+      if (t < -30 || t > len + 30 || Math.abs((x - sh.ax) * uy - (y - sh.ay) * ux) > rim) continue;
+      const gx = (terrainAt(x + reach, y) - terrainAt(x - reach, y)) / (2 * reach);
+      const gy = (terrainAt(x, y + reach) - terrainAt(x, y - reach)) / (2 * reach);
+      normal.set(-gx, 1, -gy).normalize();
+      normals.setXYZ(i, normal.x, normal.y, normal.z);
+    }
+  }
   const material = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: isConcreteMap ? groundTexture() : undefined });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
