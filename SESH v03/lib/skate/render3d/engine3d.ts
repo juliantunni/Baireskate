@@ -106,14 +106,39 @@ export interface SkateEngine {
 }
 
 
+/**
+ * A try (Julián, 22-dic): riders smaller next to the park, so it feels bigger. ?escala=0.7 (or ?chicos,
+ * 0.7) on the address: kept on this device until ?escala=1. Only how they're drawn (you, the others
+ * and the boards): the physics, the camera and the NPCs stay as they are.
+ */
+const RIDER_SIZE = (() => {
+  if (typeof window === "undefined") return 1;
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const asked = q.has("chicos") ? 0.7 : q.has("escala") ? Number(q.get("escala")) : NaN;
+    if (Number.isFinite(asked) && asked >= 0.3 && asked <= 1.5) {
+      if (asked === 1) localStorage.removeItem("sesh-escala");
+      else localStorage.setItem("sesh-escala", String(asked));
+      return asked;
+    }
+    const kept = Number(localStorage.getItem("sesh-escala"));
+    return Number.isFinite(kept) && kept >= 0.3 && kept <= 1.5 ? kept : 1;
+  } catch {
+    return 1;
+  }
+})();
+/** The NPCs' size (Christian and the rest): as built. */
+const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */
-const SKATER_SCALE = 1;
+const SKATER_SCALE = RIDER_SIZE;
+/** How high the feet stand on the board, in the park's units. */
+const STANDOFF = BOARD_STANDOFF * RIDER_SIZE;
 /** Height of the top of the figure above the board, for the name tag. */
 const SKATER_HEIGHT = 12.5;
 /** The bubble over the fence's Polaroids, this far above their middle. */
 const WALL_BUBBLE = 10;
 /** Board size relative to its full 12-unit (80 cm) length. */
-const BOARD_SCALE = 0.85;
+const BOARD_SCALE = 0.85 * RIDER_SIZE;
 /** Seconds the landing posture takes to ease back into rolling. */
 const LAND_S = 0.4;
 
@@ -288,13 +313,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Dozens of small pieces each, drawn three times a frame (picture, ink, shadow): one per moving part.
     mergeJoints(rig.root, [rig.body, rig.head, ...(rig.joints ?? [])]);
     if (rig.prop) mergeJoints(rig.prop, []);
-    rig.root.scale.setScalar(SKATER_SCALE);
+    rig.root.scale.setScalar(NPC_SCALE);
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
     scene.add(rig.root);
     // (Diógenes' barrel: it stays where he left it while he turns)
     if (rig.prop) {
-      rig.prop.scale.setScalar(SKATER_SCALE);
+      rig.prop.scale.setScalar(NPC_SCALE);
       scene.add(rig.prop);
     }
     return { def, rig, facing: def.heading };
@@ -405,7 +430,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     dressBoard();
   });
   // Other players riding the park right now.
-  const remotes = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF });
+  const remotes = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
   net.start();
   const camera = new Camera();
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
@@ -540,7 +565,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const placePhotoCamera = () => {
     const pc = photo.camera;
     const s = sim.s;
-    const tall = SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF;
+    const tall = SKATER_HEIGHT * SKATER_SCALE + STANDOFF;
     const film = photo.film;
     if (film) {
       // Filming a crew mate: the camera's anchor is them (as they ride; it stays where they were if they go).
@@ -793,7 +818,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // player, a duel (after asking).
   const pickAt = (at: { x: number; y: number }): boolean => {
     if (hud.getSnapshot().phase !== "playing") return false;
-    const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55);
+    const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55);
     if (me && Math.hypot(me.x - at.x, me.y - at.y) < Math.max(PICK_PX, me.scale * 7)) {
       radialMenu.toggle();
       return true;
@@ -1174,7 +1199,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     lastPose = input;
     const ride = s.grind ? (s.grind.style === "grind" || s.grind.style === "crooked" ? BOARD_TRUCKS : BOARD_GRIND) : BOARD_RIDE;
-    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF : deckStand(ride) * BOARD_SCALE, SKATER_SCALE);
+    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF * RIDER_SIZE : deckStand(ride) * BOARD_SCALE, SKATER_SCALE);
 
     const ax = Math.cos(pose.yaw) * pose.along;
     const ay = Math.sin(pose.yaw) * pose.along;
@@ -1311,7 +1336,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const v = spectate.get();
     const target = v.mode === "follow" ? lastTags.find((t) => t.id === v.target) : undefined;
     if (target) {
-      const feet = target.h - SKATER_HEIGHT * SKATER_SCALE - BOARD_STANDOFF;
+      const feet = target.h - SKATER_HEIGHT * SKATER_SCALE - STANDOFF;
       const same = watchPrev?.id === target.id;
       const vx = same && dt > 0 ? (target.x - watchPrev!.x) / dt : 0;
       const vy = same && dt > 0 ? (target.y - watchPrev!.y) / dt : 0;
@@ -1745,7 +1770,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     overlay.update(
       dtMs / 1000,
       project,
-      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat, speed },
+      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat, speed },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
       [...tags, ...npcTags],
     );
@@ -1758,7 +1783,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (photo.wantsShot) photo.take(canvas);
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {
-      anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55) : null);
+      anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55) : null);
       // The quest's arrow: a pin over the spot when it's in view, an arrow at the edge pointing to it when not.
       const guideTo = (x: number, y: number, up: number): GuidePoint => {
         const h = heightAt(x, y) + up;
