@@ -106,7 +106,7 @@ export function WeeklyCard({ className, onOpen, onClose }: { className?: string;
   const [open, setOpen] = useState(false);
   useSyncExternalStore(news.subscribe, news.get, () => 0);
   const fresh = !onClose && !news.isRead(WEEKLY.id);
-  const { data } = useSWR<WeeklyTop>("/api/park?top=1", fetchTop, { refreshInterval: 30_000 });
+  const { data } = useSWR<WeeklyTop>("/api/park?top=1", fetchTop, { refreshInterval: 120_000 });
   const won = data?.last ?? null;
   const ahead = data?.top[0] ?? null;
   const toggle = () => {

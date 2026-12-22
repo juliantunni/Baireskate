@@ -24,8 +24,15 @@ import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type 
  * tools for graffiti. The server keeps the count and decides.
  */
 
-const POLL_MS = 10000;
-const FLUSH_MS = 4000;
+// (each ask runs a function on the server, and its CPU is what the hosting plan runs out of first)
+/** Between asks for what's new: with the live connection up others' graffiti comes over it, so only now and then. */
+const POLL_LIVE_MS = 90_000;
+const POLL_MS = 30_000;
+/** It didn't answer: again soon. */
+const RETRY_MS = 10_000;
+/** Between batches of floor marks (sooner when there are many; leaving sends what's left). */
+const FLUSH_MS = 20_000;
+const FLUSH_FULL = 300;
 const API = "/api/park";
 
 export type WearUpdate = { reset: true; base: string | null; marks: WearMark[] } | { reset: false; marks: WearMark[] };
@@ -140,6 +147,8 @@ class LegacyClient {
   relay: {
     stroke?: (stroke: GraffitiStroke) => void;
     erase?: (ids: string[]) => void;
+    /** Is it up? */
+    live?: () => boolean;
   } = {};
 
   /** How the others (and the weekly ranking) see you; empty until the server answers. */
@@ -178,7 +187,12 @@ class LegacyClient {
     void this.loadProfile();
     void this.checkAdmin();
     // (not while the tab is hidden: a phone with the game left open shouldn't keep asking the database)
-    this.timers.push(setInterval(() => document.visibilityState === "visible" && void this.poll(false), POLL_MS));
+    this.timers.push(
+      setInterval(() => {
+        const wait = !this.view.online ? RETRY_MS : this.relay.live?.() ? POLL_LIVE_MS : POLL_MS;
+        if (document.visibilityState === "visible" && Date.now() - this.polledAt >= wait) void this.poll(false);
+      }, 5000),
+    );
     this.timers.push(setInterval(() => void this.flush(), FLUSH_MS));
     // Banked combos pay coins.
     hud.subscribe(() => {
@@ -193,7 +207,8 @@ class LegacyClient {
     window.addEventListener("pagehide", this.leave);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") this.leave();
-      else void this.poll(false);
+      // (back to the tab: not again if it's just asked)
+      else if (Date.now() - this.polledAt >= POLL_MS) void this.poll(false);
     });
   }
 
@@ -338,6 +353,7 @@ class LegacyClient {
   /** A mark the renderer has already drawn here; it goes to the server with the next batch. */
   addMark(mark: Omit<WearMark, "seq">): void {
     this.pending.push(mark);
+    if (this.pending.length === FLUSH_FULL) void this.flush();
   }
 
   clearWear(): void {
@@ -380,10 +396,12 @@ class LegacyClient {
   // --- Sync -------------------------------------------------------------------
 
   private polling = false;
+  private polledAt = 0;
 
   private async poll(first: boolean): Promise<void> {
     if (this.polling) return;
     this.polling = true;
+    this.polledAt = Date.now();
     let more = false;
     try {
       more = await this.pollOnce(first);

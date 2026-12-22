@@ -156,6 +156,7 @@ class Net {
     legacy.relay = {
       stroke: (stroke: GraffitiStroke) => this.send({ t: "stroke", stroke }),
       erase: (ids: string[]) => this.send({ t: "erase", ids }),
+      live: () => this.view.status === "online",
     };
     // What the others see as your best is this session's (it starts over each time you go skate);
     // the weekly ranking keeps the week's best on the server.

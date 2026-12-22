@@ -127,7 +127,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
 /** How many are in the park right now: once it's drawn, and only if there's someone. */
 function SkatingNow({ className }: { className?: string }) {
   const ready = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
-  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 20_000 });
+  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 60_000 });
   if (!ready || !online) return null;
   return (
     <p className={cn("flex justify-center", className)}>
@@ -207,7 +207,7 @@ function FullMenu() {
   const me = useSyncExternalStore(account.subscribe, account.get, account.get);
   const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
-  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 20_000 });
+  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 60_000 });
   // Signed in with Google: one of the cats, all yours (the cockroach is the guests').
   const [viewing, setViewing] = useState(() => Math.max(0, PLAYER_CATS.findIndex((c) => c.id === current.character)));
   const shown = PLAYER_CATS[viewing]!;

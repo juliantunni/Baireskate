@@ -19,7 +19,7 @@ export async function GET(request: Request): Promise<Response> {
   const spot = new URL(request.url).searchParams.get("spot");
   try {
     if (spot) {
-      const cache = live() ? "public, s-maxage=60, stale-while-revalidate=600" : "no-store";
+      const cache = live() ? "public, s-maxage=600, stale-while-revalidate=3600" : "no-store";
       return Response.json({ lines: await homeLines().of(spot.slice(0, 24), live()) }, { headers: { "cache-control": cache } });
     }
     if (!mayEdit(request)) return refused();
