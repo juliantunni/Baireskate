@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { diagLog, installDiag } from "@/lib/skate/diag";
+import { menuView } from "@/lib/skate/menu-view";
 import { track } from "@/lib/metrics";
 
 interface Engine {
@@ -29,6 +30,7 @@ export function GameCanvas() {
         // (the metrics: why people leave before skating, a phone without WebGL or a broken download)
         const why = /webgl|context/i.test(String((error as Error)?.message ?? error)) ? "webgl" : "other";
         track("load", { ms: Math.round(performance.now()), ok: 0, why });
+        menuView.fail(why);
         throw error;
       }
       diagLog("engine created");

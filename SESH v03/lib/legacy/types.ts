@@ -179,6 +179,8 @@ export interface PlayerProfile {
   achievements?: Record<string, number>;
   /** Tricks learned (lib/progress/catalog.ts ids): "Progreso". */
   learned?: string[];
+  /** Regulars met, news and updates read (lib/seen.ts): not told again on any device. */
+  seen?: string[];
   /** What they wear (lib/outfit): one piece per category, each bought (or free). */
   outfit?: Outfit;
 }
@@ -240,6 +242,8 @@ export type ParkOp =
   | { op: "achievement"; player: string; id: string }
   /** Tricks learned (catalog ids): added to the ones already there. */
   | { op: "learn"; player: string; ids: string[] }
+  /** What you've been told already (lib/seen.ts): added to what was there. */
+  | { op: "seen"; player: string; ids: string[] }
   | { op: "outfit"; player: string; outfit: Outfit }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
   | { op: "prestige"; player: string; comp: string }

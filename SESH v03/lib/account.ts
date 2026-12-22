@@ -16,11 +16,27 @@ export interface AccountView {
   guest: boolean;
   /** What came back from Google: "error" when it didn't work. */
   result: string | null;
+  /** This device was signed in (or is just back from Google): on its way into the account. */
+  entering: boolean;
+  /** Off to Google's page: it takes a moment to come up. */
+  leaving: boolean;
 }
 
 import { DELETE_CONFIRM } from "./legal";
 
 const PLAYER_KEY = "sesh-player";
+/** Kept while someone's signed in here: next time the home says it's bringing their account instead of asking. */
+const SIGNED_KEY = "sesh-signed";
+const SEEN_KEY = "sesh-seen";
+const signedHere = (on?: boolean): boolean => {
+  try {
+    if (on === true) localStorage.setItem(SIGNED_KEY, "1");
+    else if (on === false) localStorage.removeItem(SIGNED_KEY);
+    return localStorage.getItem(SIGNED_KEY) !== null;
+  } catch {
+    return false;
+  }
+};
 /** What guests are told when they try to paint (graffiti needs an account). */
 export const GRAFFITI_NEEDS_LOGIN = "Para dejar tu marca tenés que entrar con Google";
 /** A sign-in waiting to be counted in the metrics (lib/metrics.ts). */
@@ -28,7 +44,7 @@ export const LOGIN_EVENT_KEY = "sesh-login-event";
 
 /**
  * What this device keeps for whoever plays on it (progress shown before the server answers, the
- * board and clothes cached, who you've met, the news you've read…): another player's (signing in
+ * board and clothes cached, who you've met…): another player's (signing in
  * with a different account, or out) starts without it, and gets their own back from the server.
  */
 const PLAYER_KEYS = [
@@ -40,7 +56,7 @@ const PLAYER_KEYS = [
   "sesh-achievement-counts",
   "sesh-diogenes-streak",
   "sesh-news",
-  "sesh-news-read",
+  SEEN_KEY,
   "sesh-boards",
   "sesh-outfit",
   "sesh-name-kept",
@@ -63,13 +79,16 @@ export function switchPlayer(from: string | null, to: string | null): void {
     else delete prefs.character;
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     localStorage.setItem(NAMES_KEY, JSON.stringify(names));
+    // (news read on this device is read, whoever's playing: lib/seen.ts)
+    const read = (JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]") as string[]).filter((id) => id.startsWith("news:"));
     for (const key of PLAYER_KEYS) localStorage.removeItem(key);
+    if (read.length) localStorage.setItem(SEEN_KEY, JSON.stringify(read));
   } catch {
     // No storage: nothing kept to mix up.
   }
 }
 
-let view: AccountView = { status: "loading", configured: false, name: "", guest: false, result: null };
+let view: AccountView = { status: "loading", configured: false, name: "", guest: false, result: null, entering: false, leaving: false };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<AccountView>) => {
   view = { ...view, ...patch };
@@ -110,6 +129,7 @@ export const account = {
         url.searchParams.delete("moved");
         window.history.replaceState(null, "", url.toString());
       }
+      if (result === "ok" || signedHere()) set({ entering: true });
       try {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
         const me = (await res.json()) as { configured: boolean; account: { name: string; player: string } | null };
@@ -117,18 +137,24 @@ export const account = {
         if (me.account && localStorage.getItem(PLAYER_KEY) !== me.account.player) {
           switchPlayer(localStorage.getItem(PLAYER_KEY), me.account.player);
           localStorage.setItem(PLAYER_KEY, me.account.player);
+          signedHere(true);
           window.location.reload();
           return;
         }
-        set({ configured: me.configured, status: me.account ? "in" : "out", name: me.account?.name ?? "", result });
+        set({ configured: me.configured, status: me.account ? "in" : "out", name: me.account?.name ?? "", result, entering: false });
+        signedHere(!!me.account);
       } catch {
-        set({ status: "out", result });
+        set({ status: "out", result, entering: false });
       }
     })();
     return loading;
   },
   /** Off to Google; the server links this device's progress the first time. */
   signIn(): void {
+    if (view.leaving) return;
+    set({ leaving: true });
+    // (back here with the browser's arrow, the page as it was: it can be asked again)
+    window.addEventListener("pageshow", (event) => event.persisted && set({ leaving: false }), { once: true });
     const device = localStorage.getItem(PLAYER_KEY) ?? "";
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
     document.cookie = `sesh_device=${encodeURIComponent(device)}; Path=/; Max-Age=600; SameSite=Lax${secure}`;
@@ -139,6 +165,7 @@ export const account = {
     await fetch("/api/auth/me", { method: "DELETE" }).catch(() => undefined);
     switchPlayer(localStorage.getItem(PLAYER_KEY), null);
     localStorage.removeItem(PLAYER_KEY);
+    signedHere(false);
     window.location.reload();
   },
   /**

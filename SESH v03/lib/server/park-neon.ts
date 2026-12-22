@@ -36,7 +36,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * each) are most of it. Ops that never touch the boards read the profile with the drawings left
  * in the database (LIGHT_DATA) and write it back keeping the boards that are stored (KEEP_BOARDS).
  */
-const LIGHT_OPS = new Set<string>(["combo", "guestCombo", "buy", "achievement", "learn", "outfit", "prestigeGrant"]);
+const LIGHT_OPS = new Set<string>(["combo", "guestCombo", "buy", "achievement", "learn", "seen", "outfit", "prestigeGrant"]);
 const LIGHT_DATA = sql<PlayerProfile>`case when jsonb_typeof(${parkProfiles.data}->'boards') = 'array'
   then jsonb_set(${parkProfiles.data}, '{boards}', coalesce((select jsonb_agg(b || '{"top":null,"bottom":null}'::jsonb order by i)
     from jsonb_array_elements(${parkProfiles.data}->'boards') with ordinality as t(b, i)), '[]'::jsonb))

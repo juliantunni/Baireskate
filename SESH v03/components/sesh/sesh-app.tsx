@@ -28,6 +28,7 @@ import { CrtOverlay } from "./ui/crt-overlay";
 import { useHudStage } from "./hud-stage";
 import { NextSesh, PresenceNotice } from "./presence-ui";
 import { useHud } from "./use-hud";
+import { ParkLoading } from "./park-loading";
 import { PodiumGallery } from "./podium-ui";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
@@ -109,7 +110,13 @@ export function SeshApp() {
         </div>
       </div>
 
-      {phase === "intro" ? <StartScreen /> : null}
+      {phase === "intro" ? (
+        <StartScreen />
+      ) : (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <ParkLoading />
+        </div>
+      )}
       {phase === "paused" && !shopOpen ? <PauseMenu /> : null}
       <ShopPanel />
       {painting ? <GraffitiPanel /> : null}

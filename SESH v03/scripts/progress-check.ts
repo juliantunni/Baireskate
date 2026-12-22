@@ -94,6 +94,18 @@ check("guarda los del catálogo una vez cada uno, y la ficha pública los cuenta
   assert.equal(publicCardOf(profile)!.tricks, 2);
 });
 
+check("lo ya avisado queda en la cuenta: una vez cada uno, sin ids inventados", () => {
+  const P = "p_progresscheck0002";
+  let profile = applyProfileOp(undefined, { op: "seen", player: P, ids: ["npc:rata:crews", "news:crew-2", "<b>", "otro:x", "news:crew-2"] }).profile;
+  const again = applyProfileOp(profile, { op: "seen", player: P, ids: ["news:crew-2"] });
+  assert.equal(again.dirty, false);
+  profile = applyProfileOp(again.profile, { op: "profile", player: P }).profile;
+  assert.deepEqual(profile.seen, ["npc:rata:crews", "news:crew-2"]);
+  const many = applyProfileOp(profile, { op: "seen", player: P, ids: Array.from({ length: 200 }, (_, i) => `news:n${i}`) }).profile;
+  assert.equal(many.seen!.length, 200);
+  assert.equal(many.seen!.at(-1), "news:n199");
+});
+
 if (failures) {
   console.log(`\n${failures} fallaron`);
   process.exit(1);

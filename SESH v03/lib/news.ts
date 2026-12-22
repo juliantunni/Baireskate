@@ -2,10 +2,11 @@
  * What's new for you, as little red dots on the HUD until you've seen it: an achievement just
  * unlocked or a trick just learned (the dot on the pause button, then on Logros / Trucos, then the
  * item glows in its list), and the game's updates (a new feature, a new season's clothes…): a dot on
- * the way to it, and a short explanation where it is, until you've read it. Kept on this device.
+ * the way to it, and a short explanation where it is, until you've read it (lib/seen.ts: with your account).
  */
 
 import { CREW_FOUND_TRICKS } from "./crew/types";
+import { seen } from "./seen";
 
 export type NewsKind = "logro" | "truco";
 
@@ -32,7 +33,6 @@ export const UPDATES: readonly GameUpdate[] = [
 ];
 
 const NEW_KEY = "sesh-news";
-const READ_KEY = "sesh-news-read";
 
 /** Where a dot shows: the pause button, its two lists, the menu round the skater, a part of the game. */
 export type NewsSpot = "pause" | "logro" | "truco" | "skater" | GameUpdate["where"];
@@ -44,7 +44,6 @@ interface Saved {
 
 class News {
   private fresh: Saved = { logro: [], truco: [] };
-  private read = new Set<string>();
   private loaded = false;
   private listeners = new Set<() => void>();
   private version = 0;
@@ -62,24 +61,26 @@ class News {
   private load(): void {
     if (this.loaded || typeof window === "undefined") return;
     this.loaded = true;
+    seen.subscribe(() => this.emit());
     try {
       const saved = JSON.parse(localStorage.getItem(NEW_KEY) ?? "null") as Partial<Saved> | null;
       if (saved) this.fresh = { logro: (saved.logro ?? []).map(String).slice(0, 100), truco: (saved.truco ?? []).map(String).slice(0, 100) };
-      const read = JSON.parse(localStorage.getItem(READ_KEY) ?? "[]") as unknown;
-      if (Array.isArray(read)) for (const id of read) this.read.add(String(id));
     } catch {
       // Nothing saved.
     }
   }
 
   private changed(): void {
-    this.version += 1;
     try {
       localStorage.setItem(NEW_KEY, JSON.stringify(this.fresh));
-      localStorage.setItem(READ_KEY, JSON.stringify([...this.read]));
     } catch {
       // It lasts the visit.
     }
+    this.emit();
+  }
+
+  private emit(): void {
+    this.version += 1;
     this.listeners.forEach((l) => l());
   }
 
@@ -108,21 +109,18 @@ class News {
   /** The updates not read yet that live there. */
   updates(where: GameUpdate["where"]): GameUpdate[] {
     this.load();
-    return UPDATES.filter((u) => u.where === where && !this.read.has(u.id));
+    return UPDATES.filter((u) => u.where === where && !this.isRead(u.id));
   }
 
   /** Read (the "Entendido" under its explanation). */
   readUpdate(id: string): void {
-    this.load();
-    if (this.read.has(id)) return;
-    this.read.add(id);
-    this.changed();
+    seen.add(`news:${id}`);
   }
 
-  /** Read already (an update, or the week's news: lib/weekly.ts). */
+  /** Read already (an update, or the week's news: lib/weekly.ts), or not known yet if it was. */
   isRead(id: string): boolean {
     this.load();
-    return this.read.has(id);
+    return seen.has(`news:${id}`) || !seen.known();
   }
 
   /** A dot here? */
@@ -135,7 +133,7 @@ class News {
       case "truco":
         return this.fresh[spot].length > 0;
       case "skater":
-        return UPDATES.some((u) => !this.read.has(u.id));
+        return UPDATES.some((u) => !this.isRead(u.id));
       default:
         return this.updates(spot).length > 0;
     }

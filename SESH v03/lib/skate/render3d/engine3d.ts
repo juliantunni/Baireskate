@@ -49,7 +49,7 @@ import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
-import { MENU_PARK, MENU_RIDER, menuLap, menuView } from "../menu-view";
+import { MENU_PARK, MENU_RIDER, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
@@ -603,16 +603,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     post.setFisheye(pc.fisheye * 0.6);
   };
   // --- The menu's park (menu-view.ts) --------------------------------------------
-  /** Your character standing for the menu, or someone rolling round the park. */
-  const stageMenu = (dt: number) => {
+  /** Your character standing for the menu, or nobody (the empty park). */
+  const stageMenu = () => {
     const s = sim.s;
     if (menuView.stage() === "rider") {
       const { x, y, heading } = MENU_RIDER;
       Object.assign(s, { x, y, z: heightAt(x, y), vx: 0, vy: 0, vz: 0, heading, mode: "ride", onFoot: true, pushing: false, pushClock: 0 });
       return;
     }
-    const lap = menuLap(elapsed);
-    Object.assign(s, { x: lap.x, y: lap.y, z: heightAt(lap.x, lap.y), vx: lap.vx, vy: lap.vy, vz: 0, heading: lap.heading, mode: "ride", onFoot: false, pushing: lap.pushing, pushClock: lap.pushing ? s.pushClock + dt : 0 });
+    // The empty park: nobody's drawn, the light just stays on what the camera sees.
+    const { x, y } = MENU_PARK.to;
+    Object.assign(s, { x, y, z: heightAt(x, y), vx: 0, vy: 0, vz: 0, heading: 0, mode: "ride", onFoot: true, pushing: false, pushClock: 0 });
   };
   const placeMenuCamera = () => {
     post.setFisheye(menuView.stage() === "park" ? 0.35 : 0);
@@ -1255,7 +1256,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     // On a shell (the pipe, the cradle): stand on its wall, whichever way up that is.
     // Only what stands between the camera and the rider goes see-through.
-    riderAt.set(s.x, s.z + 5, s.y);
+    // (nobody there in the menu's empty park: nothing to see through)
+    if (hud.getSnapshot().phase === "intro" && menuView.stage() === "park") riderAt.copy(camera3.position);
+    else riderAt.set(s.x, s.z + 5, s.y);
     updateShellOcclusion(camera3.position, riderAt);
     painter.syncFade();
     if (s.frame && !bailing) {
@@ -1397,7 +1400,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         resize();
       }
     }
-    if (menu) stageMenu(dtMs / 1000);
+    if (menu) stageMenu();
     // Graffiti mode: the game stands still, the camera orbits and the fisheye is off (so paint lands where you point).
     if ((phase === "graffiti") !== painting) {
       painting = phase === "graffiti";
@@ -1603,9 +1606,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (menu) placeMenuCamera();
 
     updateSkater();
-    // Watching: no skater of your own.
-    rig.root.visible = !watching && !(photoing && photo.camera.view === "first");
-    board.visible = !watching;
+    // Watching, or the menu's empty park: no skater of your own.
+    const nobody = watching || (menu && menuView.stage() === "park");
+    rig.root.visible = !nobody && !(photoing && photo.camera.view === "first");
+    board.visible = !nobody;
     // You, for the others (hidden on the start screen and while watching); then them.
     const shown = phase !== "intro" && !watching;
     const sg = sim.s.mode === "grind" ? sim.s.grind : null;
@@ -1720,7 +1724,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       renderer.setRenderTarget(null);
       renderer.render(scene, camera3);
     } else post.render(renderer, scene, camera3, elapsed);
-    if (menu) menuView.drawn();
+    menuView.drawn();
     if (diag && ++diagFrame % 30 === 0) {
       const c = camera3.position;
       const r = renderer.info.render;

@@ -112,6 +112,15 @@
   .menu-wait {
     background: linear-gradient(#8d6f66, #c49a7c 55%, #6f5650);
   }
+  /* Waiting for something: a skate wheel rolling (it turns on its own even while the page is busy). */
+  .wheel-spin {
+    animation: wheel-spin 0.9s linear infinite;
+    will-change: transform;
+  }
+  /* What's said only if it's taking long. */
+  .wait-long {
+    animation: wait-long 0.4s 7s both;
+  }
   .menu-grain {
     opacity: 0.2;
     mix-blend-mode: overlay;
@@ -472,4 +481,15 @@
     height: max(100%, 44px);
     transform: translate(-50%, -50%);
   }
+}
+
+@keyframes wheel-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes wait-long {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wheel-spin { animation-duration: 4s; }
 }

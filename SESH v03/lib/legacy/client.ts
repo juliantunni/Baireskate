@@ -70,6 +70,8 @@ export interface LegacyView {
   achievements: Readonly<Record<string, number>>;
   /** Tricks the server knows you've learned (lib/progress/catalog.ts ids). */
   learned: readonly string[];
+  /** What the server knows you've been told already (lib/seen.ts). */
+  seen: readonly string[];
   /** Months you won the monthly ranking (YYYY-MM). */
   champion: readonly string[];
   /** What you wear (lib/outfit). */
@@ -107,7 +109,7 @@ const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], champion: [], outfit: {} };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], seen: [], champion: [], outfit: {} };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -491,6 +493,7 @@ class LegacyClient {
       ...(profile.quests ? { quests: profile.quests } : {}),
       ...(profile.achievements ? { achievements: profile.achievements } : {}),
       ...(profile.learned ? { learned: profile.learned } : {}),
+      ...(profile.seen ? { seen: profile.seen } : {}),
       ...(profile.champion ? { champion: profile.champion } : {}),
       ...(profile.outfit ? { outfit: profile.outfit } : {}),
       ...(profile.customColor ? { customColor: profile.customColor } : {}),
@@ -713,6 +716,17 @@ class LegacyClient {
     } catch (error) {
       if (error instanceof Refused) return error.message;
       return "Sin conexión con el parque";
+    }
+  }
+
+  /** Told already, for any device (lib/seen.ts). */
+  async markSeen(ids: readonly string[]): Promise<void> {
+    if (!account.earns() || !ids.length) return;
+    try {
+      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "seen", player: this.player, ids: [...ids] });
+      this.takeProfile(profile);
+    } catch {
+      // Kept on this device; it goes the next time.
     }
   }
 

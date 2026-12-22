@@ -14,6 +14,7 @@ import { DEFAULT_PREFS, PLAYER_CATS, isPlayerCat, NAME_MAX, STANCES, START_AREAS
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { HowToPlay } from "./how-to-play";
+import { Loading, ParkLoading, Wheel } from "./park-loading";
 import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
@@ -47,6 +48,7 @@ export function StartScreen() {
     return () => menuMusic.set(false);
   }, []);
   if (me.status === "in" || noLogin) return <FullMenu />;
+  if (me.entering) return <Entering />;
   return <Welcome loading={me.status === "loading"} configured={me.configured} failed={me.result === "error"} onNoLogin={() => setNoLogin(true)} />;
 }
 
@@ -57,6 +59,7 @@ const KEPT_NAME = "sesh-name-kept";
 
 function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean; configured: boolean; failed: boolean; onNoLogin: () => void }) {
   const [help, setHelp] = useState(false);
+  const { leaving } = useSyncExternalStore(account.subscribe, account.get, account.get);
   useEffect(() => menuView.setStage("park"), []);
 
   // Straight to the park: nothing to fill in.
@@ -82,11 +85,13 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:w-1/2" />
 
-        <div className="mt-auto flex w-full flex-col gap-3 short:my-auto short:w-1/2">
-          <PixelButton tone="paper" disabled={loading || !configured} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
+        <ParkLoading className="my-auto short:absolute short:left-0 short:top-[72%] short:w-1/2" />
+
+        <div className="flex w-full flex-col gap-3 short:my-auto short:w-1/2">
+          <PixelButton tone="paper" disabled={loading || leaving || !configured} aria-busy={loading || leaving} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
             <span className="flex items-center gap-2 text-[15px] leading-none">
-              <GoogleMark />
-              Entrar con Google
+              {loading || leaving ? <Wheel className="size-4" /> : <GoogleMark />}
+              {leaving ? "Abriendo Google…" : "Entrar con Google"}
             </span>
             <span className="text-[11px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
           </PixelButton>
@@ -113,6 +118,21 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         </div>
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+    </div>
+  );
+}
+
+/** Signed in here before, or just back from Google: your account's on its way (no buttons to hit by mistake). */
+function Entering() {
+  useEffect(() => menuView.setStage("park"), []);
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-20 text-card-foreground">
+      <MenuFilm />
+      <div className="relative mx-auto flex min-h-full w-full max-w-xs flex-col px-4 pt-[max(1.75rem,env(safe-area-inset-top))]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:mx-auto short:w-1/2" />
+        <Loading className="absolute inset-x-0 top-1/2">Entrando a tu cuenta…</Loading>
+      </div>
     </div>
   );
 }
@@ -242,6 +262,7 @@ function FullMenu() {
           <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:mx-auto short:w-1/2" />
 
           <div ref={stage} className="relative h-[clamp(9.5rem,36dvh,22rem)]">
+            <ParkLoading className="absolute inset-0 justify-center" />
             <span className="sr-only" aria-live="polite">
               Personaje {viewing + 1} de {PLAYER_CATS.length}
             </span>

@@ -11,7 +11,7 @@ import { crew, crewPanel } from "@/lib/multiplayer/crew";
 import { dm } from "@/lib/multiplayer/dm";
 import { net } from "@/lib/multiplayer/net";
 import { blocked } from "@/lib/multiplayer/block";
-import { news } from "@/lib/news";
+import { news, type GameUpdate } from "@/lib/news";
 import { session } from "@/lib/skate/session";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { legacy } from "@/lib/legacy/client";
@@ -101,13 +101,20 @@ export function SkaterNewsBubble() {
   );
 }
 
-/** A new update's explanation, where it lives: read it and it's gone (the dot too). */
+/** On screen this long, it's been read (ms). */
+const NOTE_READ_MS = 1500;
+
+/** A new update's explanation, where it lives: seen once and it's gone (the dot too); it stays until then. */
 function UpdateNote() {
-  if (!useNews("crew")) return null;
-  return <Note />;
-}
-function Note() {
-  const [note] = news.updates("crew");
+  const fresh = useNews("crew");
+  const [note, setNote] = useState<GameUpdate | null>(null);
+  const [first] = fresh ? news.updates("crew") : [];
+  if (first && first !== note) setNote(first);
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => news.readUpdate(note.id), NOTE_READ_MS);
+    return () => clearTimeout(timer);
+  }, [note]);
   if (!note) return null;
   return (
     <section className="news-glow flex flex-col gap-2 rounded-lg border-[3px] border-ink bg-[#fff3b0] p-3 text-ink shadow-[3px_3px_0_0_var(--ink)]" aria-label={note.title}>
@@ -117,7 +124,11 @@ function Note() {
           <li key={t}>{t}</li>
         ))}
       </ul>
-      <PixelButton onClick={() => news.readUpdate(note.id)} className="self-end px-3 py-2 text-[12px]">
+      <PixelButton onClick={() => {
+          news.readUpdate(note.id);
+          setNote(null);
+        }}
+        className="self-end px-3 py-2 text-[12px]">
         Entendido
       </PixelButton>
     </section>

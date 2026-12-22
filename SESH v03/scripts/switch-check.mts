@@ -13,12 +13,14 @@ store.set("sesh-player", "p-one");
 store.set("sesh-learned", JSON.stringify(["ollie", "kickflip"]));
 store.set("sesh-achievements", JSON.stringify({ a: 1 }));
 store.set("sesh-quests", "{}");
+store.set("sesh-seen", JSON.stringify(["npc:rata", "news:crew-2"]));
 store.set("sesh-graphics", "baja");
 store.set("sesh-prefs", JSON.stringify({ name: "cuka", character: "gato_gris", stance: "goofy" }));
 
 switchPlayer("p-one", "p-two");
 assert.equal(store.get("sesh-learned"), undefined, "the tricks stay with the first account");
 assert.equal(store.get("sesh-achievements"), undefined);
+assert.equal(store.get("sesh-seen"), JSON.stringify(["news:crew-2"]), "news read stays read; who the first one met doesn't");
 assert.equal(store.get("sesh-quests"), undefined);
 assert.equal(store.get("sesh-graphics"), "baja", "the device's settings stay");
 const two = JSON.parse(store.get("sesh-prefs")!);
