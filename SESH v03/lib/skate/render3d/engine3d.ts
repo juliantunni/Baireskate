@@ -49,7 +49,7 @@ import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
-import { MENU_PARK, MENU_RIDER, menuView } from "../menu-view";
+import { MENU_PARK_FOV, MENU_RIDER, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
@@ -612,7 +612,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       return;
     }
     // The empty park: nobody's drawn, the light just stays on what the camera sees.
-    const { x, y } = MENU_PARK.to;
+    const { x, y } = menuView.spot().to;
     Object.assign(s, { x, y, z: heightAt(x, y), vx: 0, vy: 0, vz: 0, heading: 0, mode: "ride", onFoot: true, pushing: false, pushClock: 0 });
   };
   const placeMenuCamera = () => {
@@ -631,13 +631,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       camera3.fov = fov;
       camera3.setViewOffset(viewW, viewH, viewW / 2 - (r.x + r.w / 2), viewH / 2 - (r.y + r.h / 2), viewW, viewH);
     } else {
-      const { from, to, fov } = MENU_PARK;
+      const { from, to } = menuView.spot();
       // (a slow drift, so it never looks like a picture)
       const t = elapsed * 0.12;
       camera3.clearViewOffset();
       camera3.position.set(from.x + Math.sin(t) * 8, from.z + Math.sin(t * 1.7) * 2, from.y + Math.cos(t) * 8);
       camera3.lookAt(to.x + Math.sin(t * 0.8) * 14, to.z, to.y);
-      camera3.fov = fov;
+      camera3.fov = MENU_PARK_FOV;
     }
     camera3.updateProjectionMatrix();
     camera3.updateMatrixWorld();
@@ -1400,6 +1400,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         resize();
       }
     }
+    menuView.setHome(menu);
     if (menu) stageMenu();
     // Graffiti mode: the game stands still, the camera orbits and the fisheye is off (so paint lands where you point).
     if ((phase === "graffiti") !== painting) {

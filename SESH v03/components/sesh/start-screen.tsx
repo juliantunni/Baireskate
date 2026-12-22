@@ -87,6 +87,8 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
 
         <ParkLoading className="my-auto short:absolute short:left-0 short:top-[72%] short:w-1/2" />
 
+        <SkatingNow className="self-center short:absolute short:left-0 short:top-[74%] short:w-1/2" />
+
         <div className="flex w-full flex-col gap-3 short:my-auto short:w-1/2">
           <PixelButton tone="paper" disabled={loading || leaving || !configured} aria-busy={loading || leaving} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
             <span className="flex items-center gap-2 text-[15px] leading-none">
@@ -119,6 +121,21 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
     </div>
+  );
+}
+
+/** How many are in the park right now: once it's drawn, and only if there's someone. */
+function SkatingNow({ className }: { className?: string }) {
+  const ready = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
+  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 20_000 });
+  if (!ready || !online) return null;
+  return (
+    <p className={cn("flex justify-center", className)}>
+      <span className="flex items-center gap-2 rounded-lg border-2 border-ink bg-card px-2.5 py-1.5 font-display text-[12px] uppercase leading-none text-card-foreground">
+        <span aria-hidden="true" className="size-2.5 rounded-full border-2 border-ink bg-[#3ecf5a]" />
+        {online} patinando ahora
+      </span>
+    </p>
   );
 }
 
