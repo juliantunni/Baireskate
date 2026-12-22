@@ -3,6 +3,7 @@ import { legacy, type WearUpdate } from "../../legacy/client";
 import { WEAR_PX, type WearKind, type WearMark } from "../../legacy/types";
 import type { Skater } from "../physics";
 import { WORLD_H, WORLD_W, slopeAt, terrainAt } from "../world";
+import { GRAIN_GLSL, grainShader } from "./concrete-grain";
 import { NO_INK_LAYER } from "./toon";
 
 /**
@@ -39,47 +40,17 @@ const MAX_MARK_SLOPE = 1.6;
  * The texture has one channel: how much has been laid there, marks multiplied over each other (so
  * passes over the same line build up, the way grime does). Drawn, it eases into a ceiling (WEAR_CAP)
  * instead of going black: a line ridden back and forth a hundred times is a deep grey, never a black
- * band. A little warmer than grey (the dirt's brown), and over it the concrete's grain (concrete.png,
- * laid from the three sides by the surface's slope, so the walls get it too).
+ * band. A little warmer than grey (the dirt's brown), and over it the concrete's grain (concrete-grain.ts).
  */
 const WEAR_CAP = 0.36;
-/** concrete.png: world units one tile spans (15 are a metre), its average grey, and how much its grain shows. */
-const CONCRETE_TILE = 60;
-const CONCRETE_MEAN = 0.4;
-const CONCRETE_GAIN = 5;
 const GREY_MAP = /* glsl */ `
 #ifdef USE_MAP
   float d = 1.0 - texture2D(map, vMapUv).r;
   float dark = ${WEAR_CAP.toFixed(2)} * (1.0 - exp(-d / ${WEAR_CAP.toFixed(2)}));
-  vec3 wear = vec3(1.0) - dark * vec3(0.9, 1.0, 1.15);
-  vec3 an = abs(normalize(vWearN));
-  an /= an.x + an.y + an.z;
-  vec3 p = vWearP / ${CONCRETE_TILE.toFixed(1)};
-  float c = texture2D(uConcrete, p.xz).g * an.y + texture2D(uConcrete, p.xy).g * an.z + texture2D(uConcrete, p.zy).g * an.x;
-  float grain = clamp(1.0 + (c - uConcreteMean) * ${CONCRETE_GAIN.toFixed(1)}, 0.8, 1.15);
-  diffuseColor.rgb *= wear * grain;
+  diffuseColor.rgb *= vec3(1.0) - dark * vec3(0.9, 1.0, 1.15);
 #endif
+${GRAIN_GLSL}
 `;
-let concrete: { value: THREE.Texture } | null = null;
-const concreteMean = { value: 0 };
-/** concrete.png, shared by every tile (until it loads, a plain white one: no grain). */
-function concreteTexture(): { value: THREE.Texture } {
-  if (concrete) return concrete;
-  const blank = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-  blank.needsUpdate = true;
-  concrete = { value: blank };
-  concreteMean.value = 1;
-  new THREE.TextureLoader().load("/concrete.png", (t) => {
-    t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = THREE.NoColorSpace;
-    t.anisotropy = 8;
-    concrete!.value = t;
-    concreteMean.value = CONCRETE_MEAN;
-  });
-  return concrete;
-}
-
 const INK: Record<WearKind, string> = {
   dirt: "74,68,60",
   skid: "22,20,20",
@@ -208,14 +179,8 @@ export class WearLayer {
         });
         material.toneMapped = false;
         material.onBeforeCompile = (shader) => {
-          shader.uniforms.uConcrete = concreteTexture();
-          shader.uniforms.uConcreteMean = concreteMean;
-          shader.vertexShader = shader.vertexShader
-            .replace("void main() {", "varying vec3 vWearP;\nvarying vec3 vWearN;\nvoid main() {")
-            .replace("#include <project_vertex>", "#include <project_vertex>\n  vWearP = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vWearN = normal;");
-          shader.fragmentShader = shader.fragmentShader
-            .replace("void main() {", "uniform sampler2D uConcrete;\nuniform float uConcreteMean;\nvarying vec3 vWearP;\nvarying vec3 vWearN;\nvoid main() {")
-            .replace("#include <map_fragment>", GREY_MAP);
+          grainShader(shader);
+          shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", GREY_MAP);
         };
         const mesh = new THREE.Mesh(g, material);
         mesh.layers.set(NO_INK_LAYER);

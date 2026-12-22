@@ -8,6 +8,7 @@ import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
 import { PLAIN_CELL, WHITE_CELL, cellUV, drawPiece, drawTag, graffitiAtlas, paintConcrete } from "./graffiti";
 import { mergeStatic } from "./merge-static";
+import { concreteGrain } from "./concrete-grain";
 import { inkCutout, noInk, toonMaterial } from "./toon";
 
 /**
@@ -1033,7 +1034,8 @@ export function buildObstacles(): THREE.Group {
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(solid.uvs, 2));
   geometry.setIndex(solid.indices);
   geometry.computeVertexNormals();
-  const solidMaterial = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: graffitiAtlas() });
+  // (cajón, hubbas, wallrides, ramps, columns: concrete, with its grain)
+  const solidMaterial = concreteGrain(toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: graffitiAtlas() }));
   const solidMesh = new THREE.Mesh(geometry, solidMaterial);
   solidMesh.castShadow = true;
   solidMesh.receiveShadow = true;
@@ -1607,7 +1609,7 @@ function buildDeckShade(): THREE.Mesh | null {
 
 /** Shell materials: see-through while the skater is inside one (the camera looks down through it). */
 /** The pipe's and the cradle's concrete inside: the bowls' (same tone, same texture, set up in buildShells). */
-const SHELL_SOLID = toonMaterial(GROUND_POOL.getHex(), { side: THREE.DoubleSide });
+const SHELL_SOLID = concreteGrain(toonMaterial(GROUND_POOL.getHex(), { side: THREE.DoubleSide }));
 const SHELL_GLASS = toonMaterial(0xd6d5d1, { side: THREE.DoubleSide, transparent: true, opacity: 0.28 });
 const shellMeshes: THREE.Mesh[] = [];
 const shellOwn = new Map<THREE.Mesh, THREE.Material>();
