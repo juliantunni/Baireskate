@@ -55,10 +55,6 @@ function name(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
   };
   while (size > 24 && wide() > room) size -= 1;
   while (wide() > room && text.length > 2) text = `${text.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = INK;
-  ctx.strokeText(text, x, y);
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = INK;
   ctx.fillText(text, x, y);
 }
