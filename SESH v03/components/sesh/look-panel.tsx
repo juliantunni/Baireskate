@@ -60,9 +60,9 @@ export function LookPanel() {
   // The riders' size (engine3d RIDER_SIZE): read when the game starts, so it goes in with a reload.
   const size = (() => {
     try {
-      return Number(localStorage.getItem("sesh-escala")) || 1;
+      return Number(localStorage.getItem("sesh-escala")) || 0.6;
     } catch {
-      return 1;
+      return 0.6;
     }
   })();
   const setSize = (v: number) => {
@@ -110,7 +110,7 @@ export function LookPanel() {
             <select value={String(size)} onChange={(e) => setSize(Number(e.target.value))} className="min-w-0 flex-1 rounded border-2 border-ink bg-card px-1 py-0.5">
               {[0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9, 1].map((v) => (
                 <option key={v} value={String(v)}>
-                  {v === 1 ? "1 (normal)" : v}
+                  {v === 0.6 ? "0.6 (normal)" : v === 1 ? "1 (modelo)" : v}
                 </option>
               ))}
             </select>

@@ -28,7 +28,18 @@ export type LookKey = (typeof LOOK_FIELDS)[number]["key"];
 export type Look = Record<LookKey, number>;
 
 const KEY = "sesh-look";
-export const LOOK_DEFAULTS = Object.fromEntries(LOOK_FIELDS.map((f) => [f.key, f.def])) as Look;
+/** The look Julián picked (22-dic) for each kind of device: phones (touch), and computers and TVs. */
+const SHARED: Partial<Look> = { speedFrom: 0.84, saturation: 1.27, vignette: 0.18, chroma: 2.7, grain: 0.07, ink: 0.65 };
+const SCREEN: Partial<Look> = { ...SHARED, distance: 0.72, fov: 12, fisheye: 0.23, fisheyeHigh: 0.62, speedZoom: 0.46, speedBend: 2, speedFov: 39 };
+const PHONE: Partial<Look> = { ...SHARED, distance: 0.7, fov: 16, fisheye: 0.37, fisheyeHigh: 0.37, speedZoom: 0.17, speedBend: 1.53, speedFov: 50 };
+const isPhone = (() => {
+  try {
+    return typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+})();
+export const LOOK_DEFAULTS = { ...Object.fromEntries(LOOK_FIELDS.map((f) => [f.key, f.def])), ...(isPhone ? PHONE : SCREEN) } as Look;
 
 let current: Look = { ...LOOK_DEFAULTS };
 const listeners = new Set<() => void>();

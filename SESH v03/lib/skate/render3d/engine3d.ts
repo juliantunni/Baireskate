@@ -111,20 +111,22 @@ export interface SkateEngine {
  * 0.7) on the address: kept on this device until ?escala=1. Only how they're drawn (you, the others
  * and the boards): the physics, the camera and the NPCs stay as they are.
  */
+/** Riders at 0.6 of their built size (Julián, 22-dic), so the park feels bigger. */
+const RIDER_SIZE_DEFAULT = 0.6;
 const RIDER_SIZE = (() => {
   if (typeof window === "undefined") return 1;
   try {
     const q = new URLSearchParams(window.location.search);
     const asked = q.has("chicos") ? 0.7 : q.has("escala") ? Number(q.get("escala")) : NaN;
     if (Number.isFinite(asked) && asked >= 0.3 && asked <= 1.5) {
-      if (asked === 1) localStorage.removeItem("sesh-escala");
+      if (asked === RIDER_SIZE_DEFAULT) localStorage.removeItem("sesh-escala");
       else localStorage.setItem("sesh-escala", String(asked));
       return asked;
     }
     const kept = Number(localStorage.getItem("sesh-escala"));
-    return Number.isFinite(kept) && kept >= 0.3 && kept <= 1.5 ? kept : 1;
+    return Number.isFinite(kept) && kept >= 0.3 && kept <= 1.5 ? kept : RIDER_SIZE_DEFAULT;
   } catch {
-    return 1;
+    return RIDER_SIZE_DEFAULT;
   }
 })();
 /** The NPCs' size (Christian and the rest): as built. */
@@ -1148,6 +1150,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const updateSkater = () => {
     const s = sim.s;
     const pose = boardPose(s, prefs.goofy());
+    // (the board's shifts and lifts are for a full-size board: smaller riders, smaller shifts)
+    pose.along *= RIDER_SIZE;
+    pose.lift *= RIDER_SIZE;
     const stall = stallKind(s);
     const bailing = s.mode === "bail";
     if (bailing && !wasBailing) bailStarted = elapsed;
