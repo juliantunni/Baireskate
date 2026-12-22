@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pencil, Plus, X } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_PRICE, MAX_BOARDS } from "@/lib/legacy/types";
@@ -9,6 +9,7 @@ import { OUTFIT_BY_ID, OUTFIT_ITEMS, SHOP_CATEGORIES, type OutfitItem } from "@/
 import { shop } from "@/lib/outfit/shop";
 import { timeLeft, weeklyItems } from "@/lib/outfit/rotation";
 import type { OutfitCategory } from "@/lib/outfit/types";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import { CategoryIcon, HangerIcon } from "./outfit-icons";
@@ -124,9 +125,7 @@ export function ShopPanel() {
             <CoinIcon className="size-3.5" />
             {view.coins === null ? "…" : formatPoints(coins)}
           </span>
-          <button type="button" onClick={() => shop.close()} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={() => shop.close()} />
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 landscape:flex-row">

@@ -7,7 +7,7 @@ import { legacy } from "../legacy/client";
 import { track } from "../metrics";
 import { DAILY_COINS, STREAK_BONUS, STREAK_EVERY, dailyPay, dayNumber } from "./daily-picks";
 import { nextStreak } from "./achievements-watch";
-import { CREW_FOUND_SHARE, CREW_JOIN_SHARE } from "../crew/types";
+import { CREW_FOUND_TRICKS } from "../crew/types";
 import { TRICK_TOTAL } from "../progress/catalog";
 import { TUTOR_NAME, tutorialAt, tutorialWaits, waitLines } from "./tutorial";
 import type { NpcId, QuestDef, Tip } from "./types";
@@ -111,7 +111,7 @@ const CHRISTIAN_TIPS = [
 const CREWS = [
   "Listo, ya te enseñamos todo. Te queda un secreto: las crews.",
   "Una crew es tu grupo en el park: tienen chat y voz propios y se filman entre ustedes.",
-  `Para armar la tuya tenés que ser Profesional: ${Math.ceil(TRICK_TOTAL * CREW_FOUND_SHARE)} de los ${TRICK_TOTAL} trucos aprendidos. Con ${Math.ceil(TRICK_TOTAL * CREW_JOIN_SHARE)} ya sos Amateur y te pueden invitar.`,
+  `Para armar la tuya necesitás ${CREW_FOUND_TRICKS} trucos aprendidos. Para que te inviten, nada: con entrar con Google alcanza.`,
   "Cuántos llevás lo ves en la pausa, en Progreso. Dale, a patinar.",
 ];
 /** Kept with who you've met: the rat told you about the crews. */

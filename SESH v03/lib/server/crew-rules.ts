@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { cleanName } from "@/lib/profanity.mjs";
 import { TRICK_BY_ID, TRICK_TOTAL } from "@/lib/progress/catalog";
 import type { PlayerProfile } from "@/lib/legacy/types";
-import { CREW_FOUND_SHARE, CREW_JOIN_SHARE, CREW_MAX, CREW_NAME_MAX, CREW_NAME_MIN, type CrewInvite, type CrewOp, type CrewView } from "@/lib/crew/types";
+import { CREW_FOUND_TRICKS, CREW_MAX, CREW_NAME_MAX, CREW_NAME_MIN, type CrewInvite, type CrewOp, type CrewView } from "@/lib/crew/types";
 import { authorTag } from "./park-rules";
 
 /** A crew as stored (player ids never leave the server). */
@@ -37,8 +37,7 @@ export interface CrewTx {
 }
 
 export const tricksIn = (profile: Partial<PlayerProfile> | undefined): number => (profile?.learned ?? []).filter((id) => TRICK_BY_ID.has(id)).length;
-export const canFound = (tricks: number) => tricks >= Math.ceil(TRICK_TOTAL * CREW_FOUND_SHARE);
-export const canJoin = (tricks: number) => tricks >= Math.ceil(TRICK_TOTAL * CREW_JOIN_SHARE);
+export const canFound = (tricks: number) => tricks >= CREW_FOUND_TRICKS;
 
 const newId = () => randomBytes(9).toString("base64url");
 const newKey = () => randomBytes(18).toString("base64url");
@@ -80,7 +79,7 @@ export async function applyCrewOp(tx: CrewTx, op: CrewOp): Promise<{ crew: CrewV
     case "create": {
       if (mine) throw new Error("Ya estás en una crew");
       const tricks = (await tx.tricksOf(player)) ?? 0;
-      if (!canFound(tricks)) throw new Error("Para armar una crew tenés que ser Profesional");
+      if (!canFound(tricks)) throw new Error(`Para armar una crew tenés que aprender ${CREW_FOUND_TRICKS} trucos`);
       mine = { id: newId(), name: crewName(op.name), boss: player, key: newKey(), members: { [player]: { tag, name: playerName(op.me), at: now } }, invites: {}, at: now };
       // (invited elsewhere: those invitations go, you have your own crew now)
       for (const other of await tx.invitesOf(tag)) {
@@ -97,7 +96,6 @@ export async function applyCrewOp(tx: CrewTx, op: CrewOp): Promise<{ crew: CrewV
       if (Object.keys(mine.members).length + Object.keys(mine.invites).length >= CREW_MAX) throw new Error(`Una crew es de ${CREW_MAX} como mucho`);
       const tricks = await tx.tricksOfTag(op.tag);
       if (tricks === null) throw new Error("Tiene que entrar con Google para sumarse a una crew");
-      if (!canJoin(tricks)) throw new Error("Tiene que ser al menos Amateur");
       if (await tx.tagInCrew(op.tag)) throw new Error("Ya está en otra crew");
       mine.invites[op.tag] = { name: playerName(op.name), at: now };
       await tx.save(mine);
@@ -113,8 +111,6 @@ export async function applyCrewOp(tx: CrewTx, op: CrewOp): Promise<{ crew: CrewV
       if (mine) throw new Error("Ya estás en una crew");
       const crew = await tx.crew(String(op.crew));
       if (!crew || !crew.invites[tag]) throw new Error("Esa invitación ya no está");
-      const tricks = (await tx.tricksOf(player)) ?? 0;
-      if (!canJoin(tricks)) throw new Error("Tenés que ser al menos Amateur");
       if (Object.keys(crew.members).length >= CREW_MAX) throw new Error("La crew está llena");
       delete crew.invites[tag];
       crew.members[player] = { tag, name: playerName(op.me), at: now };

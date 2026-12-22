@@ -105,6 +105,18 @@ await check("leaving the park ends the conversation", async () => {
   await a.next(dm("closed"));
 });
 
+await check("a hello reaches the one who's tapped, not more than one every two seconds", async () => {
+  const c = await client("Caro", "p-cccccccc3");
+  assert.ok(c.welcome.features.includes("wave"));
+  a.send({ t: "wave", to: c.id });
+  a.send({ t: "wave", to: c.id });
+  a.send({ t: "wave", to: a.id });
+  const m = await c.next((m) => m.t === "wave");
+  assert.equal(m.from, a.id);
+  await wait(300);
+  assert.ok(![...a.inbox, ...c.inbox].some((m) => m.t === "wave"));
+});
+
 server.kill();
 console.log(fails ? `${fails} failed` : "all passed");
 process.exit(fails ? 1 : 0);

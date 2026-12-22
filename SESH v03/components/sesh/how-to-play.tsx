@@ -1,10 +1,10 @@
 "use client";
 
-import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { StickMove } from "@/lib/quests/types";
 import { GyroToggle } from "./gyro-toggle";
 import { StickDrawing } from "./stick-tip";
+import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle } from "./ui/pixel";
 
 /** The two thumbs: the left one steers, the right one flicks a trick. */
@@ -38,14 +38,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="howto-title" className="flex max-h-full w-full max-w-sm flex-col gap-4 overflow-y-auto p-5">
         <div className="flex items-start justify-between gap-3">
           <PanelTitle id="howto-title">Cómo jugar</PanelTitle>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar"
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-card focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim shadow-[3px_3px_0_0_var(--ink)]"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <div className="flex items-end justify-around" role="img" aria-label="Con el pulgar izquierdo te movés; con el derecho deslizás para hacer trucos">

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CoinIcon } from "./coin-icon";
-import { Award, Lock, Trophy, X } from "lucide-react";
+import { Award, Lock, Trophy } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { monthName } from "@/lib/legacy/champion";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
@@ -11,6 +11,7 @@ import { paintDeck } from "@/lib/skate/board-art";
 import { achievements, type AchievementView } from "@/lib/quests/achievements";
 import { DIOGENES_DAYS } from "@/lib/quests/achievements-watch";
 import { diagFlag } from "@/lib/skate/diag";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PanelTitle } from "./ui/pixel";
 import { news } from "@/lib/news";
@@ -127,15 +128,7 @@ export function AchievementsPanel({ onClose }: { onClose: () => void }) {
               {count} de {ACHIEVEMENTS.length}. Cada uno paga una sola vez (entrando con Google).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar"
-            autoFocus
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-card focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim shadow-[3px_3px_0_0_var(--ink)]"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={onClose} autoFocus />
         </div>
         {won.length ? (
           <div className="flex items-center gap-2 rounded-lg border-[3px] border-ink bg-accent px-2 py-2 text-accent-foreground shadow-[3px_3px_0_0_var(--ink)]">

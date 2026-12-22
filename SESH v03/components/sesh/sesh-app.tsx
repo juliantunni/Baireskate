@@ -25,7 +25,11 @@ import { CrewPanel, SkaterNewsBubble } from "./crew-ui";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
+import { useHudStage } from "./hud-stage";
+import { NextSesh, PresenceNotice } from "./presence-ui";
 import { useHud } from "./use-hud";
+import { PodiumGallery } from "./podium-ui";
+import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
 
@@ -43,6 +47,7 @@ export function SeshApp() {
   const painting = phase === "graffiti";
   // Photo mode: its own controls over the still park.
   const photoing = phase === "photo";
+  const stage = useHudStage();
   // Watching: no skater of your own, so no kick or trick stick (the left stick flies the free camera).
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
@@ -56,22 +61,25 @@ export function SeshApp() {
     <main className="fixed inset-0 overflow-hidden bg-ink">
       <GameCanvas />
 
-      <div className={painting || photoing ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
+      <div className={painting || photoing || phase === "intro" ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
-          <OnlineBar />
+          {stage.people ? <OnlineBar /> : null}
           <TutorialStep />
           <QuestTracker />
+          <WeeklyNotice />
+          <PresenceNotice />
           {/* (photo mode shows them itself, over its own controls) */}
           {photoing ? null : (
             <>
-              <ChatLog />
+              {stage.people ? <ChatLog /> : null}
               <DmWindow />
+              <NextSesh />
             </>
           )}
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
-        <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+5.5rem)] z-20 flex flex-col items-center gap-4">
+        <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+6.25rem)] z-20 flex flex-col items-center gap-4">
           <MissionNotice />
           <TaskNotice />
           <AchievementNotice />
@@ -115,6 +123,7 @@ export function SeshApp() {
       <SkaterHint />
       {painting || photoing ? null : <QuestGuide />}
       <NpcShop />
+      <PodiumGallery />
       <GamepadBadge />
       <CrtOverlay />
     </main>

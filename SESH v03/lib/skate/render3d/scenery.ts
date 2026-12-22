@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, mulberry32 } from "../math";
-import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
+import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, OUTSIDE, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, outsideBy, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
 import { PLAIN_CELL, WHITE_CELL, cellUV, drawPiece, drawTag, graffitiAtlas, paintConcrete } from "./graffiti";
+import { mergeStatic } from "./merge-static";
 import { noInk, toonMaterial } from "./toon";
 
 /**
@@ -25,7 +26,7 @@ const GROUND_POOL = new THREE.Color(0xc4c3c2);
 const BOWL_TONE = 0xb6b4b0;
 /** The hubbas' flat colour (untextured), toned to read as the bowls' grey. */
 const HUBBA_TONE = 0x8e8c88;
-const GROUND_OUT = new THREE.Color(0x7c7b7e);
+const GROUND_OUT = new THREE.Color(0xaeadb3);
 /** Ground grid spacing inside the park (world units; 3 is 20 cm). */
 const GROUND_STEP = 3;
 const isConcreteMap = THEME === "underpass";
@@ -97,6 +98,7 @@ function groundTexture(): THREE.CanvasTexture {
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.flipY = false;
+  texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping;
   texture.anisotropy = 8;
   texture.needsUpdate = true;
   return texture;
@@ -219,6 +221,8 @@ type CradleZone = {
   /** The mouth's plane (hood behind it). */
   plane: { nx: number; ny: number; nz: number; k: number };
   cz: number;
+  /** The ball's radius (its inside). */
+  r: number;
 };
 
 /** Cradles with concrete filled in behind them: the round patch of ground each one's mesh draws. */
@@ -240,6 +244,7 @@ function cradleZones(): CradleZone[] {
         foot: Math.sqrt(Math.max(0, b.mound!.outer ** 2 - b.cz * b.cz)),
         plane: hoodPlane(b, l.r),
         cz: b.cz,
+        r: b.R,
       });
     }
   }
@@ -274,29 +279,38 @@ function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
         const x = z.cx + Math.cos(a) * d;
         const y = z.cy + Math.sin(a) * d;
         const h = terrainAt(x, y);
-        out.positions.push(x, h, y);
+        // The fill's inner edge, where it tapers down the ball's sides, would stick through the shell into
+        // the cradle: it's drawn tucked inside the shell's thickness instead.
+        const inShell = z.r + 1.5;
+        const reach = Math.sqrt(Math.max(0, inShell * inShell - (h - z.cz) ** 2));
+        const k = h > 0.5 && d >= z.meet - 0.01 && d < reach ? reach / d : 1;
+        // (its outer edge a hair under the grid's cells it overlaps, so the two never flicker through each other)
+        const sink = d > z.outer - 5 ? 0.12 : 0;
+        out.positions.push(z.cx + Math.cos(a) * d * k, h - sink, z.cy + Math.sin(a) * d * k);
         out.uvs.push(clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1));
         tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
         if (!isConcreteMap) tint.setHex(0xe8cba0);
         out.colors.push(tint.r, tint.g, tint.b);
       }
     }
+    // The fill standing up where the shell is (the shell draws that). What runs flat under it stays: left
+    // out, it opened holes at the mouth's feet.
+    const underShell = (i: number, j: number) => {
+      const h = out.positions[(start - base + i * n + j) * 3 + 1] ?? 0;
+      // (low down, the fill can stand outside the ball: it buries the shell's foot, and that's what shows)
+      const buries = h < z.cz && Math.hypot(radii[j] ?? 0, h - z.cz) > z.r + 0.3;
+      return h > 2 && !buries;
+    };
     for (let i = 0; i < segs; i++) {
       const mid = ((i + 0.5) / segs) * Math.PI * 2;
       const ux = Math.cos(mid);
       const uy = Math.sin(mid);
       // Is the hood's shell standing on the deck here (its outside's foot behind the mouth's plane)?
       const hood = ux * z.foot * z.plane.nx + uy * z.foot * z.plane.ny + (0.5 - z.cz) * z.plane.nz < z.plane.k;
-      // Where there's fill behind it the ball's outside runs on up to meet it; elsewhere it stops at its foot.
-      const filled = terrainAt(z.cx + ux * z.meet, z.cy + uy * z.meet) > 1;
-      const hideTo = filled ? z.meet : z.foot;
       for (let j = 0; j < n - 1; j++) {
-        // Under the shell: the ball draws this.
-        // (Not where a bowl runs past its foot: the shell's outside isn't drawn there, so the ground shows.)
         const ra = radii[j] ?? 0;
         const rb = radii[j + 1] ?? 0;
-        const overBowl = terrainAt(z.cx + ux * (ra + rb) * 0.5, z.cy + uy * (ra + rb) * 0.5) < -0.5;
-        if (hood && !overBowl && ra >= z.rim - 0.05 && rb <= hideTo + 0.01) continue;
+        if (hood && ra >= z.rim - 0.05 && rb <= z.meet + 0.01 && (underShell(i, j) || underShell(i, j + 1) || underShell(i + 1, j) || underShell(i + 1, j + 1))) continue;
         const a = start + i * n + j;
         const b = a + 1;
         const c = a + n;
@@ -439,6 +453,43 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
   return out;
 }
 
+/** The floor never faces down: a flat triangle folded over by a snapped or tucked-in vertex is turned back (walls are left be). */
+function faceUp(indices: number[], p: Float32Array): void {
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t]! * 3, b = indices[t + 1]! * 3, c = indices[t + 2]! * 3;
+    const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!;
+    const vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
+    const up = uz * vx - ux * vz;
+    if (up >= 0 || -up < 0.3 * Math.hypot(uy * vz - uz * vy, up, ux * vy - uy * vx)) continue;
+    const was = indices[t + 1]!;
+    indices[t + 1] = indices[t + 2]!;
+    indices[t + 2] = was;
+  }
+}
+
+/** The nearest point on a sunken pool's rim, if it's within `reach` and really is the edge there (not where lobes merge). */
+function rimPoint(x: number, y: number, reach: number): { x: number; y: number } | null {
+  let best: { x: number; y: number } | null = null;
+  let near = reach;
+  for (const o of OBSTACLES) {
+    if (o.kind !== "pool" || x < o.x0 - 3 || x > o.x1 + 3 || y < o.y0 - 3 || y > o.y1 + 3) continue;
+    for (const l of o.lobes) {
+      if (l.depth <= 0 || l.vert || l.sphere || l.slot) continue;
+      // (a capsule well away from here: no need to measure it)
+      const far = l.r + reach;
+      if (!l.poly && (x < Math.min(l.ax, l.bx) - far || x > Math.max(l.ax, l.bx) + far || y < Math.min(l.ay, l.by) - far || y > Math.max(l.ay, l.by) + far)) continue;
+      const c = lobeDistance(l, x, y);
+      const off = l.r - c.d;
+      if (c.d < 0.01 || Math.abs(off) >= near) continue;
+      const p = { x: x + ((x - c.cx) / c.d) * off, y: y + ((y - c.cy) / c.d) * off };
+      if (Math.abs(terrainAt(p.x, p.y)) > 0.3) continue;
+      near = Math.abs(off);
+      best = p;
+    }
+  }
+  return best;
+}
+
 export function buildGround(): THREE.Mesh {
   // Fine grid over the park (smooth transitions and round rims), coarse over the margin outside it.
   const axis = (size: number) => {
@@ -456,12 +507,25 @@ export function buildGround(): THREE.Mesh {
   for (const o of OBSTACLES) {
     if (o.kind !== "pool") continue;
     for (const l of o.lobes) {
+      // A mound cut off square (the volcano's back): both sides of the cut, so it drops sheer.
+      if (l.cut) for (const d of [0, 0.05]) (l.cut.ny ? extraY : extraX).push(l.cut.c / (l.cut.ny || l.cut.nx) + d);
       if (!l.slot) continue;
       for (const d of [-l.r - 0.1, -l.r + 0.35, l.r - 0.35, l.r + 0.1]) {
         extraX.push(Math.min(l.ax, l.bx) + (d < 0 ? d : 0) + (d > 0 ? Math.max(l.ax, l.bx) - Math.min(l.ax, l.bx) + d : 0));
         extraY.push(Math.min(l.ay, l.by) + (d < 0 ? d : 0) + (d > 0 ? Math.max(l.ay, l.by) - Math.min(l.ay, l.by) + d : 0));
       }
     }
+  }
+  // Finer round the piletón's stairs: the floor's slope meets each step in a clean curve, not in teeth.
+  const stairs = OBSTACLES.filter((o) => o.id.startsWith("stair-"));
+  if (stairs.length) {
+    // Halfway between the grid's own lines (each one runs the whole park, so no more than needed).
+    const PAD = 6;
+    const half = (from: number, to: number, into: number[]) => {
+      for (let v = Math.floor((from - PAD) / GROUND_STEP) * GROUND_STEP + GROUND_STEP / 2; v < to + PAD; v += GROUND_STEP) into.push(v);
+    };
+    half(Math.min(...stairs.map((o) => o.x0)), Math.max(...stairs.map((o) => o.x1)), extraX);
+    half(Math.min(...stairs.map((o) => o.y0)), Math.max(...stairs.map((o) => o.y1)), extraY);
   }
   const merge = (base: number[], extra: number[]) => [...new Set([...base, ...extra].map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
   const xs = merge(axis(WORLD_W), extraX);
@@ -472,16 +536,26 @@ export function buildGround(): THREE.Mesh {
   const colors = new Float32Array((cols + 1) * (rows + 1) * 3);
   const uvs = new Float32Array((cols + 1) * (rows + 1) * 2);
   const tint = new THREE.Color();
+  const snapped = new Uint8Array((cols + 1) * (rows + 1));
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c <= cols; c++) {
       const i = r * (cols + 1) + c;
-      const x = xs[c] ?? 0;
-      const y = ys[r] ?? 0;
+      let x = xs[c] ?? 0;
+      let y = ys[r] ?? 0;
       const inside = x >= 0 && y >= 0 && x <= WORLD_W && y <= WORLD_H;
+      // Vertices next to a pool's rim sit right on it: the edge runs along the curve instead of in steps.
+      const gap = Math.min(x - (xs[c - 1] ?? x - 3), (xs[c + 1] ?? x + 3) - x, y - (ys[r - 1] ?? y - 3), (ys[r + 1] ?? y + 3) - y);
+      const on = inside ? rimPoint(x, y, gap * 0.48) : null;
+      if (on) {
+        x = on.x;
+        y = on.y;
+        snapped[i] = 1;
+      }
       const h = inside ? terrainAt(x, y) : 0;
       positions.set([x, h, y], i * 3);
-      uvs.set([clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1)], i * 2);
-      if (!inside) tint.copy(GROUND_OUT);
+      // (past the map the same concrete carries on, mirrored: no seam)
+      uvs.set([x / WORLD_W, y / WORLD_H], i * 2);
+      if (!inside) tint.copy(GROUND_DECK).lerp(GROUND_OUT, 0.35 * clamp(outsideBy(x, y) / 60, 0, 1));
       else tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
       // The inside of a slot is in its own shadow.
       if (inside && h < -1 && slotAt(x, y)) tint.multiplyScalar(0.62);
@@ -537,7 +611,9 @@ export function buildGround(): THREE.Mesh {
       const d = a + cols + 1;
       const e = d + 1;
       if ((verts.length || cradles.length || fillets.length) && covered(a) && covered(b) && covered(d) && covered(e) && !cliffCell(a, b, d, e)) continue;
-      indices.push(a, d, b, b, d, e);
+      // (split along the rim where it crosses the cell corner to corner)
+      if (snapped[a] && snapped[e] && !(snapped[b] && snapped[d])) indices.push(a, d, e, a, e, b);
+      else indices.push(a, d, b, b, d, e);
     }
   }
   const vring = vertRingMesh(verts, (cols + 1) * (rows + 1));
@@ -560,8 +636,48 @@ export function buildGround(): THREE.Mesh {
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(join(colors, ring.colors), 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(join(uvs, ring.uvs), 2));
   for (const i of ring.indices) indices.push(i);
+  faceUp(indices, geometry.getAttribute("position").array as Float32Array);
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  // Round a cradle's patch the normals come from the floor's own slope: its edge has triangles on one
+  // side only, and the difference showed as a line across the bowl.
+  const normals = geometry.getAttribute("normal") as THREE.BufferAttribute;
+  const at = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const normal = new THREE.Vector3();
+  for (const z of cradles) {
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i);
+      const y = at.getZ(i);
+      const d = Math.hypot(x - z.cx, y - z.cy);
+      if (d < z.outer - 6 || d > z.outer + 6 || x < 2 || y < 2) continue;
+      const gx = (terrainAt(x + 1, y) - terrainAt(x - 1, y)) / 2;
+      const gy = (terrainAt(x, y + 1) - terrainAt(x, y - 1)) / 2;
+      // (not across a rim)
+      if (Math.hypot(gx, gy) > 1) continue;
+      normal.set(-gx, 1, -gy).normalize();
+      normals.setXYZ(i, normal.x, normal.y, normal.z);
+    }
+  }
+  // The tube's channel runs askew to the grid: its steep walls shaded in saw teeth. Their normals come
+  // from the floor's slope too, taken two cells wide and on past the rim, so it eases evenly up to the deck.
+  for (const sh of SHELLS) {
+    if (sh.kind !== "pipe" || sh.bridge) continue;
+    const len = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1;
+    const ux = (sh.bx - sh.ax) / len;
+    const uy = (sh.by - sh.ay) / len;
+    const rim = Math.sqrt(Math.max(0, sh.r * sh.r - sh.cz * sh.cz)) + GROUND_STEP * 2 + 1;
+    const reach = GROUND_STEP * 2;
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i);
+      const y = at.getZ(i);
+      const t = (x - sh.ax) * ux + (y - sh.ay) * uy;
+      if (t < -30 || t > len + 30 || Math.abs((x - sh.ax) * uy - (y - sh.ay) * ux) > rim) continue;
+      const gx = (terrainAt(x + reach, y) - terrainAt(x - reach, y)) / (2 * reach);
+      const gy = (terrainAt(x, y + reach) - terrainAt(x, y - reach)) / (2 * reach);
+      normal.set(-gx, 1, -gy).normalize();
+      normals.setXYZ(i, normal.x, normal.y, normal.z);
+    }
+  }
   const material = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: isConcreteMap ? groundTexture() : undefined });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
@@ -731,6 +847,25 @@ type FenceRuns = { mesh: { positions: number[]; uvs: number[]; indices: number[]
 
 let chainTexture: THREE.CanvasTexture | null = null;
 /** Chain-link mesh: a diamond lattice of galvanised wire on a transparent ground. */
+/** The mesh and the posts of some runs of fence. */
+function fenceMeshes(runs: FenceRuns): THREE.Group {
+  const g = new THREE.Group();
+  const fg = new THREE.BufferGeometry();
+  fg.setAttribute("position", new THREE.Float32BufferAttribute(runs.mesh.positions, 3));
+  fg.setAttribute("uv", new THREE.Float32BufferAttribute(runs.mesh.uvs, 2));
+  fg.setIndex(runs.mesh.indices);
+  fg.computeVertexNormals();
+  const mat = toonMaterial(0xb8bec8, { side: THREE.DoubleSide, map: chainLink() });
+  mat.alphaTest = 0.45;
+  const mesh = new THREE.Mesh(fg, mat);
+  // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
+  // and big solid blots across the park. The posts still cast theirs.
+  mesh.castShadow = false;
+  g.add(noInk(mesh));
+  g.add(noInk(pieces(runs.posts, toonMaterial(0x8e959f))));
+  return g;
+}
+
 /** World units one diamond of the fence mesh spans (15 units are a metre). */
 const FENCE_DIAMOND = 1.6;
 
@@ -757,40 +892,78 @@ function chainLink(): THREE.CanvasTexture {
   return chainTexture;
 }
 
-/** One stretch of fence along a turned box's long axis: the mesh panel, posts and a top rail. */
-function fenceRun(into: FenceRuns, o: Extract<Obstacle, { kind: "box" }>): void {
+type FencePoint = { x: number; y: number };
+/** Corners sharper than this (radians) get a post of their own. */
+const FENCE_CORNER = 0.4;
+
+/** The middle line of a turned box, along its long axis. */
+function fenceAxis(o: Extract<Obstacle, { kind: "box" }>): [FencePoint, FencePoint] {
   const q = o.quad!;
-  // Long axis: from the middle of one short side to the other's.
+  const mid = (i: number, j: number) => ({ x: (q[i]!.x + q[j]!.x) / 2, y: (q[i]!.y + q[j]!.y) / 2 });
   const e01 = Math.hypot(q[1]!.x - q[0]!.x, q[1]!.y - q[0]!.y);
   const e12 = Math.hypot(q[2]!.x - q[1]!.x, q[2]!.y - q[1]!.y);
-  const [a, b] =
-    e01 >= e12
-      ? [
-          { x: (q[0]!.x + q[3]!.x) / 2, y: (q[0]!.y + q[3]!.y) / 2 },
-          { x: (q[1]!.x + q[2]!.x) / 2, y: (q[1]!.y + q[2]!.y) / 2 },
-        ]
-      : [
-          { x: (q[0]!.x + q[1]!.x) / 2, y: (q[0]!.y + q[1]!.y) / 2 },
-          { x: (q[3]!.x + q[2]!.x) / 2, y: (q[3]!.y + q[2]!.y) / 2 },
-        ];
-  const len = Math.hypot(b.x - a.x, b.y - a.y);
-  const h = o.h;
-  const m = into.mesh;
-  const base = m.positions.length / 3;
-  // A diamond about 11 cm across (the photos' mesh): one texture repeat per FENCE_DIAMOND units.
-  const ru = len / FENCE_DIAMOND;
-  const rv = h / FENCE_DIAMOND;
-  m.positions.push(a.x, 0, a.y, b.x, 0, b.y, b.x, h, b.y, a.x, h, a.y);
-  m.uvs.push(0, 0, ru, 0, ru, rv, 0, rv);
-  m.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  const yaw = Math.atan2(b.y - a.y, b.x - a.x);
-  const posts = Math.max(1, Math.round(len / 22));
-  for (let k = 0; k <= posts; k++) {
-    const t = k / posts;
-    into.posts.push({ cx: a.x + (b.x - a.x) * t, cy: a.y + (b.y - a.y) * t, cz: h / 2, sx: 1.3, sy: 1.3, sz: h });
+  return e01 >= e12 ? [mid(0, 3), mid(1, 2)] : [mid(0, 1), mid(3, 2)];
+}
+
+/** Stretches whose ends meet (they overlap a little at the corners), joined into runs: one line of posts and mesh. */
+function joinFences(boxes: readonly Extract<Obstacle, { kind: "box" }>[]): { pts: FencePoint[]; h: number }[] {
+  const MEET = 6;
+  const runs: { pts: FencePoint[]; h: number }[] = [];
+  for (const o of boxes) {
+    const [a, b] = fenceAxis(o);
+    const run = runs[runs.length - 1];
+    const tip = run?.pts[run.pts.length - 1];
+    if (run && tip && run.h === o.h && Math.hypot(tip.x - a.x, tip.y - a.y) < MEET) {
+      run.pts[run.pts.length - 1] = { x: (tip.x + a.x) / 2, y: (tip.y + a.y) / 2 };
+      run.pts.push(b);
+    } else runs.push({ pts: [a, b], h: o.h });
   }
-  into.posts.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: h, sx: len, sy: 1, sz: 1, yaw });
-  into.posts.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: h * 0.5, sx: len, sy: 0.7, sz: 0.7, yaw });
+  return runs;
+}
+
+/** A run of fence: its mesh (one pattern all along), evenly spaced posts, and its top and middle rails. */
+function fenceRun(into: FenceRuns, pts: readonly FencePoint[], h: number): void {
+  const SPACING = 22;
+  const m = into.mesh;
+  const rv = h / FENCE_DIAMOND;
+  const post = (x: number, y: number) => into.posts.push({ cx: x, cy: y, cz: h / 2, sx: 1.3, sy: 1.3, sz: h });
+  let u = 0;
+  // Evenly spaced over each straight stretch between corners.
+  let stretch: FencePoint[] = [pts[0]!];
+  post(pts[0]!.x, pts[0]!.y);
+  const flush = () => {
+    const lens = stretch.slice(1).map((p, i) => Math.hypot(p.x - stretch[i]!.x, p.y - stretch[i]!.y));
+    const total = lens.reduce((a, l) => a + l, 0);
+    const n = Math.max(1, Math.round(total / SPACING));
+    for (let k = 1; k <= n; k++) {
+      let left = (total * k) / n;
+      let i = 0;
+      while (i < lens.length - 1 && left > lens[i]!) left -= lens[i++]!;
+      const t = lens[i]! > 0 ? left / lens[i]! : 0;
+      post(stretch[i]!.x + (stretch[i + 1]!.x - stretch[i]!.x) * t, stretch[i]!.y + (stretch[i + 1]!.y - stretch[i]!.y) * t);
+    }
+  };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const yaw = Math.atan2(b.y - a.y, b.x - a.x);
+    const base = m.positions.length / 3;
+    const u1 = u + len / FENCE_DIAMOND;
+    m.positions.push(a.x, 0, a.y, b.x, 0, b.y, b.x, h, b.y, a.x, h, a.y);
+    m.uvs.push(u, 0, u1, 0, u1, rv, u, rv);
+    m.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    u = u1;
+    into.posts.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: h, sx: len + 0.4, sy: 1, sz: 1, yaw });
+    into.posts.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: h * 0.5, sx: len, sy: 0.7, sz: 0.7, yaw });
+    stretch.push(b);
+    const c = pts[i + 1];
+    const turn = c ? Math.abs(Math.atan2(Math.sin(Math.atan2(c.y - b.y, c.x - b.x) - yaw), Math.cos(Math.atan2(c.y - b.y, c.x - b.x) - yaw))) : Infinity;
+    if (turn > FENCE_CORNER) {
+      flush();
+      stretch = [b];
+    }
+  }
 }
 
 /**
@@ -801,13 +974,14 @@ export function buildObstacles(): THREE.Group {
   const solid: MeshData = { positions: [], colors: [], uvs: [], indices: [] };
   const fence = { positions: [] as number[], colors: [] as number[], indices: [] as number[] };
   const fenceRuns: FenceRuns = { mesh: { positions: [], uvs: [], indices: [] }, posts: [] };
+  const fences: Extract<Obstacle, { kind: "box" }>[] = [];
   const columns: MeshData[] = [];
   const tint = new THREE.Color();
   for (const o of OBSTACLES) {
     if (o.kind === "pool") continue;
     if (o.kind === "box" && o.hidden) continue;
     if (o.kind === "box" && o.top === "fence" && o.quad) {
-      fenceRun(fenceRuns, o);
+      fences.push(o);
       continue;
     }
     if (o.kind === "box" && o.top !== "fence") {
@@ -849,6 +1023,7 @@ export function buildObstacles(): THREE.Group {
       }
     }
   }
+  for (const run of joinFences(fences)) fenceRun(fenceRuns, run.pts, run.h);
   const g = new THREE.Group();
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(solid.positions, 3));
@@ -879,21 +1054,7 @@ export function buildObstacles(): THREE.Group {
       g.add(fadeable(mesh, glass));
     }
   }
-  if (fenceRuns.mesh.indices.length > 0) {
-    const fg = new THREE.BufferGeometry();
-    fg.setAttribute("position", new THREE.Float32BufferAttribute(fenceRuns.mesh.positions, 3));
-    fg.setAttribute("uv", new THREE.Float32BufferAttribute(fenceRuns.mesh.uvs, 2));
-    fg.setIndex(fenceRuns.mesh.indices);
-    fg.computeVertexNormals();
-    const mat = toonMaterial(0xb8bec8, { side: THREE.DoubleSide, map: chainLink() });
-    mat.alphaTest = 0.45;
-    const mesh = new THREE.Mesh(fg, mat);
-    // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
-    // and big solid blots across the park. The posts still cast theirs.
-    mesh.castShadow = false;
-    g.add(noInk(mesh));
-    g.add(pieces(fenceRuns.posts, toonMaterial(0x8e959f)));
-  }
+  if (fenceRuns.mesh.indices.length > 0) g.add(fenceMeshes(fenceRuns));
   if (fence.indices.length > 0) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute("position", new THREE.Float32BufferAttribute(fence.positions, 3));
@@ -1296,55 +1457,94 @@ function pieces(list: readonly Piece[], material: THREE.Material): THREE.Instanc
   return mesh;
 }
 
+/** The line's edges out from the rim, and the wide one's (the roll-in). */
+const PAINT_BAND = [3, 5.5] as const;
+const PAINT_WIDE = [0.5, 8] as const;
+/** How far up a slope beside the rim it goes before it ends (the wide one runs on over a column's foot). */
+const PAINT_CLIMB = 1;
+const PAINT_WIDE_CLIMB = 7;
+/** Shorter pieces than this (left between two bowls) aren't painted. */
+const PAINT_MIN = 14;
+
 /**
  * Level colours painted on the floor round each pool, just outside its rim
- * (red pro, yellow intermediate, green amateur, blue beginner), skipping
- * the stretches where lobes merge.
+ * (red pro, yellow intermediate, green amateur, blue beginner), laid on the
+ * floor's shape, skipping the stretches where lobes merge. Where two colours
+ * would cross, the first one keeps the spot; two of the same colour run into each other.
  */
 function buildFloorPaint(): THREE.Mesh | null {
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
   const color = new THREE.Color();
+  const LIFT = 0.25;
+  const ACROSS = 2;
+  /** Middles of the bands already laid, and whose they are. */
+  const laid: { x: number; y: number; half: number; paint: number; lobe: unknown }[] = [];
   for (const o of OBSTACLES) {
     if (o.kind !== "pool") continue;
-    const outlines = poolOutlines(o, 6);
+    const outlines = poolOutlines(o, 3);
     o.lobes.forEach((l, li) => {
       const paint = l.paint ?? o.paint;
       if (paint === undefined) return;
       color.setHex(paint);
+      const band = l.paintWide ? PAINT_WIDE : PAINT_BAND;
+      const half = (band[1] - band[0]) / 2;
       const pts = outlines[li] ?? [];
       const n = pts.length;
-      for (let i = 0; i < n; i++) {
-        const a = pts[i];
-        const b = pts[(i + 1) % n];
-        if (!a || !b) continue;
-        const mx = (a.x + b.x) / 2;
-        const my = (a.y + b.y) / 2;
-        if (!l.paintWide && o.lobes.some((other, oi) => oi !== li && lobeDistance(other, mx, my).d < other.r + 5)) continue;
-        // Outward normal from the lobe's centre line.
-        const c = lobeDistance(l, mx, my);
-        const len = Math.hypot(mx - c.cx, my - c.cy) || 1;
-        const nx = (mx - c.cx) / len;
-        const ny = (my - c.cy) / len;
-        // Not over a slot (the euro gap) cut next to the rim.
-        if ([a, b].some((p) => slotAt(p.x + nx * 3, p.y + ny * 3) || slotAt(p.x + nx * 5.5, p.y + ny * 5.5))) continue;
-        const offsets = l.paintWide ? [0.5, 8] : [3, 5.5];
-        // Only on the deck (never floating over a bowl next to it).
-        if ([a, b].some((p) => offsets.some((off) => terrainAt(clamp(p.x + nx * off, 0, WORLD_W - 1), clamp(p.y + ny * off, 0, WORLD_H - 1)) < -0.4))) continue;
-        const base = positions.length / 3;
-        // Each end pushed out along the normal at that point (not the segment's own): the next
-        // segment shares the very same edge, so round a curve the band runs on with no wedge gaps.
-        for (const p of [a, b]) {
-          const pc = lobeDistance(l, p.x, p.y);
-          const pl = Math.hypot(p.x - pc.cx, p.y - pc.cy) || 1;
-          const px = (p.x - pc.cx) / pl;
-          const py = (p.y - pc.cy) / pl;
-          for (const off of offsets) positions.push(p.x + px * off, 0.25, p.y + py * off);
+      // Each point of the rim as the band's section there (inner edge to outer), or null where it isn't painted.
+      const sections = pts.map((p) => {
+        if (!l.paintWide && o.lobes.some((other, oi) => oi !== li && lobeDistance(other, p.x, p.y).d < other.r + 5)) return null;
+        const c = lobeDistance(l, p.x, p.y);
+        const len = Math.hypot(p.x - c.cx, p.y - c.cy) || 1;
+        const nx = (p.x - c.cx) / len;
+        const ny = (p.y - c.cy) / len;
+        const section: [number, number, number][] = [];
+        for (let k = 0; k <= ACROSS; k++) {
+          const off = band[0] + ((band[1] - band[0]) * k) / ACROSS;
+          const x = clamp(p.x + nx * off, 0, WORLD_W - 1);
+          const y = clamp(p.y + ny * off, 0, WORLD_H - 1);
+          const h = terrainAt(x, y);
+          // Only on the deck: not over a bowl or a slot next to it, nor up a wall.
+          if (h < -0.4 || h > (l.paintWide ? PAINT_WIDE_CLIMB : PAINT_CLIMB) || slotAt(x, y)) return null;
+          section.push([x, h + LIFT, y]);
         }
-        for (let k = 0; k < 4; k++) colors.push(color.r, color.g, color.b);
-        indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+        const mid = section[ACROSS / 2]!;
+        if (laid.some((b) => b.lobe !== l && Math.hypot(b.x - mid[0], b.y - mid[2]) < b.half + half + (b.paint === paint ? -0.6 : 0.6))) return null;
+        return section;
+      });
+      // Runs of painted points (round the seam too).
+      const first = sections.findIndex((s) => s === null);
+      let run: NonNullable<(typeof sections)[number]>[] = [];
+      const flush = () => {
+        let length = 0;
+        for (let i = 1; i < run.length; i++) length += Math.hypot(run[i]![0]![0] - run[i - 1]![0]![0], run[i]![0]![2] - run[i - 1]![0]![2]);
+        if (length >= PAINT_MIN) {
+          const base = positions.length / 3;
+          for (const section of run) {
+            for (const v of section) {
+              positions.push(...v);
+              colors.push(color.r, color.g, color.b);
+            }
+            const mid = section[ACROSS / 2]!;
+            laid.push({ x: mid[0], y: mid[2], half, paint, lobe: l });
+          }
+          const w = ACROSS + 1;
+          for (let i = 0; i < run.length - 1; i++) {
+            for (let k = 0; k < ACROSS; k++) {
+              const a = base + i * w + k;
+              indices.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
+            }
+          }
+        }
+        run = [];
+      };
+      for (let k = 0; k <= n; k++) {
+        const s = sections[(Math.max(0, first) + k) % n];
+        if (s) run.push(s);
+        else flush();
       }
+      flush();
     });
   }
   if (indices.length === 0) return null;
@@ -1358,6 +1558,47 @@ function buildFloorPaint(): THREE.Mesh | null {
   material.polygonOffsetFactor = -2;
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** How far back from a rim the deck shades the bowl (enough for the low evening sun). */
+const DECK_SHADE = 60;
+/**
+ * The deck's shadow down the bowls' walls: the floor itself casts none (too many triangles), so the sun
+ * shone in under the coping, which left its own thin shadow alone in the middle of a lit wall. Strips
+ * just under the deck, back from each rim, seen only by the shadow map.
+ */
+function buildDeckShade(): THREE.Mesh | null {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const outs = new Map(GRIND_LINES.map((l) => [l.id, l.out]));
+  for (const line of GRIND_LINES) {
+    // Rims level with the deck (a raised one would throw a roof's shadow on it; the deep end's wall is shaded on its own).
+    if (line.kind !== "coping" || !line.out || !line.bowlId || line.pool || Math.max(line.h, line.hb) > 0.1) continue;
+    const base = positions.length / 3;
+    for (const [x, y, h, beside] of [
+      [line.ax, line.ay, line.h, line.prev],
+      [line.bx, line.by, line.hb, line.next],
+    ] as const) {
+      // (each end leans halfway to the next strip's, so round a curve they meet)
+      const o = (beside && outs.get(beside)) || line.out;
+      const l = Math.hypot(line.out.x + o.x, line.out.y + o.y) || 1;
+      const out = { x: (line.out.x + o.x) / l, y: (line.out.y + o.y) / l };
+      // Back to where the deck ends (another bowl).
+      let d = 2;
+      while (d < DECK_SHADE && terrainAt(clamp(x + out.x * d, 0, WORLD_W - 1), clamp(y + out.y * d, 0, WORLD_H - 1)) > -0.3) d += 2;
+      positions.push(x, h - 0.4, y, x + out.x * (d - 2), h - 0.4, y + out.y * (d - 2));
+    }
+    indices.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+  }
+  if (indices.length === 0) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, depthWrite: false }));
+  mesh.name = "deck-shade";
+  mesh.castShadow = true;
+  noInk(mesh);
   return mesh;
 }
 
@@ -1556,13 +1797,15 @@ function buildArch(sh: { ax: number; ay: number; bx: number; by: number; cz: num
       const l = -W + (2 * W * c) / across;
       const x = sh.ax + ux * t + sx * l;
       const y = sh.ay + uy * t + sy * l;
-      positions.push(x, Math.max(hump(x, y), sh.cz + Math.sqrt(Math.max(0, sh.r * sh.r - l * l)) + 0.6), y);
+      // (a touch over the ground's own hump, which it ends in)
+      positions.push(x, Math.max(hump(x, y) + 0.3, sh.cz + Math.sqrt(Math.max(0, sh.r * sh.r - l * l)) + 0.6), y);
     }
   }
   for (let a = 0; a < along; a++) {
     for (let c = 0; c < across; c++) {
       const k = a * (across + 1) + c;
-      indices.push(k, k + across + 1, k + 1, k + 1, k + across + 1, k + across + 2);
+      // (facing up: wound the other way it shaded itself in stripes)
+      indices.push(k, k + 1, k + across + 1, k + 1, k + across + 2, k + across + 1);
     }
   }
   const roofGeo = new THREE.BufferGeometry();
@@ -1574,6 +1817,29 @@ function buildArch(sh: { ax: number; ay: number; bx: number; by: number; cz: num
   roof.receiveShadow = true;
   g.add(roof);
   shellMeshes.push(roof);
+  // Its two sides, closing it between the faces.
+  const cheeks: number[] = [];
+  for (const c of [-W, W]) {
+    const at = (x: number, y: number): [number, number] => [x + sx * c, y + sy * c];
+    const [x0, y0] = at(sh.ax, sh.ay);
+    const [x1, y1] = at(sh.bx, sh.by);
+    for (let a = 0; a < along; a++) {
+      const p = (t: number, top: boolean) => {
+        const x = x0 + (x1 - x0) * t;
+        const y = y0 + (y1 - y0) * t;
+        return [x, top ? Math.max(hump(x, y), sh.cz + 0.6) : sh.cz - 2, y] as const;
+      };
+      const [t0, t1] = [a / along, (a + 1) / along];
+      cheeks.push(...p(t0, false), ...p(t1, false), ...p(t1, true), ...p(t0, false), ...p(t1, true), ...p(t0, true));
+    }
+  }
+  const cheekGeo = new THREE.BufferGeometry();
+  cheekGeo.setAttribute("position", new THREE.Float32BufferAttribute(cheeks, 3));
+  cheekGeo.computeVertexNormals();
+  const cheek = new THREE.Mesh(cheekGeo, SHELL_SOLID);
+  cheek.receiveShadow = true;
+  g.add(cheek);
+  shellMeshes.push(cheek);
   // The faces round both mouths: a wall up to the hump with the arch cut out of it.
   for (const [ex, ey] of [
     [sh.ax, sh.ay],
@@ -2045,12 +2311,13 @@ function outskirts(): THREE.Group {
     poles.push(at(new THREE.BoxGeometry(22, 1.4, 1.4), x, H - 1, y, 1, 1, 1, yaw).translate(Math.cos(yaw) * 10, 0, -Math.sin(yaw) * 10));
     heads.push(at(new THREE.BoxGeometry(9, 2.5, 4), x + Math.cos(yaw) * 21, H - 2.5, y - Math.sin(yaw) * 21, 1, 1, 1, yaw));
   };
-  // The pavements all round, just outside the park's block.
+  // All round, just past where you can ride to (none stands in your way).
+  const D = OUTSIDE + 45;
   const sides: { from: [number, number]; to: [number, number]; out: [number, number] }[] = [
-    { from: [-60, -40], to: [WORLD_W + 60, -40], out: [0, -1] },
-    { from: [-60, WORLD_H + 40], to: [WORLD_W + 60, WORLD_H + 40], out: [0, 1] },
-    { from: [-40, -60], to: [-40, WORLD_H + 60], out: [-1, 0] },
-    { from: [WORLD_W + 40, -60], to: [WORLD_W + 40, WORLD_H + 60], out: [1, 0] },
+    { from: [-D, -D], to: [WORLD_W + D, -D], out: [0, -1] },
+    { from: [-D, WORLD_H + D], to: [WORLD_W + D, WORLD_H + D], out: [0, 1] },
+    { from: [-D, -D], to: [-D, WORLD_H + D], out: [-1, 0] },
+    { from: [WORLD_W + D, -D], to: [WORLD_W + D, WORLD_H + D], out: [1, 0] },
   ];
   for (const side of sides) {
     const [ax, ay] = side.from;
@@ -2079,7 +2346,9 @@ const ceiling = new THREE.Group();
 export function setCeilingVisible(on: boolean): void {
   ceiling.visible = on;
 }
+export const ceilingVisible = (): boolean => ceiling.visible;
 function buildCeiling(): THREE.Group {
+  ceiling.name = "ceiling";
   const Z = 115;
   const under = toonMaterial(0xb9b8b4);
   const beam = toonMaterial(0xa9a8a4);
@@ -2108,7 +2377,7 @@ function buildCeiling(): THREE.Group {
 }
 
 export function buildScenery(): THREE.Group {
-  const g = underpassScenery();
+  const g = mergeStatic(underpassScenery());
   if (THEME === "underpass") {
     g.add(outskirts());
     g.add(underpassWalls());
@@ -2116,6 +2385,8 @@ export function buildScenery(): THREE.Group {
   }
   const paint = buildFloorPaint();
   if (paint) g.add(paint);
+  const shade = buildDeckShade();
+  if (shade) g.add(shade);
   if (SHELLS.length > 0) g.add(buildShells());
   return g;
 }
@@ -2154,6 +2425,7 @@ export function buildParkLamps(): THREE.Group {
     // Hanger up to the deck.
     g.add(block(x - 0.5, y - 0.5, x + 0.5, y + 0.5, 103, 115, housing));
   }
-  g.visible = false;
-  return g;
+  const merged = mergeStatic(g);
+  merged.visible = false;
+  return merged;
 }

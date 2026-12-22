@@ -139,6 +139,17 @@ vec2 fisheyeUv(vec2 uv, float strength, float aspectX) {
 }
 `;
 
+/** Where a point of the picture is in the world, and how far out of the map that is. */
+const worldGlsl = /* glsl */ `
+vec3 worldAt(vec2 uv, float d) {
+  vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  return (uCamWorld * vec4(v.xyz / v.w, 1.0)).xyz;
+}
+float outBy(vec3 w) {
+  return length(max(max(-w.xz, w.xz - uMap.xy), 0.0));
+}
+`;
+
 const fragmentShader = /* glsl */ `
 precision highp float;
 uniform sampler2D tColor;
@@ -152,8 +163,15 @@ uniform float uHit;
 uniform float uFisheye;
 uniform float uAspect;
 uniform float uInkScale;
+uniform mat4 uInvProj;
+uniform mat4 uCamWorld;
+uniform vec3 uMap;
+uniform vec3 uHaze;
+uniform float uVeil;
+uniform float uSpeedLines;
+uniform float uTime;
 varying vec2 vUv;
-
+${worldGlsl}
 float viewZ(vec2 uv) {
   float d = texture2D(tDepth, uv).x;
   float z = d * 2.0 - 1.0;
@@ -199,8 +217,46 @@ void main() {
   // Fade the lines out into the distance and on the sky.
   ink *= 1.0 - smoothstep(1100.0, 2200.0, z);
   color = mix(color, uInk, ink * 0.85);
+  // Out of the park the ground goes off into haze (what's tall still stands out of it).
+  float depth = texture2D(tDepth, suv).x;
+  if (uMap.z > 0.0 && depth < 0.9999) {
+    vec3 at = worldAt(suv, depth);
+    color = mix(color, uHaze, 0.9 * smoothstep(uMap.z * 0.4, uMap.z * 1.1, outBy(at)) * exp(-max(at.y, 0.0) / 60.0));
+  }
+  color = mix(color, uHaze, uVeil);
   // Bail flash.
   color = mix(color, vec3(1.0, 0.45, 0.4), uHit * 0.35);
+  // Speed lines: a few hairline white streaks rushing out from the middle with the camera (each lives
+  // a moment, then another takes its place somewhere else), subtle and sparse.
+  if (uSpeedLines > 0.0) {
+    vec2 p = (vUv - 0.5) / uTexel;
+    float R = length(p);
+    float maxR = length(0.5 / uTexel);
+    float turn = atan(p.y, p.x) / 6.2831853 + 0.5;
+    const float bins = 64.0;
+    float id = floor(turn * bins);
+    const float life = 0.55;
+    float h0 = fract(sin(id * 91.17) * 43758.5453);
+    float cycle = uTime / life + h0;
+    float c = floor(cycle);
+    float f = fract(cycle);
+    float h = fract(sin(id * 12.9898 + c * 78.233) * 43758.5453);
+    float h2 = fract(sin(id * 39.3468 + c * 11.135) * 24634.6345);
+    float lit = step(1.0 - 0.2 * uSpeedLines, h);
+    // (its angle somewhere in its slice, its head running out and speeding up, a long thin tail)
+    float a = ((id + 0.15 + 0.7 * h2) / bins - 0.5) * 6.2831853;
+    float head = mix(0.25, 1.35, f * f) * maxR;
+    float len = (0.22 + 0.25 * h) * maxR;
+    float across = abs(p.x * sin(a) - p.y * cos(a));
+    float onDir = step(0.0, p.x * cos(a) + p.y * sin(a));
+    float alongK = clamp((R - (head - len)) / len, 0.0, 1.0) * step(R, head);
+    float there = lit * onDir * alongK * smoothstep(0.22, 0.4, R / maxR) * sin(f * 3.14159) * uSpeedLines;
+    // (a faint shade either side, so they read on the pale concrete too)
+    float shadeK = there * (1.0 - smoothstep(1.0, 3.0, across)) * 0.18;
+    float line = there * (1.0 - smoothstep(0.6, 1.4, across));
+    color *= 1.0 - shadeK;
+    color = mix(color, vec3(1.0), line * 0.9);
+  }
   color = mix(vec3(0.07, 0.07, 0.09), color * shade, lens);
   gl_FragColor = vec4(color, 1.0);
 }
@@ -228,27 +284,23 @@ uniform float uMaxBlur;
 uniform float uAmount;
 uniform float uOutside;
 uniform float uTaps;
-uniform sampler2D tPark;
-uniform vec4 uParkRect;
+uniform vec3 uMap;
 uniform mat4 uInvProj;
 uniform mat4 uCamWorld;
 varying vec2 vUv;
+${worldGlsl}
 ${fisheyeGlsl}
 float viewZ(vec2 uv) {
   float d = texture2D(tDepth, fisheyeUv(uv, uFisheye, uAspect)).x;
   float z = d * 2.0 - 1.0;
   return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
 }
-/** How far outside the park this point of the picture is (0 in it, 1 well out; the sky is out). */
+/** How far outside the park this point of the picture is (0 in it and just out of it, 1 at the limit; the sky is out). */
 float outside(vec2 uv) {
   vec2 fuv = fisheyeUv(uv, uFisheye, uAspect);
   float d = texture2D(tDepth, fuv).x;
   if (d >= 0.9999) return 1.0;
-  vec4 v = uInvProj * vec4(fuv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-  vec3 w = (uCamWorld * vec4(v.xyz / v.w, 1.0)).xyz;
-  vec2 m = (w.xz - uParkRect.xy) / uParkRect.zw;
-  if (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) return 1.0;
-  return 1.0 - texture2D(tPark, m).r;
+  return smoothstep(uMap.z * 0.25, max(1.0, uMap.z), outBy(worldAt(fuv, d)));
 }
 float coc(vec2 uv) {
   float z = viewZ(uv);
@@ -325,10 +377,16 @@ export class ToonPost {
   private height = 1;
   /** Set by the engine each frame (amount 0 = off: no extra passes at all). */
   dof: DofSettings = { amount: 0, focus: 100, sharpNear: 30, sharpFar: 30, fade: 200 };
-  /** The world outside the park, blurred this much while you play (0..1; the park mask must be set). */
+  /** The depth of field's blur, this many times as wide. */
+  blurScale = 1;
+  /** The world outside the park, blurred this much while you play (0..1), more the further out. */
   outside = 0;
-  /** Where the park is, seen from above: white in it (game x, y → the texture over `rect`: x, y, width, height). */
-  park: { texture: THREE.Texture; rect: THREE.Vector4 } | null = null;
+  /** The map's size, and how far out of it you can go (0: no haze round it). */
+  readonly map = new THREE.Vector3();
+  /** What the ground goes off into out there (the sky's haze). */
+  readonly haze = new THREE.Color(0xffffff);
+  /** The whole picture gone into it (0..1): at the limit, and as you come back in. */
+  veil = 0;
 
   constructor(options: { fxaa?: boolean } = {}) {
     if (options.fxaa ?? true) {
@@ -364,6 +422,13 @@ export class ToonPost {
         uFisheye: { value: 0 },
         uAspect: { value: 1 },
         uInkScale: { value: 1 },
+        uMap: { value: this.map },
+        uHaze: { value: this.haze },
+        uVeil: { value: 0 },
+        uSpeedLines: { value: 0 },
+        uTime: { value: 0 },
+        uInvProj: { value: new THREE.Matrix4() },
+        uCamWorld: { value: new THREE.Matrix4() },
       },
       depthTest: false,
       depthWrite: false,
@@ -388,8 +453,7 @@ export class ToonPost {
         uAmount: { value: 0 },
         uOutside: { value: 0 },
         uTaps: { value: 25 },
-        tPark: { value: null },
-        uParkRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uMap: { value: this.map },
         uInvProj: { value: new THREE.Matrix4() },
         uCamWorld: { value: new THREE.Matrix4() },
       },
@@ -421,18 +485,31 @@ export class ToonPost {
     if (this.dofMaterial.uniforms.uFisheye) this.dofMaterial.uniforms.uFisheye.value = Math.max(0, strength);
   }
 
+  /** White speed lines from the edges: 0 (none) to 1 (going flat out). */
+  setSpeedLines(amount: number, time: number): void {
+    const u = this.material.uniforms;
+    if (u.uSpeedLines) u.uSpeedLines.value = Math.max(0, Math.min(1, amount));
+    if (u.uTime) u.uTime.value = time;
+  }
+
   hit(now: number): void {
     this.hitAt = now;
   }
 
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number): void {
+  /** `out`: where the finished picture goes (the canvas by default). */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number, out: THREE.WebGLRenderTarget | null = null): void {
     const u = this.material.uniforms;
     if (u.uNear) u.uNear.value = camera.near;
     if (u.uFar) u.uFar.value = camera.far;
     if (u.uHit) u.uHit.value = Math.max(0, 1 - (now - this.hitAt) / 0.35);
 
+    if (u.uVeil) u.uVeil.value = this.veil;
+
     renderer.setRenderTarget(this.color);
     renderer.render(scene, camera);
+    // (after drawing: the camera's matrices are this frame's)
+    (u.uInvProj!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+    (u.uCamWorld!.value as THREE.Matrix4).copy(camera.matrixWorld);
 
     // Normals pass: no sky, no shadows, transparent things left out.
     const background = scene.background;
@@ -453,7 +530,7 @@ export class ToonPost {
     scene.background = background;
     scene.fog = fog;
 
-    if (this.dof.amount > 0.01 || (this.outside > 0.01 && this.park)) {
+    if (this.dof.amount > 0.01 || this.outside > 0.01) {
       const d = this.dofMaterial.uniforms;
       const set = (k: string, v: number) => {
         if (d[k]) d[k].value = v;
@@ -465,36 +542,32 @@ export class ToonPost {
       set("uSharpFar", this.dof.sharpFar);
       set("uFade", Math.max(1, this.dof.fade));
       // Up to 10 px of blur on a 1080-high picture, the same look at any resolution.
-      set("uMaxBlur", 10 * (this.height / 1080));
+      set("uMaxBlur", 10 * this.blurScale * (this.height / 1080));
       set("uAmount", this.dof.amount);
-      set("uOutside", this.park ? this.outside : 0);
+      set("uOutside", this.outside);
       // (only the outside blurred: a lighter gather does, it's soft anyway)
       set("uTaps", this.dof.amount > 0.01 ? 25 : 13);
-      if (this.park) {
-        d.tPark!.value = this.park.texture;
-        (d.uParkRect!.value as THREE.Vector4).copy(this.park.rect);
-        (d.uInvProj!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
-        (d.uCamWorld!.value as THREE.Matrix4).copy(camera.matrixWorld);
-      }
+      (d.uInvProj!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+      (d.uCamWorld!.value as THREE.Matrix4).copy(camera.matrixWorld);
       renderer.setRenderTarget(this.dofIn);
       renderer.render(this.quadScene, this.quadCamera);
       const fxaa = this.inked && this.fxaaOn && this.fxaaMaterial;
-      renderer.setRenderTarget(fxaa ? this.dofOut : null);
+      renderer.setRenderTarget(fxaa ? this.dofOut : out);
       renderer.render(this.dofScene, this.quadCamera);
       if (fxaa) {
         const t = this.fxaaMaterial.uniforms.tDiffuse as THREE.IUniform;
         t.value = this.dofOut.texture;
-        renderer.setRenderTarget(null);
+        renderer.setRenderTarget(out);
         renderer.render(this.fxaaScene, this.quadCamera);
         t.value = this.inked!.texture;
       }
     } else if (this.inked && this.fxaaOn) {
       renderer.setRenderTarget(this.inked);
       renderer.render(this.quadScene, this.quadCamera);
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(out);
       renderer.render(this.fxaaScene, this.quadCamera);
     } else {
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(out);
       renderer.render(this.quadScene, this.quadCamera);
     }
   }

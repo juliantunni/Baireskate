@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FOUNTAINS, FOUNTAIN_FOOT, FOUNTAIN_R } from "../maps/villa-luro";
+import { mergeStatic } from "./merge-static";
 import { toonMaterial } from "./toon";
 
 /**
@@ -26,7 +27,7 @@ export function buildFountains(): THREE.Group {
       new THREE.Vector3(2.9, height - 0.9, 0),
       new THREE.Vector3(3.2, height - 2.4, 0),
     ]);
-    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.7, 10, false), steel);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.7, 8, false), steel);
     mesh.userData.noShadow = true;
     mesh.rotation.y = turn;
     return mesh;
@@ -65,5 +66,5 @@ export function buildFountains(): THREE.Group {
     child.castShadow = !child.userData.noShadow;
     child.receiveShadow = true;
   });
-  return group;
+  return mergeStatic(group);
 }

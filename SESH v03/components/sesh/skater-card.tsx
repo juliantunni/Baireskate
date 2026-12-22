@@ -1,6 +1,6 @@
 "use client";
 
-import { Award, ChevronRight, Star, Swords, Trophy, X } from "lucide-react";
+import { Award, ChevronRight, Star, Swords, Trophy } from "lucide-react";
 import { UsersThree } from "@phosphor-icons/react";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { monthName } from "@/lib/legacy/champion";
@@ -8,6 +8,7 @@ import { BOARD_ART_H, BOARD_ART_W, type BoardDesign, type PublicCard } from "@/l
 import type { Outfit } from "@/lib/outfit/types";
 import { TRICK_TOTAL, trickLevel } from "@/lib/progress/catalog";
 import type { CharacterId } from "@/lib/skate/prefs";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { NewsDot } from "./news-dot";
 import { RiderPreview } from "./rider-preview";
@@ -104,9 +105,7 @@ export function SkaterCard({ title, label, character, outfit, board, level, achi
               </p>
             ) : null}
           </div>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
         <RiderPreview character={character} outfit={outfit} board={board} label={`${title} y su tabla`} className={cn("rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]", onPick ? "h-44 short:h-28" : "h-56")} />
         <div className="grid grid-cols-3 gap-2">

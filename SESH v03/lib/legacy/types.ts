@@ -261,6 +261,8 @@ export interface WeeklyTop {
   /** Milliseconds since 1970 when this week's ranking ends. */
   endsAt: number;
   top: WeeklyEntry[];
+  /** Who won last week (null: nobody skated). */
+  last?: { tag: string; name: string; best: number } | null;
   /** How many skated this week (the list may be cut). */
   total?: number;
 }
@@ -282,7 +284,7 @@ export interface MonthPrize {
   plaque?: boolean;
 }
 
-/** The month's best (GET /api/park?top=month): top 5 by points from the weekly top 5s; it closes the Monday after its last week (Buenos Aires). The top 3 win prizes. */
+/** The month's best (GET /api/park?top=month): top 5 by points from the weekly top 5s; from the 1st to the last day of the month (Buenos Aires). The top 3 win prizes. */
 export interface MonthlyTop {
   /** YYYY-MM */
   month: string;
@@ -291,6 +293,28 @@ export interface MonthlyTop {
   /** Last month's winner: the reigning champion (a crown by their name). */
   champion: (WeeklyEntry & { month: string }) | null;
 }
+
+/** Someone on a month's podium, as they were when it was taken. */
+export interface PodiumEntry {
+  /** 1, 2 or 3 (a deleted account leaves its step empty). */
+  place: number;
+  name: string;
+  char: string;
+  outfit: Outfit;
+}
+/** A closed month's podium: its Polaroid hangs on the fence by the entrance. */
+export interface Podium {
+  /** YYYY-MM */
+  month: string;
+  top: PodiumEntry[];
+}
+/** GET /api/park?podiums=1, newest first, and the month being played now. */
+export interface Podiums {
+  podiums: Podium[];
+  next: { month: string; endsAt: number };
+}
+/** GET /api/park?podium=<month>: the boards they carry, by place (apart: their drawings weigh). */
+export type PodiumBoards = Record<string, BoardDesign>;
 
 /** Wear canvas resolution: pixels per world unit. */
 export const WEAR_PX = 3;

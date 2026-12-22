@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { X } from "lucide-react";
 import { TRICK_CATALOG, TRICK_TABS, type TrickTab } from "@/lib/progress/catalog";
 import { learned } from "@/lib/progress/learned";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { StickTip } from "./stick-tip";
 import { news } from "@/lib/news";
@@ -108,15 +108,7 @@ export function TricksPanel({ onClose }: { onClose: () => void }) {
       }}
     >
       <div role="dialog" aria-modal="true" aria-label="Tus trucos" className="relative flex h-[min(42rem,calc(100dvh-2rem))] w-full max-w-md flex-col">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar"
-          autoFocus
-          className="absolute -right-1 -top-1 z-10 flex size-9 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-ink shadow-[3px_3px_0_0_var(--ink)] focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
-        >
-          <X className="size-4" aria-hidden="true" />
-        </button>
+        <CloseButton onClick={onClose} autoFocus className="absolute -right-1 -top-1 z-10" />
         <div role="tablist" aria-label="Listas" className="flex shrink-0 gap-3 pl-1 pr-11">
           {TRICK_TABS.map((t, i) => (
             <PostIt
@@ -156,7 +148,7 @@ export function TricksPanel({ onClose }: { onClose: () => void }) {
                       aria-expanded={isOpen}
                       aria-label={`Cómo se hace: ${t.name}`}
                       onClick={() => setOpen(isOpen ? null : t.id)}
-                      className={cn("flex size-8 shrink-0 items-center justify-center rounded-md text-[22px] leading-none focus-visible:outline-4 focus-visible:outline-trim", isOpen && "bg-[#efebb4]")}
+                      className={cn("tap-area flex size-8 shrink-0 items-center justify-center rounded-md text-[22px] leading-none focus-visible:outline-4 focus-visible:outline-trim", isOpen && "bg-[#efebb4]")}
                     >
                       ?
                     </button>

@@ -277,6 +277,8 @@ export type MapTheme = "kitchen" | "underpass";
 
 /** One playable map: its size, obstacles, rails, slow zones, spawn point and the visual theme around it. */
 export interface MapDef {
+  /** Open ground all round the park you can ride out onto (world units); past it you start again inside. None: walls at the map's edge. */
+  outside?: number;
   id: string;
   name: string;
   /** Playable area in world units (the skater is ~26 tall: about 15 units per metre at real scale). */
@@ -374,14 +376,4 @@ export function pool(id: string, profile: PoolObstacle["profile"], lobes: readon
   const x1 = Math.max(...lobes.map((l) => Math.max(l.ax, l.bx) + pad(l))) + 2;
   const y1 = Math.max(...lobes.map((l) => Math.max(l.ay, l.by) + pad(l))) + 2;
   return { kind: "pool", id, lobes, profile, coping, top: material, side: material, x0, y0, x1, y1 };
-}
-
-/** The four perimeter walls of a map. */
-export function perimeter(material: Material, width: number, height: number, h = WALL_H): BoxObstacle[] {
-  return [
-    box("wall-n", 0, 0, width, 16, h, material, material, false),
-    box("wall-s", 0, height - 16, width, height, h, material, material, false),
-    box("wall-w", 0, 16, 16, height - 16, h, material, material, false),
-    box("wall-e", width - 16, 16, width, height - 16, h, material, material, false),
-  ];
 }

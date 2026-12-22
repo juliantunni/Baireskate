@@ -27,6 +27,7 @@ import { sfx } from "@/lib/skate/audio/sfx";
 import { DAILY_COIN_CAP } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
 import { controls } from "@/lib/skate/input";
+import { useHudStage } from "./hud-stage";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
 /** The cameras, as the button names them. */
@@ -45,20 +46,25 @@ export function HudClock() {
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   useSyncExternalStore(account.subscribe, account.get, account.get);
   const guest = account.guestEarns();
+  const stage = useHudStage();
   return (
     <div className="flex flex-col items-start gap-1.5">
       <div className="relative flex items-center gap-1.5">
-        <CoinIcon className="size-[1.15rem] shrink-0" />
-        <span className="hud-ink font-display text-lg leading-none tabular-nums text-[#7ad35a]">
-          {guest ? formatPoints(view.pending) : view.coins === null ? "…" : formatPoints(view.coins)}
-        </span>
-        <span className="sr-only">monedas</span>
+        {stage.coins ? (
+          <>
+            <CoinIcon className="size-[1.15rem] shrink-0" />
+            <span className="hud-ink font-display text-lg leading-none tabular-nums text-[#7ad35a]">
+              {guest ? formatPoints(view.pending) : view.coins === null ? "…" : formatPoints(view.coins)}
+            </span>
+            <span className="sr-only">monedas</span>
+          </>
+        ) : null}
         {view.sessionCoins >= DAILY_COIN_CAP ? (
-          <span className="hud-ink font-display text-[10px] uppercase leading-none text-card" title={`Ya ganaste las ${DAILY_COIN_CAP} monedas de hoy con combos`}>
+          <span className="hud-ink font-display text-[11px] uppercase leading-none text-card" title={`Ya ganaste las ${DAILY_COIN_CAP} monedas de hoy con combos`}>
             máx
           </span>
         ) : null}
-        <span className="ml-2">
+        <span className={stage.coins ? "ml-2" : undefined}>
           <NitroBar />
         </span>
         {view.earned ? (
@@ -72,10 +78,12 @@ export function HudClock() {
           ${formatPoints(view.pending)} sin guardar · Entrá con Google
         </button>
       ) : null}
-      <div className="flex flex-col gap-1">
-        <span className="hud-ink font-display text-[11px] uppercase leading-none text-secondary">Mejor combo</span>
-        <span className="hud-ink font-display text-lg leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>
-      </div>
+      {stage.combo ? (
+        <div className="flex flex-col gap-1">
+          <span className="hud-ink font-display text-[11px] uppercase leading-none text-secondary">Mejor combo</span>
+          <span className="hud-ink font-display text-lg leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -105,24 +113,12 @@ function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void 
   return { supported, on, toggle };
 }
 
-/**
- * Top right, always there from the top down: pause (the three lines), sound, full screen, the
- * camera and photo mode. The rest (graffiti,
- * chat, voice, competitions) is in the menu round your skater (tap them).
- */
-export function HudButtons() {
-  const { phase } = useHud();
+/** Sound and full screen, at the top of the pause menu. */
+export function SystemButtons() {
   const muted = useMuted();
-  const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
   const fullscreen = useFullscreen();
-  const pending = usePendingHighlights();
-  const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   return (
-    <div className="flex flex-col items-end gap-2">
-      <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
-        <Menu className="size-5" aria-hidden="true" />
-        <NewsDot spot="pause" />
-      </button>
+    <div className="flex items-center gap-2">
       <button
         type="button"
         className={SQUARE_BUTTON}
@@ -146,30 +142,56 @@ export function HudButtons() {
           {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
         </button>
       ) : null}
-      <button
-        type="button"
-        className={cn(SQUARE_BUTTON, flag("camera"))}
-        onClick={() => cameraMode.toggle()}
-        aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
-        title={`Cámara ${CAMERA_NAMES[view]}`}
-      >
-        <SwitchCamera className="size-5" aria-hidden="true" />
+    </div>
+  );
+}
+
+/**
+ * Top right, from the top down: pause (the three lines, always there; sound and full screen are in it),
+ * the camera and photo mode. The rest (graffiti,
+ * chat, voice, competitions) is in the menu round your skater (tap them).
+ */
+export function HudButtons() {
+  const { phase } = useHud();
+  const stage = useHudStage();
+  const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
+  const pending = usePendingHighlights();
+  const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
+        <Menu className="size-5" aria-hidden="true" />
+        <NewsDot spot="pause" />
       </button>
-      {/* Photo mode, also here (the same as the one in the menu round the skater). */}
-      <button
-        type="button"
-        className={cn(SQUARE_BUTTON, flag("photo"))}
-        onClick={() => {
-          radialMenu.set(false);
-          session.photo();
-          questAction("photo");
-        }}
-        aria-label="Modo foto"
-        title="Modo foto"
-        disabled={phase !== "playing"}
-      >
-        <Camera className="size-5" weight="bold" aria-hidden="true" />
-      </button>
+      {/* (the camera and photos, once you've landed something: hud-stage.ts) */}
+      {stage.tools ? (
+        <>
+          <button
+            type="button"
+            className={cn(SQUARE_BUTTON, flag("camera"))}
+            onClick={() => cameraMode.toggle()}
+            aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
+            title={`Cámara ${CAMERA_NAMES[view]}`}
+          >
+            <SwitchCamera className="size-5" aria-hidden="true" />
+          </button>
+          {/* Photo mode, also here (the same as the one in the menu round the skater). */}
+          <button
+            type="button"
+            className={cn(SQUARE_BUTTON, flag("photo"))}
+            onClick={() => {
+              radialMenu.set(false);
+              session.photo();
+              questAction("photo");
+            }}
+            aria-label="Modo foto"
+            title="Modo foto"
+            disabled={phase !== "playing"}
+          >
+            <Camera className="size-5" weight="bold" aria-hidden="true" />
+          </button>
+        </>
+      ) : null}
       <ClipRecording />
     </div>
   );

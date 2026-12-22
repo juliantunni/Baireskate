@@ -29,6 +29,7 @@ export const NAME_MAX = 16;
 const cleanName = (value: unknown): string => (typeof value === "string" ? value.replace(/\s+/g, " ").trimStart().slice(0, NAME_MAX) : "");
 
 /** Every rider the game can draw (what a remote player can be). */
+/** The names are ours, for the internal tools: characters have no name in the game (the player gives theirs). */
 export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
   { id: "gato_negro", name: "Gato negro" },
   { id: "gato_gris", name: "Gato gris" },

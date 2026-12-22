@@ -220,7 +220,7 @@ check("a bail throws the line away", () => {
 // --- Real physics: stalls on a bowl's coping -------------------------------------
 
 const sim = new SkaterSim();
-const coping = GRIND_LINES.find((l) => l.id === "bowls-coping-0-0");
+const coping = GRIND_LINES.find((l) => l.id === "bowls-coping-5-20");
 assert.ok(coping?.out, "test coping not found");
 
 /** Squares into the coping holding the right stick; then runs `seconds`, `lean` steering the balance. */

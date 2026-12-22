@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, MessageCircle, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageCircle } from "lucide-react";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { TUTOR_NAME } from "@/lib/quests/tutorial";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
@@ -21,7 +22,7 @@ const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null,
 const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
 
 /** In a competition: the quests and the tutorial step aside till it's over. */
-const useCompeting = () => useSyncExternalStore(comp.subscribe, () => comp.playing, () => false);
+export const useCompeting = () => useSyncExternalStore(comp.subscribe, () => comp.playing, () => false);
 
 /**
  * What a regular says: one line at a time (with the moves drawn when they explain
@@ -159,15 +160,8 @@ export function QuestTracker() {
             })}
           </ul>
           {showing ? (
-            <GbcPanel className="pointer-events-auto relative w-[min(18rem,80vw)] p-2 pr-7" role="dialog" aria-label="Cómo se hace">
-              <button
-                type="button"
-                onClick={() => setHowFor(null)}
-                className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center text-card-foreground"
-                aria-label="Cerrar"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
+            <GbcPanel className="pointer-events-auto relative w-[min(18rem,80vw)] p-2 pr-10" role="dialog" aria-label="Cómo se hace">
+              <CloseButton onClick={() => setHowFor(null)} className="absolute right-1 top-1 size-7" />
               <StickTip tip={showing} text />
             </GbcPanel>
           ) : null}
@@ -365,8 +359,10 @@ export function QuestGuide() {
   const { tutor } = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
   const { phase } = useHud();
   void view;
+  // (the menu round the skater goes in the same place)
+  const menu = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   const competing = useCompeting();
-  if (phase !== "playing" || competing) return null;
+  if (phase !== "playing" || competing || menu) return null;
   return (
     <>
       {quests.target() ? <Guide guide={questGuide} color="var(--accent)" /> : null}
@@ -401,7 +397,7 @@ function Guide({ guide, color, label }: { guide: typeof questGuide; color: strin
     return anchors.subscribe(place);
   }, [guide]);
   return (
-    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[15]" style={{ visibility: "hidden", color }}>
+    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[9]" style={{ visibility: "hidden", color }}>
       <div ref={arrow} className="absolute left-0 top-0">
         <svg width="34" height="34" viewBox="0 0 34 34" className="drop-shadow-[2px_2px_0_var(--ink)]">
           <path d="M17 2 L31 28 L17 21 L3 28 Z" fill="currentColor" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />

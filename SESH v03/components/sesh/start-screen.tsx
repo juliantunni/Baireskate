@@ -1,22 +1,22 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
-import { ChevronLeft, ChevronRight, Users } from "lucide-react";
+import { Trophy, Users } from "lucide-react";
 import { levelOf } from "@/lib/comp/prestige";
 import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
 import { menuMusic } from "@/lib/skate/audio/menu-music";
 import { controls } from "@/lib/skate/input";
+import { menuView } from "@/lib/skate/menu-view";
 import { DEFAULT_PREFS, PLAYER_CATS, isPlayerCat, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { HowToPlay } from "./how-to-play";
-import { RiderPreview } from "./rider-preview";
 import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
-import { WeeklyTop } from "./weekly-top";
+import { RankPopup } from "./weekly-top";
 
 const fetchOnline = async (url: string): Promise<number | null> => {
   const res = await fetch(url, { cache: "no-store" });
@@ -26,8 +26,8 @@ const fetchOnline = async (url: string): Promise<number | null> => {
 
 /**
  * The home screen: first the choice (log in with Google, which keeps your
- * progress, or "Patinar ya!" as a guest: a name and straight to the park,
- * earning and saving nothing); logged in, the full menu.
+ * progress, or "Patinar ya!" as a guest: straight to the park, as the
+ * cockroach), over the live park; logged in, your menu.
  */
 export function StartScreen() {
   const me = useSyncExternalStore(account.subscribe, account.get, account.get);
@@ -49,91 +49,80 @@ export function StartScreen() {
   return <Welcome loading={me.status === "loading"} configured={me.configured} failed={me.result === "error"} onNoLogin={() => setNoLogin(true)} />;
 }
 
-function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean; configured: boolean; failed: boolean; onNoLogin: () => void }) {
-  const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
-  const [guest, setGuest] = useState(false);
-  const [help, setHelp] = useState(false);
+/** What a guest is called in the park ("Patinar ya!" doesn't ask). */
+const GUEST_NAME = "Cucaracha";
+/** The name you had picked, kept while you skate as a guest. */
+const KEPT_NAME = "sesh-name-kept";
 
+function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean; configured: boolean; failed: boolean; onNoLogin: () => void }) {
+  const [help, setHelp] = useState(false);
+  useEffect(() => menuView.setStage("park"), []);
+
+  // Straight to the park: nothing to fill in.
   const skateAsGuest = () => {
+    const name = prefs.get().name.trim();
+    try {
+      if (name && name !== GUEST_NAME) localStorage.setItem(KEPT_NAME, name);
+    } catch {
+      // No storage: the name is picked again.
+    }
     // Guests ride the cockroach, from the entrance.
-    prefs.set({ character: "cucaracha", area: START_AREAS[0]!.id, name: current.name.trim() });
+    prefs.set({ character: "cucaracha", area: START_AREAS[0]!.id, name: GUEST_NAME });
     if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
     account.playAsGuest();
     session.start();
   };
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto bg-card text-card-foreground">
-      <div aria-hidden="true" className="menu-halftone pointer-events-none fixed inset-0" />
-      <div className="relative mx-auto flex w-full max-w-xs flex-col gap-5 px-4 pb-8 pt-6">
+    <div className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto text-card-foreground">
+      <MenuFilm />
+      <div className="relative mx-auto flex min-h-full w-full max-w-xs flex-col gap-5 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1.75rem,env(safe-area-inset-top))] short:max-w-3xl short:flex-row short:items-center short:gap-8 short:py-4">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full" />
+        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:w-1/2" />
 
-        {guest ? (
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              skateAsGuest();
-            }}
-          >
-            <label className="flex items-center gap-2 rounded-lg border-[3px] border-ink bg-card px-3 py-2 shadow-[3px_3px_0_0_var(--ink)] focus-within:outline-4 focus-within:outline-offset-2 focus-within:outline-trim">
-              <span className="sr-only">Tu nombre</span>
-              <input
-                autoFocus
-                value={current.name}
-                maxLength={NAME_MAX}
-                autoComplete="nickname"
-                placeholder="Tu nombre"
-                onChange={(event) => prefs.set({ name: event.target.value })}
-                className="min-w-0 flex-1 bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground"
-              />
-            </label>
-            <p role="note" className="rounded-lg border-[3px] border-ink bg-accent px-3 py-2 text-sm leading-snug shadow-[3px_3px_0_0_var(--ink)]">
-              Las monedas que ganes como invitado quedan <strong>sin guardar</strong> hasta que entres con Google. Podés hacerlo después, desde el juego.
+        <div className="mt-auto flex w-full flex-col gap-3 short:my-auto short:w-1/2">
+          <PixelButton tone="paper" disabled={loading || !configured} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
+            <span className="flex items-center gap-2 text-[15px] leading-none">
+              <GoogleMark />
+              Entrar con Google
+            </span>
+            <span className="text-[11px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
+          </PixelButton>
+          <PixelButton autoFocus onClick={skateAsGuest} className="py-4 text-[15px]">
+            Patinar ya!
+          </PixelButton>
+          {failed ? (
+            <p role="alert" className="rounded-lg border-2 border-ink bg-card px-2 py-1.5 text-sm leading-snug text-destructive">
+              No se pudo entrar con Google. Probá de nuevo.
             </p>
-            <PixelButton type="submit" className="py-3.5 text-[15px]">
-              ¡A la pista!
-            </PixelButton>
-            <PixelButton tone="paper" onClick={() => setGuest(false)}>
-              Volver
-            </PixelButton>
-          </form>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <PixelButton tone="paper" disabled={loading || !configured} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
-              <span className="flex items-center gap-2 text-[15px] leading-none">
-                <GoogleMark />
-                Entrar con Google
-              </span>
-              <span className="text-[9px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
-            </PixelButton>
-            <PixelButton autoFocus onClick={() => setGuest(true)} className="py-3.5 text-[15px]">
-              Patinar ya!
-            </PixelButton>
-            {failed ? (
-              <p role="alert" className="text-sm leading-snug text-destructive">
-                No se pudo entrar con Google. Probá de nuevo.
-              </p>
-            ) : null}
-            {!loading && !configured ? (
-              <p className="text-xs leading-snug text-muted-foreground">
-                El login con Google todavía no está configurado.{" "}
-                <button type="button" onClick={onNoLogin} className="underline">
-                  Seguir sin cuenta
-                </button>
-              </p>
-            ) : null}
-            <PixelButton tone="paper" onClick={() => setHelp(true)}>
-              Cómo jugar
-            </PixelButton>
-          </div>
-        )}
-
-        <WeeklyTop variant="menu" className="mt-2" />
-        <LegalNote />
+          ) : null}
+          {!loading && !configured ? (
+            <p className="rounded-lg border-2 border-ink bg-card px-2 py-1.5 text-xs leading-snug text-muted-foreground">
+              El login con Google todavía no está configurado.{" "}
+              <button type="button" onClick={onNoLogin} className="underline">
+                Seguir sin cuenta
+              </button>
+            </p>
+          ) : null}
+          <PixelButton tone="paper" onClick={() => setHelp(true)}>
+            Cómo jugar
+          </PixelButton>
+          <LegalNote />
+        </div>
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+    </div>
+  );
+}
+
+/** The film look over the live park behind the menu (and a plain background until it's drawn). */
+function MenuFilm() {
+  const ready = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+      <div className={cn("menu-wait absolute inset-0 transition-opacity duration-700", ready && "opacity-0")} />
+      <div className="menu-grain absolute -inset-16" />
+      <div className="menu-vignette absolute inset-0" />
     </div>
   );
 }
@@ -141,7 +130,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
 /** Under the menu: playing means accepting the terms (and the minimum age). Opens in a new tab so the game isn't lost. */
 function LegalNote() {
   return (
-    <p className="text-center text-[11px] leading-snug text-muted-foreground">
+    <p className="text-center text-[11px] leading-snug text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
       Al jugar aceptás los{" "}
       <a href="/legal#terminos" target="_blank" rel="noopener" className="underline">
         Términos
@@ -168,25 +157,61 @@ function GoogleMark() {
 }
 
 /**
- * Title card: the logo, your name and level, who rides (everyone starts as the
- * cockroach; the others are bought with coins), your coins and best combo,
- * your stance; Skate, Watch, How to play; the week's top five.
+ * Your menu: your character standing in the park, dressed as in the game and board in hand (the arrows
+ * change who rides), your name, level, best combo and coins, Skate, the stance and the ranking (a pop-up). Further down,
+ * watching and how to play.
  */
 function FullMenu() {
   const [help, setHelp] = useState(false);
+  const [rank, setRank] = useState(false);
+  const closeRank = useCallback(() => setRank(false), []);
   const me = useSyncExternalStore(account.subscribe, account.get, account.get);
   const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
-  const board = park.boards.find((b) => b.id === park.activeBoard) ?? park.boards[0]!;
   const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 20_000 });
-  // Signed in with Google: one of the three cats, all yours (the cockroach is the guests').
+  // Signed in with Google: one of the cats, all yours (the cockroach is the guests').
   const [viewing, setViewing] = useState(() => Math.max(0, PLAYER_CATS.findIndex((c) => c.id === current.character)));
   const shown = PLAYER_CATS[viewing]!;
+  const scroller = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
 
   // (a guest's cockroach or an older pick: the cat on show)
   useEffect(() => {
     if (!isPlayerCat(current.character)) prefs.set({ character: shown.id });
   }, [current.character, shown.id]);
+  // Back from skating as a guest: your own name again.
+  useEffect(() => {
+    if (prefs.get().name !== GUEST_NAME) return;
+    let kept = "";
+    try {
+      kept = localStorage.getItem(KEPT_NAME) ?? "";
+    } catch {
+      // No storage.
+    }
+    prefs.set({ name: kept });
+  }, []);
+
+  // The character stands in the space left for them, also as the menu scrolls.
+  useLayoutEffect(() => {
+    const el = stage.current;
+    const box = scroller.current;
+    if (!el || !box) return;
+    const place = () => {
+      const r = el.getBoundingClientRect();
+      menuView.setRect({ x: r.left, y: r.top, w: r.width, h: r.height });
+    };
+    menuView.setStage("rider");
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(el);
+    watch.observe(box);
+    box.addEventListener("scroll", place, { passive: true });
+    return () => {
+      watch.disconnect();
+      box.removeEventListener("scroll", place);
+      menuView.setRect(null);
+    };
+  }, []);
 
   const browse = (step: number) => {
     const next = (viewing + step + PLAYER_CATS.length) % PLAYER_CATS.length;
@@ -204,53 +229,60 @@ function FullMenu() {
   };
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto bg-card text-card-foreground">
-      <div aria-hidden="true" className="menu-halftone pointer-events-none fixed inset-0" />
-      <div className="relative mx-auto flex w-full max-w-xs flex-col gap-5 px-4 pb-8 pt-6">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full" />
+    <div ref={scroller} className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto text-card-foreground">
+      <MenuFilm />
+      <div className="relative min-h-full">
+        {/* (the park fades into the dark under the buttons) */}
+        <div aria-hidden="true" className="menu-fade pointer-events-none absolute inset-0" />
+        <div className="relative mx-auto flex w-full max-w-xs flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:mx-auto short:w-1/2" />
 
-        <label className="flex items-center gap-2 rounded-lg border-[3px] border-ink bg-card px-3 py-2 shadow-[3px_3px_0_0_var(--ink)] focus-within:outline-4 focus-within:outline-offset-2 focus-within:outline-trim">
-          <span className="sr-only">Tu nombre</span>
-          <input
-            id="sesh-name"
-            value={current.name}
-            maxLength={NAME_MAX}
-            autoComplete="nickname"
-            placeholder="Tu nombre"
-            onChange={(event) => prefs.set({ name: event.target.value })}
-            onBlur={() => prefs.set({ name: current.name.trim() })}
-            className="min-w-0 flex-1 bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground"
-          />
-          <span className="shrink-0 font-display text-sm text-muted-foreground" title="Tu nivel (sube ganando competencias)">
-            Lv. {levelOf(park.prestige)}
-          </span>
-        </label>
-
-        <div className="grid grid-cols-[1fr_auto] gap-3">
-          <div className="relative overflow-hidden rounded-lg border-[3px] border-ink bg-[linear-gradient(#e4e2dd_0_52%,#bdbab4_52%_100%)] shadow-[3px_3px_0_0_var(--ink)]">
-            <RiderPreview character={shown.id} outfit={park.outfit} board={board} riderOnly goofy={current.stance === "goofy"} className="h-40" />
+          <div ref={stage} className="relative h-[clamp(9.5rem,36dvh,22rem)]">
             <span className="sr-only" aria-live="polite">
-              {shown.name}
+              Personaje {viewing + 1} de {PLAYER_CATS.length}
             </span>
-            <button type="button" onClick={() => browse(-1)} aria-label="Personaje anterior" className="absolute left-0 top-1/2 flex h-12 w-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-ink">
-              <ChevronLeft className="size-5" aria-hidden="true" />
-            </button>
-            <button type="button" onClick={() => browse(1)} aria-label="Personaje siguiente" className="absolute right-0 top-1/2 flex h-12 w-8 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-ink">
-              <ChevronRight className="size-5" aria-hidden="true" />
-            </button>
+            <StageArrow side="left" label="Personaje anterior" onClick={() => browse(-1)} />
+            <StageArrow side="right" label="Personaje siguiente" onClick={() => browse(1)} />
           </div>
 
-          <div className="flex w-[7.25rem] flex-col gap-2">
-            <span className="hud-ink font-display text-3xl leading-none tabular-nums text-[#7ad35a]">
+          <label className="flex items-center rounded-lg border-[3px] border-ink bg-card px-3 py-2 shadow-[3px_3px_0_0_var(--ink)] focus-within:outline-4 focus-within:outline-offset-2 focus-within:outline-trim">
+            <span className="sr-only">Tu nombre</span>
+            <input
+              id="sesh-name"
+              value={current.name}
+              maxLength={NAME_MAX}
+              autoComplete="nickname"
+              placeholder="Tu nombre"
+              onChange={(event) => prefs.set({ name: event.target.value })}
+              onBlur={() => prefs.set({ name: current.name.trim() })}
+              className="min-w-0 flex-1 bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground"
+            />
+          </label>
+
+          <div className="flex items-center justify-between gap-2 px-1 pb-1.5 pt-3 font-display text-lg leading-none tabular-nums">
+            <span className="hud-ink text-white" title="Tu nivel (sube ganando competencias)">
+              Niv. {levelOf(park.prestige)}
+            </span>
+            <span className="hud-ink flex items-center gap-1 text-accent">
+              {formatPoints(park.bestCombo)}
+              <span className="flex flex-col text-[11px] uppercase leading-[0.85]">
+                <span>Máx.</span>
+                <span>combo</span>
+              </span>
+            </span>
+            <span className="hud-ink text-[#7ad35a]">
               ${park.coins === null ? "…" : formatPoints(park.coins)}
               <span className="sr-only"> monedas</span>
             </span>
-            <span className="flex flex-col gap-0.5">
-              <span className="font-display text-[10px] uppercase leading-none">Máx. combo</span>
-              <span className="hud-ink font-display text-2xl leading-none tabular-nums text-primary">{formatPoints(park.bestCombo)}</span>
-            </span>
-            <div className="mt-3 flex flex-1 flex-col gap-2" role="group" aria-label="Stance">
+          </div>
+
+          <PixelButton autoFocus onClick={skate} className="py-3.5 text-[17px]">
+            Patinar
+          </PixelButton>
+
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="col-span-2 grid grid-cols-2 gap-2" role="group" aria-label="Stance">
               {STANCES.map((option) => {
                 const active = option.id === current.stance;
                 return (
@@ -260,7 +292,7 @@ function FullMenu() {
                     aria-pressed={active}
                     onClick={() => prefs.set({ stance: option.id })}
                     className={cn(
-                      "flex-1 rounded-md border-[3px] border-ink py-1 font-display text-[11px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)]",
+                      "min-h-11 rounded-lg border-[3px] border-ink font-display text-[13px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)]",
                       active ? "bg-secondary text-secondary-foreground" : "bg-card text-muted-foreground",
                     )}
                   >
@@ -269,37 +301,49 @@ function FullMenu() {
                 );
               })}
             </div>
+            <PixelButton tone="paper" onClick={() => setRank(true)} className="col-span-2 flex-row gap-2 py-2.5">
+              <Trophy className="size-5 shrink-0" aria-hidden="true" />
+              Rank
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => session.watch()} className="flex-row gap-2 px-2 py-2">
+              <Users className="size-5 shrink-0" aria-hidden="true" />
+              <span className="flex flex-col items-start gap-0.5">
+                <span className="leading-none">Mirar</span>
+                <span className="text-[11px] leading-none text-muted-foreground">{typeof online === "number" ? `${online} online` : "espectador"}</span>
+              </span>
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => setHelp(true)} className="px-2">
+              Cómo jugar
+            </PixelButton>
+          </div>
+
+          <div className="mt-5 flex flex-col gap-3">
+            <LegalNote />
+            {me.status === "in" ? (
+              <p className="text-center text-xs text-white/80">
+                {me.name ? `Hola, ${me.name}. ` : ""}Tu progreso se guarda en tu cuenta de Google.{" "}
+                <button type="button" onClick={() => void account.signOut()} className="underline">
+                  Salir
+                </button>
+              </p>
+            ) : null}
           </div>
         </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <PixelButton autoFocus onClick={skate} className="py-3.5 text-[15px]">
-            Patinar
-          </PixelButton>
-          <PixelButton tone="paper" onClick={() => session.watch()} className="flex-row gap-2 px-2 py-2">
-            <Users className="size-5 shrink-0" aria-hidden="true" />
-            <span className="flex flex-col items-start gap-0.5">
-              <span className="text-[15px] leading-none">Mirar</span>
-              <span className="text-[9px] leading-none text-muted-foreground">{typeof online === "number" ? `${online} jug. online` : "espectador"}</span>
-            </span>
-          </PixelButton>
-        </div>
-        <PixelButton tone="paper" onClick={() => setHelp(true)}>
-          Cómo jugar
-        </PixelButton>
-
-        <WeeklyTop variant="menu" className="mt-2" />
-        <LegalNote />
-        {me.status === "in" ? (
-          <p className="text-center text-xs text-muted-foreground">
-            {me.name ? `Hola, ${me.name}. ` : ""}Tu progreso se guarda en tu cuenta de Google.{" "}
-            <button type="button" onClick={() => void account.signOut()} className="underline">
-              Salir
-            </button>
-          </p>
-        ) : null}
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+      {rank ? <RankPopup onClose={closeRank} /> : null}
     </div>
+  );
+}
+
+/** The big arrows at the character's sides. */
+function StageArrow({ side, label, onClick }: { side: "left" | "right"; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} className={cn("absolute bottom-[18%] flex size-14 items-center justify-center active:scale-90", side === "left" ? "-left-4" : "-right-4")}>
+      <svg viewBox="0 0 24 24" className={cn("size-10", side === "right" && "-scale-x-100")} fill="none" strokeLinecap="square" aria-hidden="true">
+        <path d="M15.5 5.5 L7.5 12 L15.5 18.5" stroke="var(--ink)" strokeWidth="7.5" />
+        <path d="M15.5 5.5 L7.5 12 L15.5 18.5" stroke="#fff" strokeWidth="3.4" />
+      </svg>
+    </button>
   );
 }

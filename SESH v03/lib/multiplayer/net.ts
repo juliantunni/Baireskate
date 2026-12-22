@@ -9,6 +9,7 @@ import { blocked } from "./block";
 import { comp } from "./comp";
 import { dm } from "./dm";
 import { duel } from "./duel";
+import { presence } from "./presence";
 import { fromWire, prefs, toWire, type CharacterId } from "../skate/prefs";
 import { cheer } from "../skate/audio/cheers";
 import { crew } from "./crew";
@@ -304,6 +305,12 @@ class Net {
     if (this.ws?.readyState === WebSocket.OPEN && this.selfId) this.ws.send(JSON.stringify(msg));
   }
 
+  /** Says hi to someone: they're told, and see it over your head. */
+  wave(id: string): void {
+    this.ownChat = { text: "¡Ey!", until: Date.now() + CHAT_BUBBLE_MS };
+    this.send({ t: "wave", to: id });
+  }
+
   private sendLook(): void {
     const look = JSON.stringify(this.look());
     if (look === this.lastLook) return;
@@ -402,6 +409,7 @@ class Net {
         this.retry = 1000;
         this.players.clear();
         for (const p of (msg.players as Record<string, unknown>[]) ?? []) this.addPlayer(p);
+        for (const p of this.players.values()) presence.here(p.tag);
         this.set({ status: "online" });
         this.refreshRoster();
         // (a best combo banked while offline)
@@ -416,10 +424,15 @@ class Net {
       case "join":
       case "look":
         this.addPlayer(msg);
+        if (msg.t === "join") {
+          const p = this.players.get(String(msg.id));
+          if (p && !blocked.has(p.tag)) presence.joined(p);
+        }
         this.refreshRoster();
         return;
       case "leave":
         this.players.delete(String(msg.id));
+        presence.gone(String(msg.id));
         dm.gone(String(msg.id));
         this.voiceHooks?.leave(String(msg.id));
         this.refreshRoster();
@@ -477,6 +490,14 @@ class Net {
         if (self) this.ownChat = { text, until };
         else if (player) player.chat = { text, until };
         crew.receive({ tag: self ? "" : player!.tag, name: self ? prefs.get().name || "Vos" : player!.name, text, self });
+        return;
+      }
+      case "wave": {
+        // Someone's saying hi to you.
+        const player = this.players.get(String(msg.from ?? ""));
+        if (!player || blocked.has(player.tag)) return;
+        player.chat = { text: "¡Ey!", until: Date.now() + CHAT_BUBBLE_MS };
+        presence.waved(player);
         return;
       }
       case "cinvite":

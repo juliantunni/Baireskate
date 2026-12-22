@@ -20,11 +20,14 @@ import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
-import { PARK as PARK_OUTLINE } from "../maps/villa-luro";
-import { AREAS, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, slopeAt } from "../world";
+import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
-import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
+import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
+import { PodiumStudio } from "./podium-studio";
+import { markerFont } from "./podium-photo";
+import { podiums } from "../../legacy/podiums";
+import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, ceilingVisible, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { TRICKS } from "../tricks";
 import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
@@ -46,9 +49,11 @@ import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
+import { MENU_PARK, MENU_RIDER, menuLap, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
+import { mergeJoints, tileForCulling } from "./merge-static";
 import { buildFountains } from "./fountains";
 import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
@@ -76,6 +81,23 @@ const BOARD_GRIND = 1.3;
 const BOARD_TRUCKS = 1.8;
 /** Seconds getting up takes, from where the fall left you back into the posture. */
 const RAGDOLL_OUT_S = 0.35;
+/**
+ * Speed on the chase cams (share of the top push speed): from SPEED_FROM the lens opens up to
+ * SPEED_FOV degrees wider and bends SPEED_BEND more (full SPEED_SPAN later); from LINES_FROM the speed
+ * lines come in. Easing in and out (ms).
+ */
+const SPEED_FROM = 0.65;
+const SPEED_SPAN = 0.5;
+const SPEED_FOV = 12;
+const SPEED_BEND = 0.22;
+const LINES_FROM = 0.92;
+const LINES_SPAN = 0.25;
+const SPEED_IN_MS = 500;
+const SPEED_OUT_MS = 350;
+const smooth01 = (t: number) => {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * (3 - 2 * k);
+};
 /** Where the rider's feet go: on the deck, raised with the board. */
 const deckStand = (ride: number) => BOARD_STANDOFF - 1.2 + (ride - BOARD_GRIND);
 
@@ -88,48 +110,17 @@ export interface SkateEngine {
 const SKATER_SCALE = 1;
 /** Height of the top of the figure above the board, for the name tag. */
 const SKATER_HEIGHT = 12.5;
+/** The bubble over the fence's Polaroids, this far above their middle. */
+const WALL_BUBBLE = 10;
 /** Board size relative to its full 12-unit (80 cm) length. */
 const BOARD_SCALE = 0.85;
 /** Seconds the landing posture takes to ease back into rolling. */
 const LAND_S = 0.4;
 
 /** How much the world outside the park is blurred while you play (1 = as much as the pause). */
-const OUTSIDE_BLUR = 0.55;
-/** The park seen from above, white inside (a little past its walls) fading out: the blur leaves it sharp. */
-function parkMask(): { texture: THREE.Texture; rect: THREE.Vector4 } | null {
-  if (typeof document === "undefined" || PARK_OUTLINE.length < 3) return null;
-  const PAD = 80;
-  const SCALE = 0.4;
-  const rect = new THREE.Vector4(-PAD, -PAD, WORLD_W + PAD * 2, WORLD_H + PAD * 2);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(rect.z * SCALE);
-  canvas.height = Math.ceil(rect.w * SCALE);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.filter = "blur(6px)";
-  ctx.fillStyle = "#fff";
-  ctx.strokeStyle = "#fff";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 30 * SCALE;
-  ctx.beginPath();
-  PARK_OUTLINE.forEach((p, i) => {
-    const x = (p.x - rect.x) * SCALE;
-    const y = (p.y - rect.y) * SCALE;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.flipY = false;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  return { texture, rect };
-}
+const OUTSIDE_BLUR = 0.75;
+/** Seconds the haze takes to clear when you're back in the park from its limit. */
+const BACK_IN_S = 0.7;
 
 /**
  * The 3D engine, toon version (v03): same game (physics, input, score, HUD,
@@ -171,12 +162,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const obstacles = buildObstacles();
   const bars = buildBars();
   const scenery = buildScenery();
-  scene.add(ground, obstacles, bars, scenery, buildFountains(), buildDrainPipe());
+  scene.add(obstacles, bars, scenery, buildFountains(), buildDrainPipe());
   // Water round the fountains, and the wet marks you leave after riding through it.
   const puddles = new Puddles();
   scene.add(puddles.group);
   // Legacy: the floor wears with use and the park can be painted; both kept on the park server.
   const wear = new WearLayer(ground);
+  // (in tiles, so the half of the park behind the camera isn't drawn)
+  scene.add(tileForCulling(ground, 340));
   scene.add(wear.group);
   legacy.start();
   const lights = addToonLights(scene);
@@ -186,7 +179,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const background = scene.background as THREE.Color;
 
   /** Morning (the default light), sunset (low warm sun) or night (dim moonlight, the park's lamps on). */
-  const applyTime = (time: TimeOfDay) => {
+  let menuLight = false;
+  const applyTime = (picked: TimeOfDay) => {
+    // (the menu's park is always at sunset: the logo reads on it at any hour)
+    const time = menuLight ? "atardecer" : picked;
     if (time === "atardecer") {
       background.setHex(0xf2a77a);
       fog.color.setHex(0xe9b08e);
@@ -223,6 +219,56 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
   };
 
+  // What's always in the park, before anyone comes in: all the podium photos show besides the podium.
+  const setting = new Set(scene.children);
+  let studio: PodiumStudio | null = null;
+  /** Every podium's photo is taken in the afternoon, whenever you look at it: warm, the sun low on their faces. */
+  const podiumLight = () => {
+    background.setHex(0xf4bf92);
+    fog.color.setHex(0xeec6a2);
+    lights.ambient.color.setHex(0xd9c6c4);
+    lights.ambient.intensity = Math.PI * 0.6;
+    lights.fill.color.setHex(0xa9a4e0);
+    lights.fill.intensity = Math.PI * 0.12;
+    lights.sun.color.setHex(0xffd09a);
+    lights.sun.intensity = Math.PI * 0.6;
+    lights.sunDir.set(0.8, 0.62, 0.5).normalize();
+    lamps.visible = false;
+  };
+  /** The monthly podiums' photos, one a frame while their gallery is open. */
+  const takePodiumPhoto = () => {
+    if (!podiums.get().open) {
+      studio?.dispose();
+      studio = null;
+      return;
+    }
+    const pose = podiums.nextPose();
+    if (!pose) return;
+    try {
+      studio ??= new PodiumStudio(
+        {
+          renderer,
+          scene,
+          setting,
+          light(x, h, y) {
+            const ceiling = ceilingVisible();
+            setCeilingVisible(true);
+            podiumLight();
+            lights.follow(x, h, y);
+            return () => {
+              setCeilingVisible(ceiling);
+              applyTime(prefs.get().time);
+            };
+          },
+        },
+        markerFont(),
+      );
+      pose.done(studio.shoot(pose.podium, pose.boards));
+    } catch (error) {
+      pose.failed(error);
+    }
+  };
+
   // Postures being tried in the editor (/admin → ?poses): only on this device.
   loadTriedPostures();
   let rig = buildSkater(prefs.get().character);
@@ -239,6 +285,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const BUILD: Record<NpcId, () => NpcRig & { prop?: THREE.Group }> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
   const people = NPCS.map((def) => {
     const rig = BUILD[def.id]();
+    // Dozens of small pieces each, drawn three times a frame (picture, ink, shadow): one per moving part.
+    mergeJoints(rig.root, [rig.body, rig.head, ...(rig.joints ?? [])]);
+    if (rig.prop) mergeJoints(rig.prop, []);
     rig.root.scale.setScalar(SKATER_SCALE);
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
@@ -250,6 +299,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     return { def, rig, facing: def.heading };
   });
+  // The monthly podiums' Polaroids, on the fence by the entrance.
+  // (nothing there until the first month closes)
+  const podiumWall = buildPodiumWall();
+  podiumWall.visible = false;
+  scene.add(podiumWall);
+  podiums.start();
   // The race course (shown while you race).
   const race = buildRace(scene);
   let racePrev = { x: 0, y: 0 };
@@ -356,7 +411,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   camera3.layers.enable(NO_INK_LAYER);
   const post = new ToonPost({ fxaa: !diagFlag("nofxaa") });
-  post.park = parkMask();
+  post.map.set(WORLD_W, WORLD_H, OUTSIDE);
   let viewW = 1;
   let viewH = 1;
   const resize = () => {
@@ -547,6 +602,46 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     camera3.updateMatrixWorld();
     post.setFisheye(pc.fisheye * 0.6);
   };
+  // --- The menu's park (menu-view.ts) --------------------------------------------
+  /** Your character standing for the menu, or someone rolling round the park. */
+  const stageMenu = (dt: number) => {
+    const s = sim.s;
+    if (menuView.stage() === "rider") {
+      const { x, y, heading } = MENU_RIDER;
+      Object.assign(s, { x, y, z: heightAt(x, y), vx: 0, vy: 0, vz: 0, heading, mode: "ride", onFoot: true, pushing: false, pushClock: 0 });
+      return;
+    }
+    const lap = menuLap(elapsed);
+    Object.assign(s, { x: lap.x, y: lap.y, z: heightAt(lap.x, lap.y), vx: lap.vx, vy: lap.vy, vz: 0, heading: lap.heading, mode: "ride", onFoot: false, pushing: lap.pushing, pushClock: lap.pushing ? s.pushClock + dt : 0 });
+  };
+  const placeMenuCamera = () => {
+    post.setFisheye(menuView.stage() === "park" ? 0.35 : 0);
+    if (menuView.stage() === "rider") {
+      const { x, y, heading, fov } = MENU_RIDER;
+      const tall = SKATER_HEIGHT * SKATER_SCALE;
+      const floor = heightAt(x, y);
+      // The space the menu leaves them: they fill its height, centred in it (the picture is shifted, not tilted).
+      const r = menuView.rect() ?? { x: 0, y: viewH * 0.18, w: viewW, h: viewH * 0.34 };
+      const room = Math.max(60, Math.min(r.h, r.w * 1.25));
+      const dist = (tall * 1.12 * viewH) / room / (2 * Math.tan((fov * Math.PI) / 360));
+      const sway = Math.sin(elapsed * 0.35) * 0.05;
+      camera3.position.set(x + Math.cos(heading + sway) * dist, floor + tall * 0.62, y + Math.sin(heading + sway) * dist);
+      camera3.lookAt(x, floor + tall * 0.5, y);
+      camera3.fov = fov;
+      camera3.setViewOffset(viewW, viewH, viewW / 2 - (r.x + r.w / 2), viewH / 2 - (r.y + r.h / 2), viewW, viewH);
+    } else {
+      const { from, to, fov } = MENU_PARK;
+      // (a slow drift, so it never looks like a picture)
+      const t = elapsed * 0.12;
+      camera3.clearViewOffset();
+      camera3.position.set(from.x + Math.sin(t) * 8, from.z + Math.sin(t * 1.7) * 2, from.y + Math.cos(t) * 8);
+      camera3.lookAt(to.x + Math.sin(t * 0.8) * 14, to.z, to.y);
+      camera3.fov = fov;
+    }
+    camera3.updateProjectionMatrix();
+    camera3.updateMatrixWorld();
+    setCeilingVisible(true);
+  };
   let dofAmount = 0;
   let dofStrong = true;
   const dofFocusAt = new THREE.Vector3();
@@ -558,6 +653,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   const painter = new GraffitiPainter({ scene, canvas, camera: camera3, targets: [obstacles, bars, scenery], wear });
   scene.add(painter.group);
+  setting.add(painter.group);
   let painting = false;
 
   const sim = new SkaterSim();
@@ -590,7 +686,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (event.target instanceof HTMLElement && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) return;
     const phase = hud.getSnapshot().phase;
     // Looking at Christian's boards: that panel has the keys.
-    if (npc.get().shop) return;
+    if (npc.get().shop || podiums.get().open) return;
     // Talking to someone: E (or Space) goes on, Esc walks away; the board waits.
     if (npc.talking && phase === "playing") {
       if (event.code === "KeyE" || event.code === "Space") npc.interact();
@@ -600,6 +696,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (event.code === "KeyE" && !event.repeat && phase === "playing" && npc.get().near) {
       npc.interact();
+      return;
+    }
+    if (event.code === "KeyE" && !event.repeat && phase === "playing" && podiums.get().near) {
+      podiums.open();
       return;
     }
     if (event.code === "KeyR" && phase === "playing") {
@@ -714,6 +814,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const onBody = middle && Math.hypot(at.x - middle.x, at.y - middle.y) < Math.max(PICK_PX * 1.6, middle.scale * 9);
       if (onBubble || onBody) {
         npc.interact(near);
+        return true;
+      }
+    }
+    // The Polaroids on the fence, or the bubble over them.
+    if (podiums.get().near && !npc.talking) {
+      const wall = project(PODIUM_WALL.x, PODIUM_WALL.y, PODIUM_WALL.h);
+      const top = project(PODIUM_WALL.x, PODIUM_WALL.y, PODIUM_WALL.h + WALL_BUBBLE);
+      const onWall = wall && Math.hypot(at.x - wall.x, at.y - wall.y) < Math.max(PICK_PX, wall.scale * 8);
+      const onBubble = top && Math.abs(at.x - top.x) < 120 && at.y > top.y - 56 && at.y < top.y + 8;
+      if (onWall || onBubble) {
+        podiums.open();
         return true;
       }
     }
@@ -923,7 +1034,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
   };
 
-  const resetRun = () => {
+  /** Seconds left of the haze clearing (see BACK_IN_S). */
+  let backIn = 0;
+  /** On the board at the start, standing on its floor. */
+  const toStart = () => {
     sim.reset();
     quests.resetRun();
     // Start in the area picked on the start screen, standing on its floor.
@@ -934,9 +1048,25 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       sim.s.heading = area.heading;
       sim.s.z = heightAt(area.x, area.y);
     }
+    racePrev = { x: sim.s.x, y: sim.s.y };
     camera.snapYaw(sim.s.heading);
-    combo.reset();
     accumulator = 0;
+  };
+  /** Past the limit out there: back in the park as if you'd restarted (the session goes on: best combo, coins). */
+  const backInside = () => {
+    toStart();
+    combo.discard();
+    pendingNames = [];
+    lastFlickLabel = -1;
+    trail.length = 0;
+    endAir();
+    sfx.silenceLoops();
+    backIn = BACK_IN_S;
+  };
+  const resetRun = () => {
+    toStart();
+    combo.reset();
+    backIn = 0;
     controls.releaseAll();
     hud.update({ timeLeft: SESSION_SECONDS });
   };
@@ -1153,6 +1283,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let currentView: CameraMode | null = null;
   /** 0 = chase cam, 1 = high view (eased between them going in and out of the deep end). */
   let camBlend = cameraMode.get() === "alta" ? 1 : 0;
+  /** How much of the speed lens (0..1) and of the speed lines is on, eased. */
+  let speedFx = 0;
+  let speedLines = 0;
   let appliedBlend = -1;
   let inDeep = false;
   /** Seconds the camera takes to rise out of (or settle back into) the chase view. */
@@ -1206,7 +1339,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   const diag = diagEnabled();
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
-  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, puddles, sim, overlay } });
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay } });
   let diagFrame = 0;
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;
@@ -1250,6 +1383,20 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
     const phase = hud.getSnapshot().phase;
     const playing = phase === "playing";
+    // The menu: the park (or your character) behind it, with its own camera and light.
+    const menu = phase === "intro";
+    if (menu !== menuLight) {
+      menuLight = menu;
+      applyTime(prefs.get().time);
+      if (!menu) {
+        // Back to the picked camera (its lens and its field of view).
+        camera3.clearViewOffset();
+        currentView = null;
+        appliedBlend = -1;
+        resize();
+      }
+    }
+    if (menu) stageMenu(dtMs / 1000);
     // Graffiti mode: the game stands still, the camera orbits and the fisheye is off (so paint lands where you point).
     if ((phase === "graffiti") !== painting) {
       painting = phase === "graffiti";
@@ -1274,8 +1421,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         appliedBlend = -1;
         resize();
       }
-      overlay.canvas.style.visibility = photoing ? "hidden" : "";
     }
+    overlay.canvas.style.visibility = photoing || menu ? "hidden" : "";
     comp.tickNitro(dtMs / 1000, hud.getSnapshot().combo !== null, PHYS.nitroSeconds);
     duelCommands();
     const watching = phase === "watching";
@@ -1292,10 +1439,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     sim.goofy = prefs.goofy();
     controls.goofy = sim.goofy;
     controls.onFoot = sim.s.onFoot;
-    if (phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
+    if (!menu && phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
-        sim.step(STEP, playing && !npc.talking && !comp.frozen);
+        sim.step(STEP, playing && !npc.talking && !podiums.get().open && !comp.frozen);
         // On the start line for the countdown: nobody moves.
         if (comp.frozen) Object.assign(sim.s, { vx: 0, vy: 0 });
         // Carrera: through the next ring?
@@ -1322,6 +1469,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         if (playing) quests.step(questSample(), STEP);
         accumulator -= STEP;
       }
+      if (OUTSIDE > 0 && outsideBy(sim.s.x, sim.s.y) > OUTSIDE) backInside();
     }
 
     const s = sim.s;
@@ -1406,6 +1554,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const w = watchSubject(dtMs / 1000);
       if (w.steer) camera.steer(w.vx, w.vy, w.air, false);
       camera.follow(w.x + w.vx * LOOK_AHEAD_S, w.y + w.vy * LOOK_AHEAD_S, w.z, w.air);
+    } else if (menu) {
+      // (waiting where you'll start, whatever the menu shows)
+      const area = AREAS[0]!;
+      camera.follow(area.x, area.y, heightAt(area.x, area.y), false);
     } else {
       // Riding fakie the board faces back: the way you roll is the other end.
       const facing = s.fakie ? s.heading + Math.PI : s.heading;
@@ -1420,6 +1572,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
+    // Speed (chase cams): picking up speed the lens opens wider and bends more; flat out, white lines
+    // rush in from the edges.
+    const chase = playing && !watching && !painting && !photoing && view !== "alta" && camBlend < 0.5;
+    const fast = chase && s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
+    const ease = (to: number, from: number) => from + (to - from) * (1 - Math.exp(-dtMs / (to > from ? SPEED_IN_MS : SPEED_OUT_MS)));
+    speedFx = ease(smooth01((fast - SPEED_FROM) / SPEED_SPAN), speedFx);
+    speedLines = ease(smooth01((fast - LINES_FROM) / LINES_SPAN), speedLines);
+    if (!menu && !painting && !photoing) {
+      const fov = camera.fovYDegrees + SPEED_FOV * speedFx;
+      if (Math.abs(camera3.fov - fov) > 0.01) {
+        camera3.fov = fov;
+        camera3.updateProjectionMatrix();
+      }
+      if (currentView) post.setFisheye(FISHEYE[currentView] + SPEED_BEND * speedFx);
+    }
+    post.setSpeedLines(speedLines, elapsed);
     camera3.updateMatrixWorld();
     if (painting) {
       painter.updateCamera();
@@ -1430,6 +1598,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       placePhotoCamera();
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
     }
+
+    if (menu) placeMenuCamera();
 
     updateSkater();
     // Watching: no skater of your own.
@@ -1464,6 +1634,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // The regulars: who you're next to; they turn to face you when you come over.
     if (playing) npc.update(s.x, s.y);
     else npc.close();
+    // (someone to talk to goes first)
+    podiumWall.visible = podiums.any;
+    podiums.setNear(podiums.any && playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
+    if (!playing) podiums.close();
     const npcView = npc.get();
     const npcTags = people.map((p) => {
       const near = npcView.near === p.def.id;
@@ -1499,7 +1673,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONÁ PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && npcView.tutor !== p.def.id && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
+    if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: "PRESIONÁ PARA VER" });
     showMarkers(elapsed);
+    takePodiumPhoto();
     lights.follow(s.x, s.z, s.y);
     if (diag) {
       renderer.info.autoReset = false;
@@ -1510,7 +1686,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     {
       const dofOn = LEVELS[graphics.level()].dof && !diagFlag("nodof");
       const photoFocus = photoing ? focusDistance(photo.camera.focus) : null;
-      const target = photoing ? (photoFocus === null ? 0 : 0.9) : !dofOn ? 0 : phase === "paused" || reviewing ? 1 : clips.recording ? 0.7 : 0;
+      const target = menu ? (menuView.stage() === "rider" ? 0.8 : 0) : photoing ? (photoFocus === null ? 0 : 0.9) : !dofOn ? 0 : phase === "paused" || reviewing ? 1 : clips.recording ? 0.7 : 0;
       const ease = Math.min(1, dtMs / 250);
       dofAmount += (target - dofAmount) * ease;
       if (target === 0 && dofAmount < 0.01) dofAmount = 0;
@@ -1529,6 +1705,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       post.outside += ((on ? OUTSIDE_BLUR : 0) - post.outside) * Math.min(1, dtMs / 400);
       if (!on && post.outside < 0.01) post.outside = 0;
     }
+    // The haze round it, in the sky's colour; closing in on you at the limit, and clearing once you're back in.
+    post.haze.copy(fog.color);
+    backIn = Math.max(0, backIn - dtMs / 1000);
+    {
+      const near = menu || watching || OUTSIDE <= 0 ? 0 : THREE.MathUtils.smoothstep(outsideBy(s.x, s.y), OUTSIDE * 0.7, OUTSIDE);
+      post.veil = Math.max(near * 0.95, menu ? 0 : backIn / BACK_IN_S);
+    }
     // Photo mode: the lens flare (photo-film.ts), eased toward where the light was last seen.
     if (photoing && photo.get().kind === "framing") updateFlare();
     else if (photo.flare) photo.flare = null;
@@ -1536,6 +1719,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       renderer.setRenderTarget(null);
       renderer.render(scene, camera3);
     } else post.render(renderer, scene, camera3, elapsed);
+    if (menu) menuView.drawn();
     if (diag && ++diagFrame % 30 === 0) {
       const c = camera3.position;
       const r = renderer.info.render;
@@ -1628,6 +1812,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         if (Array.isArray(material)) material.forEach((m) => m.dispose());
         else material?.dispose?.();
       });
+      podiums.stop();
+      studio?.dispose();
       post.dispose();
       renderer.dispose();
       canvas.remove();

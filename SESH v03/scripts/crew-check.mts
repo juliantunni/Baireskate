@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { TRICK_CATALOG } from "../lib/progress/catalog";
-import { applyCrewOp, canFound, canJoin, crewName, tricksIn, type CrewTx, type StoredCrew } from "../lib/server/crew-rules";
+import { applyCrewOp, canFound, crewName, tricksIn, type CrewTx, type StoredCrew } from "../lib/server/crew-rules";
 import { authorTag } from "../lib/server/park-rules";
 import { CREW_MAX, type CrewOp } from "../lib/crew/types";
 
@@ -43,12 +43,12 @@ player("pro-player", 49);
 player("ama-player", 17);
 player("ama-player-2", 20);
 player("beginner-1", 3);
-player("avanzado-1", 30);
+player("almost-1", 14);
+player("no-tricks", 0);
 
-await check("levels: Profesional makes a crew (49 of 65), Amateur is invited (17)", () => {
+await check("15 tricks make a crew", () => {
   assert.equal(ids.length, 65);
-  assert.ok(canFound(49) && !canFound(48));
-  assert.ok(canJoin(17) && !canJoin(16));
+  assert.ok(canFound(15) && !canFound(14));
 });
 await check("names: 3 to 20 letters, no insults", () => {
   assert.equal(crewName("  Los   Pibes "), "Los Pibes");
@@ -56,8 +56,8 @@ await check("names: 3 to 20 letters, no insults", () => {
   assert.throws(() => crewName("x".repeat(21)));
   assert.throws(() => crewName("<script>"));
 });
-await check("only a Profesional makes one", async () => {
-  await refused({ op: "create", player: "avanzado-1", name: "Nope", me: "A" }, /Profesional/);
+await check("it takes 15 tricks to make one", async () => {
+  await refused({ op: "create", player: "almost-1", name: "Nope", me: "A" }, /15 trucos/);
   const r = await run({ op: "create", player: "pro-player", name: "Villa Luro Crew", me: "Juli" });
   assert.equal(r.crew?.name, "Villa Luro Crew");
   assert.equal(r.crew?.boss, true);
@@ -67,8 +67,7 @@ await check("only a Profesional makes one", async () => {
 });
 let crewId = "";
 let key = "";
-await check("invites: Amateur or more, signed in, not in another crew", async () => {
-  await refused({ op: "invite", player: "pro-player", tag: authorTag("beginner-1"), name: "B" }, /Amateur/);
+await check("invites: signed in, whatever their tricks, not in another crew", async () => {
   await refused({ op: "invite", player: "pro-player", tag: authorTag("nobody-here"), name: "N" }, /Google/);
   await refused({ op: "invite", player: "ama-player", tag: authorTag("ama-player-2"), name: "N" }, /Solo quien/);
   const r = await run({ op: "invite", player: "pro-player", tag: authorTag("ama-player"), name: "Ama" });
@@ -116,6 +115,14 @@ await check("the boss leaves: it passes to who's been in longest; the last one o
   assert.deepEqual(r.crew?.members.map((m) => m.name), ["Dos"]);
   await run({ op: "leave", player: "ama-player-2" });
   assert.equal(Object.keys(crews).length, 0);
+});
+await check("someone with no tricks can be invited, and joins", async () => {
+  await refused({ op: "create", player: "beginner-1", name: "Los Nuevos", me: "B" }, /15 trucos/);
+  player("beginner-1", 15);
+  const made = await run({ op: "create", player: "beginner-1", name: "Los Nuevos", me: "B" });
+  await run({ op: "invite", player: "beginner-1", tag: authorTag("no-tricks"), name: "Cero" });
+  const joined = await run({ op: "accept", player: "no-tricks", crew: made.crew!.id, me: "Cero" });
+  assert.equal(joined.crew?.members.length, 2);
 });
 await check(`a crew is ${CREW_MAX} at most (members and invitations)`, async () => {
   const r = await run({ op: "create", player: "pro-player", name: "Grande", me: "Juli" });

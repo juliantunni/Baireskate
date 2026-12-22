@@ -40,6 +40,15 @@ export interface GrindLine {
 /** The active map's contents (see maps/). */
 export const WORLD_W = ACTIVE_MAP.width;
 export const WORLD_H = ACTIVE_MAP.height;
+/** Ground open round the map (see MapDef.outside): how far out you can go before starting again inside. */
+export const OUTSIDE = ACTIVE_MAP.outside ?? 0;
+/** The very end, a bit past where you're taken back in (0 = right at the map's edge). */
+const EDGE = OUTSIDE > 0 ? OUTSIDE + 40 : 0;
+const pastEdge = (x: number, y: number) => x < -EDGE || y < -EDGE || x >= WORLD_W + EDGE || y >= WORLD_H + EDGE;
+/** How far out of the map a point is (0 in it), round the corners. */
+export function outsideBy(x: number, y: number): number {
+  return Math.hypot(Math.max(0, -x, x - WORLD_W), Math.max(0, -y, y - WORLD_H));
+}
 export const THEME = ACTIVE_MAP.theme;
 export const OBSTACLES: readonly Obstacle[] = ACTIVE_MAP.obstacles;
 /** Boxes with a transition round their foot (wallride columns). */
@@ -871,9 +880,9 @@ export function rampUphill(dir: RampDir): Vec2 {
   }
 }
 
-/** Ground height under a point: the floor, a box top or a ramp surface. Outside the park counts as a wall. */
+/** Ground height under a point: the floor, a box top or a ramp surface. Past the map's end counts as a wall. */
 export function heightAt(x: number, y: number): number {
-  if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return WALL_H;
+  if (pastEdge(x, y)) return WALL_H;
   // Pools carve the floor; everything else stands on whatever is there.
   let h = terrainAt(x, y);
   for (const o of obstaclesNear(x, y)) {
@@ -935,7 +944,7 @@ function flushSide(o: { x0: number; y0: number; x1: number; y1: number; h: numbe
 }
 
 export function isBlocked(fx: number, fy: number, x: number, y: number, z: number, radius = 3): boolean {
-  if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) return true;
+  if (pastEdge(x, y)) return true;
   for (const o of obstaclesNear(x, y)) {
     // Bowls and pools are smooth all the way round: you just roll over them.
     if (o.kind === "bowl" || o.kind === "pool") continue;
@@ -1240,7 +1249,29 @@ function poolCoping(p: PoolObstacle): GrindLine[] {
       lines.push({ ...line(id(i), "coping", a.x, a.y, b.x, b.y, ha, undefined, hb), next, prev, bar: !pool, pool, out, bowlId: p.id });
     });
   });
-  return lines;
+  return withoutMouthStubs(lines);
+}
+
+/** A coping piece shorter than this beside a tube's mouth is a leftover: cut off on both sides, too short to grind. */
+const MOUTH_STUB = 30;
+/** A single loose block anywhere (where two bowls' rims meet) goes too. */
+const LONE_STUB = 8;
+
+/** The rims without the loose bits of coping left between lobes and at either side of a full pipe's mouths. */
+function withoutMouthStubs(lines: GrindLine[]): GrindLine[] {
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  const drop = new Set<string>();
+  const byMouth = (x: number, y: number) =>
+    SHELLS.some((sh) => sh.kind === "pipe" && !sh.bridge && (Math.hypot(x - sh.ax, y - sh.ay) < sh.r + 20 || Math.hypot(x - sh.bx, y - sh.by) < sh.r + 20));
+  for (const start of lines) {
+    if (start.kind !== "coping" || start.prev) continue;
+    const chain: GrindLine[] = [];
+    for (let l: GrindLine | undefined = start; l; l = l.next ? byId.get(l.next) : undefined) chain.push(l);
+    const end = chain[chain.length - 1]!;
+    const length = chain.reduce((a, l) => a + l.length, 0);
+    if (length < LONE_STUB || (length < MOUTH_STUB && (byMouth(start.ax, start.ay) || byMouth(end.bx, end.by)))) for (const l of chain) drop.add(l.id);
+  }
+  return lines.filter((l) => !drop.has(l.id));
 }
 
 function buildGrindLines(): GrindLine[] {

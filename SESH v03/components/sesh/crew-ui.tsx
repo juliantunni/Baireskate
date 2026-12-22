@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Crown, LoaderCircle, MessageCircle, Mic, Pencil, UserMinus, UserPlus, Video, X } from "lucide-react";
+import { Crown, LoaderCircle, MessageCircle, Mic, Pencil, UserMinus, UserPlus, Video } from "lucide-react";
 import { UsersThree } from "@phosphor-icons/react";
 import { account } from "@/lib/account";
 import { learned } from "@/lib/progress/learned";
 import { TRICK_TOTAL } from "@/lib/progress/catalog";
-import { CREW_FOUND_SHARE, CREW_JOIN_SHARE, CREW_MAX, CREW_NAME_MAX, CREW_NAME_MIN } from "@/lib/crew/types";
+import { CREW_FOUND_TRICKS, CREW_MAX, CREW_NAME_MAX, CREW_NAME_MIN } from "@/lib/crew/types";
 import { crew, crewPanel } from "@/lib/multiplayer/crew";
 import { dm } from "@/lib/multiplayer/dm";
 import { net } from "@/lib/multiplayer/net";
@@ -15,6 +15,8 @@ import { news } from "@/lib/news";
 import { session } from "@/lib/skate/session";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { legacy } from "@/lib/legacy/client";
+import { useCompeting } from "./quest-ui";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { chatChannel, chatPanel } from "./chat-box";
 import { NewsDot, useNews } from "./news-dot";
@@ -22,8 +24,6 @@ import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 import { hud } from "@/lib/skate/hud-store";
 
-const FOUND = Math.ceil(TRICK_TOTAL * CREW_FOUND_SHARE);
-const JOIN = Math.ceil(TRICK_TOTAL * CREW_JOIN_SHARE);
 
 const SMALL =
   "flex shrink-0 items-center gap-1 rounded-md border-2 border-ink bg-card px-2 py-1 font-display text-[11px] uppercase leading-none shadow-[2px_2px_0_0_var(--ink)] enabled:active:translate-x-[2px] enabled:active:translate-y-[2px] enabled:active:shadow-none disabled:opacity-40";
@@ -59,11 +59,12 @@ export function SkaterNewsBubble() {
   const view = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
   const { phase, grinding, manualing } = useHud();
   const fresh = useNews("skater");
-  // (what's new is the crews: only once you can be in one, not on someone's first minute)
+  // (what's new is the crews: once you can make one, not on someone's first minute)
   const count = useSyncExternalStore(learned.subscribe, learned.get, learned.get).length;
-  const wanted = (fresh && crew.can && count >= JOIN) || (!view.crew && view.invites.length > 0);
+  const wanted = (fresh && crew.can && count >= CREW_FOUND_TRICKS) || (!view.crew && view.invites.length > 0);
   // (over their head goes the balance too: that one first)
-  const on = wanted && !open && phase === "playing" && !grinding && !manualing;
+  const competing = useCompeting();
+  const on = wanted && !competing && !open && phase === "playing" && !grinding && !manualing;
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!on) return;
@@ -212,14 +213,12 @@ export function CrewPanel() {
               <span className="truncate">{mine ? mine.name : "Crew"}</span>
             </PanelTitle>
             {mine?.boss && title === null ? (
-              <button type="button" onClick={() => setTitle(mine.name)} aria-label="Cambiar el nombre de la crew" title="Cambiar el nombre" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card">
+              <button type="button" onClick={() => setTitle(mine.name)} aria-label="Cambiar el nombre de la crew" title="Cambiar el nombre" className="tap-area flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card">
                 <Pencil className="size-4" aria-hidden="true" />
               </button>
             ) : null}
           </div>
-          <button type="button" onClick={close} aria-label="Cerrar" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={close} />
         </div>
         {mine?.boss && title !== null ? (
           <form
@@ -296,11 +295,10 @@ export function CrewPanel() {
               </section>
             ) : null}
             <section className="flex flex-col gap-2 rounded-lg border-[3px] border-ink bg-card p-3 shadow-[3px_3px_0_0_var(--ink)]">
-              <Need have={view.tricks} need={JOIN} label="Amateur: te pueden invitar" />
-              <Need have={view.tricks} need={FOUND} label="Profesional: armás tu crew" />
+              <Need have={view.tricks} need={CREW_FOUND_TRICKS} label="Para armar tu crew" />
               <p className="text-[11px] leading-snug text-muted-foreground">Los que ya aprendiste están en la pausa, en Trucos.</p>
             </section>
-            {view.tricks >= FOUND ? (
+            {view.tricks >= CREW_FOUND_TRICKS ? (
               <form
                 className="flex flex-col gap-2"
                 onSubmit={(e) => {
@@ -325,9 +323,9 @@ export function CrewPanel() {
                   {view.busy ? "Armando…" : "Armar la crew"}
                 </PixelButton>
               </form>
-            ) : view.tricks >= JOIN ? (
-              <p className="text-xs leading-snug">Ya te pueden invitar: pedile a alguien Profesional que te sume desde el menú de su crew o tocándote en el park.</p>
-            ) : null}
+            ) : (
+              <p className="text-xs leading-snug">Ya te pueden invitar: pedile a alguien con crew que te sume desde su menú o tocándote en el park.</p>
+            )}
           </>
         ) : (
           <>
@@ -392,7 +390,7 @@ export function CrewPanel() {
                   ) : (
                     <p className="text-xs text-muted-foreground">{live.status === "online" ? "No hay nadie más en el park ahora." : "Sin conexión al park."}</p>
                   )}
-                  <p className="text-[11px] leading-snug text-muted-foreground">Tienen que haber entrado con Google y ser al menos Amateur ({JOIN} trucos).</p>
+                  <p className="text-[11px] leading-snug text-muted-foreground">Tienen que haber entrado con Google.</p>
                   <button type="button" className={cn(SMALL, "self-start")} onClick={() => setInviting(false)}>
                     Listo
                   </button>

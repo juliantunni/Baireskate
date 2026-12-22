@@ -213,7 +213,7 @@ function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: numb
   return c;
 }
 
-function instantFilm(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+export function instantFilm(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   const cx = w / 2;
