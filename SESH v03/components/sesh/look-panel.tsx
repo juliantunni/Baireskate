@@ -57,6 +57,20 @@ export function LookPanel() {
     );
 
   const groups = [...new Set(LOOK_FIELDS.map((f) => f.group))];
+  // The riders' size (engine3d RIDER_SIZE): read when the game starts, so it goes in with a reload.
+  const size = (() => {
+    try {
+      return Number(localStorage.getItem("sesh-escala")) || 1;
+    } catch {
+      return 1;
+    }
+  })();
+  const setSize = (v: number) => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("chicos");
+    url.searchParams.set("escala", String(v));
+    window.location.href = url.toString();
+  };
   const copy = async () => {
     const changed = Object.fromEntries(LOOK_FIELDS.filter((f) => values[f.key] !== f.def).map((f) => [f.key, values[f.key]]));
     try {
@@ -89,6 +103,19 @@ export function LookPanel() {
         </button>
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-2">
+        <section className="mb-3">
+          <h3 className="mb-1 font-display text-[11px] uppercase text-muted-foreground">Personajes</h3>
+          <label className="flex items-center gap-2 py-0.5 text-xs">
+            <span className="w-28 shrink-0 leading-tight">Escala (recarga)</span>
+            <select value={String(size)} onChange={(e) => setSize(Number(e.target.value))} className="min-w-0 flex-1 rounded border-2 border-ink bg-card px-1 py-0.5">
+              {[0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9, 1].map((v) => (
+                <option key={v} value={String(v)}>
+                  {v === 1 ? "1 (normal)" : v}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
         {groups.map((g) => (
           <section key={g} className="mb-3">
             <h3 className="mb-1 font-display text-[11px] uppercase text-muted-foreground">{g}</h3>
