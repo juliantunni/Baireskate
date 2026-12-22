@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { X } from "lucide-react";
 import { ACHIEVEMENT_BY_ID } from "@/lib/achievements-rewards";
 import { PRESTIGE_PER_LEVEL, levelOf, levelProgress } from "@/lib/comp/prestige";
 import { legacy } from "@/lib/legacy/client";
@@ -13,6 +12,7 @@ import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import { AchievementsPanel } from "./achievements-ui";
 import { Plaques, SkaterCard, type CardPart } from "./skater-card";
 import { TricksPanel } from "./tricks-ui";
+import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { WeeklyTop } from "./weekly-top";
 
@@ -129,9 +129,7 @@ function Detail({ title, onClose, children }: { title: string; onClose: () => vo
       <GbcPanel role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
         <div className="flex items-center justify-between gap-2">
           <PanelTitle className="min-w-0 truncate">{title}</PanelTitle>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
         {children}
         <PixelButton autoFocus onClick={onClose}>

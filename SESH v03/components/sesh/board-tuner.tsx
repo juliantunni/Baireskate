@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, Check, Eraser, Pencil, Plus, SprayCan, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, Eraser, Pencil, Plus, SprayCan, Trash2 } from "lucide-react";
 import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, DEFAULT_BOARD, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
 import { deckOutline as outline, paintDeck } from "@/lib/skate/board-art";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { ColorWheel } from "./color-wheel";
 import { RiderPreview } from "./rider-preview";
@@ -314,7 +315,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
                 type="button"
                 aria-pressed={tool === "marcador"}
                 onClick={() => setTool("marcador")}
-                className={cn("flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", tool === "marcador" ? "bg-ink text-card" : "bg-card")}
+                className={cn("tap-area flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", tool === "marcador" ? "bg-ink text-card" : "bg-card")}
               >
                 <Pencil className="size-3.5" aria-hidden="true" /> Marcador
               </button>
@@ -322,7 +323,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
                 type="button"
                 aria-pressed={tool === "aerosol"}
                 onClick={() => setTool("aerosol")}
-                className={cn("flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", tool === "aerosol" ? "bg-ink text-card" : "bg-card")}
+                className={cn("tap-area flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", tool === "aerosol" ? "bg-ink text-card" : "bg-card")}
               >
                 <SprayCan className="size-3.5" aria-hidden="true" /> Aerosol
               </button>
@@ -330,7 +331,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
                 type="button"
                 aria-pressed={erasing}
                 onClick={() => setTool("borrar")}
-                className={cn("flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", erasing ? "bg-ink text-card" : "bg-card")}
+                className={cn("tap-area flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", erasing ? "bg-ink text-card" : "bg-card")}
               >
                 <Eraser className="size-3.5" aria-hidden="true" /> Borrar
               </button>
@@ -340,13 +341,13 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
                   type="button"
                   aria-pressed={size === s.px}
                   onClick={() => setSize(s.px)}
-                  className={cn("flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", size === s.px ? "bg-ink text-card" : "bg-card")}
+                  className={cn("tap-area flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", size === s.px ? "bg-ink text-card" : "bg-card")}
                 >
                   <span aria-hidden="true" className="inline-block rounded-full bg-current" style={{ width: 2 + s.px / 2, height: 2 + s.px / 2 }} />
                   {s.id}
                 </button>
               ))}
-              <button type="button" onClick={clearSide} className="ml-auto flex h-8 items-center gap-1 rounded-lg border-2 border-ink bg-card px-2 font-display text-[11px] uppercase">
+              <button type="button" onClick={clearSide} className="tap-area ml-auto flex h-8 items-center gap-1 rounded-lg border-2 border-ink bg-card px-2 font-display text-[11px] uppercase">
                 <Trash2 className="size-3.5" aria-hidden="true" /> Limpiar lado
               </button>
             </div>
@@ -370,7 +371,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
       <div className="flex flex-col gap-3 *:shrink-0">
         {/* Stays on top while the editor scrolls: the way back is always in view. */}
         <div className="sticky -top-1 z-10 -mx-1 -mt-1 flex items-center gap-2 bg-card px-1 pt-1 pb-1">
-          <button type="button" onClick={onBack ?? onClose} className="flex h-8 items-center gap-1 rounded-lg border-2 border-ink bg-card px-2 font-display text-[11px] uppercase">
+          <button type="button" onClick={onBack ?? onClose} className="tap-area flex h-8 items-center gap-1 rounded-lg border-2 border-ink bg-card px-2 font-display text-[11px] uppercase">
             <ArrowLeft className="size-3.5" aria-hidden="true" /> Volver
           </button>
           {/* The board's name: only you see it (your collection), so it's yours to change. */}
@@ -412,9 +413,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
             <CoinIcon className="size-3.5" />
             {view.coins === null ? "…" : formatPoints(coins)}
           </span>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {body}

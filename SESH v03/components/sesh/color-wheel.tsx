@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 
 /** HSV (h 0..360, s/v 0..1) to "#rrggbb". */
@@ -109,9 +109,7 @@ export function ColorWheel({ value, title = "Elegí un color", onChange, onClose
       <GbcPanel role="dialog" aria-modal="true" aria-label={title} className="flex w-full max-w-xs flex-col gap-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <span className="font-display text-[13px] uppercase">{title}</span>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="flex size-8 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
         <div
           ref={wheel}

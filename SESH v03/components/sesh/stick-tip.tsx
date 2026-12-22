@@ -68,7 +68,7 @@ export function StickDrawing({ move, size = "size-16", caption = true }: { move:
         </g>
       </svg>
       {caption ? (
-        <figcaption className="font-display text-[10px] uppercase leading-none text-muted-foreground">
+        <figcaption className="font-display text-[11px] uppercase leading-none text-muted-foreground">
           {move.label ?? ""} · {move.stick === "izq" ? "izquierda" : "derecha"}
         </figcaption>
       ) : null}
@@ -93,7 +93,7 @@ export function StickTip({ tip: given, text = false }: { tip: Tip; text?: boolea
           ))}
         </div>
       ) : null}
-      {tip.keys ? <p className="font-display text-[10px] uppercase leading-tight text-muted-foreground">En la compu: {tip.keys}</p> : null}
+      {tip.keys ? <p className="font-display text-[11px] uppercase leading-tight text-muted-foreground">En la compu: {tip.keys}</p> : null}
     </div>
   );
 }

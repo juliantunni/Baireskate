@@ -15,7 +15,9 @@ import { AchievementsPanel } from "./achievements-ui";
 import { ProgressPanel } from "./progress-ui";
 import { TricksPanel } from "./tricks-ui";
 import { PauseChat } from "./chat-box";
+import { SystemButtons } from "./hud-top";
 import { NewsDot } from "./news-dot";
+import { WeeklyCard } from "./weekly-card";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
 type Clean = "graffiti" | "wear" | "all";
@@ -58,6 +60,8 @@ export function PauseMenu() {
   const musicLevel = useSyncExternalStore(sfx.subscribe, sfx.musicVolume, () => 1);
   const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
 
+  const main = !wipe && !confirm && !cleaning && !gfx;
+
   const clean = (what: Clean) => {
     if (what !== "wear") legacy.clearGraffiti();
     if (what !== "graffiti") legacy.clearWear();
@@ -74,9 +78,17 @@ export function PauseMenu() {
       }}
     >
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="my-auto flex min-h-0 w-full max-w-xs flex-col gap-4 overflow-y-auto overscroll-contain p-5 short:max-w-lg short:gap-2 short:p-3">
-        <PanelTitle id="pause-title" className="text-center">
+        <div className={cn("relative flex items-center", main ? "min-h-11" : "justify-center")}>
+          <PanelTitle id="pause-title" className={main ? "text-xl" : "text-center"}>
           {wipe ? "Borrar mi cuenta" : confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : gfx ? "Gráficos" : "Pausa"}
-        </PanelTitle>
+          </PanelTitle>
+          {main ? (
+            <div className="absolute right-0 top-0">
+              <SystemButtons />
+            </div>
+          ) : null}
+        </div>
+        {main ? <WeeklyCard /> : null}
         {wipe === 1 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm leading-snug">
@@ -218,7 +230,7 @@ export function PauseMenu() {
                 </div>
               </div>
             ) : null}
-            {/* Volumes, kept on this device (the speaker button up top still mutes it all). */}
+            {/* Volumes, kept on this device (the speaker button up top mutes it all). */}
             <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label="Volumen">
               <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
               <Level label="Música" value={musicLevel} onChange={(v) => sfx.setMusicVolume(v)} />

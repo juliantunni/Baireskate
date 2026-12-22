@@ -9,7 +9,7 @@ import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -246,7 +246,7 @@ export class NeonParkStore implements ParkStore {
   async weekly(): Promise<WeeklyTop> {
     const { week, endsAt } = weekOf();
     const where = and(eq(parkWeekly.week, week), gt(parkWeekly.best, 0));
-    const [rows, [all]] = await Promise.all([
+    const [rows, [all], [won]] = await Promise.all([
       this.db
         .select({ player: parkWeekly.player, name: parkWeekly.name, char: parkWeekly.char, best: parkWeekly.best })
         .from(parkWeekly)
@@ -254,11 +254,18 @@ export class NeonParkStore implements ParkStore {
         .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
         .limit(WEEKLY_TOP),
       this.db.select({ n: count() }).from(parkWeekly).where(where),
+      this.db
+        .select({ player: parkWeekly.player, name: parkWeekly.name, best: parkWeekly.best })
+        .from(parkWeekly)
+        .where(and(eq(parkWeekly.week, weekBefore(week)), gt(parkWeekly.best, 0)))
+        .orderBy(desc(parkWeekly.best), asc(parkWeekly.reachedAt))
+        .limit(1),
     ]);
     return {
       week,
       endsAt,
       total: Number(all?.n ?? rows.length),
+      last: won ? { tag: authorTag(won.player), name: won.name, best: won.best } : null,
       top: rows.map(({ player, ...r }, i) => ({ tag: authorTag(player), ...r, ...(weekPoints(i + 1) ? { points: weekPoints(i + 1) } : {}) })),
     };
   }

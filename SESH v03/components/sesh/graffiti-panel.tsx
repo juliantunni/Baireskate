@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Brush, Check, Eraser, Flag, Lock, Move, ScanEye, Undo2, X } from "lucide-react";
+import { Brush, Check, Eraser, Flag, Lock, Move, ScanEye, Undo2 } from "lucide-react";
 import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { graffitiMode, type GraffitiAction } from "@/lib/legacy/graffiti-mode";
@@ -10,6 +10,7 @@ import { sfx } from "@/lib/skate/audio/sfx";
 import { BRUSHES, COLORS, DAILY_COIN_CAP, owns } from "@/lib/legacy/unlocks";
 import { quests } from "@/lib/quests/tracker";
 import { session } from "@/lib/skate/session";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { ColorWheel } from "./color-wheel";
 import { formatPoints } from "./use-hud";
@@ -264,15 +265,13 @@ export function GraffitiPanel() {
                 type="button"
                 disabled={buying}
                 onClick={() => void buy(offer)}
-                className="flex h-7 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
+                className="tap-area flex h-7 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
               >
                 <CoinIcon className="size-3" />
                 Comprar
               </button>
             )}
-            <button type="button" onClick={() => setOffer(null)} aria-label="Cerrar" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink">
-              <X className="size-3.5" aria-hidden="true" />
-            </button>
+            <CloseButton onClick={() => setOffer(null)} />
           </div>
         ) : null}
         {refused ? (
@@ -292,7 +291,7 @@ export function GraffitiPanel() {
                 type="button"
                 disabled={buying}
                 onClick={() => void refill()}
-                className="flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
+                className="tap-area flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
               >
                 <CoinIcon className="size-3" />
                 Recargar {CAN_PRICE}
@@ -306,7 +305,7 @@ export function GraffitiPanel() {
             <button
               type="button"
               onClick={() => setWheel(view.customColor)}
-              className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 border-ink bg-[conic-gradient(#e8322e,#ffd23f,#2fbf71,#45c9f0,#7b3fe0,#ff5fb0,#e8322e)]"
+              className="relative flex size-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 border-ink bg-[conic-gradient(#e8322e,#ffd23f,#2fbf71,#45c9f0,#7b3fe0,#ff5fb0,#e8322e)]"
               title="Cambiar el color de tu lata (gratis con la lata llena; si no, al recargarla)"
               aria-label="Cambiar el color de tu lata"
             />
@@ -339,7 +338,7 @@ export function GraffitiPanel() {
                 onClick={() => (empty ? ask({ id: c.id, name: `Lata de ${c.name}`, price: CAN_PRICE, pick }) : pick())}
                 aria-label={locked ? `${c.name}: bloqueado, comprar por ${CAN_PRICE} monedas` : empty ? `${c.name}: lata vacía, comprar por ${CAN_PRICE} monedas` : `${c.name}: queda ${percent}%`}
                 title={locked ? `${c.name} · bloqueado · ${CAN_PRICE} monedas` : empty ? `${c.name} · lata vacía · ${CAN_PRICE} monedas` : `${c.name} · ${percent}%`}
-                className={cn("relative size-8 shrink-0 overflow-hidden rounded-lg border-2 border-ink bg-ink/15", selected && "outline-3 outline-offset-1 outline-ink")}
+                className={cn("relative size-11 shrink-0 overflow-hidden rounded-lg border-2 border-ink bg-ink/15", selected && "outline-3 outline-offset-1 outline-ink")}
               >
                 {/* The paint left: it drains from the top down. A locked colour shows what it looks like. */}
                 <span
@@ -372,7 +371,7 @@ export function GraffitiPanel() {
                 onClick={() => (locked ? ask({ id: b.id, name: b.name, price: b.price, pick }) : pick())}
                 title={locked ? `${b.name} · ${formatPoints(b.price)} monedas` : b.name}
                 className={cn(
-                  "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase leading-none",
+                  "flex h-11 shrink-0 items-center gap-1.5 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase leading-none",
                   selected ? "bg-ink text-card" : "bg-card text-card-foreground",
                   locked && "opacity-60",
                 )}

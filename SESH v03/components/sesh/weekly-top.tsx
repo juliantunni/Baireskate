@@ -10,13 +10,13 @@ import { cn } from "@/lib/utils";
 import { GbcPanel } from "./ui/pixel";
 import { formatPoints } from "./use-hud";
 
-const fetchTop = async (url: string): Promise<WeeklyTopData> => {
+export const fetchTop = async (url: string): Promise<WeeklyTopData> => {
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error(String(res.status));
   return (await res.json()) as WeeklyTopData;
 };
 
-function resetsIn(endsAt: number, now: number): string {
+export function resetsIn(endsAt: number, now: number): string {
   const ms = Math.max(0, endsAt - now);
   const days = Math.floor(ms / 86_400_000);
   const hours = Math.floor((ms % 86_400_000) / 3_600_000);
@@ -51,8 +51,8 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
   return (
     <Frame className={cn("flex flex-col gap-3", !menu && "p-4", className)}>
       <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-xs uppercase leading-relaxed tracking-wide">{month ? "Top 5 del mes" : "Top de la semana"}</h2>
+        <div className={cn("flex items-center justify-between gap-2", menu && "flex-col")}>
+          <h2 className={cn("font-display uppercase tracking-wide", menu ? "hud-ink text-xl leading-none text-white" : "text-xs leading-relaxed")}>{menu ? "Rank" : month ? "Top 5 del mes" : "Top de la semana"}</h2>
           <div className="flex shrink-0 gap-1" role="tablist" aria-label="Ranking">
             {(["week", "month"] as const).map((t) => (
               <button
@@ -61,14 +61,14 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
                 role="tab"
                 aria-selected={tab === t}
                 onClick={() => setTab(t)}
-                className={cn("rounded-md border-2 border-ink px-1.5 py-0.5 font-display text-[10px] uppercase leading-none", tab === t ? "bg-secondary text-secondary-foreground" : "bg-card text-muted-foreground")}
+                className={cn("tap-area rounded-md border-2 border-ink px-2 py-1 font-display text-[11px] uppercase leading-none", tab === t ? "bg-secondary text-secondary-foreground" : "bg-card text-muted-foreground")}
               >
                 {t === "week" ? "Semana" : "Mes"}
               </button>
             ))}
           </div>
         </div>
-        <p className="text-xs leading-snug text-muted-foreground">
+        <p className={cn("text-xs leading-snug", menu ? "text-center text-white/80" : "text-muted-foreground")}>
           {month
             ? data
               ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana. Premio para los 3 primeros; el 1º se lleva la placa de campeón.`
@@ -78,7 +78,7 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
               : "Se reinicia todos los lunes a las 00:00. El top 5 suma puntos para el mes."}
         </p>
         {month && monthly?.champion ? (
-          <p className="flex items-center gap-1.5 text-xs font-semibold leading-snug">
+          <p className={cn("flex items-center gap-1.5 text-xs font-semibold leading-snug", menu && "justify-center text-white")}>
             <Trophy className="size-3.5 shrink-0 fill-accent text-ink" aria-hidden="true" />
             Campeón de {monthName(monthly.champion.month)}: {monthly.champion.name}
           </p>
@@ -86,13 +86,13 @@ export function WeeklyTop({ className, variant = "panel", initial = "week" }: { 
       </div>
 
       {isLoading && !data ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">Cargando ranking…</p>
+        <p className={cn("text-sm leading-relaxed", menu ? "text-center text-white/80" : "text-muted-foreground")}>Cargando ranking…</p>
       ) : error && !data ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">No se pudo cargar el ranking.</p>
+        <p className={cn("text-sm leading-relaxed", menu ? "text-center text-white/80" : "text-muted-foreground")}>No se pudo cargar el ranking.</p>
       ) : !data || data.top.length === 0 ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">{month ? "Nadie patinó este mes todavía." : "Nadie patinó esta semana todavía. El primer combo se lleva la corona."}</p>
+        <p className={cn("text-sm leading-relaxed", menu ? "text-center text-white/80" : "text-muted-foreground")}>{month ? "Nadie patinó este mes todavía." : "Nadie patinó esta semana todavía. El primer combo se lleva la corona."}</p>
       ) : (
-        <ol className={cn("flex flex-col overflow-y-auto", !month && "max-h-[22rem] pr-1", menu ? "gap-2.5" : "gap-1.5")} aria-label={month ? "Mejores skaters del mes" : "Mejores skaters de la semana"}>
+        <ol className={cn("flex flex-col overflow-y-auto", !month && (menu ? "max-h-[15rem] pr-2" : "max-h-[22rem] pr-1"), menu ? "gap-2.5" : "gap-1.5")} aria-label={month ? "Mejores skaters del mes" : "Mejores skaters de la semana"}>
           {data.top.map((entry, i) => {
             const self = mine !== "" && entry.tag === mine;
             return (

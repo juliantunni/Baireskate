@@ -5,6 +5,8 @@
  * the way to it, and a short explanation where it is, until you've read it. Kept on this device.
  */
 
+import { CREW_FOUND_TRICKS } from "./crew/types";
+
 export type NewsKind = "logro" | "truco";
 
 /** The game's updates, newest last: each one points somewhere ("where") and explains itself there. */
@@ -18,12 +20,12 @@ export interface GameUpdate {
 
 export const UPDATES: readonly GameUpdate[] = [
   {
-    id: "crew-1",
+    id: "crew-2",
     where: "crew",
     title: "Nuevo: las crews",
     text: [
       "Una crew es tu grupo de amigos en el park: tienen su propio chat de texto y de voz, privado, y pueden filmarse clips entre ustedes.",
-      "Para armar una crew tenés que ser Profesional (aprender 3/4 de los de Trucos). Para que te inviten, alcanza con ser Amateur (1/4).",
+      `Para armar una crew alcanza con aprender ${CREW_FOUND_TRICKS} trucos. Para que te inviten, no hace falta ninguno.`,
       "Se entra con Google: las invitaciones y tu crew quedan guardadas en tu cuenta.",
     ],
   },
@@ -115,6 +117,12 @@ class News {
     if (this.read.has(id)) return;
     this.read.add(id);
     this.changed();
+  }
+
+  /** Read already (an update, or the week's news: lib/weekly.ts). */
+  isRead(id: string): boolean {
+    this.load();
+    return this.read.has(id);
   }
 
   /** A dot here? */

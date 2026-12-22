@@ -69,7 +69,7 @@ function useChatLines(): { ch: ChatChannel; parkLog: ChatLine[]; log: ChatLine[]
 /** Park or crew: which chat you read (and write to). */
 function ChannelPicker({ ch, unread, onPick }: { ch: ChatChannel; unread: number; onPick?: () => void }) {
   return (
-    <span className="flex h-6 overflow-hidden rounded-lg border-2 border-ink font-display text-[11px] uppercase leading-none" role="radiogroup" aria-label="Qué chat">
+    <span className="flex h-6 rounded-lg border-2 border-ink font-display text-[11px] uppercase leading-none" role="radiogroup" aria-label="Qué chat">
       {(["park", "crew"] as const).map((c) => (
         <button
           key={c}
@@ -80,7 +80,7 @@ function ChannelPicker({ ch, unread, onPick }: { ch: ChatChannel; unread: number
             chatChannel.set(c);
             onPick?.();
           }}
-          className={cn("flex items-center gap-1 px-1.5", ch === c ? "bg-secondary text-secondary-foreground" : "bg-card/90 text-card-foreground")}
+          className={cn("tap-area flex items-center gap-1 px-1.5 first:rounded-l-[6px] last:rounded-r-[6px]", ch === c ? "bg-secondary text-secondary-foreground" : "bg-card/90 text-card-foreground")}
         >
           {c === "park" ? "Park" : "Crew"}
           {c === "crew" && unread > 0 && ch !== "crew" ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{unread}</span> : null}
@@ -241,7 +241,7 @@ export function ChatLog({ minimized = false }: { /** Start as a tab, whatever wa
           type="button"
           onClick={toggle}
           aria-expanded={open}
-          className="flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-card/90 px-1.5 font-display text-[11px] uppercase leading-none text-card-foreground"
+          className="tap-area flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-card/90 px-1.5 font-display text-[11px] uppercase leading-none text-card-foreground"
         >
           <MessagesSquare className="size-3.5" aria-hidden="true" />
           Chat
@@ -253,7 +253,7 @@ export function ChatLog({ minimized = false }: { /** Start as a tab, whatever wa
           <button
             type="button"
             onClick={() => chatPanel.set(true)}
-            className="flex h-6 items-center rounded-lg border-2 border-ink bg-secondary px-1.5 font-display text-[11px] uppercase leading-none text-secondary-foreground"
+            className="tap-area flex h-6 items-center rounded-lg border-2 border-ink bg-secondary px-1.5 font-display text-[11px] uppercase leading-none text-secondary-foreground"
           >
             Escribir
           </button>
@@ -264,7 +264,7 @@ export function ChatLog({ minimized = false }: { /** Start as a tab, whatever wa
             type="button"
             onClick={() => dm.show(c.id)}
             className={cn(
-              "flex h-6 max-w-[9rem] items-center gap-1 rounded-lg border-2 border-ink px-1.5 text-[11px] font-bold leading-none",
+              "tap-area flex h-6 max-w-[9rem] items-center gap-1 rounded-lg border-2 border-ink px-1.5 text-[11px] font-bold leading-none",
               c.state === "asked" || c.unread > 0 ? "bg-accent text-accent-foreground" : "bg-card/90 text-card-foreground",
             )}
             title={c.state === "asked" ? `${c.name} quiere hablar con vos` : `Mensajes con ${c.name}`}

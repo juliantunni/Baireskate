@@ -556,6 +556,10 @@ function walkPose(p: SkaterPoseInput): Posture {
   const acc = p.airborne ? mixPosture(P.walkAir, P.walkAir, 0) : mixPosture(P.walkA, P.walkB, 0.5 - 0.5 * Math.sin(phase) * amp);
   if (!p.airborne) acc.body.py += Math.abs(Math.cos(phase)) * 0.35 * amp;
   acc.tail.rx += Math.sin(p.time * 3) * 3.4;
+  // Standing still: breathing, and a look around.
+  const still = p.airborne ? 0 : 1 - amp;
+  acc.body.py += Math.sin(p.time * 2.1) * 0.09 * still;
+  acc.head.ry += Math.sin(p.time * 0.6) * 7 * still;
   return acc;
 }
 

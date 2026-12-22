@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserFocus, UserSquare, VideoCamera, X } from "@phosphor-icons/react";
+import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserFocus, UserSquare, VideoCamera } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
 import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
 import { drawFlare } from "@/lib/skate/photo-film";
@@ -13,6 +13,8 @@ import { ChatInput, ChatLog } from "./chat-box";
 import { DmWindow } from "./dm-window";
 import { FilterBuy, useDiscardGuard } from "./filter-buy";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
+import { useHudStage } from "./hud-stage";
+import { CloseButton } from "./ui/close-button";
 import { PixelButton } from "./ui/pixel";
 
 const IDLE: PhotoState = { kind: "idle" };
@@ -44,6 +46,7 @@ export function PhotoUI() {
  */
 function PhotoChat({ framing }: { framing: boolean }) {
   const clip = useSyncExternalStore(clips.subscribe, clips.get, () => IDLE_CLIP);
+  const stage = useHudStage();
   // (the clip's editor is up)
   if (photo.film && clip.kind !== "idle" && clip.kind !== "recording" && clip.kind !== "error") return null;
   return (
@@ -55,7 +58,7 @@ function PhotoChat({ framing }: { framing: boolean }) {
     >
       <ChatInput />
       {/* (over the finished photo it starts as a tab, so it isn't covered) */}
-      <ChatLog key={framing ? "framing" : "result"} minimized={!framing} />
+      {stage.people ? <ChatLog key={framing ? "framing" : "result"} minimized={!framing} /> : null}
       <DmWindow />
     </div>
   );
@@ -201,9 +204,7 @@ function Framing() {
       {/* (lying down: the chat to its left, the shutter to its right) */}
       <div className={cn("absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] short:pl-[calc(max(0.75rem,env(safe-area-inset-left))+11.5rem)]", !film && "short:pr-[calc(max(1.5rem,env(safe-area-inset-right))+6rem)]")}>
         <div className="flex w-full max-w-md items-center gap-2">
-          <button type="button" onClick={guard.ask} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink/40" aria-label="Salir del modo foto">
-            <X className="size-5" weight="bold" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={guard.ask} label="Salir del modo foto" />
           {film ? (
             <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="status">
               {film.lost ? `${film.name} no está a la vista` : recording ? `Grabando a ${film.name} · ${Math.floor(clip.elapsed)}/${CLIP_MAX_S}s` : `Filmando a ${film.name}`}

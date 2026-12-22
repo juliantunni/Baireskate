@@ -110,7 +110,7 @@ export function OnlinePlayers() {
           aria-label={`${view.count} online. Ver jugadores`}
           className={cn(
             PILL,
-            "pointer-events-auto flex h-6 items-center gap-1 px-1.5 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
+            "tap-area pointer-events-auto flex h-6 items-center gap-1 px-1.5 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim",
           )}
         >
           <Users className="size-3.5" aria-hidden="true" />
@@ -137,7 +137,7 @@ export function OnlinePlayers() {
               const crowned = i === 0 && row.best > 0;
               const muted = !row.self && talk.muted.includes(row.tag);
               return (
-                <li key={row.id} className={cn("flex items-center gap-2 px-2 py-1", row.self && "bg-secondary text-secondary-foreground")}>
+                <li key={row.id} className={cn("flex min-h-11 items-center gap-2 px-2", row.self && "bg-secondary text-secondary-foreground")}>
                   <span className="flex w-4 shrink-0 justify-center">
                     {crowned ? (
                       <>
@@ -151,7 +151,7 @@ export function OnlinePlayers() {
                       {row.name}
                       {row.tag && row.tag === champTag ? <ChampMark /> : null}
                       <span className="text-muted-foreground"> (vos)</span>
-                      {row.lvl > 1 ? <span className="font-display text-[10px] text-muted-foreground"> Nv {row.lvl}</span> : null}
+                      {row.lvl > 1 ? <span className="font-display text-[11px] text-muted-foreground"> Nv {row.lvl}</span> : null}
                     </span>
                   ) : (
                     <button
@@ -161,11 +161,11 @@ export function OnlinePlayers() {
                         setOpen(false);
                       }}
                       title="Desafiar, ver tabla, mensaje, bloquear"
-                      className={cn("min-w-0 flex-1 truncate text-left text-sm leading-relaxed underline decoration-dotted underline-offset-2", blockedList.includes(row.tag) && "line-through opacity-60")}
+                      className={cn("min-h-11 min-w-0 flex-1 truncate text-left text-sm leading-relaxed underline decoration-dotted underline-offset-2", blockedList.includes(row.tag) && "line-through opacity-60")}
                     >
                       {row.name}
                       {row.tag && row.tag === champTag ? <ChampMark /> : null}
-                      {row.lvl > 1 ? <span className="font-display text-[10px] text-muted-foreground no-underline"> Nv {row.lvl}</span> : null}
+                      {row.lvl > 1 ? <span className="font-display text-[11px] text-muted-foreground no-underline"> Nv {row.lvl}</span> : null}
                     </button>
                   )}
                   {row.voice ? <Mic className="size-3 shrink-0 text-muted-foreground" aria-label="Con chat de voz" /> : null}
@@ -181,7 +181,7 @@ export function OnlinePlayers() {
                       title={muted ? "Silenciado (solo para vos)" : "Silenciar (solo para vos)"}
                       disabled={!row.tag}
                       className={cn(
-                        "flex size-6 shrink-0 items-center justify-center rounded-lg border-2 border-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40",
+                        "tap-area flex size-6 shrink-0 items-center justify-center rounded-lg border-2 border-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-trim disabled:opacity-40",
                         muted ? "bg-primary text-primary-foreground" : "bg-card text-card-foreground",
                       )}
                     >

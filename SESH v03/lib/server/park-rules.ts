@@ -133,6 +133,9 @@ export function weekOf(now = Date.now()): { week: string; endsAt: number } {
   return { week: new Date(monday).toISOString().slice(0, 10), endsAt: monday + WEEK_MS + AR_OFFSET_MS };
 }
 
+/** The week before one (its Monday, YYYY-MM-DD). */
+export const weekBefore = (week: string): string => new Date(Date.parse(`${week}T00:00:00Z`) - WEEK_MS).toISOString().slice(0, 10);
+
 const monthKeyOf = (yy: number, mm: number) => {
   const d = new Date(Date.UTC(yy, mm, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;

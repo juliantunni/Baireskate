@@ -323,13 +323,14 @@ wss.on("connection", (ws) => {
         crew: typeof msg.crew === "string" && CREW_KEY.test(msg.crew) ? msg.crew : "",
         crewAt: 0,
         inviteAt: 0,
+        waveAt: 0,
         chatAt: 0,
         alive: true,
         budget: 40,
         rtcBudget: RTC_BUDGET,
       };
       // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
-      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map((p) => ({ ...publicPlayer(p), voice: voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin"] });
+      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map((p) => ({ ...publicPlayer(p), voice: voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin", "wave"] });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);
@@ -409,6 +410,15 @@ wss.on("connection", (ws) => {
       case "cup":
         crewMessage(me, msg);
         return;
+      case "wave": {
+        // A hello to one player (a tap on them).
+        const to = players.get(String(msg.to ?? ""));
+        const now = Date.now();
+        if (!to || to.id === me.id || now - me.waveAt < 2000) return;
+        me.waveAt = now;
+        send(to.ws, { t: "wave", from: me.id });
+        return;
+      }
       case "dm":
         directMessage(me, msg);
         return;

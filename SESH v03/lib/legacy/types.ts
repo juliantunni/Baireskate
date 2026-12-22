@@ -261,6 +261,8 @@ export interface WeeklyTop {
   /** Milliseconds since 1970 when this week's ranking ends. */
   endsAt: number;
   top: WeeklyEntry[];
+  /** Who won last week (null: nobody skated). */
+  last?: { tag: string; name: string; best: number } | null;
   /** How many skated this week (the list may be cut). */
   total?: number;
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Minus, X } from "lucide-react";
+import { Minus } from "lucide-react";
 import { crew } from "@/lib/multiplayer/crew";
 import { dm } from "@/lib/multiplayer/dm";
 import { controls } from "@/lib/skate/input";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
@@ -33,16 +34,14 @@ export function DmWindow() {
 
   return (
     <GbcPanel role="dialog" aria-label={`Mensajes con ${chat.name}`} className="pointer-events-auto flex w-[min(18rem,62vw)] flex-col gap-2 p-2.5">
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 truncate font-display text-[13px] uppercase leading-none">{chat.name}</p>
-        <button type="button" onClick={() => dm.minimize()} aria-label="Minimizar" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink">
+        <button type="button" onClick={() => dm.minimize()} aria-label="Minimizar" className="tap-area flex size-9 items-center justify-center rounded-lg border-2 border-ink">
           <Minus className="size-4" aria-hidden="true" />
         </button>
         {/* (an invitation is answered, not closed) */}
         {invite ? null : (
-          <button type="button" onClick={() => dm.close(chat.id)} aria-label="Cerrar la conversación" className="flex size-7 items-center justify-center rounded-lg border-2 border-ink">
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          <CloseButton onClick={() => dm.close(chat.id)} label="Cerrar la conversación" />
         )}
       </div>
       {chat.lines.length ? (

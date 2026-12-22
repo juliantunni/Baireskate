@@ -46,6 +46,7 @@ import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
+import { MENU_PARK, MENU_RIDER, menuLap, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
@@ -186,7 +187,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const background = scene.background as THREE.Color;
 
   /** Morning (the default light), sunset (low warm sun) or night (dim moonlight, the park's lamps on). */
-  const applyTime = (time: TimeOfDay) => {
+  let menuLight = false;
+  const applyTime = (picked: TimeOfDay) => {
+    // (the menu's park is always at sunset: the logo reads on it at any hour)
+    const time = menuLight ? "atardecer" : picked;
     if (time === "atardecer") {
       background.setHex(0xf2a77a);
       fog.color.setHex(0xe9b08e);
@@ -546,6 +550,46 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     camera3.updateProjectionMatrix();
     camera3.updateMatrixWorld();
     post.setFisheye(pc.fisheye * 0.6);
+  };
+  // --- The menu's park (menu-view.ts) --------------------------------------------
+  /** Your character standing for the menu, or someone rolling round the park. */
+  const stageMenu = (dt: number) => {
+    const s = sim.s;
+    if (menuView.stage() === "rider") {
+      const { x, y, heading } = MENU_RIDER;
+      Object.assign(s, { x, y, z: heightAt(x, y), vx: 0, vy: 0, vz: 0, heading, mode: "ride", onFoot: true, pushing: false, pushClock: 0 });
+      return;
+    }
+    const lap = menuLap(elapsed);
+    Object.assign(s, { x: lap.x, y: lap.y, z: heightAt(lap.x, lap.y), vx: lap.vx, vy: lap.vy, vz: 0, heading: lap.heading, mode: "ride", onFoot: false, pushing: lap.pushing, pushClock: lap.pushing ? s.pushClock + dt : 0 });
+  };
+  const placeMenuCamera = () => {
+    post.setFisheye(menuView.stage() === "park" ? 0.35 : 0);
+    if (menuView.stage() === "rider") {
+      const { x, y, heading, fov } = MENU_RIDER;
+      const tall = SKATER_HEIGHT * SKATER_SCALE;
+      const floor = heightAt(x, y);
+      // The space the menu leaves them: they fill its height, centred in it (the picture is shifted, not tilted).
+      const r = menuView.rect() ?? { x: 0, y: viewH * 0.18, w: viewW, h: viewH * 0.34 };
+      const room = Math.max(60, Math.min(r.h, r.w * 1.25));
+      const dist = (tall * 1.12 * viewH) / room / (2 * Math.tan((fov * Math.PI) / 360));
+      const sway = Math.sin(elapsed * 0.35) * 0.05;
+      camera3.position.set(x + Math.cos(heading + sway) * dist, floor + tall * 0.62, y + Math.sin(heading + sway) * dist);
+      camera3.lookAt(x, floor + tall * 0.5, y);
+      camera3.fov = fov;
+      camera3.setViewOffset(viewW, viewH, viewW / 2 - (r.x + r.w / 2), viewH / 2 - (r.y + r.h / 2), viewW, viewH);
+    } else {
+      const { from, to, fov } = MENU_PARK;
+      // (a slow drift, so it never looks like a picture)
+      const t = elapsed * 0.12;
+      camera3.clearViewOffset();
+      camera3.position.set(from.x + Math.sin(t) * 8, from.z + Math.sin(t * 1.7) * 2, from.y + Math.cos(t) * 8);
+      camera3.lookAt(to.x + Math.sin(t * 0.8) * 14, to.z, to.y);
+      camera3.fov = fov;
+    }
+    camera3.updateProjectionMatrix();
+    camera3.updateMatrixWorld();
+    setCeilingVisible(true);
   };
   let dofAmount = 0;
   let dofStrong = true;
@@ -1250,6 +1294,20 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
     const phase = hud.getSnapshot().phase;
     const playing = phase === "playing";
+    // The menu: the park (or your character) behind it, with its own camera and light.
+    const menu = phase === "intro";
+    if (menu !== menuLight) {
+      menuLight = menu;
+      applyTime(prefs.get().time);
+      if (!menu) {
+        // Back to the picked camera (its lens and its field of view).
+        camera3.clearViewOffset();
+        currentView = null;
+        appliedBlend = -1;
+        resize();
+      }
+    }
+    if (menu) stageMenu(dtMs / 1000);
     // Graffiti mode: the game stands still, the camera orbits and the fisheye is off (so paint lands where you point).
     if ((phase === "graffiti") !== painting) {
       painting = phase === "graffiti";
@@ -1274,8 +1332,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         appliedBlend = -1;
         resize();
       }
-      overlay.canvas.style.visibility = photoing ? "hidden" : "";
     }
+    overlay.canvas.style.visibility = photoing || menu ? "hidden" : "";
     comp.tickNitro(dtMs / 1000, hud.getSnapshot().combo !== null, PHYS.nitroSeconds);
     duelCommands();
     const watching = phase === "watching";
@@ -1292,7 +1350,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     sim.goofy = prefs.goofy();
     controls.goofy = sim.goofy;
     controls.onFoot = sim.s.onFoot;
-    if (phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
+    if (!menu && phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
         sim.step(STEP, playing && !npc.talking && !comp.frozen);
@@ -1406,6 +1464,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const w = watchSubject(dtMs / 1000);
       if (w.steer) camera.steer(w.vx, w.vy, w.air, false);
       camera.follow(w.x + w.vx * LOOK_AHEAD_S, w.y + w.vy * LOOK_AHEAD_S, w.z, w.air);
+    } else if (menu) {
+      // (waiting where you'll start, whatever the menu shows)
+      const area = AREAS[0]!;
+      camera.follow(area.x, area.y, heightAt(area.x, area.y), false);
     } else {
       // Riding fakie the board faces back: the way you roll is the other end.
       const facing = s.fakie ? s.heading + Math.PI : s.heading;
@@ -1430,6 +1492,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       placePhotoCamera();
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
     }
+
+    if (menu) placeMenuCamera();
 
     updateSkater();
     // Watching: no skater of your own.
@@ -1510,7 +1574,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     {
       const dofOn = LEVELS[graphics.level()].dof && !diagFlag("nodof");
       const photoFocus = photoing ? focusDistance(photo.camera.focus) : null;
-      const target = photoing ? (photoFocus === null ? 0 : 0.9) : !dofOn ? 0 : phase === "paused" || reviewing ? 1 : clips.recording ? 0.7 : 0;
+      const target = menu ? (menuView.stage() === "rider" ? 0.8 : 0) : photoing ? (photoFocus === null ? 0 : 0.9) : !dofOn ? 0 : phase === "paused" || reviewing ? 1 : clips.recording ? 0.7 : 0;
       const ease = Math.min(1, dtMs / 250);
       dofAmount += (target - dofAmount) * ease;
       if (target === 0 && dofAmount < 0.01) dofAmount = 0;
@@ -1536,6 +1600,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       renderer.setRenderTarget(null);
       renderer.render(scene, camera3);
     } else post.render(renderer, scene, camera3, elapsed);
+    if (menu) menuView.drawn();
     if (diag && ++diagFrame % 30 === 0) {
       const c = camera3.position;
       const r = renderer.info.render;

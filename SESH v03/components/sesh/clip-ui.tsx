@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2 } from "lucide-react";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
 import { VhsFilter, vhsSupported } from "@/lib/skate/vhs";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/metrics";
 import { achievements } from "@/lib/quests/achievements";
@@ -224,9 +225,7 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
   return (
     <div data-pad-menu role="dialog" aria-modal="true" aria-label="Editar tu clip" className="pointer-events-auto fixed inset-0 z-40 flex flex-col bg-black text-white">
       <div className="flex items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
-        <button type="button" onClick={guard.ask} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Descartar el clip">
-          <X className="size-6" aria-hidden="true" />
-        </button>
+        <CloseButton onClick={guard.ask} label="Descartar el clip" />
         {canVhs ? (
           <div className="flex items-center gap-2">
             <button

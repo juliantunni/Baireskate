@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Ban, Eye, MessageCircle, Swords, UserPlus, Video, X } from "lucide-react";
+import { Ban, Eye, Hand, MessageCircle, Swords, UserPlus, Video } from "lucide-react";
 import { crew } from "@/lib/multiplayer/crew";
 import { session } from "@/lib/skate/session";
 import { levelOf } from "@/lib/comp/prestige";
@@ -17,6 +17,7 @@ import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
 import { playerMenu } from "@/lib/multiplayer/player-menu";
 import { voice } from "@/lib/multiplayer/voice";
+import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { SkaterCard } from "./skater-card";
 import { TapAway } from "./ui/tap-away";
@@ -42,7 +43,7 @@ function useEscape(on: boolean, close: () => void): void {
   }, [on]);
 }
 
-/** Tapped another player: Desafiar, Chusmear, Mensaje, Bloquear. Sits in the HUD's centre column. */
+/** Tapped another player: Saludar, Desafiar, Chusmear, Mensaje, Bloquear. Sits in the HUD's centre column. */
 export function PlayerMenuPanel() {
   const target = useSyncExternalStore(playerMenu.subscribe, playerMenu.get, () => null);
   const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
@@ -70,10 +71,20 @@ export function PlayerMenuPanel() {
     <GbcPanel role="dialog" aria-label={`Opciones para ${target.name}`} className="pointer-events-auto relative flex w-[min(18rem,80vw)] flex-col gap-2 p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-display text-sm uppercase leading-none">{target.name}</p>
-        <button type="button" onClick={close} aria-label="Cerrar" className="flex size-7 shrink-0 items-center justify-center rounded-lg border-2 border-ink">
-          <X className="size-4" aria-hidden="true" />
-        </button>
+        <CloseButton onClick={close} />
       </div>
+      {net.features.includes("wave") && !isBlocked ? (
+        <button
+          type="button"
+          className={cn(ACTION, "bg-primary text-primary-foreground")}
+          onClick={() => {
+            net.wave(target.id);
+            close();
+          }}
+        >
+          <Hand className="size-4 shrink-0" aria-hidden="true" /> Saludar
+        </button>
+      ) : null}
       <button
         type="button"
         className={ACTION}

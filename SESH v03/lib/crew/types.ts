@@ -1,16 +1,14 @@
 /**
  * Crews: a group of players with their own private chat (text and voice) who can film each other.
- * A Profesional (3/4 of the tricks learned) makes one and invites players who are at least Amateur
- * (1/4). Kept on the game's server (lib/server/crew-rules.ts); the live server only groups the
+ * Anyone signed in who has learned a few tricks makes one, and invites anyone signed in. Kept on the game's server (lib/server/crew-rules.ts); the live server only groups the
  * members who are online by the crew's key, which only members are given.
  */
 
 export const CREW_MAX = 10;
 export const CREW_NAME_MIN = 3;
 export const CREW_NAME_MAX = 20;
-/** Share of the tricks (catalog) to make a crew, and to be invited to one. */
-export const CREW_FOUND_SHARE = 0.75;
-export const CREW_JOIN_SHARE = 0.25;
+/** Tricks learned to make a crew (being invited to one takes none, just an account). */
+export const CREW_FOUND_TRICKS = 15;
 
 export interface CrewMemberView {
   tag: string;

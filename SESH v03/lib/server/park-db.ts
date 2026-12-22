@@ -7,7 +7,7 @@ import { NeonParkStore } from "./park-neon";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, type ProfileOp, type WeekRow } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -180,8 +180,9 @@ class FileParkStore implements ParkStore {
     const s = await this.load();
     const { week, endsAt } = weekOf();
     const ranked = rankWeek(rowsOf(this.weekEntries(s, week)));
+    const [won] = rankWeek(rowsOf(this.weekEntries(s, weekBefore(week))));
     const top = ranked.slice(0, WEEKLY_TOP).map((r, i) => ({ tag: authorTag(r.player), name: r.name, char: r.char, best: r.best, ...(weekPoints(i + 1) ? { points: weekPoints(i + 1) } : {}) }));
-    return { week, endsAt, top, total: ranked.length };
+    return { week, endsAt, top, total: ranked.length, last: won ? { tag: authorTag(won.player), name: won.name, best: won.best } : null };
   }
 
   private monthRanking(s: Saved, month: string) {

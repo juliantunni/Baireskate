@@ -10,7 +10,7 @@ import { useHud } from "./use-hud";
 const START: SpectateView = { mode: "follow", target: null, name: "" };
 
 const ARROW =
-  "pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-40 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
+  "tap-area pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-40 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
 
 /**
  * Watching instead of skating: who you follow (and the arrows to change), the

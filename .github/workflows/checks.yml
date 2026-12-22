@@ -74,6 +74,8 @@ jobs:
         run: npx tsx scripts/account-check.mts
       - name: crew-check (crews)
         run: npx tsx scripts/crew-check.mts
+      - name: weekly-check (novedad de la semana)
+        run: npx tsx scripts/weekly-check.mts
       - name: admin-check (bloqueo de /admin y token de métricas)
         run: npx tsx scripts/admin-check.mts
       # defrag-check needs a recorded clip as input (scripts/defrag-check.mts <in> <out>): run it by hand.
