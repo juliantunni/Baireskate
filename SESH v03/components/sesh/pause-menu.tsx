@@ -18,6 +18,7 @@ import { PauseChat } from "./chat-box";
 import { SystemButtons } from "./hud-top";
 import { NewsDot } from "./news-dot";
 import { WeeklyCard } from "./weekly-card";
+import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 
 type Clean = "graffiti" | "wear" | "all";
@@ -78,15 +79,14 @@ export function PauseMenu() {
       }}
     >
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="my-auto flex min-h-0 w-full max-w-xs flex-col gap-4 overflow-y-auto overscroll-contain p-5 short:max-w-lg short:gap-2 short:p-3">
-        <div className={cn("relative flex items-center", main ? "min-h-11" : "justify-center")}>
-          <PanelTitle id="pause-title" className={main ? "text-xl" : "text-center"}>
-          {wipe ? "Borrar mi cuenta" : confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : gfx ? "Gráficos" : "Pausa"}
+        <div className="flex min-h-11 items-center justify-between gap-2">
+          <PanelTitle id="pause-title" className={main ? "text-xl" : undefined}>
+            {wipe ? "Borrar mi cuenta" : confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : gfx ? "Gráficos" : "Pausa"}
           </PanelTitle>
-          {main ? (
-            <div className="absolute right-0 top-0">
-              <SystemButtons />
-            </div>
-          ) : null}
+          <div className="flex shrink-0 items-center gap-2">
+            {main ? <SystemButtons /> : null}
+            <CloseButton onClick={() => session.resume()} disabled={wiping} label="Cerrar la pausa y seguir" className="size-11 disabled:opacity-50" />
+          </div>
         </div>
         {main ? <WeeklyCard /> : null}
         {wipe === 1 ? (
