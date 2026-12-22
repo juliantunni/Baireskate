@@ -5,11 +5,13 @@
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement" | "questCheck" | "questDone" | "emptyCan";
+export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement" | "questCheck" | "questDone" | "emptyCan" | "bodyHit";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
   bail: { files: ["bail_tabla_1", "bail_tabla_2"], gain: 1, jitter: 0.05 },
+  // The skater hitting the floor, under the board's clatter.
+  bodyHit: { files: ["golpe_1", "golpe_2", "golpe_3"], gain: 0.8, jitter: 0.06 },
   grindIn: { files: ["grind_metal_in_1", "grind_metal_in_2"], gain: 0.85, jitter: 0.05 },
   // Concrete edges (gradas, the deep end's pool coping).
   concreteIn: { files: ["grind_gradas_in"], gain: 0.85, jitter: 0.07 },

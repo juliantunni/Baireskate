@@ -1018,6 +1018,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         endAir();
         hit("bail");
+        hit("bodyHit");
         post.hit(elapsed);
         camera.shake();
         overlay.dust(s.x, s.y, s.z, 14, 1.5);

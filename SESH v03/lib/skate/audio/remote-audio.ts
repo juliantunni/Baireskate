@@ -125,6 +125,7 @@ class RemoteAudio {
     if (p.bailing && !was.bailing) {
       this.endAir(v);
       play("bail");
+      play("bodyHit");
     } else if (!p.bailing && was.bailing) this.endAir(v);
   }
 
