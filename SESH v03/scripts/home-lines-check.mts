@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { LINES_MAX, LINES_PER_SPOT, LINE_STATE, cleanLine } from "../lib/home-lines";
 import { fileLines, type LineStore } from "../lib/server/home-lines";
-import { homeBots } from "../lib/skate/home-bots";
+import { PLAYER_CATS, toWire } from "../lib/skate/prefs";
+import { homeBots, riderOf } from "../lib/skate/home-bots";
 import { MENU_SPOTS, inSpotView } from "../lib/skate/menu-view";
 
 /** The home's recorded lines: what's accepted, the store, and the recorder. npx tsx scripts/home-lines-check.mts (HOMELINES_DB=<url>: on a local Postgres too) */
@@ -67,6 +68,11 @@ if (s.kind === "draft") {
   const cut = homeBots.cut(s.draft, 1000, 2000);
   assert.equal(cut.t[0], 0);
   assert.ok(cut.t.at(-1)! <= 1000);
+}
+// Every rider comes back as the one it was recorded with.
+for (const id of ["cucaracha", ...PLAYER_CATS.map((c) => c.id)] as const) {
+  const line = cleanLine(raw({ look: { ...raw().look, char: toWire(id) } }))!;
+  assert.equal(riderOf("x", line.look).char, id);
 }
 for (const spot of MENU_SPOTS) {
   assert.ok(inSpotView(spot, spot.to.x, spot.to.y, 0.5));

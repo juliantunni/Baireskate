@@ -2,6 +2,7 @@ import { LINE_MAX_S, LINE_STEP_MS, type HomeLine, type LineLook } from "../home-
 import type { RemotePlayer } from "../multiplayer/net";
 import { diagFlag } from "./diag";
 import { menuView } from "./menu-view";
+import { fromWire } from "./prefs";
 
 /**
  * The riders behind the home screen: each one repeats a line someone skated and recorded (lib/home-lines.ts),
@@ -36,7 +37,7 @@ export interface Place {
   heading: number;
 }
 
-const riderOf = (id: string, look: LineLook): RemotePlayer => ({
+export const riderOf = (id: string, look: LineLook): RemotePlayer => ({
   id,
   tag: "",
   name: "",
@@ -48,6 +49,8 @@ const riderOf = (id: string, look: LineLook): RemotePlayer => ({
   drawings: null,
   samples: [],
   ...look,
+  // (recorded as it goes to the others: the first cats under an older id, prefs.ts)
+  char: fromWire(look.char),
 });
 
 class HomeBots {
