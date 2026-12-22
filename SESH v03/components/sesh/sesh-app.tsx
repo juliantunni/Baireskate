@@ -12,6 +12,7 @@ import { ClipEditor } from "./clip-ui";
 import { PhotoUI } from "./photo-ui";
 import { GameCanvas } from "./game-canvas";
 import { GestureZone } from "./gesture-zone";
+import { LookPanel } from "./look-panel";
 import { GamepadBadge, usePadActive } from "./gamepad-ui";
 import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock, RadialMenu } from "./hud-top";
@@ -119,6 +120,7 @@ export function SeshApp() {
       )}
       {phase === "paused" && !shopOpen ? <PauseMenu /> : null}
       <ShopPanel />
+      <LookPanel />
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
       <ChusmearPanel />

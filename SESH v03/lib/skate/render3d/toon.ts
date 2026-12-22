@@ -184,6 +184,9 @@ uniform vec3 uHaze;
 uniform float uVeil;
 uniform float uSpeedLines;
 uniform float uTime;
+/** The look panel (lib/skate/look.ts): brightness, contrast, saturation, warmth; vignette, chromatic aberration (px), grain, posterize steps. */
+uniform vec4 uGrade;
+uniform vec4 uFx;
 varying vec2 vUv;
 ${worldGlsl}
 float viewZ(vec2 uv) {
@@ -212,6 +215,12 @@ void main() {
     shade = 1.0 - smoothstep(lensR - 0.45, lensR, r) * 0.35;
   }
   vec3 color = texture2D(tColor, suv).rgb;
+  if (uFx.y > 0.0) {
+    // (red and blue pulled apart toward the edges)
+    vec2 off = (suv - 0.5) * uTexel * uFx.y * 2.0;
+    color.r = texture2D(tColor, suv + off).r;
+    color.b = texture2D(tColor, suv - off).b;
+  }
   float z = viewZ(suv);
   vec4 n4 = texture2D(tNormal, suv);
   vec3 n = n4.xyz * 2.0 - 1.0;
@@ -277,6 +286,15 @@ void main() {
     color *= 1.0 - shadeK;
     color = mix(color, vec3(1.0), line * 0.9);
   }
+  // The look panel's grade.
+  color = (color - 0.5) * uGrade.y + 0.5 + uGrade.x;
+  float luma = dot(color, vec3(0.299, 0.587, 0.114));
+  color = mix(vec3(luma), color, uGrade.z);
+  color += vec3(uGrade.w, uGrade.w * 0.2, -uGrade.w);
+  if (uFx.w > 0.5) color = floor(color * uFx.w + 0.5) / uFx.w;
+  if (uFx.z > 0.0) color += (fract(sin(dot(vUv * 913.7 + fract(uTime) * 37.1, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uFx.z;
+  if (uFx.x > 0.0) color *= 1.0 - uFx.x * smoothstep(0.35, 1.0, length((vUv - 0.5) * vec2(uAspect, 1.0)) / length(vec2(uAspect, 1.0) * 0.5));
+  color = clamp(color, 0.0, 1.0);
   color = mix(vec3(0.07, 0.07, 0.09), color * shade, lens);
   gl_FragColor = vec4(color, 1.0);
 }
@@ -410,6 +428,11 @@ export class ToonPost {
   set inkScale(v: number) {
     if (this.material.uniforms.uInkScale) this.material.uniforms.uInkScale.value = v;
   }
+  /** The look panel's grade (lib/skate/look.ts). */
+  setGrade(g: { brightness: number; contrast: number; saturation: number; warmth: number; vignette: number; chroma: number; grain: number; posterize: number }): void {
+    (this.material.uniforms.uGrade!.value as THREE.Vector4).set(g.brightness, g.contrast, g.saturation, g.warmth);
+    (this.material.uniforms.uFx!.value as THREE.Vector4).set(g.vignette, g.chroma, g.grain, g.posterize);
+  }
   /** FXAA on or off right now (the graphics setting; only if it was built with it). */
   fxaaOn = true;
   /** Depth of field: the inked picture, then blurred (into `dofOut` when FXAA goes after it). */
@@ -470,6 +493,8 @@ export class ToonPost {
         uVeil: { value: 0 },
         uSpeedLines: { value: 0 },
         uTime: { value: 0 },
+        uGrade: { value: new THREE.Vector4(0, 1, 1, 0) },
+        uFx: { value: new THREE.Vector4(0, 0, 0, 0) },
         uInvProj: { value: new THREE.Matrix4() },
         uCamWorld: { value: new THREE.Matrix4() },
       },

@@ -1,0 +1,122 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { SlidersHorizontal, X } from "@phosphor-icons/react";
+import { LOOK_DEFAULTS, LOOK_FIELDS, look, type LookKey } from "@/lib/skate/look";
+
+/** Where the panel never shows (an internal tool: local and preview only). */
+const PRODUCTION = /(^|\.)seshplay\.com$|^seshplay\.vercel\.app$|^villaluroskate\.vercel\.app$/;
+const ON_KEY = "sesh-look-panel";
+
+/**
+ * "Filtros": the game's look and camera, tuned while playing (lib/skate/look.ts). Turned on with
+ * ?filtros on the address (kept on this device; ?filtros=0 takes it away) or F8; then a button
+ * opens it. "Copiar" puts the values on the clipboard, to send.
+ */
+export function LookPanel() {
+  const values = useSyncExternalStore(look.subscribe, look.get, () => LOOK_DEFAULTS);
+  const [allowed, setAllowed] = useState(false);
+  const [on, setOn] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (PRODUCTION.test(window.location.hostname)) return;
+    setAllowed(true);
+    const q = new URLSearchParams(window.location.search);
+    try {
+      if (q.has("filtros")) {
+        if (q.get("filtros") === "0") localStorage.removeItem(ON_KEY);
+        else localStorage.setItem(ON_KEY, "1");
+      }
+      setOn(localStorage.getItem(ON_KEY) === "1");
+    } catch {
+      setOn(q.has("filtros"));
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== "F8") return;
+      e.preventDefault();
+      setOn(true);
+      setOpen((o) => !o);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  if (!allowed || !on) return null;
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="pointer-events-auto fixed bottom-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-full border-2 border-ink bg-card px-3 py-1.5 font-display text-xs uppercase text-ink shadow-[2px_2px_0_0_var(--ink)]"
+      >
+        <SlidersHorizontal className="size-4" weight="bold" aria-hidden="true" />
+        Filtros
+      </button>
+    );
+
+  const groups = [...new Set(LOOK_FIELDS.map((f) => f.group))];
+  const copy = async () => {
+    const changed = Object.fromEntries(LOOK_FIELDS.filter((f) => values[f.key] !== f.def).map((f) => [f.key, values[f.key]]));
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(changed, null, 1));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // No clipboard here.
+    }
+  };
+  return (
+    <div
+      role="dialog"
+      aria-label="Filtros"
+      className="pointer-events-auto fixed inset-y-2 right-2 z-50 flex w-[min(19rem,calc(100vw-1rem))] flex-col rounded-lg border-[3px] border-ink bg-card/95 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]"
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center gap-2 border-b-2 border-ink px-3 py-2">
+        <SlidersHorizontal className="size-5" weight="bold" aria-hidden="true" />
+        <h2 className="flex-1 font-display text-sm uppercase leading-none">Filtros</h2>
+        <button type="button" onClick={() => void copy()} className="rounded-md border-2 border-ink px-2 py-1 text-xs font-bold">
+          {copied ? "¡Copiado!" : "Copiar"}
+        </button>
+        <button type="button" onClick={() => look.reset()} className="rounded-md border-2 border-ink px-2 py-1 text-xs font-bold">
+          Reset
+        </button>
+        <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar" className="flex size-7 items-center justify-center rounded-full border-2 border-ink bg-[#ff0b6d] text-white">
+          <X className="size-4" weight="bold" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-3 py-2">
+        {groups.map((g) => (
+          <section key={g} className="mb-3">
+            <h3 className="mb-1 font-display text-[11px] uppercase text-muted-foreground">{g}</h3>
+            {LOOK_FIELDS.filter((f) => f.group === g).map((f) => (
+              <label key={f.key} className="flex items-center gap-2 py-0.5 text-xs">
+                <span className="w-28 shrink-0 leading-tight">{f.name}</span>
+                <input
+                  type="range"
+                  min={f.min}
+                  max={f.max}
+                  step={f.step}
+                  value={values[f.key]}
+                  onChange={(e) => look.set({ [f.key as LookKey]: Number(e.target.value) })}
+                  className="min-w-0 flex-1 touch-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => look.set({ [f.key as LookKey]: f.def })}
+                  title="Volver al valor del juego"
+                  className={values[f.key] === f.def ? "w-10 text-right tabular-nums text-muted-foreground" : "w-10 text-right font-bold tabular-nums text-primary"}
+                >
+                  {values[f.key]}
+                </button>
+              </label>
+            ))}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
