@@ -847,21 +847,6 @@ type FenceRuns = { mesh: { positions: number[]; uvs: number[]; indices: number[]
 
 let chainTexture: THREE.CanvasTexture | null = null;
 /** Chain-link mesh: a diamond lattice of galvanised wire on a transparent ground. */
-/** The fence nearer than this to the camera isn't drawn: it'd stand between it and the rider. */
-const fenceClear = { value: 0 };
-
-function clearNear(mat: THREE.Material): THREE.Material {
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uClear = fenceClear;
-    shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", "uniform float uClear;\nvoid main() {")
-      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
-  // (in a grain, not a hard line across it)
-  if (vViewPosition.z + fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 12.0 < uClear) discard;`);
-  };
-  return mat;
-}
-
 /** The mesh and the posts of some runs of fence. */
 function fenceMeshes(runs: FenceRuns): THREE.Group {
   const g = new THREE.Group();
@@ -872,13 +857,12 @@ function fenceMeshes(runs: FenceRuns): THREE.Group {
   fg.computeVertexNormals();
   const mat = toonMaterial(0xb8bec8, { side: THREE.DoubleSide, map: chainLink() });
   mat.alphaTest = 0.45;
-  clearNear(mat);
   const mesh = new THREE.Mesh(fg, mat);
   // The mesh's wires are far finer than a shadow-map texel: as shadows they only make moiré stripes
   // and big solid blots across the park. The posts still cast theirs.
   mesh.castShadow = false;
   g.add(noInk(mesh));
-  g.add(noInk(pieces(runs.posts, clearNear(toonMaterial(0x8e959f)))));
+  g.add(noInk(pieces(runs.posts, toonMaterial(0x8e959f))));
   return g;
 }
 
@@ -1741,7 +1725,6 @@ export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: 
 }
 
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
-  fenceClear.value = eye.distanceTo(rider);
   const now = performance.now();
   // Across the view, level with the ground.
   across.set(rider.z - eye.z, 0, eye.x - rider.x);
