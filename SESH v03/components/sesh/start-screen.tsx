@@ -9,6 +9,7 @@ import { legacy } from "@/lib/legacy/client";
 import { menuMusic } from "@/lib/skate/audio/menu-music";
 import { controls } from "@/lib/skate/input";
 import { menuView } from "@/lib/skate/menu-view";
+import { track } from "@/lib/metrics";
 import { DEFAULT_PREFS, PLAYER_CATS, isPlayerCat, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
@@ -70,6 +71,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
     prefs.set({ character: "cucaracha", area: START_AREAS[0]!.id, name: GUEST_NAME });
     if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
     account.playAsGuest();
+    track("play_tap", { guest: 1 });
     session.start();
   };
 
@@ -225,6 +227,7 @@ function FullMenu() {
     if (current.area !== START_AREAS[0]?.id) prefs.set({ area: START_AREAS[0]!.id });
     // Ask for motion access inside the tap on touch devices (iOS requirement).
     if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
+    track("play_tap", { guest: 0 });
     session.start();
   };
 

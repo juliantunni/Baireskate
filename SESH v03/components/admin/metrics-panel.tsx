@@ -92,7 +92,7 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
         <>
           <p className="text-base">
             Total: <b>{data.totals.players}</b> jugadores, <b>{data.totals.skaters}</b> entraron al park, <b>{data.totals.quests}</b> quests,{" "}
-            <b>{data.totals.clips}</b> clips grabados, <b>{data.totals.shares}</b> compartidos o bajados.
+            <b>{data.totals.clips}</b> clips grabados, <b>{data.totals.shares}</b> clips y <b>{data.totals.photoShares}</b> fotos compartidos o bajados (cada uno una vez por acción).
           </p>
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="overflow-x-auto">
@@ -102,11 +102,14 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                   <tr>
                     <th className={th}>Día</th>
                     <th className={th}>Entraron</th>
+                    <th className={th} title="Jugadores a los que el juego les terminó de cargar (los que fallaron) · mediana de segundos">Cargó</th>
+                    <th className={th} title="Tocaron Patinar en la portada">Tocó</th>
                     <th className={th}>Patinaron</th>
                     <th className={th}>Nuevos</th>
                     <th className={th}>Quests</th>
                     <th className={th}>Clips</th>
-                    <th className={th}>Compartidos</th>
+                    <th className={th} title="Clips compartidos o bajados, cada uno una vez por acción">Compartidos</th>
+                    <th className={th} title="Fotos compartidas o bajadas, cada una una vez por acción">Fotos</th>
                     <th className={th} title="Mediana de minutos patinando por sesión (cantidad de sesiones)">Sesión</th>
                   </tr>
                 </thead>
@@ -115,11 +118,18 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                     <tr key={d.day} className={cn(d.visitors === 0 && "text-muted-foreground")}>
                       <td className={td}>{d.day.slice(5)}</td>
                       <td className={td}>{d.visitors}</td>
+                      <td className={td}>
+                        {d.loaded}
+                        {d.loadFailed ? <span className="text-primary"> ({d.loadFailed} ✗)</span> : null}
+                        {d.loadSec === null ? null : <span className="text-muted-foreground"> · {d.loadSec}s</span>}
+                      </td>
+                      <td className={td}>{d.tapped}</td>
                       <td className={td}>{d.skaters}</td>
                       <td className={td}>{d.newPlayers}</td>
                       <td className={td}>{d.quests}</td>
                       <td className={td}>{d.clips}</td>
                       <td className={td}>{d.shares}</td>
+                      <td className={td}>{d.photoShares}</td>
                       <td className={td}>{d.sessionMin === null ? "—" : `${d.sessionMin} min (${d.sessions})`}</td>
                     </tr>
                   ))}
