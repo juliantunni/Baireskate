@@ -284,7 +284,7 @@ export interface MonthPrize {
   plaque?: boolean;
 }
 
-/** The month's best (GET /api/park?top=month): top 5 by points from the weekly top 5s; it closes the Monday after its last week (Buenos Aires). The top 3 win prizes. */
+/** The month's best (GET /api/park?top=month): top 5 by points from the weekly top 5s; from the 1st to the last day of the month (Buenos Aires). The top 3 win prizes. */
 export interface MonthlyTop {
   /** YYYY-MM */
   month: string;

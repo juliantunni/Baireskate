@@ -2346,6 +2346,7 @@ const ceiling = new THREE.Group();
 export function setCeilingVisible(on: boolean): void {
   ceiling.visible = on;
 }
+export const ceilingVisible = (): boolean => ceiling.visible;
 function buildCeiling(): THREE.Group {
   ceiling.name = "ceiling";
   const Z = 115;

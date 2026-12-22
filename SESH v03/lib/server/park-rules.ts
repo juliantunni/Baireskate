@@ -144,33 +144,30 @@ const monthKeyOf = (yy: number, mm: number) => {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 
-/** The month a week counts for: the one its Thursday is in (so most of its days). */
+/** The month a week counts for: the one it ends in (its Sunday). Each week counts whole, and once. */
 export function monthOfWeek(week: string): string {
-  const thursday = new Date(Date.parse(`${week}T00:00:00Z`) + 3 * DAY_MS);
-  return monthKeyOf(thursday.getUTCFullYear(), thursday.getUTCMonth());
+  const sunday = new Date(Date.parse(`${week}T00:00:00Z`) + 6 * DAY_MS);
+  return monthKeyOf(sunday.getUTCFullYear(), sunday.getUTCMonth());
 }
 
 /** The weeks (their Mondays) that count for a month (YYYY-MM), in order. */
 export function weeksOfMonth(month: string): string[] {
   const [y, m] = month.split("-").map(Number) as [number, number];
-  // Its first Thursday, then every 7 days while still in the month.
-  const first = new Date(Date.UTC(y, m - 1, 1));
-  const toThursday = (4 - first.getUTCDay() + 7) % 7;
+  // Its first Sunday, then every 7 days while still in the month.
+  const toSunday = (7 - new Date(Date.UTC(y, m - 1, 1)).getUTCDay()) % 7;
   const weeks: string[] = [];
-  for (let t = Date.UTC(y, m - 1, 1 + toThursday); new Date(t).getUTCMonth() === m - 1; t += WEEK_MS) weeks.push(new Date(t - 3 * DAY_MS).toISOString().slice(0, 10));
+  for (let t = Date.UTC(y, m - 1, 1 + toSunday); new Date(t).getUTCMonth() === m - 1; t += WEEK_MS) weeks.push(new Date(t - 6 * DAY_MS).toISOString().slice(0, 10));
   return weeks;
 }
 
 /**
- * The monthly ranking is made of weeks: the month (YYYY-MM) of the week we're in, when it ends (the
- * Monday 00:00 after its last week, Buenos Aires) and the one before.
+ * The monthly ranking goes from the 1st to the last day of the month (YYYY-MM), Buenos Aires time:
+ * the month we're in, when it ends (the next 1st, 00:00) and the one before.
  */
 export function monthOf(now = Date.now()): { month: string; endsAt: number; prev: string } {
-  const month = monthOfWeek(weekOf(now).week);
-  const weeks = weeksOfMonth(month);
-  const endsAt = Date.parse(`${weeks.at(-1)}T00:00:00Z`) + WEEK_MS + AR_OFFSET_MS;
-  const [y, m] = month.split("-").map(Number) as [number, number];
-  return { month, endsAt, prev: monthKeyOf(y, m - 2) };
+  const local = new Date(now - AR_OFFSET_MS);
+  const [y, m] = [local.getUTCFullYear(), local.getUTCMonth()];
+  return { month: monthKeyOf(y, m), endsAt: Date.UTC(y, m + 1, 1) + AR_OFFSET_MS, prev: monthKeyOf(y, m - 1) };
 }
 /** (Old monthly rankings by biggest combo lived in the weekly table under this key.) */
 export const monthKey = (month: string) => `M${month}`;
@@ -320,6 +317,9 @@ export function publicBoardOf(profile: Partial<PlayerProfile> | undefined): Boar
   if (!profile || !profile.boards?.length) return null;
   return profile.boards.find((b) => b.id === profile.activeBoard) ?? profile.boards[0] ?? null;
 }
+
+/** The first month with a podium: the ranking's first full one. Nothing about them shows until it closes. */
+export const FIRST_PODIUM = "2026-12";
 
 /** A podium as it's kept: with who each one is, so a deleted account can leave it, and the boards apart. */
 export interface StoredPodium {

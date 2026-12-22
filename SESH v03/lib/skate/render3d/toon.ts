@@ -377,6 +377,8 @@ export class ToonPost {
   private height = 1;
   /** Set by the engine each frame (amount 0 = off: no extra passes at all). */
   dof: DofSettings = { amount: 0, focus: 100, sharpNear: 30, sharpFar: 30, fade: 200 };
+  /** The depth of field's blur, this many times as wide. */
+  blurScale = 1;
   /** The world outside the park, blurred this much while you play (0..1), more the further out. */
   outside = 0;
   /** The map's size, and how far out of it you can go (0: no haze round it). */
@@ -494,7 +496,8 @@ export class ToonPost {
     this.hitAt = now;
   }
 
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number): void {
+  /** `out`: where the finished picture goes (the canvas by default). */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, now: number, out: THREE.WebGLRenderTarget | null = null): void {
     const u = this.material.uniforms;
     if (u.uNear) u.uNear.value = camera.near;
     if (u.uFar) u.uFar.value = camera.far;
@@ -539,7 +542,7 @@ export class ToonPost {
       set("uSharpFar", this.dof.sharpFar);
       set("uFade", Math.max(1, this.dof.fade));
       // Up to 10 px of blur on a 1080-high picture, the same look at any resolution.
-      set("uMaxBlur", 10 * (this.height / 1080));
+      set("uMaxBlur", 10 * this.blurScale * (this.height / 1080));
       set("uAmount", this.dof.amount);
       set("uOutside", this.outside);
       // (only the outside blurred: a lighter gather does, it's soft anyway)
@@ -549,22 +552,22 @@ export class ToonPost {
       renderer.setRenderTarget(this.dofIn);
       renderer.render(this.quadScene, this.quadCamera);
       const fxaa = this.inked && this.fxaaOn && this.fxaaMaterial;
-      renderer.setRenderTarget(fxaa ? this.dofOut : null);
+      renderer.setRenderTarget(fxaa ? this.dofOut : out);
       renderer.render(this.dofScene, this.quadCamera);
       if (fxaa) {
         const t = this.fxaaMaterial.uniforms.tDiffuse as THREE.IUniform;
         t.value = this.dofOut.texture;
-        renderer.setRenderTarget(null);
+        renderer.setRenderTarget(out);
         renderer.render(this.fxaaScene, this.quadCamera);
         t.value = this.inked!.texture;
       }
     } else if (this.inked && this.fxaaOn) {
       renderer.setRenderTarget(this.inked);
       renderer.render(this.quadScene, this.quadCamera);
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(out);
       renderer.render(this.fxaaScene, this.quadCamera);
     } else {
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(out);
       renderer.render(this.quadScene, this.quadCamera);
     }
   }

@@ -7,7 +7,7 @@ import { NeonParkStore } from "./park-neon";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, FIRST_PODIUM, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -228,7 +228,7 @@ class FileParkStore implements ParkStore {
       const state = await this.load();
       this.awardMonth(state, prev);
       const ranked = this.monthRanking(state, prev);
-      if (ranked.length && !state.podiums?.[prev]) {
+      if (prev >= FIRST_PODIUM && ranked.length && !state.podiums?.[prev]) {
         state.podiums = { ...state.podiums, [prev]: podiumOf(prev, ranked, (id) => state.profiles[id]) };
         this.scheduleSave();
       }

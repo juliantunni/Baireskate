@@ -196,18 +196,24 @@ check("ganar un S.K.A.T.E (verificado) anota el modo", () => {
 });
 
 console.log("Top semanal y mensual");
-check("el mes se arma con semanas (la del jueves), y cierra el lunes después de la última", () => {
+check("el mes va del 1 al último día, con las semanas que terminan en él", () => {
   assert.equal(monthOfWeek("2026-11-30"), "2026-12");
-  assert.equal(monthOfWeek("2026-12-28"), "2026-12");
-  assert.equal(monthOfWeek("2027-01-04"), "2027-01");
-  assert.deepEqual(weeksOfMonth("2026-12"), ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+  // Split between two months: whole for the one it ends in.
+  assert.equal(monthOfWeek("2026-12-28"), "2027-01");
+  assert.deepEqual(weeksOfMonth("2026-12"), ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"]);
+  assert.deepEqual(weeksOfMonth("2027-01"), ["2026-12-28", "2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"]);
+  // Every week of a few years in one month, and only one.
+  const months = Array.from({ length: 36 }, (_, i) => `${2026 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`);
+  const all = months.flatMap(weeksOfMonth);
+  assert.equal(new Set(all).size, all.length);
+  all.slice(1).forEach((w, i) => assert.equal(Date.parse(w) - Date.parse(all[i]!), 7 * 86_400_000));
   const dec = monthOf(Date.UTC(2026, 11, 14, 12));
   assert.equal(dec.month, "2026-12");
   assert.equal(dec.prev, "2026-11");
-  assert.equal(dec.endsAt, Date.UTC(2027, 0, 4, 3, 0));
-  // Sunday Jan 3rd, 23:59 in Buenos Aires: still December's last week.
-  assert.equal(monthOf(Date.UTC(2027, 0, 4, 2, 59)).month, "2026-12");
-  assert.equal(monthOf(Date.UTC(2027, 0, 4, 3, 0)).month, "2027-01");
+  assert.equal(dec.endsAt, Date.UTC(2027, 0, 1, 3, 0));
+  // December 31st, 23:59 in Buenos Aires: still December.
+  assert.equal(monthOf(Date.UTC(2027, 0, 1, 2, 59)).month, "2026-12");
+  assert.equal(monthOf(Date.UTC(2027, 0, 1, 3, 0)).month, "2027-01");
   assert.equal(monthOf(Date.UTC(2027, 0, 15)).prev, "2026-12");
 });
 check("el top 5 de cada semana suma puntos; empate: más semanas ganadas, después el mejor combo", () => {

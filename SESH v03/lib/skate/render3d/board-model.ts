@@ -79,6 +79,22 @@ function deckSlab(shape: THREE.Shape, thickness: number, material: THREE.Materia
   return new THREE.Mesh(geo, material);
 }
 
+/** Drawings already read, for a board that has to come out finished at once (the podium's photo). */
+const artRead = new Map<string, HTMLImageElement>();
+/** Reads these drawings, so the boards built until `release` have them from the start. */
+export async function readArt(drawings: readonly (string | null)[]): Promise<{ release: () => void }> {
+  const mine = drawings.filter((d): d is string => !!d);
+  await Promise.all(
+    mine.map(async (src) => {
+      const img = new Image();
+      img.src = src;
+      // (one that can't be read: the plain board)
+      if (await img.decode().then(() => true, () => false)) artRead.set(src, img);
+    }),
+  );
+  return { release: () => mine.forEach((src) => artRead.delete(src)) };
+}
+
 /** A side's picture: its colour, with the drawing over it once it has loaded. */
 function artTexture(color: string, drawing: string | null): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -91,7 +107,9 @@ function artTexture(color: string, drawing: string | null): THREE.CanvasTexture 
   if (!ctx) return texture;
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (drawing) {
+  const read = drawing ? artRead.get(drawing) : undefined;
+  if (read) ctx.drawImage(read, 0, 0, canvas.width, canvas.height);
+  else if (drawing) {
     const img = new Image();
     img.onload = () => {
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);

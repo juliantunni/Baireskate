@@ -5,7 +5,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { monthName } from "@/lib/legacy/champion";
 import { podiums } from "@/lib/legacy/podiums";
 import type { Podium } from "@/lib/legacy/types";
-import { POLAROID_H, POLAROID_W, PodiumCamera } from "@/lib/skate/render3d/podium-photo";
+import { readArt } from "@/lib/skate/render3d/board-model";
+import { POLAROID_H, POLAROID_W, composePodium, markerFont } from "@/lib/skate/render3d/podium-photo";
 import { cn } from "@/lib/utils";
 import { CloseButton } from "./ui/close-button";
 
@@ -20,22 +21,12 @@ const ARROW =
 
 /** One month's Polaroid at a time, the newest first: swipe, the arrows or the keys go to the older ones. */
 function Gallery() {
-  const { data, failed } = useSyncExternalStore(podiums.subscribe, podiums.get, podiums.get);
-  const [camera, setCamera] = useState<PodiumCamera | null>(null);
+  const { data } = useSyncExternalStore(podiums.subscribe, podiums.get, podiums.get);
   const [at, setAt] = useState(0);
   const row = useRef<HTMLDivElement>(null);
   const close = () => podiums.close();
 
-  useEffect(() => {
-    const c = new PodiumCamera();
-    setCamera(c);
-    return () => c.dispose();
-  }, []);
-
-  const list = data?.podiums ?? [];
-  // Before any month has closed: the empty podium of the one being played.
-  const waiting = !!data && list.length === 0;
-  const shown: Podium[] = waiting ? [{ month: data.next.month, top: [] }] : list;
+  const shown = data?.podiums ?? [];
   const go = (to: number) => {
     const el = row.current;
     if (el) el.scrollTo({ left: Math.max(0, Math.min(shown.length - 1, to)) * el.clientWidth, behavior: "smooth" });
@@ -65,27 +56,19 @@ function Gallery() {
         <CloseButton onClick={close} />
       </div>
 
-      {data ? (
-        <div
-          ref={row}
-          className="flex min-h-0 w-full flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}
-        >
-          {shown.map((podium, i) => (
-            <div key={podium.month} className="flex h-full w-full shrink-0 snap-center items-center justify-center p-5 short:p-2 [container-type:size]" onClick={(e) => e.target === e.currentTarget && close()}>
-              <Polaroid podium={podium} camera={camera} wanted={Math.abs(i - at) <= 1} tilt={[-1.5, 1.2, -0.6][i % 3]!} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="flex flex-1 items-center px-6 text-center text-base text-white/80">{failed ? "No se pudieron cargar las polaroids. Probá de nuevo en un rato." : "Buscando las polaroids…"}</p>
-      )}
+      <div
+        ref={row}
+        className="flex min-h-0 w-full flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}
+      >
+        {shown.map((podium, i) => (
+          <div key={podium.month} className="flex h-full w-full shrink-0 snap-center items-center justify-center p-5 short:p-2 [container-type:size]" onClick={(e) => e.target === e.currentTarget && close()}>
+            <Polaroid podium={podium} wanted={Math.abs(i - at) <= 1} tilt={[-1.5, 1.2, -0.6][i % 3]!} />
+          </div>
+        ))}
+      </div>
 
-      {waiting ? (
-        <p className="shrink-0 px-6 text-center text-base leading-snug text-white short:absolute short:bottom-4 short:left-2 short:max-w-[14rem] short:text-left">
-          Todavía no hay podio. El primero sale el {new Date(data.next.endsAt).toLocaleDateString("es-AR", { day: "numeric", month: "long", timeZone: "America/Argentina/Buenos_Aires" })}, con el top 3 del mes.
-        </p>
-      ) : shown.length > 1 ? (
+      {shown.length > 1 ? (
         <div className="flex shrink-0 items-center gap-5 short:absolute short:bottom-4 short:right-6 short:gap-3">
           <button type="button" className={ARROW} onClick={() => go(at - 1)} disabled={at === 0} aria-label="Más nueva">
             <ChevronLeft className="size-6" aria-hidden="true" />
@@ -103,17 +86,21 @@ function Gallery() {
 }
 
 /** `wanted`: on screen or next to it (only then it's drawn). */
-function Polaroid({ podium, camera, wanted, tilt }: { podium: Podium; camera: PodiumCamera | null; wanted: boolean; tilt: number }) {
+function Polaroid({ podium, wanted, tilt }: { podium: Podium; wanted: boolean; tilt: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [done, setDone] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!camera || !wanted || done) return;
+    if (!wanted || done) return;
     let on = true;
     void (async () => {
-      const shot = await camera.take(podium, podium.top.length ? await podiums.boardsOf(podium.month) : {});
-      if (!on || !shot || !canvas.current) return;
-      canvas.current.getContext("2d")?.drawImage(shot, 0, 0);
+      const boards = podium.top.length ? await podiums.boardsOf(podium.month) : {};
+      // What the photo needs at once: the hand it's written with, and the boards' drawings read.
+      const [art] = await Promise.all([readArt(Object.values(boards).map((b) => b.bottom)), document.fonts.load(`40px ${markerFont()}`).catch(() => null)]);
+      if (!on) return art.release();
+      const photo = await podiums.photograph(podium, boards).finally(art.release);
+      if (!on || !canvas.current) return;
+      canvas.current.getContext("2d")?.drawImage(composePodium(podium, photo), 0, 0);
       setDone(true);
     })().catch((error: unknown) => {
       console.error("[podium]", error);
@@ -122,7 +109,7 @@ function Polaroid({ podium, camera, wanted, tilt }: { podium: Podium; camera: Po
     return () => {
       on = false;
     };
-  }, [camera, wanted, done, podium]);
+  }, [wanted, done, podium]);
   const who = [...podium.top].sort((a, b) => a.place - b.place).map((e) => `${e.place}º ${e.name}`);
   return (
     <div

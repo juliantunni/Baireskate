@@ -24,8 +24,10 @@ import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl
 import { Camera, FISHEYE } from "../render/camera";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
+import { PodiumStudio } from "./podium-studio";
+import { markerFont } from "./podium-photo";
 import { podiums } from "../../legacy/podiums";
-import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, setCeilingVisible, updateShellOcclusion } from "./scenery";
+import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, ceilingVisible, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { TRICKS } from "../tricks";
 import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
@@ -217,6 +219,56 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
   };
 
+  // What's always in the park, before anyone comes in: all the podium photos show besides the podium.
+  const setting = new Set(scene.children);
+  let studio: PodiumStudio | null = null;
+  /** Every podium's photo is taken in the afternoon, whenever you look at it: warm, the sun low on their faces. */
+  const podiumLight = () => {
+    background.setHex(0xf4bf92);
+    fog.color.setHex(0xeec6a2);
+    lights.ambient.color.setHex(0xd9c6c4);
+    lights.ambient.intensity = Math.PI * 0.6;
+    lights.fill.color.setHex(0xa9a4e0);
+    lights.fill.intensity = Math.PI * 0.12;
+    lights.sun.color.setHex(0xffd09a);
+    lights.sun.intensity = Math.PI * 0.6;
+    lights.sunDir.set(0.8, 0.62, 0.5).normalize();
+    lamps.visible = false;
+  };
+  /** The monthly podiums' photos, one a frame while their gallery is open. */
+  const takePodiumPhoto = () => {
+    if (!podiums.get().open) {
+      studio?.dispose();
+      studio = null;
+      return;
+    }
+    const pose = podiums.nextPose();
+    if (!pose) return;
+    try {
+      studio ??= new PodiumStudio(
+        {
+          renderer,
+          scene,
+          setting,
+          light(x, h, y) {
+            const ceiling = ceilingVisible();
+            setCeilingVisible(true);
+            podiumLight();
+            lights.follow(x, h, y);
+            return () => {
+              setCeilingVisible(ceiling);
+              applyTime(prefs.get().time);
+            };
+          },
+        },
+        markerFont(),
+      );
+      pose.done(studio.shoot(pose.podium, pose.boards));
+    } catch (error) {
+      pose.failed(error);
+    }
+  };
+
   // Postures being tried in the editor (/admin → ?poses): only on this device.
   loadTriedPostures();
   let rig = buildSkater(prefs.get().character);
@@ -248,7 +300,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     return { def, rig, facing: def.heading };
   });
   // The monthly podiums' Polaroids, on the fence by the entrance.
-  scene.add(buildPodiumWall());
+  // (nothing there until the first month closes)
+  const podiumWall = buildPodiumWall();
+  podiumWall.visible = false;
+  scene.add(podiumWall);
+  podiums.start();
   // The race course (shown while you race).
   const race = buildRace(scene);
   let racePrev = { x: 0, y: 0 };
@@ -597,6 +653,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   const painter = new GraffitiPainter({ scene, canvas, camera: camera3, targets: [obstacles, bars, scenery], wear });
   scene.add(painter.group);
+  setting.add(painter.group);
   let painting = false;
 
   const sim = new SkaterSim();
@@ -1578,7 +1635,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (playing) npc.update(s.x, s.y);
     else npc.close();
     // (someone to talk to goes first)
-    podiums.setNear(playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
+    podiumWall.visible = podiums.any;
+    podiums.setNear(podiums.any && playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
     if (!playing) podiums.close();
     const npcView = npc.get();
     const npcTags = people.map((p) => {
@@ -1617,6 +1675,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     });
     if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: "PRESIONÁ PARA VER" });
     showMarkers(elapsed);
+    takePodiumPhoto();
     lights.follow(s.x, s.z, s.y);
     if (diag) {
       renderer.info.autoReset = false;
@@ -1753,6 +1812,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         if (Array.isArray(material)) material.forEach((m) => m.dispose());
         else material?.dispose?.();
       });
+      podiums.stop();
+      studio?.dispose();
       post.dispose();
       renderer.dispose();
       canvas.remove();

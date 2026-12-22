@@ -9,7 +9,7 @@ import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, FIRST_PODIUM, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -346,7 +346,7 @@ export class NeonParkStore implements ParkStore {
     const { prev } = monthOf();
     if (this.snapped.has(prev)) return;
     await this.awardMonth(prev);
-    const paid = await this.db.execute(sql`select substr(id, 13) as month from park_resets where id like 'month-award:%' and substr(id, 13) not in (select month from park_podiums)`);
+    const paid = await this.db.execute(sql`select substr(id, 13) as month from park_resets where id like 'month-award:%' and substr(id, 13) >= ${FIRST_PODIUM} and substr(id, 13) not in (select month from park_podiums)`);
     for (const month of paid.rows.map((r) => String(r.month))) {
       const ranked = rankMonth(await this.monthWeeks(month)).slice(0, MONTHLY_PAID);
       if (!ranked.length) continue;

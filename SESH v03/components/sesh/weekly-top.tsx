@@ -97,7 +97,7 @@ export function WeeklyTop({ className, variant = "panel", initial = "week", onCl
         <p className={"text-xs leading-snug text-muted-foreground"}>
           {month
             ? data
-              ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana. Premio para los 3 primeros; el 1º se lleva la placa de campeón.`
+              ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana que termina en el mes. Premio para los 3 primeros; el 1º se lleva la placa de campeón.`
               : "Se suman los puntos del top 5 de cada semana."
             : data
               ? `Se reinicia en ${resetsIn(data.endsAt, Date.now())} (lunes 00:00).`
