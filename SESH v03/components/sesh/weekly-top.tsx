@@ -100,8 +100,8 @@ export function WeeklyTop({ className, variant = "panel", initial = "week", onCl
               ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana. Premio para los 3 primeros; el 1º se lleva la placa de campeón.`
               : "Se suman los puntos del top 5 de cada semana."
             : data
-              ? `Se reinicia en ${resetsIn(data.endsAt, Date.now())} (lunes 00:00). El top 5 suma puntos para el mes.`
-              : "Se reinicia todos los lunes a las 00:00. El top 5 suma puntos para el mes."}
+              ? `Se reinicia en ${resetsIn(data.endsAt, Date.now())} (lunes 00:00).`
+              : "Se reinicia todos los lunes a las 00:00."}
         </p>
         {month && monthly?.champion ? (
           <p className={"flex items-center gap-1.5 text-xs font-semibold leading-snug"}>
@@ -145,11 +145,7 @@ export function WeeklyTop({ className, variant = "panel", initial = "week", onCl
                     {entry.name}
                     {self ? <span className="font-normal text-muted-foreground"> (vos)</span> : null}
                   </span>
-                  {entry.prize || (!month && entry.points) ? (
-                    <span className="text-xs leading-snug text-muted-foreground">
-                      {[entry.prize ? prizeText(entry.prize) : "", !month && entry.points ? `+${entry.points} pts al mes` : ""].filter(Boolean).join(" · ")}
-                    </span>
-                  ) : null}
+                  {entry.prize ? <span className="text-xs leading-snug text-muted-foreground">{prizeText(entry.prize)}</span> : null}
                 </span>
                 <span className="shrink-0 font-display text-[13px] leading-none tabular-nums">{month ? `${entry.points ?? 0} pts` : formatPoints(entry.best)}</span>
               </li>
