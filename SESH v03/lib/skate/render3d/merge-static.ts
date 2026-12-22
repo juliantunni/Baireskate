@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { toonMaterial } from "./toon";
 
 /** A piece's own copy of its shape, set in place by `matrix`, its flat colour on its vertices. */
 function bake(mesh: THREE.Mesh, matrix: THREE.Matrix4): THREE.BufferGeometry {
-  const flat = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+  const flat = mesh.geometry.clone();
   const part = new THREE.BufferGeometry();
   part.setAttribute("position", flat.getAttribute("position"));
   part.setAttribute("normal", flat.getAttribute("normal"));
@@ -14,6 +14,8 @@ function bake(mesh: THREE.Mesh, matrix: THREE.Matrix4): THREE.BufferGeometry {
   const colors = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
   part.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  // (all indexed, so they join whatever shape they came from)
+  part.setIndex(flat.index ?? Array.from({ length: count }, (_, i) => i));
   return part;
 }
 
@@ -130,7 +132,7 @@ export function mergeJoints(root: THREE.Object3D, joints: readonly THREE.Object3
     for (const list of looks.values()) {
       const first = list[0]!;
       const baked = list.map((m) => bake(m, toJoint.clone().multiply(m.matrixWorld)));
-      const merged = new THREE.Mesh(mergeVertices(mergeGeometries(baked, false)!), toonMaterial(0xffffff, { vertexColors: true, side: (first.material as THREE.Material).side }));
+      const merged = new THREE.Mesh(mergeGeometries(baked, false)!, toonMaterial(0xffffff, { vertexColors: true, side: (first.material as THREE.Material).side }));
       merged.castShadow = first.castShadow;
       merged.receiveShadow = first.receiveShadow;
       merged.layers.mask = first.layers.mask;
