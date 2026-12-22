@@ -21,7 +21,8 @@ import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
-import { Camera, FISHEYE } from "../render/camera";
+import { Camera } from "../render/camera";
+import { look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
 import { PodiumStudio } from "./podium-studio";
@@ -84,14 +85,11 @@ const BOARD_TRUCKS = 1.8;
 /** Seconds getting up takes, from where the fall left you back into the posture. */
 const RAGDOLL_OUT_S = 0.35;
 /**
- * Speed on the chase cams (share of the top push speed): from SPEED_FROM the lens opens up to
- * SPEED_FOV degrees wider and bends SPEED_BEND more (full SPEED_SPAN later); from LINES_FROM the speed
- * lines come in. Easing in and out (ms).
+ * Speed on the chase cams (share of the top push speed): from the look's speedFrom the camera closes in,
+ * the lens opens wider and bends more (lib/skate/look.ts, full SPEED_SPAN later); from LINES_FROM the
+ * speed lines come in. Easing in and out (ms).
  */
-const SPEED_FROM = 0.65;
 const SPEED_SPAN = 0.5;
-const SPEED_FOV = 12;
-const SPEED_BEND = 0.22;
 const LINES_FROM = 0.92;
 const LINES_SPAN = 0.25;
 const SPEED_IN_MS = 500;
@@ -455,12 +453,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   resize();
   // Graphics (the pause menu): resolution, the sun's shadows and FXAA, changed as you play.
+  let inkBase = 1;
   const applyGraphics = () => {
     const level = LEVELS[graphics.level()];
     pixelRatio = pixelRatioFor(graphics.level());
     renderer.setPixelRatio(pixelRatio);
     // (supersampled, the ink samples as far in screen pixels as it does at 1x: the same line, smoother)
-    post.inkScale = supersampleFor(graphics.level());
+    inkBase = supersampleFor(graphics.level());
     resize();
     post.fxaaOn = level.fxaa && !diagFlag("nofxaa");
     const shadows = level.shadows > 0 && !diagFlag("noshadow");
@@ -1403,7 +1402,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const target = view === "alta" || inDeep ? 1 : 0;
     if (view !== currentView) {
       currentView = view;
-      post.setFisheye(FISHEYE[view]);
+      post.setFisheye(view === "alta" ? look.get().fisheyeHigh : look.get().fisheye);
       // (a new chase view to ease from)
       appliedBlend = -1;
       // Switching by hand is instant; only the deep end eases.
@@ -1606,6 +1605,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const camZ = inDeep ? Math.max(s.z, DEEP_CAM_FLOOR) : s.z;
       camera.follow(s.x + s.vx * LOOK_AHEAD_S, s.y + s.vy * LOOK_AHEAD_S, camZ, s.mode === "air" || s.mode === "bail");
     }
+    // The look panel (lib/skate/look.ts), and closing in on you with speed (chase cams).
+    const L = look.get();
+    camera.zoom = L.distance * (1 - L.speedZoom * speedFx);
+    post.inkScale = inkBase * L.ink;
+    post.setGrade(L);
     const eye = camera.eye();
     const focus = camera.focusPoint();
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
@@ -1616,15 +1620,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const chase = playing && !watching && !painting && !photoing && view !== "alta" && camBlend < 0.5;
     const fast = chase && s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
     const ease = (to: number, from: number) => from + (to - from) * (1 - Math.exp(-dtMs / (to > from ? SPEED_IN_MS : SPEED_OUT_MS)));
-    speedFx = ease(smooth01((fast - SPEED_FROM) / SPEED_SPAN), speedFx);
-    speedLines = ease(smooth01((fast - LINES_FROM) / LINES_SPAN), speedLines);
+    speedFx = ease(smooth01((fast - L.speedFrom) / SPEED_SPAN), speedFx);
+    speedLines = ease(smooth01((fast - LINES_FROM) / LINES_SPAN), speedLines) * L.speedLines;
     if (!menu && !painting && !photoing) {
-      const fov = camera.fovYDegrees + SPEED_FOV * speedFx;
+      const fov = camera.fovYDegrees + L.fov + L.speedFov * speedFx;
       if (Math.abs(camera3.fov - fov) > 0.01) {
         camera3.fov = fov;
         camera3.updateProjectionMatrix();
       }
-      if (currentView) post.setFisheye(FISHEYE[currentView] + SPEED_BEND * speedFx);
+      if (currentView) post.setFisheye((currentView === "alta" ? L.fisheyeHigh : L.fisheye) + L.speedBend * speedFx);
     }
     post.setSpeedLines(speedLines, elapsed);
     camera3.updateMatrixWorld();

@@ -269,7 +269,7 @@ export class Camera {
    * `depth` is the true distance along the view; below NEAR_DEPTH callers cull.
    */
   projectInto(x: number, y: number, h: number, out: Projected): Projected {
-    const distance = this.view.distance;
+    const distance = this.eyeDistance();
     const wx = x - this.focusX;
     const wy = y - this.focusY;
     const right = wx * this.rx + wy * this.ry;
@@ -288,10 +288,13 @@ export class Camera {
   /** Distance along the view of a world point (below NEAR_DEPTH it's behind or too close to draw). */
   depthAt(x: number, y: number, h: number): number {
     const back = -((x - this.focusX) * this.fx + (y - this.focusY) * this.fy);
-    return this.view.distance - back * this.cos - (h - this.focusZ) * this.sin;
+    return this.eyeDistance() - back * this.cos - (h - this.focusZ) * this.sin;
   }
 
+  /** How far the eye is, times the view's distance (the look panel, and closing in with speed). */
+  zoom = 1;
+
   private eyeDistance(): number {
-    return this.view.distance;
+    return this.view.distance * this.zoom;
   }
 }
