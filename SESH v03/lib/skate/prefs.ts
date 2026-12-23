@@ -91,6 +91,17 @@ if (typeof window !== "undefined") {
   }
 }
 
+/** Someone's picked a rider on this device before (on a first visit the default is nobody's pick yet). */
+let picked = false;
+if (typeof window !== "undefined") {
+  try {
+    picked = "character" in (JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as object);
+  } catch {
+    // Nobody.
+  }
+}
+export const pickedRider = (): CharacterId | null => (picked ? current.character : null);
+
 export const prefs = {
   get(): Prefs {
     return current;
