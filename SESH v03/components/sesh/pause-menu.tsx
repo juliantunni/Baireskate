@@ -17,6 +17,8 @@ import { TricksPanel } from "./tricks-ui";
 import { PauseChat } from "./chat-box";
 import { SystemButtons } from "./hud-top";
 import { NewsDot } from "./news-dot";
+import { tanda } from "@/lib/skate/tanda";
+import { DailyCard } from "./daily-ui";
 import { WeeklyCard } from "./weekly-card";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -89,6 +91,7 @@ export function PauseMenu() {
           </div>
         </div>
         {main ? <WeeklyCard /> : null}
+        {main ? <DailyCard /> : null}
         {wipe === 1 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm leading-snug">
@@ -185,8 +188,17 @@ export function PauseMenu() {
             <PixelButton autoFocus onClick={() => session.resume()} className="col-span-2 py-3.5 short:col-span-1 short:py-2.5">
               Seguir
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setProgreso(true)} className="col-span-2 short:col-span-1">
+            <PixelButton tone="paper" onClick={() => setProgreso(true)}>
               Progreso
+            </PixelButton>
+            <PixelButton
+              tone="paper"
+              onClick={() => {
+                session.resume();
+                tanda.start();
+              }}
+            >
+              Tanda (2 min)
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setTrucos(true)} className="relative">
               Trucos

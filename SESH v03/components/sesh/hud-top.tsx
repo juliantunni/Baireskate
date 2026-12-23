@@ -15,6 +15,7 @@ import { ClipButton, ClipRecording } from "./clip-ui";
 import { Camera } from "@phosphor-icons/react";
 import { shop } from "@/lib/outfit/shop";
 import { HangerIcon } from "./outfit-icons";
+import { GhostButton } from "./ghost-ui";
 import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 import { NewsDot } from "./news-dot";
@@ -200,7 +201,7 @@ const ARC_R = 92;
 const ARC_R_WIDE = 128;
 const ARC_GAP = 60;
 /** What each button is, under it. */
-const ARC_LABELS: Record<string, string> = { foot: "Caminar", graffiti: "Graffiti", comp: "Compes", clip: "Clip", photo: "Foto", shop: "Ropa", crew: "Crew", voice: "Voz", chat: "Chat" };
+const ARC_LABELS: Record<string, string> = { foot: "Caminar", graffiti: "Graffiti", comp: "Compes", clip: "Clip", photo: "Foto", ghost: "Fantasma", shop: "Ropa", crew: "Crew", voice: "Voz", chat: "Chat" };
 
 /**
  * The menu round your skater (tap them to open it, again or anywhere else to
@@ -255,7 +256,7 @@ export function RadialMenu() {
 
   if (!open) return null;
   const online = live.status !== "off";
-  // Left to right: walk, graffiti, competitions, record, photo, clothes, crew, voice, chat.
+  // Left to right: walk, graffiti, competitions, record, photo, ghost, clothes, crew, voice, chat.
   const items: { key: string; node: ReactNode; big?: boolean }[] = [
     // Off the board to walk (the right stick jumps), or back on it.
     {
@@ -314,6 +315,8 @@ export function RadialMenu() {
         </button>
       ),
     },
+    // Your ghost: a line to send as a challenge.
+    { key: "ghost", node: <GhostButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
     // The clothes shop (the game pauses while it's open).
     {
       key: "shop",

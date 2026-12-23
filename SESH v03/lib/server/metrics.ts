@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -159,6 +159,10 @@ export interface MetricsCohort {
   /** Came back the next day / a week later (null: too soon to tell). */
   d1: number | null;
   d7: number | null;
+  /** Of them, the ones who skated that first day, and how many of those came back. */
+  skaters: number;
+  skD1: number | null;
+  skD7: number | null;
 }
 
 export interface MetricsSummary {
@@ -221,13 +225,20 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
     await db.execute(sql`
       with firsts as (
         select player, min(day) as first_day from metrics_events where env = ${env} group by player
+      ), skated as (
+        select distinct player, day from metrics_events where env = ${env} and kind = 'skate'
       )
       select to_char(f.first_day, 'YYYY-MM-DD') as day, count(*) as players,
         case when f.first_day + 1 <= ${today} then count(*) filter (where exists (
           select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 1)) end as d1,
         case when f.first_day + 7 <= ${today} then count(*) filter (where exists (
-          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 7)) end as d7
-      from firsts f where f.first_day > ${today} - 30
+          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 7)) end as d7,
+        count(k.player) as skaters,
+        case when f.first_day + 1 <= ${today} then count(k.player) filter (where exists (
+          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 1)) end as sk_d1,
+        case when f.first_day + 7 <= ${today} then count(k.player) filter (where exists (
+          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 7)) end as sk_d7
+      from firsts f left join skated k on k.player = f.player and k.day = f.first_day where f.first_day > ${today} - 30
       group by f.first_day order by f.first_day desc`),
   );
   const num = (key: string) => sql.raw(`case when data->>'${key}' ~ '^[0-9]+$' then (data->>'${key}')::int end`);
@@ -285,7 +296,7 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       sessionMin: byDay.has(String(r.day)) ? Math.round(n(byDay.get(String(r.day))?.median) * 10) / 10 : null,
       sessions: n(byDay.get(String(r.day))?.sessions),
     })),
-    cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7) })),
+    cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7), skaters: n(r.skaters), skD1: maybe(r.sk_d1), skD7: maybe(r.sk_d7) })),
     engagement: daily.map((d) => {
       const r = hookDay.get(String(d.day)) ?? {};
       return {

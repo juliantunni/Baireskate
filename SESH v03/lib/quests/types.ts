@@ -85,6 +85,8 @@ export interface ObjectiveDef {
   where?: QuestMarker;
   /** What to touch on screen for it (it pulses while this is the step to do). */
   highlight?: QuestHighlight;
+  /** Its progress can go back (a count that a fall starts over). */
+  resets?: boolean;
   /** How to do it (Christian explains it, and the HUD draws it). */
   tip?: Tip;
   update(input: QuestInput, progress: number, mem: Record<string, unknown>): number;

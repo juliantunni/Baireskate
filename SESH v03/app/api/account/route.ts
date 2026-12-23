@@ -1,6 +1,7 @@
 import { DELETE_CONFIRM } from "@/lib/legal";
 import { accountOf, sessionCookie } from "@/lib/server/account";
 import { anonymizeMetrics } from "@/lib/server/metrics";
+import { ghosts } from "@/lib/server/ghosts";
 import { parkStore } from "@/lib/server/park-db";
 import { ID } from "@/lib/server/park-rules";
 
@@ -37,6 +38,7 @@ export async function DELETE(request: Request): Promise<Response> {
       // (out of their crew first: it passes to someone else, or goes if they were alone)
       await parkStore.crew({ op: "leave", player }).catch(() => undefined);
       await parkStore.deleteAccount(player);
+      await ghosts().removeOf(player);
       await anonymizeMetrics(player);
     }
   } catch (error) {
