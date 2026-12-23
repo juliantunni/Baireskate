@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import { ChevronDown, Trophy } from "lucide-react";
 import type { WeeklyTop } from "@/lib/legacy/types";
+import { legacy } from "@/lib/legacy/client";
 import { news } from "@/lib/news";
+import { learned } from "@/lib/progress/learned";
 import { cn } from "@/lib/utils";
 import { WEEKLY } from "@/lib/weekly";
 import { fetchTop, resetsIn } from "./weekly-top";
@@ -18,14 +20,18 @@ const FLICK_PX = 30;
 const FLICK_SPEED = 0.5;
 
 /**
- * The week's news as you get into the park, until you close it: the pink button, or on a phone a swipe
+ * The week's news as you get into the park (once you've landed a trick, ever), until you close it: the pink button, or on a phone a swipe
  * to the right. Each one comes up until it's been opened or closed once, on any device with your account;
  * afterwards it's in the pause.
  */
 export function WeeklyNotice() {
   const { phase } = useHud();
   const competing = useCompeting();
-  return phase === "playing" && !competing ? <Notice /> : null;
+  // Someone new has enough on the screen (where to go, how to push off): after their first trick.
+  const tricks = useSyncExternalStore(learned.subscribe, learned.get, learned.get);
+  const { bestCombo } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const started = tricks.length > 0 || bestCombo > 0;
+  return phase === "playing" && !competing && started ? <Notice /> : null;
 }
 function Notice() {
   useSyncExternalStore(news.subscribe, news.get, () => 0);

@@ -9,7 +9,7 @@ import { BIG_COMBO, HUGE_COMBO, cheer } from "../audio/cheers";
 import { PHYS, SESSION_SECONDS, SKATER_NAME } from "../constants";
 import { LEVELS, graphics, pixelRatioFor, supersampleFor } from "../graphics";
 import { cameraMode, type CameraMode } from "../camera-mode";
-import { prefs, type CharacterId, type TimeOfDay } from "../prefs";
+import { pickedRider, prefs, type CharacterId, type TimeOfDay } from "../prefs";
 import { hud } from "../hud-store";
 import { controls } from "../input";
 import { clamp } from "../math";
@@ -36,7 +36,7 @@ import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, bui
 import { TRICKS } from "../tricks";
 import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
-import { loadRiderModels } from "./rider-models";
+import { loadFirstRiders, loadRiderModels, onRiderModel, riderModelsReady, riderReady } from "./rider-models";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
 import { grindBoardTurn, grindFamily, loadTriedPostures } from "../poses";
 import { encodeOutfit } from "../../outfit/types";
@@ -56,7 +56,9 @@ import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
 import { LINES_PER_SPOT } from "../../home-lines";
 import { ghostRun } from "../ghost-run";
+import { haptics } from "../haptics";
 import { homeBots } from "../home-bots";
+import { startPoint } from "../start-point";
 import { tanda } from "../tanda";
 import { MENU_PARK_FOV, MENU_RIDER, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
@@ -114,6 +116,10 @@ export interface SkateEngine {
   destroy(): void;
 }
 
+/** The combo nitro: from this many tricks within NITRO_WINDOW_S, and only rolling at NITRO_MIN_SPEED or more. */
+const NITRO_TRICKS = 3;
+const NITRO_WINDOW_S = 5;
+const NITRO_MIN_SPEED = 20;
 /** The NPCs' size (Christian and the rest): as built. */
 const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */
@@ -142,8 +148,8 @@ const BACK_IN_S = 0.7;
 export async function createSkateEngine3D(container: HTMLElement, fontFamily: string): Promise<SkateEngine> {
   // Keep the palette colours as written: no colour-space conversions.
   THREE.ColorManagement.enabled = false;
-  // The riders made in Blender (the cats), before any rider is built.
-  await loadRiderModels();
+  // The riders made in Blender: only who can skate right away; the rest come once the park's up (below).
+  await loadFirstRiders(pickedRider());
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   // Full resolution (capped so phones stay fluid): the toon look wants clean edges.
@@ -254,6 +260,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       studio = null;
       return;
     }
+    // (the winners' models are in a moment after the park)
+    if (!riderModelsReady()) return;
     const pose = podiums.nextPose();
     if (!pose) return;
     try {
@@ -381,6 +389,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const unsubscribeOutfit = legacy.subscribe(() => {
     if (encodeOutfit(legacy.get().outfit) !== wornFit) dress();
   });
+  /** Your rider again from scratch (another pick, or its model just in). */
+  const remakeRig = () => {
+    scene.remove(rig.root);
+    rig = makeRig(riderKind);
+    dress();
+    scene.add(rig.root);
+  };
+  const unsubscribeModels = onRiderModel((kind) => {
+    if (kind === riderKind && !testRider) remakeRig();
+  });
   applyTime(prefs.get().time);
   // The light follows the time where you are (or a moderator's pick).
   parkClock.start();
@@ -388,11 +406,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const unsubscribePrefs = prefs.subscribe(() => {
     const p = prefs.get();
     if (p.character !== riderKind) {
-      scene.remove(rig.root);
-      rig = makeRig(p.character);
       riderKind = p.character;
-      dress();
-      scene.add(rig.root);
+      remakeRig();
     }
     applyTime(p.time);
   });
@@ -964,9 +979,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!banked || banked.id === lastBank) return;
     lastBank = banked.id;
     if (banked.points >= BIG_COMBO) cheer(true, banked.points >= HUGE_COMBO ? "big" : "small");
+    // (a smaller one: its own sound, bigger with the points. Julián's, once it's recorded)
+    else if (banked.multiplier >= 2) hit("comboDone", { gain: 0.6 + 0.4 * Math.min(1, banked.points / BIG_COMBO) });
+    if (banked.multiplier >= 2) haptics.play(banked.points >= BIG_COMBO ? "bigCombo" : "combo");
     // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
     // sparks under the board; the bigger the combo, the stronger the shake and the burst.
-    if (sim.s.mode === "bail" || banked.points <= 0) return;
+    // (only after a nitro got going: 3 tricks within 5 s, rolling, not in a S.K.A.T.E)
+    if (sim.s.mode === "bail" || banked.points <= 0 || !nitroOn) return;
+    nitroOn = false;
+    if (comp.skating || Math.hypot(sim.s.vx, sim.s.vy) < NITRO_MIN_SPEED) return;
     // (barely anything for a small one; only a combo of 180.000 or more takes you all the way to 200)
     const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / Math.log10(PHYS.comboFull / 300)));
     sim.comboBoost(0.9, (PHYS.comboTopSpeed - PHYS.pushTopSpeed) * k * k, 60 + 120 * k, PHYS.comboTopSpeed);
@@ -975,10 +996,27 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   });
   // The game's core (Julián, 23-dic; races too, no nitro bar): every trick added to a combo speeds you
   // up a little more, up to the top speed; landing the combo (above) gives the last boost.
+  // It gets going only from the 3rd trick within 5 s, already rolling (an ollie standing still doesn't
+  // move you), and never in a S.K.A.T.E (Julián, 23-dic).
   let comboTricks = 0;
+  /** When the recent tricks were landed in the combo (elapsed s). */
+  let trickTimes: number[] = [];
+  /** This combo's nitro got going (so landing it gives the last boost). */
+  let nitroOn = false;
   const unsubscribeBoost = hud.subscribe(() => {
     const n = hud.getSnapshot().combo?.names.length ?? 0;
-    if (n > comboTricks && sim.s.mode !== "bail") sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
+    if (n === 0 && comboTricks > 0) {
+      trickTimes = [];
+      nitroOn = false;
+    }
+    if (n > comboTricks && sim.s.mode !== "bail") {
+      trickTimes = [...trickTimes.filter((t) => elapsed - t <= NITRO_WINDOW_S), elapsed];
+      const moving = Math.hypot(sim.s.vx, sim.s.vy) >= NITRO_MIN_SPEED;
+      if (trickTimes.length >= NITRO_TRICKS && moving && !comp.skating) {
+        nitroOn = true;
+        sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
+      }
+    }
     comboTricks = n;
   });
   /** The last landed combo's kick (comboBoost): when and how strong, for the shake and the speed lines. */
@@ -991,6 +1029,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       case "pop":
         comp.ground("pop", flatGround(s.x, s.y), s.z);
         hit("pop");
+        haptics.play("pop");
         overlay.dust(s.x, s.y, s.z, 5, 0.7);
         // Popping out of a manual or off a grind: that one's done.
         showNames();
@@ -1005,7 +1044,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         landedAt = elapsed;
         comp.ground("land", flatGround(s.x, s.y), s.z);
         endAir();
-        hit("land", event.hard ? { gain: 1.3, rate: 0.88 } : undefined);
+        // A clean one rings brighter, one you barely saved duller (landClean: Julián's, once it's recorded).
+        hit("land", event.hard ? { gain: 1.3, rate: 0.88 } : event.feel === "clean" ? { rate: 1.1 } : event.feel === "sketchy" ? { gain: 1.1, rate: 0.82 } : undefined);
+        if (event.feel === "clean") {
+          hit("landClean");
+          overlay.ring(s.x, s.y, s.z);
+        }
+        haptics.play(event.hard ? "hard" : event.feel === "clean" ? "clean" : "land");
         overlay.dust(s.x, s.y, s.z, event.hard ? 12 : 7, event.hard ? 1.4 : 1);
         if (event.spin) {
           // Spun with the jump's one flick: one name ("FS 180 Kickflip") in place of the flick's.
@@ -1041,6 +1086,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
           stopAir = sfx.playSample("air");
           airOnInvert = stopAir !== null;
         }
+        haptics.play("grind");
         showNames();
         pendingNames.push({ text: event.name, color: WARN });
         // (metal on the edge only: a slide is wood)
@@ -1058,6 +1104,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         endAir();
         hit("bail");
         hit("bodyHit");
+        haptics.play("bail");
         post.hit(elapsed);
         camera.shake();
         overlay.dust(s.x, s.y, s.z, 14, 1.5);
@@ -1076,22 +1123,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   /** Seconds left of the haze clearing (see BACK_IN_S). */
   let backIn = 0;
-  /** Where to start in an area: its spot, or (with `spread`) a random clear spot on its floor inside the circle. */
-  const startPoint = (area: (typeof AREAS)[number]) => {
-    const c = area.spread;
-    if (!c) return area;
-    const floor = heightAt(area.x, area.y);
-    for (let i = 0; i < 40; i++) {
-      const r = c.r * Math.sqrt(Math.random());
-      const a = Math.random() * Math.PI * 2;
-      const x = c.x + Math.cos(a) * r;
-      const y = c.y + Math.sin(a) * r;
-      if (x < 6 || y < 6 || x > WORLD_W - 6 || y > WORLD_H - 6) continue;
-      if (Math.abs(heightAt(x, y) - floor) > 0.5 || isBlocked(x, y, x, y, floor, 8)) continue;
-      return { x, y, heading: area.heading + (Math.random() - 0.5) * 0.5 };
-    }
-    return area;
-  };
   /** On the board at the start, standing on its floor. */
   const toStart = () => {
     sim.reset();
@@ -1792,7 +1823,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     updateSkater();
     // Watching, or the menu's empty park: no skater of your own.
     const nobody = watching || (menu && menuView.stage() === "park");
-    rig.root.visible = !nobody && !(photoing && photo.camera.view === "first");
+    rig.root.visible = !nobody && (testRider !== null || riderReady(riderKind)) && !(photoing && photo.camera.view === "first");
     board.visible = !nobody;
     // You, for the others (hidden on the start screen and while watching); then them.
     const shown = phase !== "intro" && !watching;
@@ -1979,6 +2010,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
   };
   raf = requestAnimationFrame(frame);
+  // The park's up: the other riders now (your friends', the home's), each shown as its model comes in.
+  void loadRiderModels();
 
   return {
     destroy() {
@@ -1996,6 +2029,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       unsubscribeBoost();
       boardModel.dispose();
       unsubscribePrefs();
+      unsubscribeModels();
       unsubscribeGraphics();
       unsubscribeOutfit();
       window.removeEventListener("sesh:teleport", onTeleport);

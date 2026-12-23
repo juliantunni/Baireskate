@@ -98,6 +98,21 @@ export const PHYS = {
   /** Landing with the board this far off the direction of travel is a bail (radians). */
   bailLandAngle: (55 * Math.PI) / 180,
   bailSeconds: 1.35,
+  /** Down this long, a tap (or W, or the pad's push) gets you up at once, pushing off... */
+  bailGetUp: 0.6,
+  /** ...also one made this much before it. */
+  bailGetUpEarly: 0.2,
+
+  /** A flip flicked this close to landing (s) has no time to turn: it's kept and pops as you land. */
+  landBufferFlip: 0.2,
+  /** The same for an ollie or a nollie (they only pop off the ground). */
+  landBufferPop: 0.15,
+  /** Just rolled off an edge (s): a trick still pops as if you were on it. */
+  coyote: 0.1,
+  /** A landing this straight (radians off the way you're going) is a clean one... */
+  cleanAngle: (14 * Math.PI) / 180,
+  /** ...and past this, one you barely saved. */
+  sketchyAngle: (35 * Math.PI) / 180,
 
   grindSnap: 6.5,
   grindFriction: 16,
