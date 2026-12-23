@@ -1126,6 +1126,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let ragdollOut: { snap: ReturnType<typeof snapshotRig>; at: number } | null = null;
   /** This frame's pose, also sent to the other players. */
   let lastPose: PoseState | null = null;
+  /** The powerslide posture: how far in (eased), the side it's on (FS +1, BS -1, the rider's frame), and when last eased. */
+  let slideMix = 0;
+  let slidePosture = 1;
+  let slideAt = 0;
 
   const updateSkater = () => {
     const s = sim.s;
@@ -1140,6 +1144,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     wasBailing = bailing;
     if (!bailing) preBailVel.set(s.vx, s.vz, s.vy);
 
+    // Powersliding: its FS or BS posture, eased in and out (the side kept while it eases out).
+    const sliding = s.powerslide && !s.onFoot && s.mode !== "air" && s.mode !== "grind" && s.mode !== "bail";
+    if (sliding) slidePosture = s.slideSide * (s.switchStance !== prefs.goofy() ? -1 : 1) >= 0 ? 1 : -1;
+    slideMix = clamp(slideMix + (sliding ? 1 : -1) * Math.min(0.1, elapsed - slideAt) / 0.12, 0, 1);
+    slideAt = elapsed;
     const input = {
         x: s.x + Math.cos(pose.yaw) * pose.along,
         y: s.y + Math.sin(pose.yaw) * pose.along,
@@ -1163,6 +1172,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         stall,
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
+        powerslide: slideMix * slidePosture,
         grind: s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null,
         // (a turning grind: the FS posture when the board turns the FS way, in the rider's own frame,
         // mirrored itself riding switch or goofy, and without the half turn of a fakie)
@@ -1185,7 +1195,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       };
     if (s.onFoot) {
       // On foot: standing on the ground, the board under the arm.
-      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > floorAt(s.x, s.y, s.z) + 0.3 });
+      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, powerslide: 0, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > floorAt(s.x, s.y, s.z) + 0.3 });
     }
     lastPose = input;
     const ride = s.grind ? (s.grind.style === "grind" || s.grind.style === "crooked" ? BOARD_TRUCKS : BOARD_GRIND) : BOARD_RIDE;

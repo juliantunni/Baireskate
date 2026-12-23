@@ -145,6 +145,8 @@ export interface Skater {
   turnLag: number;
   /** Braking fast: the board is turned sideways. */
   powerslide: boolean;
+  /** Which way the last powerslide turned (the stick's side: 1 or -1); a straight one keeps it. */
+  slideSide: number;
   manual: ManualState | null;
   grab: GrabState | null;
   /** Seconds left in the current kick, its speed, and when the last one started (sim time). */
@@ -193,6 +195,7 @@ export function createSkater(): Skater {
     fakie: false,
     turnLag: 0,
     powerslide: false,
+    slideSide: 1,
     manual: null,
     grab: null,
     kickLeft: 0,
@@ -635,6 +638,9 @@ export class SkaterSim {
     // across the ground: what counts for a powerslide is the speed along the surface.
     const slideSpeed = Math.hypot(speed, s.groundVz);
     if (!s.braking && slideTurn !== 0 && slideSpeed > POWERSLIDE_TURN_MIN_SPEED) s.braking = true;
+    // (the side it goes to, for the rider's FS or BS posture: the stick's, or the steer's as one starts)
+    if (slideTurn !== 0) s.slideSide = slideTurn;
+    else if (!s.powerslide && acceptInput && controls.steer() !== 0) s.slideSide = Math.sign(controls.steer());
     if (!s.braking) s.powerslide = false;
     else if (slideSpeed > (slideTurn !== 0 ? POWERSLIDE_TURN_MIN_SPEED : PHYS.powerslideMinSpeed)) s.powerslide = true;
     else if (slideSpeed < 30) s.powerslide = false;
@@ -1124,6 +1130,7 @@ export class SkaterSim {
     const slideTurn = acceptInput ? controls.slideTurn() : 0;
     const wallSpeed = Math.hypot(s.vx, s.vy, s.vz);
     s.powerslide = slideTurn !== 0 && wallSpeed > WALL_MIN_SPEED && this.slideTurned < POWERSLIDE_TURN_MAX;
+    if (slideTurn !== 0) s.slideSide = slideTurn;
     if (slideTurn === 0) this.slideTurned = 0;
     if (s.powerslide) {
       const a = slideTurn * Math.min(POWERSLIDE_TURN_RATE * dt, POWERSLIDE_TURN_MAX - this.slideTurned);
@@ -2259,6 +2266,7 @@ export class SkaterSim {
       const sliding = slideTurn !== 0 && speed > POWERSLIDE_TURN_MIN_SPEED && this.slideTurned < POWERSLIDE_TURN_MAX;
       if (slideTurn === 0) this.slideTurned = 0;
       s.powerslide = sliding;
+      if (slideTurn !== 0) s.slideSide = slideTurn;
       if (sliding) {
         const a = slideTurn * Math.min(POWERSLIDE_TURN_RATE * dt, POWERSLIDE_TURN_MAX - this.slideTurned);
         this.slideTurned += Math.abs(a);
