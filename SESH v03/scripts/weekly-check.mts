@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { nextSesh, WEEKLY } from "../lib/weekly";
+import { nextSesh, SESH_TIMES, WEEKLY } from "../lib/weekly";
 import { weekBefore, weekOf } from "../lib/server/park-rules";
 
 const times = [{ weekday: 5, hour: 21 }, { weekday: 0, hour: 0, minute: 30 }];
@@ -18,6 +18,10 @@ assert.equal(at("2026-12-25T10:00:00"), "hoy 21:00");
 assert.equal(at("2026-12-25T21:40:00"), "ahora");
 assert.equal(at("2026-12-25T23:10:00"), "el domingo 0:30");
 assert.equal(at("2026-12-27T03:00:00"), "el viernes 21:00");
+// (the real ones: hours on the clock)
+assert.ok(SESH_TIMES.every((t) => t.weekday >= 0 && t.weekday <= 6 && t.hour >= 0 && t.hour <= 23));
+assert.equal(nextSesh(Date.parse("2026-12-24T10:00:00-03:00")), "el sábado 12:00");
+assert.equal(nextSesh(Date.parse("2026-12-30T18:00:00-03:00")), "hoy 19:00");
 console.log("  ok   the next meet-up");
 
 assert.equal(weekBefore("2026-12-21"), "2026-12-14");

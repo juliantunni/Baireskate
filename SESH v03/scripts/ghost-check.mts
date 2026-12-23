@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { GHOSTS_EACH, GHOST_ID, GHOST_S, cleanGhost } from "../lib/ghost";
+import { GHOSTS_EACH, GHOST_ID, GHOST_S, cleanGhost, heardGhost, sayGhost } from "../lib/ghost";
 import { LINE_STATE } from "../lib/home-lines";
 import { fileGhosts, type GhostStore } from "../lib/server/ghosts";
 import { quests } from "../lib/quests/tracker";
@@ -10,6 +10,7 @@ import { dailyQuest } from "../lib/quests/daily";
 import { dailyQuestId, dailyPicks } from "../lib/quests/daily-picks";
 import type { QuestInput, QuestSample } from "../lib/quests/types";
 import { ghostRun } from "../lib/skate/ghost-run";
+import { censor } from "../lib/profanity.mjs";
 import { hud } from "../lib/skate/hud-store";
 import { OVERTIME_S, TANDA_S, tanda } from "../lib/skate/tanda";
 
@@ -42,6 +43,8 @@ async function store(ghosts: GhostStore) {
   assert.match(first, GHOST_ID);
   const back = (await ghosts.get(first))!;
   assert.deepEqual([back.id, back.name, back.points, "player" in back], [first, "Tito", 600, false]);
+  assert.deepEqual(await ghosts.card(first), { name: "Tito", points: 600 });
+  assert.equal(await ghosts.card("g_000000000000"), null);
   const other = await ghosts.add("p_dos", { ...ghost, name: "Otro" });
   for (let i = 0; i < GHOSTS_EACH; i++) await ghosts.add("p_uno", { ...ghost, name: "Tito" });
   assert.equal(await ghosts.get(first), null, "only their newest are kept");
@@ -62,6 +65,13 @@ if (process.env.GHOSTS_DB) {
   await pool.end();
   console.log("(on Postgres too)");
 }
+
+// Said in the park's chat (120 characters, insults masked): the words and the ghost come out whole.
+const words = "Le gané a WWWWWWWWWWWWWWWW: 9.999.999 a 9.999.998 en 20 segundos. ¿Vos podés?";
+const said = sayGhost(words, "g_0a55e5b00b1e");
+assert.ok(said.length <= 120);
+assert.deepEqual(heardGhost(censor(said)), { text: words, ghost: "g_0a55e5b00b1e" });
+assert.deepEqual(heardGhost("hola g_12"), { text: "hola g_12" });
 
 // Recording: held for the countdown, combos kept with their time, a combo at the end may be finished.
 let bankId = 0;

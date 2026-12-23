@@ -10,6 +10,7 @@ import { dm } from "@/lib/multiplayer/dm";
 import { net, type ChatLine } from "@/lib/multiplayer/net";
 import { crew } from "@/lib/multiplayer/crew";
 import { cn } from "@/lib/utils";
+import { AcceptGhost } from "./ghost-ui";
 import { OnlinePlayers, VoiceToggle } from "./online-players";
 import { useHud } from "./use-hud";
 
@@ -158,6 +159,7 @@ function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
           </button>
         ) : null}
       </span>
+      {line.ghost && !line.self ? <AcceptGhost id={line.ghost} name={line.name} /> : null}
       {reporting ? <ReportLine line={line} onDone={() => setReporting(false)} /> : null}
     </li>
   );
