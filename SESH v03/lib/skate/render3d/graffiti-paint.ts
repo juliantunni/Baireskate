@@ -165,6 +165,28 @@ function sideAt(pts: readonly THREE.Vector3[], normals: readonly THREE.Vector3[]
   return side.normalize();
 }
 
+/**
+ * Across-the-line direction for drawing, from the line's direction over about `span` either side of
+ * point i (not just its neighbours): points painted close together turn sharply from one to the next,
+ * and their sides swung the paint's edges out into thin spikes on curves.
+ */
+function smoothSideAt(pts: readonly THREE.Vector3[], normals: readonly THREE.Vector3[], i: number, a: number, b: number, span: number): THREE.Vector3 {
+  const reach = (dir: number) => {
+    let k = i;
+    let d = 0;
+    while (k + dir >= a && k + dir < b && d < span) {
+      d += pts[k + dir]!.distanceTo(pts[k]!);
+      k += dir;
+    }
+    return pts[k]!;
+  };
+  const tangent = reach(1).clone().sub(reach(-1));
+  const nrm = normals[i]!;
+  tangent.addScaledVector(nrm, -tangent.dot(nrm));
+  if (tangent.lengthSq() < 1e-8) return sideAt(pts, normals, i, a, b);
+  return new THREE.Vector3().crossVectors(nrm, tangent).normalize();
+}
+
 /** Along-the-surface direction from `from` toward `to`. */
 function along(from: THREE.Vector3, to: THREE.Vector3, nrm: THREE.Vector3): THREE.Vector3 {
   const d = to.clone().sub(from);
@@ -218,7 +240,7 @@ function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): voi
     for (let i = a; i < b; i++) {
       const left = Math.min(half, stroke.reach?.[i * 2] ?? half);
       const right = Math.min(half, stroke.reach?.[i * 2 + 1] ?? half);
-      rows.push({ p: pts[i]!, nrm: normals[i]!, side: sideAt(pts, normals, i, a, b), left, right, alpha: 1, host: hosts[i] ?? 0 });
+      rows.push({ p: pts[i]!, nrm: normals[i]!, side: smoothSideAt(pts, normals, i, a, b, half), left, right, alpha: 1, host: hosts[i] ?? 0 });
     }
     const first = rows[0]!;
     const end = rows[rows.length - 1]!;
@@ -235,12 +257,20 @@ function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): voi
 
     const base = into.positions.length / 3;
     let dist = 0;
+    // Each edge's last corner: on the inside of a curve tighter than the paint is wide, an edge would run
+    // backwards and fold the paint over itself (a spike); there it waits where it was instead.
+    const lastEdge: (THREE.Vector3 | null)[] = [null, null];
     rows.forEach((row, i) => {
       if (i > 0) dist += row.p.distanceTo(rows[i - 1]!.p);
       const lifted = row.p.clone().addScaledVector(row.nrm, lift);
+      const ahead = i > 0 ? row.p.clone().sub(rows[i - 1]!.p) : null;
       for (const sign of [-1, 1]) {
         const w = sign < 0 ? row.left : row.right;
-        into.positions.push(lifted.x + row.side.x * w * sign, lifted.y + row.side.y * w * sign, lifted.z + row.side.z * w * sign);
+        const corner = lifted.clone().addScaledVector(row.side, w * sign);
+        const prev = lastEdge[sign < 0 ? 0 : 1];
+        if (prev && ahead && corner.clone().sub(prev).dot(ahead) < 0) corner.copy(prev);
+        lastEdge[sign < 0 ? 0 : 1] = corner;
+        into.positions.push(corner.x, corner.y, corner.z);
         into.normals.push(row.nrm.x, row.nrm.y, row.nrm.z);
         into.colors.push(tmpColor.r, tmpColor.g, tmpColor.b, row.alpha);
         into.hosts.push(row.host);
