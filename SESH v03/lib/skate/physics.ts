@@ -433,6 +433,13 @@ export class SkaterSim {
   private nitroCap = 0;
   /** A landed combo's kick (comboBoost): seconds left, how fast it can take you, how hard it pushes. */
   private kick = { t: 0, top: 0, accel: 0 };
+  /** Which way along the board you're rolling: 1 forwards, -1 fakie (the nitro pushes you the way you go). */
+  private travelDir(): 1 | -1 {
+    const s = this.s;
+    const forward = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+    return Math.abs(forward) > 2 ? (forward < 0 ? -1 : 1) : s.fakie ? -1 : 1;
+  }
+
   /**
    * A landed combo: a short push forward, `gain` faster than you're going (or than the top push speed),
    * past the usual top speed, up to `cap`. One after another they stack up.
@@ -799,20 +806,22 @@ export class SkaterSim {
       this.nitro = Math.max(0, this.nitro - dt);
       this.nitroCap = PHYS.nitroTopSpeed - PHYS.maxSpeed;
       if (!s.braking) {
-        const ahead = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+        const dir = this.travelDir();
+        const ahead = (s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading)) * dir;
         const gain = Math.min(PHYS.nitroAccel * dt, Math.max(0, PHYS.nitroTopSpeed - Math.max(0, ahead)));
-        s.vx += Math.cos(s.heading) * gain;
-        s.vy += Math.sin(s.heading) * gain;
+        s.vx += Math.cos(s.heading) * gain * dir;
+        s.vy += Math.sin(s.heading) * gain * dir;
       }
     } else if (this.kick.t > 0 && s.mode === "ride") {
       // A landed combo's kick: the same push, shorter and as strong as the combo was big.
       this.kick.t = Math.max(0, this.kick.t - dt);
       this.nitroCap = Math.max(this.nitroCap, this.kick.top - PHYS.maxSpeed);
       if (!s.braking && !s.manual) {
-        const ahead = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+        const dir = this.travelDir();
+        const ahead = (s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading)) * dir;
         const gain = Math.min(this.kick.accel * dt, Math.max(0, this.kick.top - Math.max(0, ahead)));
-        s.vx += Math.cos(s.heading) * gain;
-        s.vy += Math.sin(s.heading) * gain;
+        s.vx += Math.cos(s.heading) * gain * dir;
+        s.vy += Math.sin(s.heading) * gain * dir;
       }
     } else if (this.nitroCap > 0) {
       this.nitroCap = Math.max(0, this.nitroCap - ((PHYS.nitroTopSpeed - PHYS.maxSpeed) / PHYS.nitroFade) * dt);

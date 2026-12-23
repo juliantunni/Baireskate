@@ -41,6 +41,11 @@ const many = ride(0.9);
 assert.ok(many > 185 && many <= 200.5, `landed, up to 200: ${many.toFixed(1)}`);
 const after = ride(3);
 assert.ok(speed() < many, `and it fades after: ${speed().toFixed(1)} (${after.toFixed(1)})`);
+// Rolling fakie (backwards along the board): it pushes the way you go, not where you face.
+Object.assign(sim.s, { x: 1150, y: 32, z: 0, heading: 0, vx: -PHYS.pushTopSpeed, vy: 0, fakie: true });
+sim.comboBoost(0.9, 30, 120, 200);
+const fakie = ride(0.9);
+assert.ok(fakie > PHYS.pushTopSpeed + 10 && sim.s.vx < 0, `fakie, pushed the way you go: ${fakie.toFixed(1)}`);
 // A fall cancels it, and so does a square hit on a wall on nitro (a fall too).
 // (a tall box, a column, with flat floor before its west face)
 const col = OBSTACLES.find((o) => o.kind === "box" && o.h > 40 && o.x1 - o.x0 < 40 && [10, 30, 50].every((d) => heightAt(o.x0 - d, (o.y0 + o.y1) / 2) === heightAt(o.x0 - 60, (o.y0 + o.y1) / 2)));
