@@ -112,6 +112,10 @@ export interface SkateEngine {
   destroy(): void;
 }
 
+/** The combo nitro: from this many tricks within NITRO_WINDOW_S, and only rolling at NITRO_MIN_SPEED or more. */
+const NITRO_TRICKS = 3;
+const NITRO_WINDOW_S = 5;
+const NITRO_MIN_SPEED = 20;
 /** The NPCs' size (Christian and the rest): as built. */
 const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */
@@ -962,7 +966,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (banked.points >= BIG_COMBO) cheer(true, banked.points >= HUGE_COMBO ? "big" : "small");
     // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
     // sparks under the board; the bigger the combo, the stronger the shake and the burst.
-    if (sim.s.mode === "bail" || banked.points <= 0) return;
+    // (only after a nitro got going: 3 tricks within 5 s, rolling, not in a S.K.A.T.E)
+    if (sim.s.mode === "bail" || banked.points <= 0 || !nitroOn) return;
+    nitroOn = false;
+    if (comp.skating || Math.hypot(sim.s.vx, sim.s.vy) < NITRO_MIN_SPEED) return;
     // (barely anything for a small one; only a combo of 180.000 or more takes you all the way to 200)
     const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / Math.log10(PHYS.comboFull / 300)));
     sim.comboBoost(0.9, (PHYS.comboTopSpeed - PHYS.pushTopSpeed) * k * k, 60 + 120 * k, PHYS.comboTopSpeed);
@@ -971,10 +978,27 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   });
   // The game's core (Julián, 23-dic; races too, no nitro bar): every trick added to a combo speeds you
   // up a little more, up to the top speed; landing the combo (above) gives the last boost.
+  // It gets going only from the 3rd trick within 5 s, already rolling (an ollie standing still doesn't
+  // move you), and never in a S.K.A.T.E (Julián, 23-dic).
   let comboTricks = 0;
+  /** When the recent tricks were landed in the combo (elapsed s). */
+  let trickTimes: number[] = [];
+  /** This combo's nitro got going (so landing it gives the last boost). */
+  let nitroOn = false;
   const unsubscribeBoost = hud.subscribe(() => {
     const n = hud.getSnapshot().combo?.names.length ?? 0;
-    if (n > comboTricks && sim.s.mode !== "bail") sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
+    if (n === 0 && comboTricks > 0) {
+      trickTimes = [];
+      nitroOn = false;
+    }
+    if (n > comboTricks && sim.s.mode !== "bail") {
+      trickTimes = [...trickTimes.filter((t) => elapsed - t <= NITRO_WINDOW_S), elapsed];
+      const moving = Math.hypot(sim.s.vx, sim.s.vy) >= NITRO_MIN_SPEED;
+      if (trickTimes.length >= NITRO_TRICKS && moving && !comp.skating) {
+        nitroOn = true;
+        sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
+      }
+    }
     comboTricks = n;
   });
   /** The last landed combo's kick (comboBoost): when and how strong, for the shake and the speed lines. */
