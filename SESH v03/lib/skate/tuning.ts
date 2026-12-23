@@ -66,6 +66,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
       { key: "slideFriction", label: "Fricción en slides", min: 0, max: 90, step: 1 },
       { key: "balanceDrift", label: "Inestabilidad en grinds", min: 0.2, max: 3, step: 0.05 },
       { key: "manualDrift", label: "Inestabilidad en manuals", min: 0.2, max: 3, step: 0.05 },
+      { key: "manualFatigue", label: "Fatiga: cada manual del combo", min: 0, max: 2, step: 0.05 },
       { key: "manualFriction", label: "Freno en manuals (× fricción)", min: 0, max: 2, step: 0.05 },
     ],
   },

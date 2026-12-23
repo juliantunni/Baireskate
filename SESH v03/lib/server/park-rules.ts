@@ -5,11 +5,11 @@ import { OUTFIT_CATEGORIES, type Outfit } from "@/lib/outfit/types";
 import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
-import { DAILY_COIN_CAP, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
+import { DAILY_COIN_CAP, NEW_TRICK_COINS, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS } from "@/lib/achievements-rewards";
-import { TRICK_BY_ID } from "@/lib/progress/catalog";
+import { TRICK_BY_ID, pieceKey } from "@/lib/progress/catalog";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { scoreLine, type LineReport } from "@/lib/skate/line";
 import {
@@ -290,6 +290,18 @@ function payLine(profile: PlayerProfile, points: number, now: number): number {
   return coins;
 }
 
+/** The tricks of a counted line never paid before, at most `room` coins' worth: marks them paid and returns the coins. */
+function payNewTricks(profile: PlayerProfile, line: LineReport | undefined, room = Infinity): number {
+  const paid = new Set(profile.trickPaid ?? []);
+  const had = paid.size;
+  for (const piece of line?.pieces ?? []) {
+    const id = pieceKey(piece.n);
+    if (id && !paid.has(id) && (paid.size - had + 1) * NEW_TRICK_COINS <= room) paid.add(id);
+  }
+  if (paid.size > had) profile.trickPaid = [...paid];
+  return (paid.size - had) * NEW_TRICK_COINS;
+}
+
 /** A line's points as the server counts them (and the clock check); 0 for a game from before lines. */
 function countLine(profile: PlayerProfile, line: LineReport | undefined, now: number): number {
   if (line === undefined) return 0;
@@ -302,13 +314,23 @@ function countLine(profile: PlayerProfile, line: LineReport | undefined, now: nu
 
 /** Signed in: what this device earned as a guest (its profile's `pending`) moves to the account. */
 export function movePending(device: Partial<PlayerProfile> | undefined, account: Partial<PlayerProfile> | undefined): { device: Partial<PlayerProfile>; account: Partial<PlayerProfile>; moved: number } | null {
-  const moved = Math.min(GUEST_PENDING_MAX, Math.max(0, Math.round(device?.pending ?? 0)));
-  if (!device || !moved) return null;
+  const pending = Math.min(GUEST_PENDING_MAX, Math.max(0, Math.round(device?.pending ?? 0)));
+  if (!device || !pending) return null;
   if (device === account) {
-    const p = { ...device, coins: (device.coins ?? 0) + moved, pending: 0 };
-    return { device: p, account: p, moved };
+    const p = { ...device, coins: (device.coins ?? 0) + pending, pending: 0 };
+    return { device: p, account: p, moved: pending };
   }
-  return { device: { ...device, pending: 0 }, account: { ...account, coins: (account?.coins ?? 0) + moved }, moved };
+  // Each new trick is paid once: the ones the account had been paid for already don't pay again as a guest.
+  const mine = account?.trickPaid ?? [];
+  const theirs = device.trickPaid ?? [];
+  const again = theirs.filter((id) => mine.includes(id)).length;
+  const moved = Math.max(0, pending - again * NEW_TRICK_COINS);
+  const trickPaid = [...new Set([...mine, ...theirs])];
+  return {
+    device: { ...device, pending: 0, trickPaid: [] },
+    account: { ...account, coins: (account?.coins ?? 0) + moved, ...(trickPaid.length ? { trickPaid } : {}) },
+    moved,
+  };
 }
 
 /** Someone's board as others may see it: the one they ride, if they show it. */
@@ -404,7 +426,7 @@ export function cleanReport(r: Partial<ParkReport> | undefined): ParkReport {
 export interface ProfileResult {
   profile: PlayerProfile;
   /** What goes back to the game. */
-  reply: { profile: PlayerProfile; coins?: number; prestige?: number };
+  reply: { profile: PlayerProfile; coins?: number; prestige?: number; newTricks?: number };
   /** The profile changed and must be saved. */
   dirty: boolean;
 }
@@ -434,6 +456,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.compWins ? { compWins: saved.compWins } : {}),
     ...(saved?.achievements ? { achievements: saved.achievements } : {}),
     ...(saved?.learned?.length ? { learned: saved.learned } : {}),
+    ...(saved?.trickPaid?.length ? { trickPaid: saved.trickPaid } : {}),
     ...(saved?.seen?.length ? { seen: saved.seen } : {}),
     ...(saved?.outfit ? { outfit: saved.outfit } : {}),
     ...(saved?.pending ? { pending: saved.pending } : {}),
@@ -458,11 +481,12 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       const points = countLine(profile, op.line, now);
       // What the weekly ranking records (park-db / park-neon read it after this).
       op.points = points;
-      const coins = payLine(profile, points, now);
+      const newTricks = payNewTricks(profile, op.line);
+      const coins = payLine(profile, points, now) + newTricks;
       profile.coins += coins;
       profile.bestCombo = Math.max(profile.bestCombo, points);
       // (without the boards: their drawings are heavy and haven't changed)
-      return { profile, reply: { profile: { ...profile, boards: [] }, coins }, dirty: true };
+      return { profile, reply: { profile: { ...profile, boards: [] }, coins, newTricks }, dirty: true };
     }
     case "guestCombo": {
       // Same count and the same day's cap, but the coins wait for an account (and aren't ranked).
@@ -470,7 +494,8 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       const points = countLine(profile, op.line, now);
       op.points = 0;
       const room = Math.max(0, GUEST_PENDING_MAX - (profile.pending ?? 0));
-      const coins = Math.min(room, payLine(profile, points, now));
+      const line = Math.min(room, payLine(profile, points, now));
+      const coins = line + payNewTricks(profile, op.line, room - line);
       profile.pending = (profile.pending ?? 0) + coins;
       return { profile, reply: { profile: { ...profile, boards: [] }, coins }, dirty: true };
     }

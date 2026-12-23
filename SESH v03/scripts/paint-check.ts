@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { CAN_INK, CAN_PRICE, PAINT_HALF, inPaintZone, strokeInk } from "../lib/legacy/paint";
 import type { GraffitiStroke, PlayerProfile } from "../lib/legacy/types";
+import { pieceKey } from "../lib/progress/catalog";
 import { DAILY_COIN_CAP, coinDayKey } from "../lib/legacy/unlocks";
 import { dayNumber } from "../lib/quests/daily-picks";
 import { applyProfileOp, cleanStroke, spendPaint } from "../lib/server/park-rules";
@@ -100,30 +101,54 @@ const BIG_LINE = {
   pieces: ["Kickflip", "Heelflip", "360 Flip", "Hardflip", "Pop Shuvit", "FS Pop Shuvit", "Nollie 360 Flip", "Nollie Hardflip"].map((n) => ({ n, p: n.includes("Shuvit") ? 250 : 500 })),
 };
 // (each line as if the last one was a minute ago, so the clock check lets it through)
-const combo = (p: Partial<PlayerProfile>, session: string, points = 25000) => applyProfileOp({ ...p, lineAt: p.lineAt ? Date.now() - 60_000 : undefined }, { op: "combo", player: PLAYER, points, session, line: BIG_LINE });
-check(`12 coins a big combo, until the day's ${DAILY_COIN_CAP}`, () => {
+/** (its eight tricks already paid: only the combo's own coins) */
+const KNOWN = BIG_LINE.pieces.map((x) => x.n);
+const combo = (p: Partial<PlayerProfile>, session: string, points = 25000) => applyProfileOp({ trickPaid: KNOWN, ...p, lineAt: p.lineAt ? Date.now() - 60_000 : undefined }, { op: "combo", player: PLAYER, points, session, line: BIG_LINE });
+check(`3 coins a 21,000 combo, until the day's ${DAILY_COIN_CAP}`, () => {
   let p = fresh();
   const got: number[] = [];
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 41; i++) {
     const r = combo(p, "s-a");
     got.push(r.reply.coins ?? 0);
     p = r.profile;
   }
-  assert.deepEqual(got, [12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 0]);
+  assert.deepEqual(got, [...Array(40).fill(3), 0]);
   assert.equal(p.coins, 120);
 });
 check("a new session (reloading) doesn't reset it", () => {
   let p = fresh();
-  for (let i = 0; i < 10; i++) p = combo(p, `s-${i}`).profile;
+  for (let i = 0; i < 40; i++) p = combo(p, `s-${i}`).profile;
   assert.equal(combo(p, "s-otra").reply.coins, 0);
 });
 check("a new day pays again; coins add up", () => {
   let p = fresh();
-  for (let i = 0; i < 10; i++) p = combo(p, "s-a").profile;
+  for (let i = 0; i < 40; i++) p = combo(p, "s-a").profile;
   p = { ...p, session: { ...p.session!, id: coinDayKey(dayNumber() - 1) } };
   const next = combo(p, "s-b");
-  assert.equal(next.reply.coins, 12);
-  assert.equal(next.profile.coins, 132);
+  assert.equal(next.reply.coins, 3);
+  assert.equal(next.profile.coins, 123);
+});
+
+console.log("New tricks: $2 the first time each is landed, apart from the day's cap");
+check("eight new ones in a combo pay 16 once, even with the day's cap reached", () => {
+  const line = { op: "combo" as const, player: PLAYER, points: 1, session: "s", line: BIG_LINE };
+  const full = { ...fresh(), session: { id: coinDayKey(dayNumber()), earned: DAILY_COIN_CAP, since: 0 } };
+  const first = applyProfileOp(full, line);
+  assert.equal(first.reply.newTricks, 16);
+  assert.equal(first.reply.coins, 16);
+  assert.equal(first.profile.coins, 16);
+  const again = applyProfileOp({ ...first.profile, lineAt: Date.now() - 60_000 }, line);
+  assert.equal(again.reply.coins, 0);
+});
+check("stances, spins and stalls' sides are the same trick; what isn't in the notebook doesn't pay", () => {
+  assert.equal(pieceKey("Switch Kickflip"), "Kickflip");
+  assert.equal(pieceKey("FS 180 Kickflip"), "Kickflip");
+  assert.equal(pieceKey("Half Cab Heelflip"), "Heelflip");
+  assert.equal(pieceKey("Nollie FS 180 Kickflip"), "Kickflip");
+  assert.equal(pieceKey("Late Shove-it"), "Pop Shuvit");
+  assert.equal(pieceKey("Switch FS 50-50 Grind"), "FS 50-50 Grind");
+  assert.equal(pieceKey("BS Invert"), "Invert");
+  for (const n of ["Manual", "Air", "FS 180", "Wallride", "Mega Flip"]) assert.equal(pieceKey(n), null, n);
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");

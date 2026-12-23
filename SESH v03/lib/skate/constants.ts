@@ -119,5 +119,7 @@ export const PHYS = {
   /** Manuals: same unstable pendulum as grinds, a little calmer. */
   manualDrift: 1.0,
   manualGrowth: 0.22,
+  /** Each manual already in the combo makes the next one start this much shakier (added to manualDrift). */
+  manualFatigue: 0.5,
   manualControl: 3.0,
 };

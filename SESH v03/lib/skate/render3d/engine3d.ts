@@ -1555,6 +1555,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!menu && phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
+        sim.comboManuals = combo.manuals;
         sim.step(STEP, playing && !npc.talking && !podiums.get().open && !comp.frozen);
         // On the start line for the countdown: nobody moves.
         if (comp.frozen) Object.assign(sim.s, { vx: 0, vy: 0 });

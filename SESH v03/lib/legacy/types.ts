@@ -179,6 +179,8 @@ export interface PlayerProfile {
   achievements?: Record<string, number>;
   /** Tricks learned (lib/progress/catalog.ts ids): "Progreso". */
   learned?: string[];
+  /** Tricks whose first landing was paid (NEW_TRICK_COINS each, once). */
+  trickPaid?: string[];
   /** Regulars met, news and updates read (lib/seen.ts): not told again on any device. */
   seen?: string[];
   /** What they wear (lib/outfit): one piece per category, each bought (or free). */

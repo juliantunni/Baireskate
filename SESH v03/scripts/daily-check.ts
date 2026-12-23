@@ -89,8 +89,9 @@ const BIG_LINE = {
 check("el combo de un invitado no suma monedas: quedan pendientes (y no entra al ranking)", () => {
   const op = { op: "guestCombo" as const, player: P, points: 25000, line: BIG_LINE, session: "s" };
   const r = applyProfileOp(fresh(), op);
-  assert.equal(r.reply.coins, 12);
-  assert.equal(r.profile.pending, 12);
+  // (3 for its 21,000 points, 16 for eight new tricks)
+  assert.equal(r.reply.coins, 19);
+  assert.equal(r.profile.pending, 19);
   assert.equal(r.profile.coins, 0);
   assert.equal(op.points, 0);
 });
@@ -105,6 +106,18 @@ check(`al entrar pasan a la cuenta (hasta $${GUEST_PENDING_MAX}), una vez`, () =
   assert.equal(other.account.coins, 100 + GUEST_PENDING_MAX);
   assert.equal(other.device.pending, 0);
   assert.equal(movePending(other.device, account), null);
+});
+check("un truco nuevo se paga una sola vez: lo que la cuenta ya cobró no se cobra otra vez como invitado", () => {
+  const guest = applyProfileOp(fresh(), { op: "guestCombo" as const, player: P, points: 1, line: BIG_LINE, session: "s" }).profile;
+  const account: PlayerProfile = { ...fresh(), id: "p_otra", coins: 0, trickPaid: ["Kickflip", "Heelflip", "Indy"] };
+  const r = movePending(guest, account)!;
+  assert.equal(r.moved, 19 - 4);
+  assert.equal(r.account.trickPaid!.length, 9);
+  assert.deepEqual(r.device.trickPaid, []);
+  // Sin lugar para más pendientes, el truco no queda como pagado.
+  const full = applyProfileOp({ ...fresh(), pending: GUEST_PENDING_MAX - 5 }, { op: "guestCombo" as const, player: P, points: 1, line: BIG_LINE, session: "s" });
+  assert.equal(full.profile.pending, GUEST_PENDING_MAX);
+  assert.equal(full.profile.trickPaid!.length, 1);
 });
 
 if (failures) {

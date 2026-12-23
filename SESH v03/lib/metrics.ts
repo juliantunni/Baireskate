@@ -86,12 +86,38 @@ export function startMetrics(): void {
  * How long a session lasts: minutes skating in the park (phase "playing", tab in front), sent when
  * the page is hidden or closed. Coming back and hiding again sends the same session id with the new
  * total, so the summary keeps each session's largest one: nothing is counted twice.
+ * With it, how it went: combos landed (`combos`), falls, the points they lost (`lost`) and the ones
+ * landed (`won`), the best combo and the coins earned, whatever for.
  */
 function followSession(): void {
   const sid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   let total = 0;
   let since: number | null = null;
   let sent = 0;
+  const run = { combos: 0, falls: 0, lost: 0, won: 0, best: 0, coins: 0 };
+  let bank = hud.getSnapshot().banked?.id;
+  let bail = hud.getSnapshot().bail?.id;
+  let earned = legacy.get().earned?.id;
+  const count = () => {
+    const h = hud.getSnapshot();
+    if (h.banked && h.banked.id !== bank) {
+      bank = h.banked.id;
+      run.combos += 1;
+      run.won += h.banked.points;
+      run.best = Math.max(run.best, h.banked.points);
+    }
+    if (h.bail && h.bail.id !== bail) {
+      bail = h.bail.id;
+      run.falls += 1;
+      run.lost += h.bail.lost ?? 0;
+    }
+  };
+  legacy.subscribe(() => {
+    const e = legacy.get().earned;
+    if (!e || e.id === earned) return;
+    earned = e.id;
+    run.coins += e.coins;
+  });
   const tick = () => {
     const on = hud.getSnapshot().phase === "playing" && document.visibilityState === "visible";
     if (on && since === null) since = performance.now();
@@ -104,9 +130,10 @@ function followSession(): void {
     tick();
     if (total < 5_000 || total === sent) return;
     sent = total;
-    track("session", { sid, min: Math.round(total / 6_000) / 10 });
+    track("session", { sid, min: Math.round(total / 6_000) / 10, ...run });
   };
   hud.subscribe(tick);
+  hud.subscribe(count);
   document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? flush() : tick()));
   window.addEventListener("pagehide", flush);
   tick();

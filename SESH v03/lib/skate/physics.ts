@@ -35,6 +35,8 @@ export interface ManualState {
   balance: number;
   balanceVel: number;
   time: number;
+  /** Shakier from the start by this much: the manuals already in the combo (PHYS.manualFatigue each). */
+  fatigue: number;
 }
 
 export interface GrabState {
@@ -89,16 +91,17 @@ const WALL_MAX_TURN = 0.35;
 
 export type SkateEvent =
   | { type: "pop"; nose: boolean }
+  /** `slow` (here and below): done on the flat almost standing still (SLOW_SPEED): it pays half and doesn't multiply (score.ts). */
   /** `replaces`: it takes the place of the jump's last trick (a 360 Shove-it out of two shuvits). */
-  | { type: "trick"; trick: TrickDef; replaces?: boolean }
+  | { type: "trick"; trick: TrickDef; replaces?: boolean; slow?: boolean }
   /** `spin.replaces`: the spin and the jump's one trick land as one ("FS 180 Kickflip"): it takes that trick's place. */
-  | { type: "land"; hard: boolean; spin: { name: string; points: number; replaces?: boolean } | null }
+  | { type: "land"; hard: boolean; spin: { name: string; points: number; replaces?: boolean } | null; slow?: boolean }
   | { type: "grindStart"; name: string; style: GrindStyle; kind: GrindLine["kind"] }
   | { type: "grindEnd" }
   | { type: "bail"; reason: string }
-  | { type: "manualStart"; name: string }
+  | { type: "manualStart"; name: string; slow?: boolean }
   | { type: "manualEnd" }
-  | { type: "grabStart"; name: string }
+  | { type: "grabStart"; name: string; slow?: boolean }
   | { type: "grabEnd" }
   | { type: "stance"; stance: Stance; switchStance: boolean }
   | { type: "kick" }
@@ -373,6 +376,8 @@ const END_SLIDE_SHIFT = 4.5;
 const NO_COMPLY_POP = 0.62;
 /** A boneless jumps off the planted foot: nearly an ollie's height. */
 const BONELESS_POP = 0.9;
+/** Popped (or into a manual) on the flat slower than this (2 m/s), a trick is `slow`. */
+export const SLOW_SPEED = 30;
 /** A small flick's pop: this share of the full one's speed (about half the height). */
 const LOW_POP = 0.72;
 /** For this long after the pop, the flick going further out still adds to it. */
@@ -459,6 +464,18 @@ export class SkaterSim {
   private popGrow: { left: number; full: number; given: number } | null = null;
   /** The tricks of the jump in progress (to name combinations: late, doubles, a spin with a flip). */
   private jump: TrickDef[] = [];
+  /** The jump in progress was popped on the flat almost standing still. */
+  private slowJump = false;
+  /** Manuals already in the combo (the game sets it, from the combo tracker): the next one starts shakier. */
+  comboManuals = 0;
+
+  /** On the flat, almost standing still (not on a ramp, a bowl or a tube). */
+  private slowOnFlat(): boolean {
+    const s = this.s;
+    if (s.mode !== "ride" || s.shell || Math.hypot(s.vx, s.vy) >= SLOW_SPEED) return false;
+    const g = slopeAt(s.x, s.y);
+    return Math.hypot(g.x, g.y) < 0.05;
+  }
 
   /** Events since the last call (pops, landings, grinds, bails). */
   drain(): SkateEvent[] {
@@ -635,7 +652,7 @@ export class SkaterSim {
       const m = s.manual;
       const lean = intent ? intent.lean : (hold?.lean ?? 0);
       m.time += dt;
-      const instability = PHYS.manualDrift + m.time * PHYS.manualGrowth;
+      const instability = PHYS.manualDrift + m.fatigue + m.time * PHYS.manualGrowth;
       m.balanceVel += (m.balance * instability * 2.2 + (Math.random() - 0.5) * instability * 1.6 + lean * PHYS.manualControl) * dt;
       m.balanceVel *= Math.exp(-dt * 2.4);
       m.balance += m.balanceVel * dt;
@@ -1428,6 +1445,7 @@ export class SkaterSim {
 
   private pop(id: TrickId): void {
     const s = this.s;
+    const slow = this.slowOnFlat();
     // Left stick pushed up with a shove-it flick: a no comply 180, rider and board round together.
     const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPushedUp() ? NO_COMPLY_OF[id] : undefined;
     if (noComply) {
@@ -1438,6 +1456,7 @@ export class SkaterSim {
     if (this.acceptInput && s.stance !== "nollie" && BONELESS_OF[id] && controls.leftPushedUp()) {
       const def = this.stanced(TRICKS[BONELESS_OF[id]!]);
       this.enterAir(PHYS.ollieSpeed * BONELESS_POP);
+      this.slowJump = slow;
       s.trick = { def, t: 0 };
       this.events.push({ type: "pop", nose: false });
       this.jump = [];
@@ -1457,6 +1476,7 @@ export class SkaterSim {
     const power = this.acceptInput ? controls.popPower() : 1;
     const given = full * lerp(LOW_POP, 1, power);
     this.enterAir(given);
+    this.slowJump = slow;
     this.popGrow = { left: POP_GROW_S, full, given };
     if (climbing > 25) {
       const nx = slope.x / steep;
@@ -1487,7 +1507,9 @@ export class SkaterSim {
     const bs = id === "no_comply";
     // Backside: clockwise for a regular rider (spinBS), the other way for a goofy one.
     const turn = (bs !== this.goofy ? 1 : -1) * Math.PI;
+    const slow = this.slowOnFlat();
     this.enterAir(PHYS.ollieSpeed * NO_COMPLY_POP);
+    this.slowJump = slow;
     s.heading = wrapAngle(s.heading + turn);
     s.turnLag -= turn;
     s.trick = { def, t: 0 };
@@ -1499,9 +1521,9 @@ export class SkaterSim {
   /** Into a manual (on the tail) or a nose manual. */
   private startManual(nose: boolean): void {
     const s = this.s;
-    s.manual = { nose, balance: (Math.random() - 0.5) * 0.12, balanceVel: (Math.random() - 0.5) * 0.3, time: 0 };
+    s.manual = { nose, balance: (Math.random() - 0.5) * 0.12, balanceVel: (Math.random() - 0.5) * 0.3, time: 0, fatigue: this.comboManuals * PHYS.manualFatigue };
     controls.manualStarted();
-    this.events.push({ type: "manualStart", name: `${s.switchStance ? "Switch " : ""}${nose ? "Nose Manual" : "Manual"}` });
+    this.events.push({ type: "manualStart", name: `${s.switchStance ? "Switch " : ""}${nose ? "Nose Manual" : "Manual"}`, slow: this.slowOnFlat() });
   }
 
   /** After a nollie trick the feet go back to ollie position (regular or switch, whichever you're riding). */
@@ -1515,6 +1537,7 @@ export class SkaterSim {
   private enterAir(vz: number): void {
     const s = this.s;
     this.popGrow = null;
+    this.slowJump = false;
     s.mode = "air";
     s.vz = vz;
     s.airSpin = 0;
@@ -1558,7 +1581,7 @@ export class SkaterSim {
     const grab = acceptInput ? controls.grab() : null;
     if (grab && flipDone && !s.grab) {
       s.grab = { name: GRABS[grab], time: 0 };
-      this.events.push({ type: "grabStart", name: s.grab.name });
+      this.events.push({ type: "grabStart", name: s.grab.name, slow: this.slowJump });
     } else if (!grab && s.grab) {
       s.grab = null;
       this.events.push({ type: "grabEnd" });
@@ -1731,7 +1754,7 @@ export class SkaterSim {
     s.vert = false;
     s.vertLock = null;
     s.groundVz = 0;
-    this.events.push({ type: "land", hard: fall < -170, spin: this.landSpin(spin) });
+    this.events.push({ type: "land", hard: fall < -170, spin: this.landSpin(spin), slow: this.slowJump });
     // Landing with the right stick all the way down (or up, or a manual key held) catches a manual, to keep the combo going.
     const caught = this.acceptInput ? controls.manualOnLanding() : null;
     if (caught) this.startManual(caught === "nose");
@@ -2378,6 +2401,7 @@ export class SkaterSim {
         s.mode = "air";
         s.airTime = 0;
         s.airSpin = 0;
+        this.slowJump = false;
         s.trick = { def, t: 0 };
         this.events.push({ type: "pop", nose: def.nose });
         this.jump = [];
@@ -2503,7 +2527,7 @@ export class SkaterSim {
   /** A trick of the jump in progress. */
   private trickEvent(def: TrickDef): void {
     this.jump.push(def);
-    this.events.push({ type: "trick", trick: def });
+    this.events.push({ type: "trick", trick: def, slow: this.slowJump });
   }
 
   /** A flick already in the air: on its own, late after an ollie, or one with the flick before it (tricks.ts airCombo). */
@@ -2527,7 +2551,7 @@ export class SkaterSim {
     const def: TrickDef = { ...combo.def, roll: prev.roll * 2, yaw: prev.yaw * 2, duration: prev.duration * DOUBLE_LONGER };
     s.trick = { def, t: s.trick.t };
     this.jump[this.jump.length - 1] = def;
-    this.events.push({ type: "trick", trick: def, replaces: true });
+    this.events.push({ type: "trick", trick: def, replaces: true, slow: this.slowJump });
     return true;
   }
 

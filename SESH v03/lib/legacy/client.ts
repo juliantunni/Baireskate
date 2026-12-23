@@ -654,7 +654,7 @@ class LegacyClient {
       earned: coins > 0 ? { coins, id: this.earnedId } : this.view.earned,
     });
     try {
-      const { profile } = await post<{ profile?: PlayerProfile }>({
+      const { profile, newTricks } = await post<{ profile?: PlayerProfile; newTricks?: number }>({
         op: "combo",
         player: this.player,
         points,
@@ -666,6 +666,11 @@ class LegacyClient {
         session: this.session,
       });
       this.takeProfile(profile);
+      // Tricks landed for the first time pay apart: shown with what the combo paid.
+      if (newTricks) {
+        this.earnedId += 1;
+        this.set({ earned: { coins: coins + newTricks, id: this.earnedId } });
+      }
     } catch (error) {
       // Refused (a line the server doesn't believe): the coins shown go back at the next profile load.
       if (error instanceof Refused) void this.loadProfile();

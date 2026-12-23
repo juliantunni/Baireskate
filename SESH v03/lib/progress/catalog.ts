@@ -136,6 +136,15 @@ export function grindKey(name: string, stall: boolean): string | null {
   return TRICK_BY_ID.has(key) ? key : null;
 }
 
+/**
+ * The catalog's trick a banked piece is, or null. A flip landed with a spin or a cab is that flip
+ * ("FS 180 Kickflip", "Half Cab Heelflip"); a stall, with or without FS / BS.
+ */
+export function pieceKey(name: string): string | null {
+  const plain = name.replace(STANCE, "").replace(/^(?:(?:Nollie )?(?:FS|BS) \d+|(?:Nollie )?(?:Half|Full) Cab) /, "");
+  return trickKey(plain) ?? grindKey(plain, false) ?? grindKey(plain, true);
+}
+
 /** What you are, by tricks learned (of all of them). */
 export const LEVELS = [
   { name: "Principiante", from: 0 },
