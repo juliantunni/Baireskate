@@ -108,8 +108,10 @@ export interface SkateEngine {
 }
 
 /** Each trick added to a combo: this much faster (up to the top speed); landing it, up to COMBO_TOP_SPEED. */
-const TRICK_BOOST = 5;
+const TRICK_BOOST = 1;
 const COMBO_TOP_SPEED = 200;
+/** The combo (points) that gets the whole last boost. */
+const COMBO_FULL = 180_000;
 /** The NPCs' size (Christian and the rest): as built. */
 const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */
@@ -961,8 +963,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
     // sparks under the board; the bigger the combo, the stronger the shake and the burst.
     if (sim.s.mode === "bail" || banked.points <= 0) return;
-    const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / 2));
-    sim.comboBoost(0.9, COMBO_TOP_SPEED, 120 + 120 * k, COMBO_TOP_SPEED);
+    // (barely anything for a small one; only a combo of 180.000 or more takes you all the way to 200)
+    const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / Math.log10(COMBO_FULL / 300)));
+    sim.comboBoost(0.9, (COMBO_TOP_SPEED - PHYS.pushTopSpeed) * k * k, 60 + 120 * k, COMBO_TOP_SPEED);
     boostFx = { at: elapsed, k };
     overlay.sparks(sim.s.x, sim.s.y, sim.s.z, Math.cos(sim.s.heading), Math.sin(sim.s.heading), Math.round(8 + 16 * k));
   });

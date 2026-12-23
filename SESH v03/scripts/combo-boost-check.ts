@@ -22,14 +22,14 @@ const ride = (seconds: number) => {
 Object.assign(sim.s, { x: 1150, y: 32, heading: Math.PI, vx: -PHYS.pushTopSpeed, vy: 0 });
 sim.s.z = 0;
 // Tricks in a combo: a little each, stacking, never past the top speed.
-sim.comboBoost(1.2, 5, 90);
+sim.comboBoost(1.2, 1, 90);
 const one = ride(0.4);
-assert.ok(one > PHYS.pushTopSpeed + 3, `a trick pushes: ${one.toFixed(1)}`);
-sim.comboBoost(1.2, 5, 90);
+assert.ok(one > PHYS.pushTopSpeed + 0.5, `a trick pushes: ${one.toFixed(1)}`);
+sim.comboBoost(1.2, 1, 90);
 const two = ride(0.4);
-assert.ok(two > one + 3, `two stack up: ${one.toFixed(1)} → ${two.toFixed(1)}`);
-for (let i = 0; i < 10; i++) {
-  sim.comboBoost(1.2, 5, 90);
+assert.ok(two > one + 0.5, `two stack up: ${one.toFixed(1)} → ${two.toFixed(1)}`);
+for (let i = 0; i < 40; i++) {
+  sim.comboBoost(1.2, 1, 90);
   ride(0.3);
 }
 assert.ok(speed() <= PHYS.maxSpeed + 0.5, `tricks alone stop at the top speed: ${speed().toFixed(1)}`);
