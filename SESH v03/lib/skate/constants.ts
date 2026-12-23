@@ -52,6 +52,15 @@ export const PHYS = {
   nitroTopSpeed: 190,
   nitroAccel: 132,
   nitroFade: 1.2,
+  /** Combo nitro (engine3d): each trick added to a combo this much faster (up to maxSpeed); landing it a
+   * last boost, all the way to comboTopSpeed only for a combo of comboFull points or more. */
+  comboTrickBoost: 1,
+  comboTopSpeed: 200,
+  comboFull: 180_000,
+  /** On nitro (any), hitting a wall square on at least this fast is a fall. */
+  nitroBailImpact: 90,
+  /** How much a manual scrubs speed, times the usual rolling friction (0 = it doesn't slow you). */
+  manualFriction: 0,
   /** Smooth floor tiles: speed holds a good while and bleeds off gently. */
   rollFriction: 10,
   /** Riding down a quarter pipe or bowl wall pulls harder than a flat ramp (pumping). */

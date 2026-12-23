@@ -15,7 +15,7 @@ import { ClipButton, ClipRecording } from "./clip-ui";
 import { Camera } from "@phosphor-icons/react";
 import { shop } from "@/lib/outfit/shop";
 import { HangerIcon } from "./outfit-icons";
-import { CompButton, NitroBar } from "./comp-ui";
+import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 import { NewsDot } from "./news-dot";
 import { CrewButton } from "./crew-ui";
@@ -28,6 +28,7 @@ import { DAILY_COIN_CAP } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
 import { controls } from "@/lib/skate/input";
 import { useHudStage } from "./hud-stage";
+import { secondFinger } from "./second-finger";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
 /** The cameras, as the button names them. */
@@ -64,9 +65,6 @@ export function HudClock() {
             máx
           </span>
         ) : null}
-        <span className={stage.coins ? "ml-2" : undefined}>
-          <NitroBar />
-        </span>
         {view.earned ? (
           <span key={view.earned.id} className="coin-pop hud-ink absolute left-full ml-2 font-display text-[13px] leading-none text-[#7ad35a]" aria-live="polite">
             +{formatPoints(view.earned.coins)}
@@ -158,7 +156,7 @@ export function HudButtons() {
   const pending = usePendingHighlights();
   const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex flex-col items-end gap-2" {...secondFinger}>
       <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
         <Menu className="size-5" aria-hidden="true" />
         <NewsDot spot="pause" />
@@ -372,6 +370,7 @@ export function RadialMenu() {
           <div
             key={item.key}
             role="menuitem"
+            {...secondFinger}
             className={cn("radial-pop pointer-events-auto absolute", item.big ? "-ml-[28px] -mt-[28px]" : "-ml-[22px] -mt-[22px]")}
             style={{ left: Math.cos(a) * r, top: Math.sin(a) * r - 30, animationDelay: `${i * 40}ms` }}
           >

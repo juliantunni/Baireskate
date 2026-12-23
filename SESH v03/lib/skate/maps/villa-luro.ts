@@ -308,6 +308,13 @@ const cradleLobe = (): Lobe => ({
   sphere: { cz: CRADLE_CZ, R: CRADLE_R, dx: CRADLE_DIR.x, dy: CRADLE_DIR.y, spread: CRADLE_SPREAD, tilt: CRADLE_TILT, mound: CRADLE_MOUND },
 });
 
+/** Where the pro bowl's rim has no coping (asked for): the way in beside the deep end, and the bends in to the cradle's feet. */
+const BARE_RIMS = [
+  { x: 311.5, y: 364.5, r: 8 },
+  { x: 184, y: 262, r: 11 },
+  { x: 184, y: 152, r: 11 },
+] as const;
+
 /** The tube: a full pipe from the pro bowl's rim to the intermediate bowl's, its floor level with the intermediate bowl's. */
 const TUBE_RIM_A = [1035.2, 676.0] as const;
 const TUBE_RIM_B = [1080.8, 767.8] as const;
@@ -522,13 +529,16 @@ const obstacles: readonly Obstacle[] = [
   ...gradas("gradas-e", [1212, 414], [1213, 1058], [800, 600]),
 
   // Pro bowl (with its cradle and bump), tube, intermediate bowls and the crail: one connected pool (deepest wins where they overlap).
-  pool(
-    "bowls",
-    "curve",
-    [PRO_LOBE, deepEnd(), rollIn(), cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, INTERMEDIO_DEPTH, 34, LEVEL.intermedio), polyLobe(INTERMEDIO_B, INTERMEDIO_DEPTH, 32, LEVEL.intermedio), crailChannel(), crailHump(), extensionLip(), bump(918.5, 466.2, 56.4)],
-    true,
-    "tagged",
-  ),
+  {
+    ...pool(
+      "bowls",
+      "curve",
+      [PRO_LOBE, deepEnd(), rollIn(), cradleLobe(), tubeChannel(), polyLobe(INTERMEDIO_A, INTERMEDIO_DEPTH, 34, LEVEL.intermedio), polyLobe(INTERMEDIO_B, INTERMEDIO_DEPTH, 32, LEVEL.intermedio), crailChannel(), crailHump(), extensionLip(), bump(918.5, 466.2, 56.4)],
+      true,
+      "tagged",
+    ),
+    bare: BARE_RIMS,
+  },
   ...tubeSides(),
 
   // Bowl principiante (70 cm).
@@ -656,7 +666,8 @@ export const VILLA_LURO: MapDef = {
   // Where you can start (start screen), by level. World units; each on a floor, facing something to ride.
   areas: [
     // Beginners start at the park's entrance.
-    { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: START_HEADING },
+    // (anywhere round the entrance, in Julián's circle (23-dic): the same start every time wore a mark on the floor)
+    { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: START_HEADING, spread: { x: 1298, y: 231, r: 70 } },
     { id: "amateur", name: "Amateur", x: 794 + ORIGIN, y: 268 + ORIGIN, heading: 0.6 },
     { id: "avanzado", name: "Avanzado", x: 653 + ORIGIN, y: 177 + ORIGIN, heading: Math.PI },
     { id: "pro", name: "Profesional", x: 330 + ORIGIN, y: 265 + ORIGIN, heading: 1.1 },

@@ -21,8 +21,10 @@ import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
+import { by } from "../device-words";
+import { forDevice } from "../input-device";
 import { WALL_H } from "../maps/types";
-import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
+import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -76,6 +78,9 @@ const MAX_STEPS = 8;
 const WATCH_SPEED = 260;
 const WATCH_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const LOOK_AHEAD_S = 0.22;
+/** The bubbles over whoever (or whatever) you're next to. */
+const TO_TALK = by("PRESIONÁ PARA HABLAR", "CLICK O E PARA HABLAR", "%interact% PARA HABLAR");
+const TO_LOOK = by("PRESIONÁ PARA VER", "CLICK O E PARA VER", "%interact% PARA VER");
 /** The feet stand this far above the floor (board + wheels). */
 const BOARD_STANDOFF = 3;
 /** The board's centre above the floor (model units): its wheels (bottom at -1.9) sink in just a little. */
@@ -955,7 +960,25 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!banked || banked.id === lastBank) return;
     lastBank = banked.id;
     if (banked.points >= BIG_COMBO) cheer(true, banked.points >= HUGE_COMBO ? "big" : "small");
+    // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
+    // sparks under the board; the bigger the combo, the stronger the shake and the burst.
+    if (sim.s.mode === "bail" || banked.points <= 0) return;
+    // (barely anything for a small one; only a combo of 180.000 or more takes you all the way to 200)
+    const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / Math.log10(PHYS.comboFull / 300)));
+    sim.comboBoost(0.9, (PHYS.comboTopSpeed - PHYS.pushTopSpeed) * k * k, 60 + 120 * k, PHYS.comboTopSpeed);
+    boostFx = { at: elapsed, k };
+    overlay.sparks(sim.s.x, sim.s.y, sim.s.z, Math.cos(sim.s.heading), Math.sin(sim.s.heading), Math.round(8 + 16 * k));
   });
+  // The game's core (Julián, 23-dic; races too, no nitro bar): every trick added to a combo speeds you
+  // up a little more, up to the top speed; landing the combo (above) gives the last boost.
+  let comboTricks = 0;
+  const unsubscribeBoost = hud.subscribe(() => {
+    const n = hud.getSnapshot().combo?.names.length ?? 0;
+    if (n > comboTricks && sim.s.mode !== "bail") sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
+    comboTricks = n;
+  });
+  /** The last landed combo's kick (comboBoost): when and how strong, for the shake and the speed lines. */
+  let boostFx = { at: -10, k: 0 };
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
@@ -1049,6 +1072,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   /** Seconds left of the haze clearing (see BACK_IN_S). */
   let backIn = 0;
+  /** Where to start in an area: its spot, or (with `spread`) a random clear spot on its floor inside the circle. */
+  const startPoint = (area: (typeof AREAS)[number]) => {
+    const c = area.spread;
+    if (!c) return area;
+    const floor = heightAt(area.x, area.y);
+    for (let i = 0; i < 40; i++) {
+      const r = c.r * Math.sqrt(Math.random());
+      const a = Math.random() * Math.PI * 2;
+      const x = c.x + Math.cos(a) * r;
+      const y = c.y + Math.sin(a) * r;
+      if (x < 6 || y < 6 || x > WORLD_W - 6 || y > WORLD_H - 6) continue;
+      if (Math.abs(heightAt(x, y) - floor) > 0.5 || isBlocked(x, y, x, y, floor, 8)) continue;
+      return { x, y, heading: area.heading + (Math.random() - 0.5) * 0.5 };
+    }
+    return area;
+  };
   /** On the board at the start, standing on its floor. */
   const toStart = () => {
     sim.reset();
@@ -1056,10 +1095,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Start in the area picked on the start screen, standing on its floor.
     const area = AREAS.find((a) => a.id === prefs.get().area) ?? AREAS[0];
     if (area) {
-      sim.s.x = area.x;
-      sim.s.y = area.y;
-      sim.s.heading = area.heading;
-      sim.s.z = heightAt(area.x, area.y);
+      const at = startPoint(area);
+      sim.s.x = at.x;
+      sim.s.y = at.y;
+      sim.s.heading = at.heading;
+      sim.s.z = heightAt(at.x, at.y);
     }
     racePrev = { x: sim.s.x, y: sim.s.y };
     camera.snapYaw(sim.s.heading);
@@ -1122,6 +1162,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   /** The comic book hits where a fall lands. */
   const comics = new ComicImpacts(scene);
   let comicsT = 0;
+  const comicRider = new THREE.Vector3();
   let ragdollLast: ReturnType<typeof snapshotRig> | null = null;
   let ragdollOut: { snap: ReturnType<typeof snapshotRig>; at: number } | null = null;
   /** This frame's pose, also sent to the other players. */
@@ -1255,14 +1296,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (ragdollLast) ragdollOut = { snap: ragdollLast, at: elapsed };
       ragdollLast = null;
     }
-    comics.update(elapsed - comicsT);
+    comicRider.set(s.x, s.z, s.y);
+    comics.update(elapsed - comicsT, comicRider);
     comicsT = elapsed;
     if (ragdoll) {
       const dt = elapsed - ragdollT;
       ragdollT = elapsed;
       const hit = ragdoll.step(dt, { x: s.x, z: s.y, vx: s.vx, vz: s.vy }, floorAt, board);
       if (hit) {
-        comics.spawn(hit.at, hit.strength);
+        comics.spawn(hit.at, hit.strength, comicRider);
         overlay.dust(hit.at.x, hit.at.z, hit.at.y - 1.5, Math.round(8 + 10 * hit.strength), 0.8 + hit.strength);
       }
       ragdollLast = snapshotRig(rig);
@@ -1394,7 +1436,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   const diag = diagEnabled();
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
-  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay, wear } });
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay, wear, painter } });
   let diagFrame = 0;
   const botTool = homeBots.tool();
   const diagNoPost = diagFlag("nopost");
@@ -1495,7 +1537,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
     }
     overlay.canvas.style.visibility = photoing || menu ? "hidden" : "";
-    comp.tickNitro(dtMs / 1000, hud.getSnapshot().combo !== null, PHYS.nitroSeconds);
     duelCommands();
     const watching = phase === "watching";
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.
@@ -1664,6 +1705,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     tip(overWall);
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
+    post.setFog(L.fogNear * 15, L.fogFar * 15, L.fogAmount * (1 + (L.fogHigh - 1) * camera.blend));
     const eye = camera.eye();
     const focus = camera.focusPoint();
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
@@ -1691,7 +1733,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
       if (currentView) post.setFisheye(ofAll(L.fisheye, L.fisheyeHigh, L.fisheyeDeep) + atSpeed(L.speedBend, L.speedBendHigh));
     }
-    post.setSpeedLines(linesFx * L.speedLines + linesFxHigh * L.speedLinesHigh, elapsed);
+    // A landed combo's kick: strong speed lines fading over its second, and a short shake.
+    const sinceBoost = elapsed - boostFx.at;
+    const boostLines = sinceBoost < 1.2 ? (1 - sinceBoost / 1.2) * (0.5 + 0.5 * boostFx.k) : 0;
+    post.setSpeedLines(Math.max(linesFx * L.speedLines + linesFxHigh * L.speedLinesHigh, boostLines), elapsed);
+    if (sinceBoost < 0.35 && inRun && !photoing) {
+      const amp = (1 - sinceBoost / 0.35) * (0.25 + 0.9 * boostFx.k);
+      camera3.position.x += (Math.random() - 0.5) * amp;
+      camera3.position.y += (Math.random() - 0.5) * amp;
+      camera3.position.z += (Math.random() - 0.5) * amp;
+    }
     camera3.updateMatrixWorld();
     if (painting) {
       painter.updateCamera();
@@ -1784,10 +1835,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
         // (the tutorial's next one has its own pin instead)
         // (the "!" only from close enough to matter, not through half the park's walls)
-        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONÁ PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && npcView.tutor !== p.def.id && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
+        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : forDevice(TO_TALK)) : npcView.hasQuest.includes(p.def.id) && npcView.tutor !== p.def.id && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
-    if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: "PRESIONÁ PARA VER" });
+    if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: forDevice(TO_LOOK) });
     showMarkers(elapsed);
     takePodiumPhoto();
     lights.follow(s.x, s.z, s.y);
@@ -1902,6 +1953,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       wear.dispose();
       unsubscribeBoard();
       unsubscribeCheer();
+      unsubscribeBoost();
       boardModel.dispose();
       unsubscribePrefs();
       unsubscribeGraphics();

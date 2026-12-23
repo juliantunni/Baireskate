@@ -8,6 +8,7 @@ import { MAX_STROKE_POINTS } from "../../legacy/types";
 import { WORLD_H, WORLD_W, terrainAt } from "../world";
 import { sfx } from "../audio/sfx";
 import { NO_INK_LAYER, toonMaterial } from "./toon";
+import { wearOver } from "./concrete-grain";
 import type { WearLayer } from "./wear";
 import { fadedSlots, paintHostAt } from "./scenery";
 
@@ -131,6 +132,8 @@ function paintMaterial(tool: GraffitiTool): THREE.MeshToonMaterial {
       .replace("void main() {", "void main() {\n  if (vHidden > 0.5) discard;");
   };
   material.alphaMap = alphaTexture(tool);
+  // (the grime laid after it goes over it: concrete-grain.ts)
+  wearOver(material);
   material.depthWrite = false;
   material.polygonOffset = true;
   material.polygonOffsetFactor = -2;
@@ -742,6 +745,8 @@ export class GraffitiPainter {
     if (tap && stroke.reach) stroke.reach.splice(0, 2, stroke.reach[2] ?? 0, stroke.reach[3] ?? 0);
     if (stroke.pts.length >= 12) {
       legacy.addStroke(stroke);
+      // New paint covers the marks under it (the ones laid after go over it).
+      this.opts.wear.cover(stroke.pts, stroke.width, stroke.tool, stroke.breaks);
       // (a quest step: the rat's "paint something")
       quests.action("paint");
       this.mine.push(stroke.id);

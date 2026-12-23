@@ -5,6 +5,7 @@ import { SlidersHorizontal, X } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
 import { LOOK_DEFAULTS, LOOK_FIELDS, LOOK_ON_PHONE, look, type LookKey } from "@/lib/skate/look";
+import { TUNABLE_GROUPS, tuning } from "@/lib/skate/tuning";
 
 /** Where the panel never shows (an internal tool: local and preview only). */
 const PRODUCTION = /(^|\.)seshplay\.com$|^seshplay\.vercel\.app$|^villaluroskate\.vercel\.app$/;
@@ -18,6 +19,8 @@ const ON_KEY = "sesh-look-panel";
 export function LookPanel() {
   const values = useSyncExternalStore(look.subscribe, look.get, () => LOOK_DEFAULTS);
   const camera = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, (): CameraMode => "seguir");
+  useSyncExternalStore(tuning.subscribe, tuning.version, () => 0);
+  const [physOpen, setPhysOpen] = useState(false);
   const [allowed, setAllowed] = useState(false);
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState(false);
@@ -77,7 +80,9 @@ export function LookPanel() {
   const copy = async () => {
     // (what isn't neutral, and what was turned back to it; which kind of device they're for)
     const changed = LOOK_FIELDS.filter((f) => values[f.key] !== f.def || values[f.key] !== LOOK_DEFAULTS[f.key]).map((f) => [f.key, values[f.key]]);
-    const text = JSON.stringify({ para: LOOK_ON_PHONE ? "celu" : "compu", ...Object.fromEntries(changed) }, null, 1);
+    // (and the physics changed in its section, apart: they're the same on every device)
+    const phys = TUNABLE_GROUPS.flatMap((g) => g.items).filter((t) => tuning.get(t.key) !== tuning.defaultOf(t.key)).map((t) => [t.key, tuning.get(t.key)]);
+    const text = JSON.stringify({ para: LOOK_ON_PHONE ? "celu" : "compu", ...Object.fromEntries(changed), ...(phys.length ? { fisica: Object.fromEntries(phys) } : {}) }, null, 1);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -108,7 +113,7 @@ export function LookPanel() {
         <button type="button" onClick={() => void copy()} className="rounded-md border-2 border-ink px-2 py-1 text-xs font-bold">
           {copied ? "¡Copiado!" : "Copiar"}
         </button>
-        <button type="button" onClick={() => look.reset()} className="rounded-md border-2 border-ink px-2 py-1 text-xs font-bold">
+        <button type="button" onClick={() => { look.reset(); tuning.reset(); }} className="rounded-md border-2 border-ink px-2 py-1 text-xs font-bold">
           Reset
         </button>
         <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar" className="flex size-7 items-center justify-center rounded-full border-2 border-ink bg-[#ff0b6d] text-white">
@@ -128,6 +133,36 @@ export function LookPanel() {
               ))}
             </select>
           </label>
+        </section>
+        <section className="mb-3">
+          <button type="button" aria-expanded={physOpen} onClick={() => setPhysOpen(!physOpen)} className="mb-1 flex min-h-9 w-full items-center justify-between rounded-md border-2 border-ink px-2 text-xs font-bold">
+            Física {physOpen ? "▲" : "▼"}
+          </button>
+          {physOpen
+            ? TUNABLE_GROUPS.map((g) => (
+                <div key={g.title} className="mb-2">
+                  <h3 className="mb-1 font-display text-[11px] uppercase text-muted-foreground">{g.title}</h3>
+                  {g.items.map((t) => {
+                    const v = tuning.get(t.key);
+                    const def = tuning.defaultOf(t.key);
+                    return (
+                      <label key={t.key} className="flex items-center gap-2 py-0.5 text-xs">
+                        <span className="w-28 shrink-0 leading-tight">{t.label}</span>
+                        <input type="range" min={t.min} max={t.max} step={t.step} value={v} onChange={(e) => tuning.set(t.key, Number(e.target.value))} className="min-w-0 flex-1 touch-none" />
+                        <button
+                          type="button"
+                          onClick={() => tuning.set(t.key, def)}
+                          title="Volver al valor del juego"
+                          className={v === def ? "w-12 text-right tabular-nums text-muted-foreground" : "w-12 text-right font-bold tabular-nums text-primary"}
+                        >
+                          {Number(v.toFixed(2))}
+                        </button>
+                      </label>
+                    );
+                  })}
+                </div>
+              ))
+            : null}
         </section>
         <div className="mb-3 flex gap-1.5" role="group" aria-label="Cámara que estás viendo">
           {(["seguir", "alta"] as const).map((m) => (
@@ -171,7 +206,8 @@ export function LookPanel() {
                   disabled={g.startsWith("Deep end") && values.deepFollow === 1}
                   onChange={(e) => {
                     // (what you move is what you see)
-                    if (g !== "Imagen") cameraMode.set(g.endsWith("cámara alta") || g === "Cámara alta" ? "alta" : "seguir");
+                    if (f.key === "fogHigh") cameraMode.set("alta");
+                    else if (g !== "Imagen" && g !== "Niebla") cameraMode.set(g.endsWith("cámara alta") || g === "Cámara alta" ? "alta" : "seguir");
                     look.show(g.startsWith("Velocidad") ? "speed" : g.startsWith("Deep end") ? "deep" : null);
                     look.set({ [f.key as LookKey]: Number(e.target.value) });
                   }}

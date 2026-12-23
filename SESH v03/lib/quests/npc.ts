@@ -12,6 +12,7 @@ import { CREW_FOUND_TRICKS } from "../crew/types";
 import { TRICK_TOTAL } from "../progress/catalog";
 import { TUTOR_NAME, tutorialAt, tutorialWaits, waitLines } from "./tutorial";
 import type { NpcId, QuestDef, Tip } from "./types";
+import { by, finger, openMenu, other, recenter, turning } from "../skate/device-words";
 
 /**
  * The park's regulars. Stand next to one and talk (tap the bubble over their
@@ -88,8 +89,8 @@ const tips = (def: QuestDef, only?: (id: string) => boolean): DialogLine[] =>
 const CHRISTIAN_HELLO = "¡Qué hacés, che! Yo hace como 40 años que ando en skate, te puedo tirar unos tips para tu sesh si querés…";
 /** His summary of how to play (the main menu's), before the first lesson. */
 const HOW_TO_PLAY = [
-  "Mirá, es así: con el dedo izquierdo te movés y con el derecho hacés los trucos. En la compu, WASD o las flechas para moverte y arrastrás con el mouse para los trucos.",
-  "Para empujar, tocá la zona derecha. Encadenás trucos con grinds, slides y manuals y armás combos: eso te da monedas y te sube en el top semanal.",
+  `Mirá, es así: ${by("con el dedo izquierdo te movés y con el derecho hacés los trucos", "con WASD o las flechas te movés, y con el click izquierdo apretado arrastrás el mouse para hacer los trucos", "con el stick izquierdo te movés y con el derecho hacés los trucos")}.`,
+  `Para empujar, ${by("tocá la zona derecha", "apretá W o hacé click", "apretá %push%")}. Encadenás trucos con grinds, slides y manuals y armás combos: eso te da monedas y te sube en el top semanal.`,
   "Con las monedas te comprás ropa, tablas y aerosoles para dejar tu marca. Y si te querés medir, desafiás a los demás en competencias y subís de nivel.",
   "Divertite y respetá al resto, que el park es de todos y todas. Bueno, arranquemos por el principio.",
 ];
@@ -97,13 +98,13 @@ const HOW_TO_PLAY = [
 const CHRISTIAN_TIPS = [
   "Un truco repetido vale la mitad cada vez. Variá, que el multiplicador lo agradece.",
   "El manual es el pegamento de los combos: caé de un truco directo en manual y seguí.",
-  "Si la cámara se te tuerce, doble tap al lado de tu personaje y vuelve atrás tuyo.",
-  "En los grinds mirá la barrita de equilibrio y corregí para el otro lado con el stick izquierdo.",
-  "Cuanto más alto llevás el dedo en el ollie, más alto saltás. Medilo.",
+  `Si la cámara se te tuerce, ${recenter} y vuelve atrás tuyo.`,
+  `En los grinds mirá la barrita de equilibrio y corregí para el otro lado ${turning}.`,
+  `Cuanto más alto llevás ${finger} en el ollie, más alto saltás. Medilo.`,
   "Llegá distinto a un coping y vas a ver stalls que ni conocías.",
   "¿Te salió algo zarpado? Tenés el play en tu menú: grabalo y compartilo.",
   "El túnel se puede dar vuelta entera. Con velocidad, eh.",
-  "Si presionás sobre otro skater lo podés desafiar o chusmear qué tal anda.",
+  `Si ${other}, lo podés desafiar o chusmear qué tal anda.`,
   "Los domingos a la tarde se llena. Andá temprano si querés el bowl para vos.",
   "El top del mes da placas. Los del podio quedan para siempre.",
 ];
@@ -144,9 +145,9 @@ const GREETING: Record<NpcId, readonly string[]> = {
 const ALL_DONE: Record<NpcId, string> = {
   christian: "",
   rata: "Seguí pintando, que el gris aburre. Las latas se recargan en el modo graffiti.",
-  mosca: "Acordate: presionás sobre tu personaje y tenés todo a mano, de la percha al chat. Y si presionás sobre otro, lo desafiás o lo chusmeás. Filmá tus mejores combos con el play y compartilos, que el park se entere.",
+  mosca: `Acordate: ${openMenu} y tenés todo a mano, de la percha al chat. Y si ${other}, lo desafiás o lo chusmeás. Filmá tus mejores combos con el play y compartilos, que el park se entere.`,
   diogenes: "Mañana estoy en otro lado. O no.",
-  paloma: "Gru. Probá las dos cámaras patinando: cada una sirve para algo, y cuando te salga algo lindo, congelalo en el modo foto. Y si se te tuerce, doble tap al lado de tu personaje o del stick de movimiento (fuera de la zona de trucos) y vuelve detrás tuyo.",
+  paloma: `Gru. Probá las dos cámaras patinando: cada una sirve para algo, y cuando te salga algo lindo, congelalo en el modo foto. Y si se te tuerce, ${recenter} y vuelve detrás tuyo.`,
 };
 
 class Npcs {

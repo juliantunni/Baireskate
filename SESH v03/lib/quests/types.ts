@@ -65,7 +65,6 @@ export interface StickMove {
 /** How to do something: what Christian says, the keys on a keyboard, and the stick moves drawn. */
 export interface Tip {
   text: string;
-  keys?: string;
   moves?: readonly StickMove[];
 }
 

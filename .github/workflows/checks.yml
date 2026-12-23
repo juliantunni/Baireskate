@@ -52,6 +52,8 @@ jobs:
         run: npx tsx scripts/outfit-check.ts
       - name: skate-check
         run: npx tsx scripts/skate-check.ts
+      - name: device-check (los controles, explicados para lo que se usa)
+        run: npx tsx scripts/device-check.ts
       - name: walk-check
         run: npx tsx scripts/walk-check.ts
       - name: tap-check
@@ -68,6 +70,8 @@ jobs:
         run: npx tsx scripts/lock-check.ts
       - name: nitro-check
         run: npx tsx scripts/nitro-check.ts
+      - name: combo-boost-check
+        run: npx tsx scripts/combo-boost-check.ts
       - name: stall-check
         run: npx tsx scripts/stall-check.ts
       - name: account-check (borrar mi cuenta y filtro de insultos)

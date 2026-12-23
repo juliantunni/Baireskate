@@ -182,6 +182,8 @@ uniform mat4 uCamWorld;
 uniform vec3 uMap;
 uniform vec3 uHaze;
 uniform float uVeil;
+/** Fog by distance from the camera (look panel): where it starts, where it's full, how much at full. */
+uniform vec3 uFog;
 uniform float uSpeedLines;
 uniform float uTime;
 /** The look panel (lib/skate/look.ts): brightness, contrast, saturation, warmth; vignette, chromatic aberration (px), grain, posterize steps. */
@@ -252,6 +254,8 @@ void main() {
     vec3 at = worldAt(suv, depth);
     color = mix(color, uHaze, 0.9 * smoothstep(uMap.z * 0.4, uMap.z * 1.1, outBy(at)) * exp(-max(at.y, 0.0) / 60.0));
   }
+  // Fog: what's far goes into the sky's haze (its lines with it; the sky is haze already).
+  if (uFog.z > 0.0 && depth < 0.9999) color = mix(color, uHaze, uFog.z * smoothstep(uFog.x, uFog.y, z));
   color = mix(color, uHaze, uVeil);
   // Bail flash.
   color = mix(color, vec3(1.0, 0.45, 0.4), uHit * 0.35);
@@ -433,6 +437,10 @@ export class ToonPost {
     (this.material.uniforms.uGrade!.value as THREE.Vector4).set(g.brightness, g.contrast, g.saturation, g.warmth);
     (this.material.uniforms.uFx!.value as THREE.Vector4).set(g.vignette, g.chroma, g.grain, g.posterize);
   }
+  /** Fog by distance (game units): starts at `near`, full (`amount` of the haze) at `far`; amount 0 = none. */
+  setFog(near: number, far: number, amount: number): void {
+    (this.material.uniforms.uFog!.value as THREE.Vector3).set(near, Math.max(near + 1, far), amount);
+  }
   /** FXAA on or off right now (the graphics setting; only if it was built with it). */
   fxaaOn = true;
   /** Depth of field: the inked picture, then blurred (into `dofOut` when FXAA goes after it). */
@@ -491,6 +499,7 @@ export class ToonPost {
         uMap: { value: this.map },
         uHaze: { value: this.haze },
         uVeil: { value: 0 },
+        uFog: { value: new THREE.Vector3(0, 1, 0) },
         uSpeedLines: { value: 0 },
         uTime: { value: 0 },
         uGrade: { value: new THREE.Vector4(0, 1, 1, 0) },

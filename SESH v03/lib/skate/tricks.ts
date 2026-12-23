@@ -66,7 +66,7 @@ export const TRICKS: Readonly<Record<TrickId, TrickDef>> = {
 
 /** Tricks that don't need a pop (you're already airborne) are every flip/shuv; the plain ollie only pops (and a no comply, a foot on the ground). */
 export const POP_ONLY: ReadonlySet<TrickId> = new Set(["ollie", "nollie", "no_comply", "fs_no_comply", "boneless"]);
-/** Popped with the left stick pulled back, a shove-it flick is a no comply that way round. */
+/** Popped with the left stick pushed up, a shove-it flick is a no comply that way round. */
 export const NO_COMPLY_OF: Partial<Record<TrickId, TrickId>> = { pop_shuvit: "no_comply", fs_shuvit: "fs_no_comply" };
 /** ...and an ollie flick (straight up) a boneless. */
 export const BONELESS_OF: Partial<Record<TrickId, TrickId>> = { ollie: "boneless" };

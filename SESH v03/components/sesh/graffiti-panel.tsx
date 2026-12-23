@@ -12,6 +12,8 @@ import { quests } from "@/lib/quests/tracker";
 import { session } from "@/lib/skate/session";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
+import { DeviceText } from "./device-text";
+import { PRESS } from "@/lib/skate/device-words";
 import { ColorWheel } from "./color-wheel";
 import { formatPoints } from "./use-hud";
 
@@ -22,7 +24,7 @@ const ACTIONS: { id: GraffitiAction; label: string; Icon: typeof Brush }[] = [
   { id: "paint", label: "Pintar", Icon: Brush },
   { id: "erase", label: "Borrar (también limpia la mugre del piso)", Icon: Eraser },
   { id: "move", label: "Mover la cámara", Icon: Move },
-  { id: "report", label: "Reportar un graffiti (tocalo)", Icon: Flag },
+  { id: "report", label: "Reportar un graffiti", Icon: Flag },
 ];
 
 /** "Clean the box": how many it would erase, and a yes / no (it can't be undone). */
@@ -114,7 +116,7 @@ function ReportCard() {
           </div>
         </>
       ) : (
-        <p className="text-sm leading-snug">Tocá el graffiti que querés reportar (de otro jugador).</p>
+        <p className="text-sm leading-snug"><DeviceText>{PRESS}</DeviceText> el graffiti que querés reportar (de otro jugador).</p>
       )}
     </div>
   );

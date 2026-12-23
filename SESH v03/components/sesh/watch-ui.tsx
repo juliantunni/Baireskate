@@ -4,8 +4,12 @@ import { useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, Eye, Move } from "lucide-react";
 import { session } from "@/lib/skate/session";
 import { spectate, type SpectateView } from "@/lib/skate/spectate";
+import { DeviceText } from "./device-text";
+import { by } from "@/lib/skate/device-words";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
+
+const FREE_CAMERA = by("movete con el stick y girá arrastrando", "movete con WASD y girá arrastrando (o con Q y E)", "movete con el stick izquierdo y girá con el derecho");
 
 const START: SpectateView = { mode: "follow", target: null, name: "" };
 
@@ -40,7 +44,7 @@ export function WatchPanel() {
       ) : (
         <p className="text-sm leading-snug">
           {nobody ? "No hay nadie patinando ahora. " : null}
-          Cámara libre: movete con el stick o WASD, girá arrastrando (o Q y E).
+          Cámara libre: <DeviceText>{FREE_CAMERA}</DeviceText>.
         </p>
       )}
       <div className="flex flex-wrap justify-center gap-2">

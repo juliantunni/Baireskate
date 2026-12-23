@@ -112,7 +112,8 @@ export function SeshApp() {
 
         {/* (with a joystick too: the same moves, as a reference) */}
         {watching ? null : <QuestGesture />}
-        {pad || watching ? null : <GestureZone active={playing} />}
+        {/* (with a joystick, for its hints: how to push, the first trick) */}
+        {watching ? null : <GestureZone active={playing} />}
         {/* The left stick (kept in its place, invisible, with a joystick). */}
         <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
           <div className={pad || !touch ? "invisible" : undefined}>

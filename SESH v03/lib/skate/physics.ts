@@ -431,6 +431,24 @@ export class SkaterSim {
   /** Nitro (races): seconds left of it, and the extra top speed it leaves behind (fades away after). */
   nitro = 0;
   private nitroCap = 0;
+  /** A landed combo's kick (comboBoost): seconds left, how fast it can take you, how hard it pushes. */
+  private kick = { t: 0, top: 0, accel: 0 };
+  /** Which way along the board you're rolling: 1 forwards, -1 fakie (the nitro pushes you the way you go). */
+  private travelDir(): 1 | -1 {
+    const s = this.s;
+    const forward = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+    return Math.abs(forward) > 2 ? (forward < 0 ? -1 : 1) : s.fakie ? -1 : 1;
+  }
+
+  /**
+   * A landed combo: a short push forward, `gain` faster than you're going (or than the top push speed),
+   * past the usual top speed, up to `cap`. One after another they stack up.
+   */
+  comboBoost(seconds: number, gain: number, accel: number, cap = PHYS.maxSpeed): void {
+    const s = this.s;
+    const now = Math.max(PHYS.pushTopSpeed, Math.hypot(s.vx, s.vy), this.kick.t > 0 ? this.kick.top : 0);
+    this.kick = { t: Math.max(this.kick.t, seconds), top: Math.max(this.kick.t > 0 ? this.kick.top : 0, Math.min(cap, now + gain)), accel: Math.max(this.kick.accel, accel) };
+  }
   private events: SkateEvent[] = [];
   private time = 0;
   /** When you last came off a wall (no hopping straight back on). */
@@ -455,6 +473,7 @@ export class SkaterSim {
     this.slideTurned = 0;
     this.nitro = 0;
     this.nitroCap = 0;
+    this.kick = { t: 0, top: 0, accel: 0 };
   }
 
   /** Whether the player's input counts this step (land() needs it to catch a manual). */
@@ -600,13 +619,9 @@ export class SkaterSim {
 
   // --- Riding ---------------------------------------------------------------
 
-  private ride(dt: number, acceptInput: boolean, trick: TrickId | null): void {
+  /** A manual (on the floor, or on a shell's wall): start, hold and balance it. False: you bailed off it. */
+  private manualStep(dt: number, acceptInput: boolean): boolean {
     const s = this.s;
-    let speed = Math.hypot(s.vx, s.vy);
-    s.pushing = false;
-
-    // Manual: push the right stick all the way down on the ground (all the way up: nose manual), or
-    // land with it there (see land). Then ease it back and balance with it, up and down.
     const intent = acceptInput ? controls.manual() : null;
     if (!s.manual && intent) this.startManual(intent.nose);
     // (only while in one: asking marks the press as a manual's, and a manual's press lets go without a trick,
@@ -626,9 +641,20 @@ export class SkaterSim {
       m.balance += m.balanceVel * dt;
       if (Math.abs(m.balance) >= 1) {
         this.bail(m.nose ? "¡Se te fue el nose manual!" : "¡Se te fue el manual!");
-        return;
+        return false;
       }
     }
+    return true;
+  }
+
+  private ride(dt: number, acceptInput: boolean, trick: TrickId | null): void {
+    const s = this.s;
+    let speed = Math.hypot(s.vx, s.vy);
+    s.pushing = false;
+
+    // Manual: push the right stick all the way down on the ground (all the way up: nose manual), or
+    // land with it there (see land). Then ease it back and balance with it, up and down.
+    if (!this.manualStep(dt, acceptInput)) return;
 
     // Brake: left stick held back. Slow = foot brake, fast = powerslide. Back and to one side
     // (down-left / down-right) at speed: a sharp powerslide turn that way.
@@ -758,7 +784,8 @@ export class SkaterSim {
     // Smooth transitions barely scrub speed, so a bowl keeps flowing like in THPS / Skate.
     const transition = onTransition(s.x, s.y);
     const roll = isSlow(s.x, s.y) ? PHYS.grassFriction : transition ? PHYS.rollFriction * 0.25 : PHYS.rollFriction;
-    const friction = roll + (transition ? 0 : PHYS.drag * forward * forward) + brake;
+    // (in a manual, only as much as manualFriction says: by default none, it doesn't slow you)
+    const friction = (roll + (transition ? 0 : PHYS.drag * forward * forward)) * (s.manual ? PHYS.manualFriction : 1) + brake;
     const decel = friction * dt;
     forward = Math.abs(forward) <= decel ? 0 : forward - Math.sign(forward) * decel;
     lateral *= Math.exp(-PHYS.grip * dt);
@@ -786,10 +813,22 @@ export class SkaterSim {
       this.nitro = Math.max(0, this.nitro - dt);
       this.nitroCap = PHYS.nitroTopSpeed - PHYS.maxSpeed;
       if (!s.braking) {
-        const ahead = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+        const dir = this.travelDir();
+        const ahead = (s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading)) * dir;
         const gain = Math.min(PHYS.nitroAccel * dt, Math.max(0, PHYS.nitroTopSpeed - Math.max(0, ahead)));
-        s.vx += Math.cos(s.heading) * gain;
-        s.vy += Math.sin(s.heading) * gain;
+        s.vx += Math.cos(s.heading) * gain * dir;
+        s.vy += Math.sin(s.heading) * gain * dir;
+      }
+    } else if (this.kick.t > 0 && s.mode === "ride") {
+      // A landed combo's kick: the same push, shorter and as strong as the combo was big.
+      this.kick.t = Math.max(0, this.kick.t - dt);
+      this.nitroCap = Math.max(this.nitroCap, this.kick.top - PHYS.maxSpeed);
+      if (!s.braking && !s.manual) {
+        const dir = this.travelDir();
+        const ahead = (s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading)) * dir;
+        const gain = Math.min(this.kick.accel * dt, Math.max(0, this.kick.top - Math.max(0, ahead)));
+        s.vx += Math.cos(s.heading) * gain * dir;
+        s.vy += Math.sin(s.heading) * gain * dir;
       }
     } else if (this.nitroCap > 0) {
       this.nitroCap = Math.max(0, this.nitroCap - ((PHYS.nitroTopSpeed - PHYS.maxSpeed) / PHYS.nitroFade) * dt);
@@ -818,9 +857,16 @@ export class SkaterSim {
     const prevX = s.x;
     const prevY = s.y;
     const climbing = s.groundVz;
+    const speedBefore = Math.hypot(s.vx, s.vy);
     const impact = this.moveXY(dt);
     // Up a column's transition into its side (or glancing along a wall): ride the wall.
     if (impact > 0 && this.tryWallride(climbing)) return;
+    // On nitro, stopped dead square against a wall or an obstacle: you fall (and the nitro goes).
+    const boosting = this.nitro > 0 || this.kick.t > 0 || this.nitroCap > 0;
+    if (boosting && impact > PHYS.nitroBailImpact && impact > speedBefore * 0.7) {
+      this.bail("¡Te comiste la pared!");
+      return;
+    }
     if (impact > PHYS.bailImpact) {
       this.bail("¡Te comiste la pared!");
       return;
@@ -1382,14 +1428,14 @@ export class SkaterSim {
 
   private pop(id: TrickId): void {
     const s = this.s;
-    // Left stick pulled back with a shove-it flick: a no comply 180, rider and board round together.
-    const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPulledBack() ? NO_COMPLY_OF[id] : undefined;
+    // Left stick pushed up with a shove-it flick: a no comply 180, rider and board round together.
+    const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPushedUp() ? NO_COMPLY_OF[id] : undefined;
     if (noComply) {
       this.noComply(noComply);
       return;
     }
-    // Left stick pulled back with a flick straight up: a boneless (a foot plant, the board grabbed up).
-    if (this.acceptInput && s.stance !== "nollie" && BONELESS_OF[id] && controls.leftPulledBack()) {
+    // Left stick pushed up with a flick straight up: a boneless (a foot plant, the board grabbed up).
+    if (this.acceptInput && s.stance !== "nollie" && BONELESS_OF[id] && controls.leftPushedUp()) {
       const def = this.stanced(TRICKS[BONELESS_OF[id]!]);
       this.enterAir(PHYS.ollieSpeed * BONELESS_POP);
       s.trick = { def, t: 0 };
@@ -2040,6 +2086,10 @@ export class SkaterSim {
   private bail(reason: string): void {
     const s = this.s;
     this.jump = [];
+    // (falling cancels any nitro: the race's and the combos')
+    this.nitro = 0;
+    this.nitroCap = 0;
+    this.kick = { t: 0, top: 0, accel: 0 };
     if (s.wall) {
       s.wall = null;
       s.frame = null;
@@ -2214,7 +2264,8 @@ export class SkaterSim {
     s.groundVz = 0;
     s.vertLock = null;
     s.vert = false;
-    if (s.manual) {
+    // (rolling into it in a manual, the manual goes on up the wall; flying in, it's over)
+    if (s.manual && flying) {
       s.manual = null;
       this.events.push({ type: "manualEnd" });
     }
@@ -2262,6 +2313,8 @@ export class SkaterSim {
     const speed = Math.hypot(s.vx, s.vy, s.vz);
     s.pushing = false;
     if (shell.contact) {
+      // A manual goes on round the wall (balanced as on the floor).
+      if (!this.manualStep(dt, acceptInput)) return;
       const steer = acceptInput ? controls.steer() : 0;
       // Powerslide turn (back and to one side, at speed): the board goes sideways and the line
       // swings round the wall's normal, hard, scrubbing speed; as far as on the flat, no more.
@@ -2290,7 +2343,7 @@ export class SkaterSim {
         s.vy = s.vy * cos + cy * sin;
         s.vz = s.vz * cos + cz * sin;
       }
-      if (acceptInput && controls.takeKick()) {
+      if (acceptInput && !s.manual && controls.takeKick()) {
         const quick = this.time - s.lastKickAt < PHYS.kickCadence;
         s.lastKickAt = this.time;
         const gain = Math.min(quick ? PHYS.kickGainFast : PHYS.kickGain, Math.max(0, PHYS.pushTopSpeed - speed));
@@ -2300,13 +2353,20 @@ export class SkaterSim {
         s.vz += s.vz * k;
         this.events.push({ type: "kick" });
       }
+      // Brake (left stick back), as on the floor: the foot brake, or a powerslide at speed.
+      s.braking = acceptInput && !s.manual && !sliding && controls.braking() && speed > 2;
+      if (s.braking) s.powerslide = speed > PHYS.powerslideMinSpeed;
       // Smooth concrete: barely any friction, like a bowl's transition.
-      const drop = PHYS.rollFriction * 0.25 * dt;
+      const drop = PHYS.rollFriction * 0.25 * dt + (s.braking ? (s.powerslide ? PHYS.powerslideDecel : PHYS.footBrakeDecel) * dt : 0);
       const keep = speed > drop ? (speed - drop) / speed : 0;
       s.vx *= keep;
       s.vy *= keep;
       s.vz *= keep;
       if (trickId) {
+        if (s.manual) {
+          s.manual = null;
+          this.events.push({ type: "manualEnd" });
+        }
         // Pop off the wall, straight out from it.
         const base = s.stance === "nollie" ? inNollieStance(TRICKS[trickId]) : TRICKS[trickId];
         const def = this.stanced(base);

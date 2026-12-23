@@ -2,6 +2,7 @@ import { ORIGIN as O, PRINCIPIANTE, PRO } from "../skate/maps/villa-luro";
 import { GRIND_LINES } from "../skate/world";
 import type { TrickId } from "../skate/tricks";
 import { slopeAt, terrainAt } from "../skate/world";
+import { OPEN_MENU, PRESS, by, finger, flick, hook, other, press, slide, turning } from "../skate/device-words";
 import type { BankedCombo, ObjectiveDef, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, StickMove, Tip } from "./types";
 
 /**
@@ -74,8 +75,11 @@ const SHOVE: StickMove = { stick: "der", path: [[0, 0], [-1, 0]], label: "Shove-
 const MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, 1]], hold: true, label: "Manual" };
 const NOSE_MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, -1]], hold: true, label: "Nose manual" };
 const TAP: StickMove = { stick: "der", path: [[0, 0]], tap: true, label: "Tocá" };
-const BRAKE: StickMove = { stick: "izq", path: [[0, 0], [0, 1]], hold: true, label: "Frenar" };
+const FORWARD_HOLD: StickMove = { stick: "izq", path: [[0, 0], [0, -1]], hold: true, label: "Arriba" };
 const BALANCE: StickMove = { stick: "izq", path: [[-0.6, 0], [0.6, 0]], label: "Equilibrio" };
+
+/** A step: your menu, open. */
+const OPEN_STEP = by("Tocá sobre tu skater", "Hacé click en tu skater", "Abrí tu menú con %menu%");
 
 // --- Places ------------------------------------------------------------------------
 
@@ -187,8 +191,7 @@ export const QUESTS: readonly QuestDef[] = [
     rewardText: "$5",
     objectives: [
       how(once("flat", "Ollie en el flat", ollieOnFlat), {
-        text: "El ollie: en la zona derecha, llevá el dedo para arriba de un tirón. Cuanto más lo subís, más alto saltás. Hacelo en una parte plana del park.",
-        keys: "click izq. y arrastrá para arriba",
+        text: `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Cuanto más lo subís, más alto saltás. Hacelo en una parte plana del park.`,
         moves: [OLLIE],
       }),
       how(at(once("stairs", "Ollie bajando las escaleras", downTheStairs), { x: (STAIR_TOP.x0 + STAIR_TOP.x1) / 2, y: (STAIR_TOP.y0 + STAIR_TOP.y1) / 2, r: 0 }), {
@@ -196,7 +199,7 @@ export const QUESTS: readonly QuestDef[] = [
         moves: [OLLIE],
       }),
       how(at(once("box", "Ollie al cajón, manual arriba y bajate", ontoTheBox, [BOX_MARK]), BOX_MARK), {
-        text: "Llegá al cajón con velocidad, saltá arriba con un ollie y, apenas caés, manual: dedo para abajo y mantenelo. Bajate como quieras, pero sin caerte.",
+        text: `Llegá al cajón con velocidad, saltá arriba con un ollie y, apenas caés, manual: ${slide} para abajo y mantenelo. Bajate como quieras, pero sin caerte.`,
         moves: [OLLIE, MANUAL],
       }),
     ],
@@ -214,19 +217,16 @@ export const QUESTS: readonly QuestDef[] = [
     rewardText: "$5",
     objectives: [
       how(landed("shove", "Shove-it", (id) => id === "pop_shuvit" || id === "fs_shuvit"), {
-        text: "Shove-it: llevá el dedo para un costado. La tabla gira abajo tuyo sin dar vuelta.",
-        keys: "click izq. y arrastrá al costado",
+        text: `Shove-it: ${flick} para un costado. La tabla gira abajo tuyo sin dar vuelta.`,
         moves: [SHOVE],
       }),
       how(landed("kickflip", "Kickflip", (id) => id === "kickflip"), {
-        text: "Kickflip: llevá el dedo en diagonal, para arriba a la izquierda.",
-        keys: "click izq. y arrastrá arriba a la izquierda",
+        text: `Kickflip: ${flick} en diagonal, para arriba a la izquierda.`,
         moves: [KICKFLIP],
       }),
       how(landed("nocomply", "No comply", (id) => id === "no_comply" || id === "fs_no_comply"), {
-        text: "No comply: tirá el stick izquierdo para atrás (el pie al piso) y hacé un shove-it con el derecho. Caés de fakie.",
-        keys: "S + click izq. y arrastrá al costado",
-        moves: [BRAKE, SHOVE],
+        text: `No comply: ${by("tirá el stick izquierdo para arriba", "mantené W", "tirá el stick izquierdo para arriba")} (el pie al piso) y hacé un shove-it${by(" con el derecho", " (click izquierdo y arrastrá al costado)", " con el derecho")}. Caés de fakie.`,
+        moves: [FORWARD_HOLD, SHOVE],
       }),
     ],
   },
@@ -236,24 +236,23 @@ export const QUESTS: readonly QuestDef[] = [
     name: "Grinds, slides y stalls",
     description: "La baranda circular, el hubba que baja a la zona amateur y tres stalls en el bowlsito de la Paloma.",
     offer: [
-      "Hora de sacar chispas. Prestá atención: según cómo encares el obstáculo y para dónde lleves el stick derecho, cambia el truco.",
-      "De frente o de costado, el dedo para un lado o para el otro: cada combinación es un grind, un slide o un stall distinto. Probá.",
+      `Hora de sacar chispas. Prestá atención: según cómo encares el obstáculo y para dónde lleves ${finger}, cambia el truco.`,
+      `De frente o de costado, ${finger} para un lado o para el otro: cada combinación es un grind, un slide o un stall distinto. Probá.`,
       "Deslizá la baranda circular, el hubba que baja a la zona amateur, y haceme tres stalls distintos en el bowlsito de la Paloma.",
     ],
     done: ["¿Escuchaste ese ruidito? Eso es música, loco."],
     rewardText: "$5",
     objectives: [
       how(at(onLine("circular", "Deslizá la baranda circular", (line) => line === "barra-circular"), lineMid((l) => l === "barra-circular")), {
-        text: "Saltá hacia la baranda y, en el aire, tocá la zona derecha: la tabla se engancha sola. Cambiá cómo llegás y para dónde movés el dedo y vas a ver otros grinds.",
-        keys: "click izq. en el aire",
+        text: `Saltá hacia la baranda y, en el aire, ${hook}: la tabla se engancha sola. Cambiá cómo llegás y para dónde movés ${finger} y vas a ver otros grinds.`,
         moves: [OLLIE, TAP],
       }),
       how(at(onLine("hubba", "Deslizá el hubba que baja a la zona amateur", (line) => line.startsWith("hubba-bank")), lineMid((l) => l.startsWith("hubba-bank"))), {
-        text: "El hubba que baja del deck al piletón alto. Engancháte arriba y dejate llevar. Equilibrá con el stick izquierdo.",
+        text: `El hubba que baja del deck al piletón alto. Engancháte arriba y dejate llevar. Equilibrá ${turning}.`,
         moves: [TAP, BALANCE],
       }),
       how(at(stallsAt("stalls", "Tres stalls distintos en el bowlsito de la Paloma", 3), centreOf(PRINCIPIANTE)), {
-        text: "Subí por la pared del bowl principiante y, al llegar al coping, tocá la zona derecha: te quedás clavado. Arrastrá el dedo para un lado o el otro y llegá distinto para sacar otros stalls.",
+        text: `Subí por la pared del bowl principiante y, al llegar al coping, ${hook}: te quedás clavado. Mové ${finger} para un lado o el otro y llegá distinto para sacar otros stalls.`,
         moves: [TAP],
       }),
     ],
@@ -276,7 +275,7 @@ export const QUESTS: readonly QuestDef[] = [
     payOnTalk: true,
     objectives: [
       how(bankedCombo("flat", "Truco, manual, truco, nose manual, truco", flatLine), {
-        text: "Caé de un truco directo en manual (dedo abajo, mantené), saltá con otro truco, caé en nose manual (dedo arriba, mantené) y cerrá con un truco más.",
+        text: `Caé de un truco directo en manual (${slide} para abajo, mantené), saltá con otro truco, caé en nose manual (${slide} para arriba, mantené) y cerrá con un truco más.`,
         moves: [KICKFLIP, MANUAL, SHOVE, NOSE_MANUAL, OLLIE],
       }),
       how(at(bankedCombo("pro", "Un combo de más de 10.000 en el bowl pro", (c, s) => c.points > 10_000 && inPolygon(PRO, s.x, s.y)), centreOf(PRO)), {
@@ -292,7 +291,7 @@ export const QUESTS: readonly QuestDef[] = [
     description: "Pintar algo en el park.",
     offer: [
       "Pssst. ¿Ves todas estas paredes? Son nuestras. Bueno, de todos.",
-      "Presioná sobre tu personaje y se abre tu menú: ahí está el aerosol. Entrás al modo graffiti y pintás lo que quieras, cerca tuyo.",
+      `${OPEN_MENU} y se abre tu menú: ahí está el aerosol. Entrás al modo graffiti y pintás lo que quieras, cerca tuyo.`,
       "Mandate algo, aunque sea tu firma. Si lo hacés te regalo una lata del color que quieras.",
     ],
     done: [
@@ -301,9 +300,9 @@ export const QUESTS: readonly QuestDef[] = [
     ],
     rewardText: "una lata del color que quieras",
     objectives: [
-      did("menu", "Tocá sobre tu skater", "menu", "skater", "Presioná sobre tu personaje en la pantalla: se abre un menú alrededor."),
-      did("open", "Elegí el aerosol", "graffiti", "graffiti", "En el menú de tu skater, tocá la lata de aerosol: entrás al modo graffiti."),
-      did("paint", "Pintá algo", "paint", undefined, "En el modo graffiti, arrastrá el dedo sobre una pared o el piso cerca tuyo (adentro del cubo amarillo) y soltá. Con un trazo alcanza. Cada color es una lata que se gasta."),
+      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU}: se abre un menú alrededor.`),
+      did("open", "Elegí el aerosol", "graffiti", "graffiti", `En el menú de tu skater, ${press} la lata de aerosol: entrás al modo graffiti.`),
+      did("paint", "Pintá algo", "paint", undefined, `En el modo graffiti, ${by("arrastrá el dedo", "arrastrá con el mouse", "arrastrá con el mouse (el joystick no pinta)")} sobre una pared o el piso cerca tuyo (adentro del cubo amarillo) y soltá. Con un trazo alcanza. Cada color es una lata que se gasta.`),
     ],
   },
   // --- The fly: your menu (tap your skater), and using it ------------------------------
@@ -313,15 +312,15 @@ export const QUESTS: readonly QuestDef[] = [
     name: "Hablale al park",
     description: "Abrir tu menú y escribir en el chat.",
     offer: [
-      "Eh, vos, el nuevo. Si presionás sobre tu personaje se abre tu menú. Ahí tenés todo a mano.",
+      `Eh, vos, el nuevo. ${OPEN_MENU} y se abre tu menú. Ahí tenés todo a mano.`,
       "De izquierda a derecha: caminar, el aerosol, las competencias, el play para grabar clips, la cámara de fotos, la percha con tu ropa y tus tablas, tu crew, el micrófono y el chat.",
       "Arranquemos por saludar: abrí tu menú y escribí algo en el chat.",
     ],
     done: ["¡Bzzz! Ya te leyeron todos. Ojo con lo que decís, que yo me entero de todo."],
     rewardText: "$5",
     objectives: [
-      did("menu", "Tocá sobre tu skater", "menu", "skater", "Presioná sobre tu personaje: alrededor se abre tu menú."),
-      did("chat", "Escribí en el chat", "chat", "chat", "En tu menú, el globito es el chat: escribí algo y mandalo. Necesitás estar en línea."),
+      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU}: alrededor se abre tu menú.`),
+      did("chat", "Escribí en el chat", "chat", "chat", `En tu menú, el globito es el chat${by("", " (o apretá T)", "")}: escribí algo y mandalo. Necesitás estar en línea.`),
     ],
   },
   {
@@ -331,14 +330,14 @@ export const QUESTS: readonly QuestDef[] = [
     description: "Personalizar tu tabla desde la percha.",
     offer: [
       "Ahora hacete una tabla con onda, que la de fábrica no la quiere nadie.",
-      "Abrí tu menú, tocá la percha y entrá a Tablas. Con el lápiz la editás: pintala como quieras y guardala.",
+      `Abrí tu menú, ${press} la percha y entrá a Tablas. Con el lápiz la editás: pintala como quieras y guardala.`,
     ],
     done: ["Uh, qué linda. Los demás la ven cuando patinás, y si te chusmean la ven de cerca."],
     rewardText: "$5",
     objectives: [
-      did("menu", "Tocá sobre tu skater", "menu", "skater", "Presioná sobre tu personaje para abrir tu menú."),
-      did("shop", "Tocá la percha", "shop", "shop", "En tu menú, la percha abre tus cosas: ropa y tablas."),
-      did("board", "Editá tu tabla y guardala", "boardSave", undefined, "En la percha, entrá a Tablas, tocá el lápiz de tu tabla, pintala y guardala."),
+      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU} para abrir tu menú.`),
+      did("shop", `${PRESS} la percha`, "shop", "shop", "En tu menú, la percha abre tus cosas: ropa y tablas."),
+      did("board", "Editá tu tabla y guardala", "boardSave", undefined, `En la percha, entrá a Tablas, ${press} el lápiz de tu tabla, pintala y guardala.`),
     ],
   },
   {
@@ -349,14 +348,14 @@ export const QUESTS: readonly QuestDef[] = [
     offer: [
       "La última: medite con los demás. En tu menú está la copa: ahí arrancás una competencia.",
       "Necesitás gente en línea para que alguien se sume. Ganando sumás prestigio y subís de nivel, que se ve al lado de tu nombre.",
-      "Y un dato: si presionás sobre otro jugador, lo podés desafiar a un duelo o chusmear su progreso: su tabla, su nivel, sus logros y sus placas.",
+      `Y un dato: si ${other}, lo podés desafiar a un duelo o chusmear su progreso: su tabla, su nivel, sus logros y sus placas.`,
     ],
     done: [
       "¡Bzzz! Eso es competir.",
       "Y no te olvides de filmarte con el play cuando te salga algo zarpado: lo recortás y lo compartís, que se entere todo el mundo.",
     ],
     rewardText: "$10",
-    objectives: [did("comp", "Arrancá una competencia", "comp", "comp", "En tu menú, tocá la copa y elegí un modo. Tiene que haber otros jugadores en línea para que se sumen.")],
+    objectives: [did("comp", "Arrancá una competencia", "comp", "comp", `En tu menú, ${press} la copa y elegí un modo. Tiene que haber otros jugadores en línea para que se sumen.`)],
   },
   // --- The pigeon: cameras -------------------------------------------------------------
   {
@@ -366,15 +365,15 @@ export const QUESTS: readonly QuestDef[] = [
     description: "Cambiar la cámara.",
     offer: [
       "Gru gru. Yo veo todo desde arriba, ¿sabés? Vos también podés.",
-      "Arriba a la derecha, debajo de la pantalla completa, está el botón de la cámara. Cambiala y mirá el park de otra forma.",
+      `${by("Arriba a la derecha, debajo de la pausa, está el botón de la cámara.", "Arriba a la derecha, debajo de la pausa, está el botón de la cámara. También la cambiás con la V.", "La cámara se cambia con %camera%.")} Probala y mirá el park de otra forma.`,
     ],
     done: [
-      "Gru. Ahora ves como una paloma. Volvé a la otra cuando quieras, desde el mismo botón.",
-      "Y un truco de paloma vieja: si la cámara te queda torcida, hacé doble tap al lado de tu personaje o al lado del stick de movimiento (en cualquier lado menos la zona de los trucos) y se pone otra vez detrás tuyo.",
+      `Gru. Ahora ves como una paloma. Volvé a la otra cuando quieras, ${by("desde el mismo botón", "desde el mismo botón o con la V", "con %camera%")}.`,
+      `Y un truco de paloma vieja: si la cámara te queda torcida, ${by("hacé doble tap al lado de tu personaje o al lado del stick de movimiento (en cualquier lado menos la zona de los trucos)", "apretá R (o hacé doble click al lado de tu personaje)", "apretá %recenter%")} y se pone otra vez detrás tuyo.`,
     ],
     rewardText: "$5",
     objectives: [
-      did("camera", "Cambiá la cámara", "camera", "camera", "Arriba a la derecha, el último botón de la columna (debajo del volumen y la pantalla completa)."),
+      did("camera", "Cambiá la cámara", "camera", "camera", `${by("Arriba a la derecha, el botón de abajo de la pausa.", "Apretá V, o hacé click arriba a la derecha en el botón de abajo de la pausa.", "Apretá %camera%.")}`),
     ],
   },
   {
@@ -384,15 +383,15 @@ export const QUESTS: readonly QuestDef[] = [
     description: "Sacar una foto en el modo foto.",
     offer: [
       "Gru gru. Ahora que ves como paloma, sacale una foto al park. O a vos.",
-      "Presioná tu personaje y tocá la cámara: entrás al modo foto. Ahí el park se queda quieto, movés la cámara como quieras y sacás con el botón redondo.",
+      `${by("Tocá la cámara de fotos, arriba a la derecha", "Hacé click en la cámara de fotos, arriba a la derecha", "Apretá el stick izquierdo (L3)")}: entrás al modo foto. Ahí el park se queda quieto, movés la cámara como quieras y sacás con ${by("el botón redondo", "el botón redondo", "A")}.`,
     ],
     done: [
       "Gru. Linda foto. La podés bajar o compartir, y si le ponés el marco de polaroid queda más linda todavía.",
     ],
     rewardText: "$5",
     objectives: [
-      did("photo", "Entrá al modo foto", "photo", "photo", "Presioná tu personaje y tocá la cámara."),
-      did("shot", "Sacá una foto", "photoShot", "photo", "Encuadrá y tocá el botón redondo de abajo."),
+      did("photo", "Entrá al modo foto", "photo", "photo", `${by("Tocá la cámara de fotos, arriba a la derecha (también está en tu menú).", "Hacé click en la cámara de fotos, arriba a la derecha (también está en tu menú).", "Apretá el stick izquierdo (L3).")}`),
+      did("shot", "Sacá una foto", "photoShot", "photo", `Encuadrá y ${by("tocá el botón redondo de abajo", "hacé click en el botón redondo de abajo", "apretá A")}.`),
     ],
   },
 ];

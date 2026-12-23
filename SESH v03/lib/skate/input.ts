@@ -63,8 +63,8 @@ const PATH_STEP = 0.12;
 const POP_REACH_MIN = 0.55;
 /** ...and this short of the rim already gives the full one. */
 const POP_REACH_SLACK = 0.07;
-/** Left stick down this far while flicking the right one to a side: a no comply. */
-const NO_COMPLY_PULL = 0.5;
+/** Left stick up (forward) this far while flicking the right one: a no comply (to a side) or a boneless (up). */
+const NO_COMPLY_PUSH = 0.5;
 /** Without a swing, the stick this far to one side turns it. */
 const TURN_SIDE = 0.35;
 /** Pushed all the way down (manual) or up (nose manual), mostly straight: a manual. */
@@ -156,9 +156,9 @@ class Controls {
     this.stick = { x, y };
   }
 
-  /** The left stick pulled down (back) past half way: with a shove-it flick, a no comply. */
-  leftPulledBack(): boolean {
-    return this.move().y >= NO_COMPLY_PULL;
+  /** The left stick pushed up (forward) past half way: with a shove-it flick a no comply, with an ollie a boneless. */
+  leftPushedUp(): boolean {
+    return -this.move().y >= NO_COMPLY_PUSH;
   }
 
   /** Stick plus keys, length <= 1. Up (negative y) is forward. */

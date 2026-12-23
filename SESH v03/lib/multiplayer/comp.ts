@@ -17,7 +17,7 @@ import { questAction } from "../quests/action-event";
 
 export type CompMode = "race" | "zombie" | "combo" | "skate";
 export const COMP_MODES: readonly { id: CompMode; name: string; blurb: string }[] = [
-  { id: "race", name: "Carrera", blurb: "Dos vueltas al park pasando por los aros (los altos, con ollie). Los trucos cargan el nitro. Termina cuando se completa el podio." },
+  { id: "race", name: "Carrera", blurb: "Dos vueltas al park pasando por los aros (los altos, con ollie). Cada combo te da un empujón de velocidad. Termina cuando se completa el podio." },
   { id: "zombie", name: "Mancha zombi", blurb: "40 segundos. El zombi contagia pasando cerca. Los que sigan humanos ganan 5 por zombi; cada zombi, 5 por humano que contagió. De a 2, la mancha se pasa: el que la tiene al final no gana nada." },
   { id: "combo", name: "Batalla de combos", blurb: "Como el duelo, entre todos: 30 segundos, gana el que más puntos hace." },
   {
@@ -198,11 +198,6 @@ class Comp {
       if (!banked || banked.id === this.lastBank) return;
       this.lastBank = banked.id;
       const v = this.view;
-      // Carrera: every combo fills the nitro bar (the better the combo, the more).
-      if (this.racing && banked.points > 0) {
-        this.nitro = Math.min(1, this.nitro + nitroFill(banked.points));
-        this.listeners.forEach((l) => l());
-      }
       if (this.skateGo) {
         const trick = flatTrick(banked.names);
         if (trick.ok && !this.skateFlat) this.skateTry(false, "solo trucos en flat", trick.name);

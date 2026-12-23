@@ -1214,6 +1214,7 @@ function poolCoping(p: PoolObstacle): GrindLine[] {
       const b = pts[(i + 1) % n] ?? a;
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
+      if (p.bare?.some((z) => Math.hypot(mx - z.x, my - z.y) < z.r)) return false;
       // No coping where a full pipe's shell rises out of the rim.
       if (TUBES.some((t) => segmentDistance(mx, my, t.ax, t.ay, t.bx, t.by) <= t.r + 3)) return false;
       // Nor where something stands over the rim (a column, a box, a volcano's ramp): you'd grind through it.

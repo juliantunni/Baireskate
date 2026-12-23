@@ -397,39 +397,3 @@ function SkateBoard({ skate, players, me }: { skate: SkateState; players: readon
   );
 }
 
-/**
- * Carrera: the nitro bar, up top beside the coins (a bolt and a long thin bar). Combos fill it in
- * yellow (it drains slowly between them); full, it turns white, glows and the nitro fires by itself;
- * while it burns the bar empties, blinking.
- */
-export function NitroBar() {
-  useSyncExternalStore(comp.subscribe, comp.get, () => IDLE);
-  const { phase } = useHud();
-  if (phase !== "playing" || !comp.racing) return null;
-  const burning = comp.burn > 0;
-  const level = burning ? comp.burn : comp.nitro;
-  // Yellow, whiter as it nears the top.
-  const white = burning ? 1 : Math.max(0, (comp.nitro - 0.7) / 0.3);
-  const color = `color-mix(in oklab, #ffd23f ${Math.round((1 - white) * 100)}%, #ffffff)`;
-  const glow = burning || white >= 1;
-  return (
-    <div
-      role="meter"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(level * 100)}
-      aria-label={burning ? "Nitro encendido" : `Nitro: ${Math.round(comp.nitro * 100)}%. Hacé trucos y combos para cargarlo`}
-      className={cn("pointer-events-none flex items-center gap-1.5", burning && "animate-[nitro-blink_0.22s_steps(2,jump-none)_infinite]")}
-    >
-      <svg viewBox="0 0 16 24" className="h-6 w-4 shrink-0" aria-hidden="true" style={glow ? { filter: "drop-shadow(0 0 4px rgba(255,255,255,0.9))" } : undefined}>
-        <path d="M10 0 1 14h6l-2 10 10-15H9l1-9z" fill={glow ? "#ffffff" : "#ffd23f"} stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
-      </svg>
-      <div
-        className="relative h-3 w-[min(16rem,40vw)] overflow-hidden rounded-[3px] border-2 border-ink bg-[#6b6b70]"
-        style={glow ? { boxShadow: "0 0 8px 2px rgba(255,255,255,0.85), 0 0 18px 4px rgba(255,210,63,0.5)" } : undefined}
-      >
-        <span aria-hidden="true" className="absolute inset-y-0 left-0" style={{ width: `${Math.round(level * 100)}%`, background: color }} />
-      </div>
-    </div>
-  );
-}

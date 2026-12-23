@@ -230,6 +230,8 @@ export interface PoolObstacle extends Rect {
   profile: "curve" | "bank";
   /** Metal coping on the rim (grindable). */
   coping: boolean;
+  /** Stretches of rim left without coping: whatever falls in these circles (game coordinates). */
+  bare?: readonly { x: number; y: number; r: number }[];
   top: Material;
   side: Material;
   /** Level colour painted along its outline on the floor. */
@@ -292,7 +294,8 @@ export interface MapDef {
   slowZones: readonly Rect[];
   spawn: { x: number; y: number; heading: number };
   /** Places to start from, picked on the start screen (the first is the default; without any, `spawn`). */
-  areas?: readonly { id: string; name: string; x: number; y: number; heading: number }[];
+  /** Where you can start; `spread`: anywhere on clear floor inside that circle (world units), not always the same spot. */
+  areas?: readonly { id: string; name: string; x: number; y: number; heading: number; spread?: { x: number; y: number; r: number } }[];
   tubes?: readonly Tube[];
   /** Rideable shells (full pipes, cradles): physics and drawing. */
   shells?: readonly Shell[];

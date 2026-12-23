@@ -190,14 +190,14 @@ check("rolling up fakie, nose up: nose blunt", stall([[0, -1]], false, 0, true),
 check("nose up swung round: invert", stall(arc(-D, -D + 1.4)), "BS Invert");
 check("tap / key: axle stall", stall(null), "Axle Stall");
 
-// --- No comply: left stick back + a shove-it flick, landing fakie ----------------
+// --- No comply: left stick up + a shove-it flick, landing fakie ----------------
 for (const [trick, want] of [["pop_shuvit", "BS No Comply 180"], ["fs_shuvit", "FS No Comply 180"], ["ollie", "Boneless"]] as const) {
   const sim = new SkaterSim();
   controls.releaseAll();
   const flat = { x: 640, y: 120 };
   Object.assign(sim.s, { x: flat.x, y: flat.y, heading: 0, vx: 90, vy: 0, mode: "ride" });
   sim.s.z = heightAt(flat.x, flat.y);
-  controls.setStick(0, 1);
+  controls.setStick(0, -1);
   controls.queueTrick(trick);
   const names: string[] = [];
   let landedFakie = false, bailed = false, landed = false;
@@ -214,7 +214,7 @@ for (const [trick, want] of [["pop_shuvit", "BS No Comply 180"], ["fs_shuvit", "
       if (e.type === "bail") bailed = true;
     }
   }
-  check(`left back + ${trick}: ${want}`, names[0], want);
+  check(`left up + ${trick}: ${want}`, names[0], want);
   check(`…lands ${trick === "ollie" ? "forward" : "fakie"}, no bail`, landedFakie === (trick !== "ollie") && !bailed, true);
 }
 
