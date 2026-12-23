@@ -1819,7 +1819,10 @@ export class SkaterSim {
       // Goofy riders' toes point the other way (and switch flips it again).
       const frontside = (nx * toeX + ny * toeY) * towardSign * (s.switchStance !== prefs.goofy() ? -1 : 1) > 0;
       // Rolling tail first onto it (along it, not across): a fakie grind, ridden away fakie.
-      const fakie = style !== "slide" && Math.cos(angleDiff(s.heading, travelAngle)) < 0;
+      // Slides too: facing back the way you go (popped rolling fakie, or spun round onto it) is a fakie slide,
+      // the board's turn and the rider's posture taken from that side (else the name's FS / BS and the board
+      // turned under the rider disagreed: the other side's posture, the board stood up like a blunt).
+      const fakie = Math.cos(angleDiff(style === "slide" ? facing : s.heading, travelAngle)) < 0;
       // Where the edge is from you (ox, oy) and where the nose points now.
       const ox = nx * towardSign;
       const oy = ny * towardSign;
