@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -62,7 +62,7 @@ export function cleanEvent(body: unknown): { player: string; kind: MetricKind; d
   let clean: Record<string, string> | null = null;
   if (data && typeof data === "object") {
     clean = {};
-    for (const [k, v] of Object.entries(data as Record<string, unknown>).slice(0, 4)) {
+    for (const [k, v] of Object.entries(data as Record<string, unknown>).slice(0, 8)) {
       if (/^\w{1,24}$/.test(k) && (typeof v === "string" || typeof v === "number")) clean[k] = String(v).slice(0, 40);
     }
   }
@@ -77,6 +77,20 @@ export async function recordEvent(e: { player: string; kind: MetricKind; data: R
   await db.execute(sql`insert into metrics_events (player, kind, env, day, data)
     values (${e.player}, ${e.kind}, ${ENV}, (now() at time zone ${TZ})::date, ${e.data ? JSON.stringify(e.data) : null}::jsonb)`);
   return true;
+}
+
+/**
+ * The raw events of one kind (the latest first, at most 200) of the last `days` days, for a closer look
+ * (the PM's report: why a load failed, how long it took). Players only as the first 6 characters.
+ */
+export async function recentEvents(env: string, kind: MetricKind, days = 2): Promise<{ day: string; player: string; data: unknown }[] | null> {
+  const db = getDb();
+  if (!db) return null;
+  await ensure(db);
+  const result = await db.execute(sql`select day::text as day, left(player, 6) as player, data from metrics_events
+    where env = ${env} and kind = ${kind} and day >= (now() at time zone ${TZ})::date - ${Math.max(0, days - 1)}::int
+    order by day desc, id desc limit 200`);
+  return rows<{ day: string; player: string; data: unknown }>(result);
 }
 
 /** A device's id logged into an account with another id: its events become the account's. */
@@ -123,6 +137,20 @@ export interface MetricsDay {
   sessions: number;
 }
 
+/** How sessions went, per day (from the game's session totals; medians are per session). */
+export interface MetricsPlayDay {
+  day: string;
+  /** Sessions that sent it. */
+  sessions: number;
+  combos: number;
+  falls: number;
+  /** Share of the points made that falls threw away (0..1; null: no points). */
+  lostShare: number | null;
+  /** The median session's best combo and the coins it earned. */
+  best: number;
+  coins: number;
+}
+
 /** The daily hooks, per day: Diógenes, the challenges, sign-ins and the weekly shop. */
 export interface MetricsEngagementDay {
   day: string;
@@ -145,6 +173,10 @@ export interface MetricsCohort {
   /** Came back the next day / a week later (null: too soon to tell). */
   d1: number | null;
   d7: number | null;
+  /** Of them, the ones who skated that first day, and how many of those came back. */
+  skaters: number;
+  skD1: number | null;
+  skD7: number | null;
 }
 
 export interface MetricsSummary {
@@ -152,6 +184,7 @@ export interface MetricsSummary {
   days: MetricsDay[];
   cohorts: MetricsCohort[];
   engagement: MetricsEngagementDay[];
+  play: MetricsPlayDay[];
   /** The weekly shop's pieces bought in those days (most first). */
   weeklyItems: { id: string; buys: number; coins: number }[];
   totals: { players: number; skaters: number; quests: number; clips: number; shares: number; photoShares: number };
@@ -202,18 +235,41 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
         percentile_cont(0.5) within group (order by min) as median
       from s group by day`),
   );
+  const total = (key: string) => sql.raw(`max(case when data->>'${key}' ~ '^[0-9]{1,12}$' then (data->>'${key}')::bigint end) as ${key}`);
+  const plays = rows<Record<string, unknown>>(
+    await db.execute(sql`
+      with s as (
+        select day, player, data->>'sid' as sid, ${total("combos")}, ${total("falls")}, ${total("lost")}, ${total("won")}, ${total("best")}, ${total("coins")}
+        from metrics_events
+        where env = ${env} and kind = 'session' and day > ${today} - ${days}::int and data ? 'combos'
+        group by day, player, data->>'sid'
+      )
+      select to_char(day, 'YYYY-MM-DD') as day, count(*) as sessions, sum(combos) as combos, sum(falls) as falls,
+        sum(lost) as lost, sum(won) as won,
+        percentile_cont(0.5) within group (order by best) as best,
+        percentile_cont(0.5) within group (order by coins) as coins
+      from s group by day`),
+  );
+  const playDay = new Map(plays.map((r) => [String(r.day), r]));
   const byDay = new Map(sessions.map((r) => [String(r.day), r]));
   const cohorts = rows<Record<string, unknown>>(
     await db.execute(sql`
       with firsts as (
         select player, min(day) as first_day from metrics_events where env = ${env} group by player
+      ), skated as (
+        select distinct player, day from metrics_events where env = ${env} and kind = 'skate'
       )
       select to_char(f.first_day, 'YYYY-MM-DD') as day, count(*) as players,
         case when f.first_day + 1 <= ${today} then count(*) filter (where exists (
           select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 1)) end as d1,
         case when f.first_day + 7 <= ${today} then count(*) filter (where exists (
-          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 7)) end as d7
-      from firsts f where f.first_day > ${today} - 30
+          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 7)) end as d7,
+        count(k.player) as skaters,
+        case when f.first_day + 1 <= ${today} then count(k.player) filter (where exists (
+          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 1)) end as sk_d1,
+        case when f.first_day + 7 <= ${today} then count(k.player) filter (where exists (
+          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 7)) end as sk_d7
+      from firsts f left join skated k on k.player = f.player and k.day = f.first_day where f.first_day > ${today} - 30
       group by f.first_day order by f.first_day desc`),
   );
   const num = (key: string) => sql.raw(`case when data->>'${key}' ~ '^[0-9]+$' then (data->>'${key}')::int end`);
@@ -271,7 +327,20 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       sessionMin: byDay.has(String(r.day)) ? Math.round(n(byDay.get(String(r.day))?.median) * 10) / 10 : null,
       sessions: n(byDay.get(String(r.day))?.sessions),
     })),
-    cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7) })),
+    cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7), skaters: n(r.skaters), skD1: maybe(r.sk_d1), skD7: maybe(r.sk_d7) })),
+    play: daily.map((d) => {
+      const r = playDay.get(String(d.day)) ?? {};
+      const made = n(r.lost) + n(r.won);
+      return {
+        day: String(d.day),
+        sessions: n(r.sessions),
+        combos: n(r.combos),
+        falls: n(r.falls),
+        lostShare: made > 0 ? n(r.lost) / made : null,
+        best: Math.round(n(r.best)),
+        coins: Math.round(n(r.coins)),
+      };
+    }),
     engagement: daily.map((d) => {
       const r = hookDay.get(String(d.day)) ?? {};
       return {

@@ -2,10 +2,11 @@ import { OUTFIT_ITEMS } from "../outfit/catalog";
 import type { GraffitiTool } from "./types";
 
 /**
- * Coins: every combo you bank pays coins by tier: under 300 points nothing,
- * 300 → 1, 1,000 → 2, 2,500 → 4, 5,000 → 6, 10,000 → 9, 20,000 or more → 12.
- * They add up and stay with you between sessions (the server keeps them), but a
- * day (Buenos Aires) pays at most DAILY_COIN_CAP.
+ * Coins: every combo you bank pays coins by tier (COIN_TIERS): under 2,000 points
+ * nothing, then more the bigger it is, up to 14 from 200,000. The first time you
+ * land each trick pays NEW_TRICK_COINS apart (lib/server/park-rules.ts). Coins add up
+ * and stay with you between sessions (the server keeps them), but combos pay at
+ * most DAILY_COIN_CAP a day (Buenos Aires).
  * Coins buy paint colours and tools.
  */
 export function coinsFor(points: number): number {
@@ -15,17 +16,20 @@ export function coinsFor(points: number): number {
 
 /** Most coins combos can earn in a day (Buenos Aires). */
 export const DAILY_COIN_CAP = 120;
+/** What the first landing of each trick pays, once per trick (outside the day's cap). */
+export const NEW_TRICK_COINS = 2;
 /** The day's count, as the profile keeps it (`session.id`). */
 export const coinDayKey = (day: number) => `day-${day}`;
 
 /** Coins per banked combo, by its points: [from, coins], biggest first. */
 const COIN_TIERS: readonly (readonly [number, number])[] = [
-  [20000, 12],
-  [10000, 9],
-  [5000, 6],
-  [2500, 4],
-  [1000, 2],
-  [300, 1],
+  [200000, 14],
+  [100000, 10],
+  [50000, 7],
+  [25000, 5],
+  [10000, 3],
+  [5000, 2],
+  [2000, 1],
 ];
 
 /**

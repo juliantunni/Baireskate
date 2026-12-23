@@ -22,7 +22,10 @@ export const WEEKLY: WeeklyNews = {
  * The park's fixed meet-ups, Buenos Aires time (weekday 0 = Sunday, 24 h clock): whoever's alone in the
  * park is told when the next one is. Empty: nothing is said.
  */
-export const SESH_TIMES: readonly { weekday: number; hour: number; minute?: number }[] = [];
+export const SESH_TIMES: readonly { weekday: number; hour: number; minute?: number }[] = [
+  { weekday: 3, hour: 19 },
+  { weekday: 6, hour: 12 },
+];
 
 const AR_OFFSET_MS = 3 * 3_600_000;
 const DAY_MS = 86_400_000;

@@ -1,5 +1,5 @@
 import { hud } from "./hud-store";
-import { HOLD_RATE, REPEAT_FACTOR, trickFamily, type LineReport } from "./line";
+import { HOLD_RATE, REPEAT_FACTOR, SLOW_FACTOR, holdKind, trickFamily, type LineReport } from "./line";
 import type { SkateEvent, SkaterMode } from "./physics";
 
 /**
@@ -27,6 +27,8 @@ interface Entry {
   /** Its points before the repeat halving, and the seconds it was held: what the server counts it from (line.ts). */
   entry: number;
   held: number;
+  /** Done on the flat almost standing still: half the points, nothing to the multiplier. */
+  slow: boolean;
 }
 
 interface Holding {
@@ -41,6 +43,7 @@ interface Holding {
  * (100%, 50%, 25%…) and adds nothing to the multiplier; a variant of one already
  * in it (Fakie/Switch/Nollie, see trickFamily) pays in full but adds nothing to
  * the multiplier either, so swapping stances can't pump it up.
+ * A trick on the flat almost standing still (`slow`) pays half and adds nothing to the multiplier.
  * It's banked when you stop doing tricks and roll away clean; a bail throws
  * the whole combo away. The best one is kept in detail for the results.
  */
@@ -75,7 +78,7 @@ export class ComboTracker {
       case "trick":
         // A combination (two shuvits making a 360 Shove-it) takes the place of the jump's last trick.
         if (event.replaces) this.dropLastTrick();
-        this.add(this.entry(event.trick.name, event.trick.points));
+        this.add(this.entry(event.trick.name, event.trick.points, event.slow));
         this.lastTrick = this.entries.length - 1;
         break;
       case "grindStart": {
@@ -86,13 +89,13 @@ export class ComboTracker {
         break;
       }
       case "manualStart": {
-        const entry = this.entry(event.name, MANUAL_ENTRY_POINTS);
+        const entry = this.entry(event.name, MANUAL_ENTRY_POINTS, event.slow);
         this.holding = { entry, perSecond: MANUAL_POINTS_PER_S * entry.weight };
         this.add(entry);
         break;
       }
       case "grabStart": {
-        const entry = this.entry(event.name, GRAB_ENTRY_POINTS);
+        const entry = this.entry(event.name, GRAB_ENTRY_POINTS, event.slow);
         this.grab = { entry, perSecond: GRAB_POINTS_PER_S * entry.weight };
         this.add(entry);
         break;
@@ -114,7 +117,7 @@ export class ComboTracker {
         if (event.spin) {
           // Spun with the jump's one flick: they're one trick ("FS 180 Kickflip").
           if (event.spin.replaces) this.dropLastTrick();
-          this.add(this.entry(event.spin.name, event.spin.points));
+          this.add(this.entry(event.spin.name, event.spin.points, event.slow));
         }
         this.lastTrick = -1;
         this.landed += this.entries.length > 0 ? 1 : 0;
@@ -180,12 +183,12 @@ export class ComboTracker {
   }
 
   /** A new piece of the line: half as much for each time it's already in it; only new tricks raise the multiplier. */
-  private entry(name: string, points: number): Entry {
+  private entry(name: string, points: number, slow = false): Entry {
     const repeats = this.entries.filter((e) => e.name === name).length;
-    const weight = REPEAT_FACTOR ** repeats;
+    const weight = REPEAT_FACTOR ** repeats * (slow ? SLOW_FACTOR : 1);
     const family = trickFamily(name);
-    const counts = this.entries.some((e) => trickFamily(e.name) === family) ? 0 : 1;
-    return { name, points: points * weight, weight, counts, entry: points, held: 0 };
+    const counts = slow || this.entries.some((e) => !e.slow && trickFamily(e.name) === family) ? 0 : 1;
+    return { name, points: points * weight, weight, counts, entry: points, held: 0, slow };
   }
 
   private add(entry: Entry): void {
@@ -193,6 +196,11 @@ export class ComboTracker {
     this.entries.push(entry);
     this.graceLeft = 0;
     this.publish();
+  }
+
+  /** Manuals in the line so far (each makes the next one shakier: physics.ts comboManuals). */
+  get manuals(): number {
+    return this.entries.filter((e) => holdKind(e.name) === "manual").length;
   }
 
   private totals(): { base: number; multiplier: number } {
@@ -212,7 +220,7 @@ export class ComboTracker {
     this.score += points;
     const names = this.entries.map((e) => e.name);
     const line: LineReport = {
-      pieces: this.entries.map((e) => (e.held > 0 ? { n: e.name, p: e.entry, h: Math.round(e.held * 1000) / 1000 } : { n: e.name, p: e.entry })),
+      pieces: this.entries.map((e) => ({ n: e.name, p: e.entry, ...(e.held > 0 ? { h: Math.round(e.held * 1000) / 1000 } : {}), ...(e.slow ? { q: 1 as const } : {}) })),
       s: Math.round(this.lineTime * 1000) / 1000,
     };
     const best = points > this.bestLine ? { names, base, multiplier, points } : null;

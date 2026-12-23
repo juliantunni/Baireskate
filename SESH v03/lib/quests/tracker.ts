@@ -36,6 +36,8 @@ interface Saved {
   done: string[];
   /** Done, but paid when you talk to who gave it again (payOnTalk). */
   held?: string[];
+  /** The last day (dayNumber) its challenges came up on their own. */
+  dailyDay?: number;
 }
 
 export interface QuestView {
@@ -44,6 +46,8 @@ export interface QuestView {
   ongoing: readonly { id: string; name: string }[];
   done: readonly string[];
   /** Just finished: for the HUD's notice (`id` changes each time). */
+  /** The day's challenges just came up, or one was just done (`key` changes each time). */
+  daily: { key: number } | null;
   finished: { id: number; quest: string; reward: string; giver: NpcId; talk: boolean } | null;
 }
 
@@ -53,7 +57,7 @@ function load(): Saved {
     if (s && typeof s === "object") {
       const active = s.active ?? null;
       const ongoing = Array.isArray(s.ongoing) ? s.ongoing.map(String) : active ? [active] : [];
-      return { active, ongoing, progress: s.progress ?? {}, done: Array.isArray(s.done) ? s.done : [], held: Array.isArray(s.held) ? s.held : [] };
+      return { active, ongoing, progress: s.progress ?? {}, done: Array.isArray(s.done) ? s.done : [], held: Array.isArray(s.held) ? s.held : [], dailyDay: Number(s.dailyDay) || 0 };
     }
   } catch {
     // Nothing saved.
@@ -65,7 +69,7 @@ class QuestTracker {
   private saved: Saved = { active: null, ongoing: [], progress: {}, done: [] };
   private mem: Record<string, Record<string, unknown>> = {};
   private listeners = new Set<() => void>();
-  private view: QuestView = { active: null, ongoing: [], done: [], finished: null };
+  private view: QuestView = { active: null, ongoing: [], done: [], daily: null, finished: null };
   private started = false;
   private lastBank = 0;
   private finishedId = 0;
@@ -106,6 +110,7 @@ class QuestTracker {
       active: def ? { def, progress: { ...(this.saved.progress[def.id] ?? {}) } } : null,
       ongoing: (this.saved.ongoing ?? []).map((id) => ({ id, name: questDef(id)?.name ?? id })),
       done: [...this.saved.done],
+      daily: this.view.daily,
       finished: this.view.finished,
     };
     this.listeners.forEach((l) => l());
@@ -236,6 +241,25 @@ class QuestTracker {
     return dailyQuests().filter((q) => this.status(q.id) === "available");
   }
 
+  /**
+   * The day's challenges, taken on their own with the first combo (nobody has to find Diógenes for them):
+   * once a day, after the mission you're on if there's one. Someone on their very first mission gets them later.
+   */
+  private takeDaily(): void {
+    const today = dayNumber();
+    if (this.saved.dailyDay === today || (this.saved.active && !this.saved.done.length)) return;
+    this.saved.dailyDay = today;
+    const offer = this.dailyOffer().map((q) => q.id);
+    if (offer.length) {
+      this.saved.ongoing = [...(this.saved.ongoing ?? []), ...offer];
+      this.saved.active ??= offer[0]!;
+      for (const id of offer) this.saved.progress[id] ??= {};
+      this.view = { ...this.view, daily: { key: (this.view.daily?.key ?? 0) + 1 } };
+    }
+    this.persist();
+    this.emit();
+  }
+
   /** Today's challenges, taken or not, with how each stands. */
   dailyStatus(): { def: QuestDef; status: QuestStatus }[] {
     return dailyQuests().map((def) => ({ def, status: this.status(def.id) }));
@@ -276,6 +300,7 @@ class QuestTracker {
       const bank: QuestInput = { kind: "bank", combo: { names: banked.names, base: banked.base, multiplier: banked.multiplier, points: banked.points }, s };
       achievements.feed(bank);
       if (this.saved.active) this.feed(bank);
+      this.takeDaily();
     }
     const step: QuestInput = { kind: "step", s, dt };
     achievements.feed(step);
@@ -306,7 +331,7 @@ class QuestTracker {
       const before = progress[o.id] ?? 0;
       if (before >= o.goal) continue;
       const mem = (this.mem[`${id}/${o.id}`] ??= {});
-      const after = Math.min(o.goal, Math.max(before, o.update(input, before, mem)));
+      const after = Math.min(o.goal, Math.max(o.resets ? 0 : before, o.update(input, before, mem)));
       // (time-based ones tick every step: save them as they cross a tenth of a second)
       if (after !== before) {
         progress[o.id] = after;
@@ -341,6 +366,10 @@ class QuestTracker {
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<QuestDoneEvent>(QUEST_DONE, { detail: { quest: def.id, name: def.name } }));
     // (the day's challenges apart: they'd swamp the park's quests in the numbers)
     const daily = parseDailyQuest(def.id);
+    if (daily) {
+      this.view = { ...this.view, daily: { key: (this.view.daily?.key ?? 0) + 1 } };
+      this.emit();
+    }
     if (daily) track("reto", { id: daily.challenge, tier: DAILY_POOL.find((d) => d.id === daily.challenge)?.tier ?? 0 });
     else track("quest", { id: def.id });
     this.checkAll();

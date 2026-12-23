@@ -2,7 +2,7 @@ import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, mulberry32 } from "../math";
-import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, OUTSIDE, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, outsideBy, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, poolOutlines, terrainAt } from "../world";
+import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, OUTSIDE, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, outsideBy, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, pipeInset, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
 import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
@@ -1801,9 +1801,29 @@ function refreshRayTargets(): void {
   shellMeshes.forEach((m, i) => slotOf.set(m, i + 1));
 }
 
+/** The slot of paint on something that isn't there any more: always hidden. */
+const GONE_SLOT = FADE_SLOTS - 1;
+fadedData[GONE_SLOT] = 1;
+
+/** On a pipe as it was before its ends leaned in: what's past them now would hang in the air. */
+function pastPipeEnd(x: number, h: number, y: number): boolean {
+  for (const sh of SHELLS) {
+    if (sh.kind !== "pipe" || !sh.lean || h < 1) continue;
+    const len = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1;
+    const ux = (sh.bx - sh.ax) / len;
+    const uy = (sh.by - sh.ay) / len;
+    const t = (x - sh.ax) * ux + (y - sh.ay) * uy;
+    const off = Math.hypot((x - sh.ax) * uy - (y - sh.ay) * ux, h - sh.cz);
+    const inset = pipeInset(sh, h);
+    if (off > sh.r - 1.5 && off < sh.r + 4.5 && t > -1 && t < len + 1 && (t < inset - 0.3 || t > len - inset + 0.3)) return true;
+  }
+  return false;
+}
+
 /** Slot of the fadeable piece whose surface is at p (normal n, three space), or 0 if none. */
 export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: number, nz: number): number {
   if (shellMeshes.length === 0) return 0;
+  if (pastPipeEnd(px, py, pz)) return GONE_SLOT;
   refreshRayTargets();
   if (!hostReady) {
     let root: THREE.Object3D = shellMeshes[0]!;
@@ -1821,7 +1841,7 @@ export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: 
   if (!hit) return 0;
   const mesh = ownerOf.get(hit.object) ?? (hit.object as THREE.Mesh);
   const slot = slotOf.get(mesh) ?? 0;
-  return slot < FADE_SLOTS ? slot : 0;
+  return slot < GONE_SLOT ? slot : 0;
 }
 
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
@@ -1852,7 +1872,7 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
     mesh.material = fade ? (glassOf.get(mesh) ?? SHELL_GLASS) : shellOwn.get(mesh)!;
     mesh.layers.set(fade ? 1 : 0);
     const slot = slotOf.get(mesh) ?? 0;
-    if (slot > 0 && slot < FADE_SLOTS) {
+    if (slot > 0 && slot < GONE_SLOT) {
       fadedData[slot] = fade ? 1 : 0;
       fadeVersion += 1;
     }
@@ -2140,7 +2160,9 @@ function buildShells(): THREE.Group {
         [sh.r + THICK, outside],
       ] as const) {
         const geo = new THREE.CylinderGeometry(radius, radius, length, 48, 1, true, -reach, reach * 2);
-        // Cylinder axis (local y) along the tube, theta 0 (local +z) pointing up.
+        // Cylinder axis (local y) along the tube, theta 0 (local +z) pointing up. Its ends lean in as they rise.
+        const at = geo.getAttribute("position");
+        for (let i = 0; i < at.count; i++) at.setY(i, at.getY(i) - Math.sign(at.getY(i)) * pipeInset(sh, sh.cz + at.getZ(i)));
         const shell = new THREE.Mesh(geo, material);
         shell.quaternion.setFromRotationMatrix(basis);
         shell.position.copy(centre);
@@ -2150,11 +2172,15 @@ function buildShells(): THREE.Group {
         shellMeshes.push(shell);
       }
       // Lips at both mouths.
-      for (const [x, y] of [
-        [sh.ax, sh.ay],
-        [sh.bx, sh.by],
+      for (const [x, y, inward] of [
+        [sh.ax, sh.ay, 1],
+        [sh.bx, sh.by, -1],
       ] as const) {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(sh.r, sh.r + THICK, 48, 1, Math.PI / 2 - reach, reach * 2), SHELL_SOLID);
+        const face = new THREE.RingGeometry(sh.r, sh.r + THICK, 48, 1, Math.PI / 2 - reach, reach * 2);
+        const at = face.getAttribute("position");
+        for (let i = 0; i < at.count; i++) at.setZ(i, inward * pipeInset(sh, sh.cz + at.getY(i)));
+        face.computeVertexNormals();
+        const ring = new THREE.Mesh(face, SHELL_SOLID);
         ring.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side.clone().negate(), up, axis));
         ring.position.set(x, sh.cz, y);
         g.add(ring);

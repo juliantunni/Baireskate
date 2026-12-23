@@ -8,6 +8,7 @@ import { TIMES } from "@/lib/skate/prefs";
 import { GRAPHICS, graphics, graphicsChoices } from "@/lib/skate/graphics";
 import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
+import { haptics } from "@/lib/skate/haptics";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
@@ -17,6 +18,8 @@ import { TricksPanel } from "./tricks-ui";
 import { PauseChat } from "./chat-box";
 import { SystemButtons } from "./hud-top";
 import { NewsDot } from "./news-dot";
+import { tanda } from "@/lib/skate/tanda";
+import { DailyCard } from "./daily-ui";
 import { WeeklyCard } from "./weekly-card";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -59,6 +62,7 @@ export function PauseMenu() {
   const { shared, admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const sfxLevel = useSyncExternalStore(sfx.subscribe, sfx.sfxVolume, () => 1);
   const musicLevel = useSyncExternalStore(sfx.subscribe, sfx.musicVolume, () => 1);
+  const buzz = useSyncExternalStore(haptics.subscribe, haptics.on, () => true);
   const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
 
   const main = !wipe && !confirm && !cleaning && !gfx;
@@ -89,6 +93,7 @@ export function PauseMenu() {
           </div>
         </div>
         {main ? <WeeklyCard /> : null}
+        {main ? <DailyCard /> : null}
         {wipe === 1 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm leading-snug">
@@ -185,8 +190,17 @@ export function PauseMenu() {
             <PixelButton autoFocus onClick={() => session.resume()} className="col-span-2 py-3.5 short:col-span-1 short:py-2.5">
               Seguir
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setProgreso(true)} className="col-span-2 short:col-span-1">
+            <PixelButton tone="paper" onClick={() => setProgreso(true)}>
               Progreso
+            </PixelButton>
+            <PixelButton
+              tone="paper"
+              onClick={() => {
+                session.resume();
+                tanda.start();
+              }}
+            >
+              Tanda (2 min)
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setTrucos(true)} className="relative">
               Trucos
@@ -234,6 +248,12 @@ export function PauseMenu() {
             <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label="Volumen">
               <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
               <Level label="Música" value={musicLevel} onChange={(v) => sfx.setMusicVolume(v)} />
+              {haptics.supported() ? (
+                <button type="button" role="switch" aria-checked={buzz} onClick={() => haptics.set(!buzz)} className="flex min-h-11 items-center justify-between gap-2 text-left font-display text-[12px] uppercase short:col-span-2">
+                  Vibración
+                  <span className={cn("rounded-md border-2 border-ink px-2 py-1 text-[11px] leading-none", buzz ? "bg-primary" : "bg-card")}>{buzz ? "Sí" : "No"}</span>
+                </button>
+              ) : null}
             </div>
             <PixelButton tone="paper" onClick={() => session.start()}>
               Reiniciar

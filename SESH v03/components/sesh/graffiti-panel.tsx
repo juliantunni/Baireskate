@@ -208,7 +208,7 @@ export function GraffitiPanel() {
           <span className="sr-only">monedas</span>
         </span>
         <span className="font-display text-[11px] leading-tight text-muted-foreground">
-          Los combos dan monedas: hasta {DAILY_COIN_CAP} por día ({formatPoints(view.sessionCoins)} ganadas hoy).
+          Los combos de 2.000 o más dan monedas: hasta {DAILY_COIN_CAP} por día ({formatPoints(view.sessionCoins)} ganadas hoy).
         </span>
         {view.admin ? null : <span className="font-display text-[11px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>}
         {!view.online ? <span className="font-display text-[11px] leading-tight text-primary">Sin conexión: se guarda al volver</span> : null}

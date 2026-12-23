@@ -16,6 +16,8 @@ export interface LinePiece {
   p: number;
   /** Seconds held (grinds, stalls, manuals, grabs). */
   h?: number;
+  /** 1: done on the flat almost standing still (pays SLOW_FACTOR, doesn't raise the multiplier). */
+  q?: 1;
 }
 
 export interface LineReport {
@@ -41,6 +43,9 @@ export function trickFamily(name: string): string {
 
 /** Each time the very same trick repeats in a line its points halve again (100%, 50%, 25%…). */
 export const REPEAT_FACTOR = 0.5;
+
+/** What a trick on the flat almost standing still pays (physics.ts SLOW_SPEED); it doesn't multiply either. */
+export const SLOW_FACTOR = 0.5;
 
 /** Points per second while held, by kind (score.ts uses the same). */
 export const HOLD_RATE = { grind: 240, stall: 100, manual: 200, grab: 260 } as const;
@@ -118,7 +123,7 @@ export class LineRefused extends Error {}
  * The points a reported line is worth, counted as the combo tracker does:
  * each piece's entry points plus what it earned while held, halved for each
  * time the very same trick was already in the line; times how many different
- * families it had. Throws LineRefused when something in it can't happen.
+ * families it had (tricks done almost standing still pay half and don't count there). Throws LineRefused when something in it can't happen.
  */
 export function scoreLine(report: unknown): { points: number; base: number; multiplier: number; names: string[] } {
   const r = report as Partial<LineReport> | null;
@@ -149,9 +154,9 @@ export function scoreLine(report: unknown): { points: number; base: number; mult
     else if (!/^(FS|BS) \d+$|^Air$/.test(trickFamily(name))) airTricks += 1;
     const repeats = seen.get(name) ?? 0;
     seen.set(name, repeats + 1);
-    const weight = REPEAT_FACTOR ** repeats;
+    const weight = REPEAT_FACTOR ** repeats * (piece.q === 1 ? SLOW_FACTOR : 1);
     base += (entry + (family.hold ? HOLD_RATE[family.hold] * time : 0)) * weight;
-    families.add(trickFamily(name));
+    if (piece.q !== 1) families.add(trickFamily(name));
     names.push(name);
   }
   // Holds happen one after another (a grab can overlap a grind's air, so it's counted apart); a flip takes a moment.

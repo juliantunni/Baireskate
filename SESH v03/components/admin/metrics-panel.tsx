@@ -148,6 +148,9 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                       <th className={th}>Jugadores</th>
                       <th className={th}>Día 1</th>
                       <th className={th}>Día 7</th>
+                      <th className={th}>Patinaron</th>
+                      <th className={th}>Día 1</th>
+                      <th className={th}>Día 7</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -157,12 +160,15 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                         <td className={td}>{c.players}</td>
                         <td className={td}>{pct(c.d1, c.players)}</td>
                         <td className={td}>{pct(c.d7, c.players)}</td>
+                        <td className={td}>{c.skaters}</td>
+                        <td className={td}>{pct(c.skD1, c.skaters)}</td>
+                        <td className={td}>{pct(c.skD7, c.skaters)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
-              <p className="mt-1 text-[12px] text-muted-foreground">Día 1 / Día 7: qué parte volvió a abrir el juego al día siguiente / a la semana. “—”: todavía no pasó ese tiempo.</p>
+              <p className="mt-1 text-[12px] text-muted-foreground">Día 1 / Día 7: qué parte volvió a abrir el juego al día siguiente / a la semana. Las tres últimas columnas, solo de los que patinaron ese primer día. “—”: todavía no pasó ese tiempo.</p>
             </div>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
@@ -220,7 +226,34 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                   </tbody>
                 </table>
               )}
-              <p className="mt-1 text-[12px] text-muted-foreground">Cuentan desde que se agregaron estas métricas (21/12); los días anteriores salen en 0.</p>
+              <h3 className="mb-1 mt-4 font-display text-[13px] uppercase">Combos y caídas (últimos 14)</h3>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className={th}>Día</th>
+                    <th className={th}>Sesiones</th>
+                    <th className={th}>Combos</th>
+                    <th className={th}>Caídas</th>
+                    <th className={th} title="De todos los puntos hechos, qué parte se perdió en caídas">Perdido</th>
+                    <th className={th} title="Mediana del mejor combo de cada sesión">Mejor combo</th>
+                    <th className={th} title="Mediana de monedas ganadas por sesión, por cualquier motivo">Monedas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.play.map((p) => (
+                    <tr key={p.day} className={cn(p.sessions === 0 && "text-muted-foreground")}>
+                      <td className={td}>{p.day.slice(5)}</td>
+                      <td className={td}>{p.sessions}</td>
+                      <td className={td}>{p.combos}</td>
+                      <td className={td}>{p.falls}</td>
+                      <td className={td}>{p.lostShare === null ? "—" : pct(p.lostShare, 1)}</td>
+                      <td className={td}>{p.sessions ? p.best.toLocaleString("es-AR") : "—"}</td>
+                      <td className={td}>{p.sessions ? `$${p.coins}` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-1 text-[12px] text-muted-foreground">Combos y caídas cuentan desde el 23/12. Lo semanal cuenta desde que se agregaron estas métricas (21/12); los días anteriores salen en 0.</p>
             </div>
           </div>
         </>

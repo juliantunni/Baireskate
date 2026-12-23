@@ -18,6 +18,7 @@ import { Loading, ParkLoading, Wheel } from "./park-loading";
 import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
+import { GhostInvite } from "./ghost-ui";
 import { RankPopup } from "./weekly-top";
 
 const fetchOnline = async (url: string): Promise<number | null> => {
@@ -103,6 +104,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         <SkatingNow className="self-center short:absolute short:left-0 short:top-[74%] short:w-1/2" />
 
         <div className="flex w-full flex-col gap-3 short:my-auto short:w-1/2">
+          <GhostInvite />
           <PixelButton tone="paper" disabled={loading || leaving || !configured} aria-busy={loading || leaving} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
             <span className="flex items-center gap-2 text-[15px] leading-none">
               {loading || leaving ? <Wheel className="size-4" /> : <GoogleMark />}
@@ -331,6 +333,7 @@ function FullMenu() {
             </span>
           </div>
 
+          <GhostInvite />
           <PixelButton autoFocus onClick={skate} className="py-3.5 text-[17px]">
             Patinar
           </PixelButton>

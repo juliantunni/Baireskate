@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { TRICK_CATALOG, TRICK_TABS, type TrickTab } from "@/lib/progress/catalog";
 import { learned } from "@/lib/progress/learned";
+import { NEW_TRICK_COINS } from "@/lib/legacy/unlocks";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { StickTip } from "./stick-tip";
@@ -129,6 +130,7 @@ export function TricksPanel({ onClose }: { onClose: () => void }) {
           <div className="flex min-h-0 flex-1 flex-col rounded-b-2xl border-[3px] border-t-0 border-ink" style={{ background: PAPER }}>
           <p className="shrink-0 px-4 pb-3 pt-3 text-center text-[15px] lowercase text-[#5d5d5d]" style={{ fontFamily: "var(--font-marker)" }}>
             aprendiste {got} de {list.length}
+            <span className="block text-[13px]">la primera vez que bajás cada truco: +${NEW_TRICK_COINS}</span>
           </p>
           <div className="h-1 shrink-0" style={{ background: LINE }} />
           {/* Only this scrolls: from the blue line to the bottom of the page. */}

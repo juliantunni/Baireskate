@@ -198,7 +198,8 @@ class Controls {
       return;
     }
     this.runTapAt = this.clock;
-    if (this.mode === "ride") this.kick();
+    // (fallen: it gets you up)
+    if (this.mode === "ride" || this.mode === "bail") this.kick();
     this.latched = true;
     this.tapAt = this.clock;
     this.tapInAir = this.mode === "air";

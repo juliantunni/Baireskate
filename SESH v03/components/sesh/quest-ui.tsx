@@ -7,6 +7,9 @@ import { cn } from "@/lib/utils";
 import { TUTOR_NAME } from "@/lib/quests/tutorial";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
 import { OBJECTIVE_DONE, QUEST_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
+import { account } from "@/lib/account";
+import { tanda } from "@/lib/skate/tanda";
+import { ghostRun } from "@/lib/skate/ghost-run";
 import { diagFlag } from "@/lib/skate/diag";
 import { comp } from "@/lib/multiplayer/comp";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
@@ -21,10 +24,14 @@ import { by } from "@/lib/skate/device-words";
 import { forDevice, useDevice } from "@/lib/skate/input-device";
 
 const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false };
-const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
+const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], daily: null, finished: null };
 
-/** In a competition: the quests and the tutorial step aside till it's over. */
-export const useCompeting = () => useSyncExternalStore(comp.subscribe, () => comp.playing, () => false);
+/** In a competition (or skating a ghost): the quests and the tutorial step aside till it's over. */
+export const useCompeting = () => {
+  const inComp = useSyncExternalStore(comp.subscribe, () => comp.playing, () => false);
+  const inGhost = useSyncExternalStore(ghostRun.subscribe, () => ghostRun.busy, () => false);
+  return inComp || inGhost;
+};
 
 /**
  * What a regular says: one line at a time (with the moves drawn when they explain
@@ -222,7 +229,7 @@ export function MissionNotice() {
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">{notice.quest}</p>
         <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">
-          Ganaste {notice.reward}.{notice.talk ? ` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.` : ""}
+          {!notice.talk && !account.earns() ? "Con Google, los retos pagan monedas." : `Ganaste ${notice.reward}.`}{notice.talk ? ` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.` : ""}
         </p>
       </div>
     </div>
@@ -372,7 +379,9 @@ export function QuestGuide() {
   // (the menu round the skater goes in the same place)
   const menu = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   const competing = useCompeting();
-  if (phase !== "playing" || competing || menu) return null;
+  // (against the clock: points, not errands)
+  const timed = useSyncExternalStore(tanda.subscribe, () => tanda.on, () => false);
+  if (phase !== "playing" || competing || timed || menu) return null;
   return (
     <>
       {quests.target() ? <Guide guide={questGuide} color="var(--accent)" /> : null}

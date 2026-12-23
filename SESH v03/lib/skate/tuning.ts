@@ -66,13 +66,14 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
       { key: "slideFriction", label: "Fricción en slides", min: 0, max: 90, step: 1 },
       { key: "balanceDrift", label: "Inestabilidad en grinds", min: 0.2, max: 3, step: 0.05 },
       { key: "manualDrift", label: "Inestabilidad en manuals", min: 0.2, max: 3, step: 0.05 },
+      { key: "manualFatigue", label: "Fatiga: cada manual del combo", min: 0, max: 2, step: 0.05 },
       { key: "manualFriction", label: "Freno en manuals (× fricción)", min: 0, max: 2, step: 0.05 },
     ],
   },
 ];
 
 // Bumped when the defaults change (old saved tweaks would otherwise override the new defaults).
-const STORAGE_KEY = "sesh-phys-3";
+const STORAGE_KEY = "sesh-phys-4";
 const DEFAULTS: Record<string, number> = { ...(PHYS as unknown as Record<string, number>) };
 const listeners = new Set<() => void>();
 let version = 0;

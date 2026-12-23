@@ -75,7 +75,8 @@ export default function LegalPage() {
               </li>
               <li>
                 <strong>Lo que publicás en el park:</strong> el nombre que elegís, tus graffitis (con tu id de jugador como autor),
-                tu mejor combo de la semana en el ranking y, si elegís mostrarla, tu tabla.
+                tu mejor combo de la semana en el ranking y, si elegís mostrarla, tu tabla. Si mandás tu fantasma, la línea que
+                grabaste, con tu nombre, tu ropa y tu tabla: la ve quien tenga el link (guardamos los últimos 10).
               </li>
               <li>
                 <strong>Si estás en una crew:</strong> su nombre, quiénes la integran (nombre y código público de cada uno),
@@ -162,7 +163,7 @@ export default function LegalPage() {
             <p>
               En el menú de pausa está <strong>&quot;Borrar mi cuenta&quot;</strong> (con doble confirmación). Borra al instante y
               para siempre tu perfil, tus monedas, compras, tablas, ropa, quests y logros, tu lugar en todos los rankings, tus
-              graffitis, tu lugar en tu crew (si eras quien la armó, pasa al miembro más antiguo) y el vínculo con tu cuenta de Google, además de todo lo que el juego guardó en tu navegador. Tus métricas de
+              graffitis, tus fantasmas, tu lugar en tu crew (si eras quien la armó, pasa al miembro más antiguo) y el vínculo con tu cuenta de Google, además de todo lo que el juego guardó en tu navegador. Tus métricas de
               uso quedan contadas pero bajo un código nuevo al azar que ya no lleva a vos. Los reportes que hiciste o que te
               hicieron se mantienen hasta que un moderador los revise.
             </p>

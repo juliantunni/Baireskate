@@ -20,7 +20,7 @@ export const PHYS = {
    * Pulls you along slopes and transitions: kept strong so riding down a
    * bowl wall or a bank feels heavy and pumps speed, like Skate 3.
    */
-  gravity: 630,
+  gravity: 590,
   /**
    * In the air gravity is lighter: airs float longer (more time for tricks
    * and a feeling of control) while launches are scaled down to keep the
@@ -28,9 +28,9 @@ export const PHYS = {
    */
   airGravity: 165,
   /** Riding a full pipe or cradle: the most it can be and still let a fast line (about top speed) loop the tube. */
-  shellGravity: 155,
+  shellGravity: 130,
   /** Share of a ramp, lip or transition's throw that becomes vertical speed (ramp airs lower, much longer). */
-  launchScale: 0.45,
+  launchScale: 0.56,
   /** Speed kept when landing flat; landing on a down-slope also turns part of the fall into speed. */
   landKeep: 0.96,
   /** Up a wall ride the climb tops out here (before the wall takes its share). */
@@ -43,9 +43,9 @@ export const PHYS = {
   /** Each kick's speed is added over this long (also the kick animation). */
   kickSeconds: 0.28,
   /** Kicking can't take you past this; ramps and transitions can. */
-  pushTopSpeed: 133,
+  pushTopSpeed: 115,
   /** Absolute speed cap, so the mouse stays controllable. */
-  maxSpeed: 152,
+  maxSpeed: 135,
   /** Nitro (races): seconds it lasts, how fast it can take you and how hard it pushes; after it, the extra speed fades over nitroFade s. */
   nitroSeconds: 3,
   // (40% less of a push than it used to be: 215 and 220)
@@ -54,8 +54,8 @@ export const PHYS = {
   nitroFade: 1.2,
   /** Combo nitro (engine3d): each trick added to a combo this much faster (up to maxSpeed); landing it a
    * last boost, all the way to comboTopSpeed only for a combo of comboFull points or more. */
-  comboTrickBoost: 1,
-  comboTopSpeed: 200,
+  comboTrickBoost: 0.3,
+  comboTopSpeed: 181,
   comboFull: 180_000,
   /** On nitro (any), hitting a wall square on at least this fast is a fall. */
   nitroBailImpact: 90,
@@ -66,9 +66,9 @@ export const PHYS = {
   /** Riding down a quarter pipe or bowl wall pulls harder than a flat ramp (pumping). */
   transitionPump: 1.4,
   /** Going up a ramp or a bowl wall, gravity holds you back only this much: you climb out with less speed. */
-  uphillEase: 0.76,
+  uphillEase: 0.54,
   /** Most vertical speed a lip can throw you up with. */
-  maxLaunch: 120,
+  maxLaunch: 95,
   grassFriction: 210,
   /** Quadratic drag so very fast lines bleed speed. */
   drag: 0.0011,
@@ -87,7 +87,7 @@ export const PHYS = {
   /** In-air spin rate when steering: a 540 fits in a good quarter-pipe air. */
   spinRate: 8,
   /** Ollie a bit lower than before (1.4 m) but hanging about a second. */
-  ollieSpeed: 78,
+  ollieSpeed: 81,
   nollieSpeed: 70,
   /** Height you can roll up without popping (bricks, low curbs). */
   step: 3,
@@ -98,11 +98,26 @@ export const PHYS = {
   /** Landing with the board this far off the direction of travel is a bail (radians). */
   bailLandAngle: (55 * Math.PI) / 180,
   bailSeconds: 1.35,
+  /** Down this long, a tap (or W, or the pad's push) gets you up at once, pushing off... */
+  bailGetUp: 0.6,
+  /** ...also one made this much before it. */
+  bailGetUpEarly: 0.2,
+
+  /** A flip flicked this close to landing (s) has no time to turn: it's kept and pops as you land. */
+  landBufferFlip: 0.2,
+  /** The same for an ollie or a nollie (they only pop off the ground). */
+  landBufferPop: 0.15,
+  /** Just rolled off an edge (s): a trick still pops as if you were on it. */
+  coyote: 0.1,
+  /** A landing this straight (radians off the way you're going) is a clean one... */
+  cleanAngle: (14 * Math.PI) / 180,
+  /** ...and past this, one you barely saved. */
+  sketchyAngle: (35 * Math.PI) / 180,
 
   grindSnap: 6.5,
-  grindFriction: 16,
-  slideFriction: 42,
-  grindMinSpeed: 22,
+  grindFriction: 14,
+  slideFriction: 24,
+  grindMinSpeed: 5,
   /** Grind vs slide: board within this of the line is a grind, past slideAngle it slides (radians). */
   grindAngle: (32 * Math.PI) / 180,
   slideAngle: (58 * Math.PI) / 180,
@@ -117,7 +132,9 @@ export const PHYS = {
   grindPressWindow: 0.35,
 
   /** Manuals: same unstable pendulum as grinds, a little calmer. */
-  manualDrift: 1.0,
+  manualDrift: 1.35,
   manualGrowth: 0.22,
+  /** Each manual already in the combo makes the next one start this much shakier (added to manualDrift). */
+  manualFatigue: 0.5,
   manualControl: 3.0,
 };

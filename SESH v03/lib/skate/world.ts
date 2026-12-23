@@ -52,6 +52,7 @@ export function outsideBy(x: number, y: number): number {
 export const THEME = ACTIVE_MAP.theme;
 export const OBSTACLES: readonly Obstacle[] = ACTIVE_MAP.obstacles;
 /** Boxes with a transition round their foot (wallride columns). */
+const FENCES: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && o.side === "fence" && !o.hidden);
 const FILLETS: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && (o.fillet ?? 0) > 0);
 
 export const RAILS: readonly Rail[] = ACTIVE_MAP.rails;
@@ -988,6 +989,17 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
   return false;
 }
 
+/** Whether a chain-link fence stands between two points of the floor (the camera's behind it). */
+export function fenceBetween(ax: number, ay: number, bx: number, by: number): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 2));
+  for (let i = 0; i <= n; i++) {
+    const x = ax + ((bx - ax) * i) / n;
+    const y = ay + ((by - ay) * i) / n;
+    for (const o of FENCES) if (rectDistance(o, x, y) < 1.5) return true;
+  }
+  return false;
+}
+
 /** The top of a hubba block at (x, y), or null outside it (`pad`: a little wider, for collisions). */
 function hubbaTop(b: (typeof HUBBA_BLOCKS)[number], x: number, y: number, pad = 0): number | null {
   if (x < b.x0 - pad || x > b.x1 + pad || y < b.y0 - pad || y > b.y1 + pad) return null;
@@ -1331,6 +1343,11 @@ export function rampForCoping(lineId: string): RampObstacle | null {
   return found && found.kind === "ramp" ? found : null;
 }
 
+/** How far in from its ends a pipe starts at height z (its mouths lean in over the deck). */
+export function pipeInset(sh: { lean?: number }, z: number): number {
+  return (sh.lean ?? 0) * Math.max(0, z);
+}
+
 /** How far above a shell's outside a rider still counts as on it (it's 3 thick: never reached from inside). */
 const ROOF_REACH = 2.5;
 
@@ -1353,6 +1370,8 @@ export function roofAt(x: number, y: number, z: number): number {
       // (the crail's arch: up to the spine's hump over it)
       const out = Math.max(sh.r + 3, sh.bridge ? sh.bridge.lip - sh.cz : 0);
       if (d < out) top = sh.cz + Math.sqrt(out * out - d * d);
+      const inset = pipeInset(sh, top);
+      if (t < inset || t > L - inset) continue;
     } else {
       const qx = x - sh.cx;
       const qy = y - sh.cy;

@@ -58,6 +58,8 @@ jobs:
         run: npx tsx scripts/walk-check.ts
       - name: tap-check
         run: npx tsx scripts/tap-check.mts
+      - name: feel-check (timing perdonado, caída, aterrizaje limpio y largada)
+        run: npx tsx scripts/feel-check.ts
       - name: pad-check
         run: npx tsx scripts/pad-check.mts
       - name: sim-check (que no se rompa)
@@ -80,6 +82,10 @@ jobs:
         run: npx tsx scripts/podium-check.mts
       - name: home-lines-check (bots de la home)
         run: npx tsx scripts/home-lines-check.mts
+      - name: tube-check (bocas inclinadas del tubo)
+        run: npx tsx scripts/tube-check.ts
+      - name: ghost-check (fantasmas, tanda y retos a la vista)
+        run: npx tsx scripts/ghost-check.mts
       - name: switch-check (otra cuenta en el mismo dispositivo)
         run: npx tsx scripts/switch-check.mts
       - name: crew-check (crews)

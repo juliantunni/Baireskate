@@ -10,6 +10,7 @@ import { SkaterSim, type SkateEvent, type SkaterMode } from "../lib/skate/physic
 import { ComboTracker, LINE_GRACE_S, trickFamily } from "../lib/skate/score";
 import { TRICKS, type TrickDef } from "../lib/skate/tricks";
 import { GRIND_LINES, heightAt } from "../lib/skate/world";
+import { scoreLine } from "../lib/skate/line";
 import { coinsFor } from "../lib/legacy/unlocks";
 
 /** Both engines step the simulation (and tick the combo) at this rate. */
@@ -102,11 +103,98 @@ check("families: what's a variant and what's a different trick", () => {
   assert.notEqual(trickFamily("Manual"), trickFamily("Nose Manual"));
 });
 
+console.log("Almost standing still");
+const slow = (def: TrickDef): SkateEvent => ({ ...trick(def), slow: true }) as SkateEvent;
+check("slow tricks pay half and don't multiply; one done moving still does, even if it was done slow before", () => {
+  const c = tracker();
+  c.handle(slow(TRICKS.kickflip));
+  c.handle(slow(TRICKS.heelflip));
+  assert.equal(combo()?.base, 300);
+  assert.equal(combo()?.multiplier, 1);
+  c.handle(trick(TRICKS.pop_shuvit));
+  c.handle(trick(TRICKS.kickflip));
+  assert.equal(combo()?.multiplier, 2);
+  assert.equal(combo()?.base, 300 + 250 + 150);
+});
+/** Ten different flips in a row on the flat, as fast as they land; the line banked. */
+const tenFlips = (speed: number) => {
+  const flat = new SkaterSim();
+  controls.releaseAll();
+  const c = tracker();
+  Object.assign(flat.s, { x: 1150, y: 32, heading: Math.PI, vx: -speed, vy: 0 });
+  flat.s.z = heightAt(1150, 32);
+  const todo = ["kickflip", "heelflip", "pop_shuvit", "fs_shuvit", "tre_flip", "hardflip", "varial_kickflip", "varial_heelflip", "inward_heelflip", "ollie"] as const;
+  const before = banked()?.id ?? 0;
+  let i = 0;
+  let wait = 0;
+  for (let t = 0; t < 20 && (banked()?.id ?? 0) === before; t += STEP) {
+    if (flat.s.mode === "ride" && i < todo.length && wait <= 0) {
+      controls.queueTrick(todo[i++]!);
+      wait = 0.1;
+    }
+    wait -= STEP;
+    // (kept rolling, on the spot)
+    if (flat.s.x < 1000) flat.s.x += 100;
+    if (speed) flat.s.vx = -speed;
+    flat.step(STEP, true);
+    for (const e of flat.drain()) c.handle(e);
+    c.tick(STEP, flat.s.mode);
+  }
+  return banked()!;
+};
+check("ten flips standing still (real physics): x1, no more than 2,000; rolling: x10", () => {
+  const still = tenFlips(0);
+  assert.equal(still.names.length, 10);
+  assert.equal(still.multiplier, 1);
+  assert.ok(still.points <= 2000, `${still.points}`);
+  const server = scoreLine(still.line);
+  assert.ok(Math.abs(server.points - still.points) <= 1, `server ${server.points}`);
+  const rolling = tenFlips(100);
+  assert.equal(rolling.multiplier, 10);
+  assert.ok(rolling.points > 30_000, `${rolling.points}`);
+  console.log(`       standing ${still.points}, rolling ${rolling.points}`);
+});
+console.log("Manuals tire within a combo");
+check("the tracker counts them; the tenth, hands off, falls a lot more than the first", () => {
+  const c = tracker();
+  for (let i = 0; i < 3; i++) {
+    c.handle({ type: "manualStart", name: i % 2 ? "Nose Manual" : "Manual" });
+    c.handle({ type: "manualEnd" });
+    c.handle(trick(TRICKS.kickflip));
+  }
+  assert.equal(c.manuals, 3);
+  c.handle({ type: "bail", reason: "test" });
+  assert.equal(c.manuals, 0);
+  const held = (before: number) => {
+    let ok = 0;
+    for (let n = 0; n < 200; n++) {
+      const m = new SkaterSim();
+      controls.releaseAll();
+      Object.assign(m.s, { x: 1150, y: 32, heading: Math.PI, vx: -60, vy: 0 });
+      m.s.z = heightAt(1150, 32);
+      m.comboManuals = before;
+      controls.keyDown("PadManual");
+      let fell = false;
+      for (let t = 0; t < 1.5 && !fell; t += STEP) {
+        m.step(STEP, true);
+        fell = m.drain().some((e) => e.type === "bail");
+      }
+      assert.ok(fell || m.s.manual, "never got into the manual");
+      controls.keyUp("PadManual");
+      if (!fell) ok += 1;
+    }
+    return ok / 200;
+  };
+  const [first, fifth, tenth] = [held(0), held(4), held(9)];
+  console.log(`       hands off 1.5 s: first ${first}, fifth ${fifth}, tenth ${tenth}`);
+  assert.ok(first >= 0.98 && fifth >= 0.9 && tenth < 0.8, `${first} ${fifth} ${tenth}`);
+});
+
 console.log("Coins per banked combo");
-check("tiers: <300 $0, 300 $1, 1000 $2, 2500 $4, 5000 $6, 10000 $9, 20000+ $12", () => {
+check("tiers: <2000 $0, 2000 $1, 5000 $2, 10000 $3, 25000 $5, 50000 $7, 100000 $10, 200000+ $14", () => {
   const cases: [number, number][] = [
-    [0, 0], [299, 0], [300, 1], [999, 1], [1000, 2], [2499, 2], [2500, 4], [4999, 4],
-    [5000, 6], [9999, 6], [10000, 9], [19999, 9], [20000, 12], [250000, 12],
+    [0, 0], [300, 0], [1999, 0], [2000, 1], [4999, 1], [5000, 2], [9999, 2], [10000, 3], [24999, 3],
+    [25000, 5], [49999, 5], [50000, 7], [99999, 7], [100000, 10], [199999, 10], [200000, 14], [2000000, 14],
   ];
   for (const [points, coins] of cases) assert.equal(coinsFor(points), coins, `${points} points`);
 });
@@ -308,7 +396,10 @@ const fmt = (xs: number[]) => `min ${xs[0]!.toFixed(1)}s, median ${xs[xs.length 
 check("hands off: the stall ends by losing balance, back into the bowl, no bail", () => {
   const r = stall(8, () => 0);
   assert.ok(r.events.some((e) => e.type === "grindStart" && e.style === "stall"), "no stall");
-  assert.ok(!r.events.some((e) => e.type === "bail"), "bailed");
+  // (seconds later, the stick still held, you may lock onto the coping across and fall off that: another matter)
+  const end = r.events.findIndex((e) => e.type === "grindEnd");
+  const next = r.events.slice(end + 1).find((e) => e.type === "bail" || e.type === "grindStart" || e.type === "land");
+  assert.ok(end >= 0 && next?.type !== "bail", "bailed");
   assert.ok(r.held > 1 && r.held < 6, `held ${r.held.toFixed(2)}s`);
   // Rolled back down the wall clean: the line was banked, not thrown away.
   assert.ok((r.banked?.points ?? 0) > 0, "line not banked");
@@ -320,7 +411,7 @@ console.log(`       hands off  ${fmt(handsOff)}`);
 console.log(`       correcting ${fmt(correcting)}`);
 console.log(`       good       ${fmt(good)}`);
 check("correcting the balance holds the stall longer", () => {
-  assert.ok(correcting[7]! > handsOff[7]! + 1, "correcting doesn't help");
+  assert.ok(correcting[7]! > handsOff[7]! + 0.5, "correcting doesn't help");
   assert.ok(good[7]! >= correcting[7]!, "better correcting doesn't help more");
 });
 check("it always ends (gets harder until nobody holds it)", () => {

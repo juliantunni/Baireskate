@@ -75,7 +75,11 @@ function wrap(text: string): string[] {
   }
   return lines;
 }
-const METER_W = 46;
+/** The balance arc goes this far to each side of straight up (radians). */
+const METER_ARC = 0.95;
+/** The clean landing's ring: how long (s) and how wide (units) it opens. */
+const RING_S = 0.32;
+const RING_R = 13;
 
 /**
  * Everything drawn in screen space over the 3D view, on a plain 2D canvas:
@@ -88,6 +92,7 @@ export class Overlay2D {
   private readonly ctx: CanvasRenderingContext2D | null;
   private readonly particles: Particle[] = [];
   private readonly floaters: Floater[] = [];
+  private readonly rings: { x: number; y: number; z: number; age: number }[] = [];
   private width = 1;
   private height = 1;
   private dpr = 1;
@@ -114,6 +119,12 @@ export class Overlay2D {
   label(text: string, x: number, y: number, z: number, color = PAPER, lift = 0): void {
     this.floaters.push({ text, color, x, y, z: z + lift, age: 0 });
     if (this.floaters.length > 6) this.floaters.shift();
+  }
+
+  /** A clean landing: a ring of light opening on the floor round the board. */
+  ring(x: number, y: number, z: number): void {
+    this.rings.push({ x, y, z, age: 0 });
+    if (this.rings.length > 3) this.rings.shift();
   }
 
   dust(x: number, y: number, z: number, count: number, power: number, size = 1.6): void {
@@ -217,6 +228,36 @@ export class Overlay2D {
     this.said.length = 0;
     ctx.imageSmoothingEnabled = false;
 
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const o = this.rings[i]!;
+      o.age += dt;
+      const k = o.age / RING_S;
+      if (k >= 1) {
+        this.rings.splice(i, 1);
+        continue;
+      }
+      const r = RING_R * (0.25 + 0.75 * (1 - (1 - k) ** 3));
+      ctx.beginPath();
+      let drawn = 0;
+      for (let j = 0; j < 28; j++) {
+        const a = (j / 28) * Math.PI * 2;
+        const p = project(o.x + Math.cos(a) * r, o.y + Math.sin(a) * r, o.z + 0.4);
+        if (!p) continue;
+        if (drawn++) ctx.lineTo(p.x, p.y);
+        else ctx.moveTo(p.x, p.y);
+      }
+      if (drawn < 28) continue;
+      ctx.closePath();
+      ctx.globalAlpha = 1 - k;
+      ctx.lineWidth = 7 * (1 - k) + 2;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.strokeStyle = WARN;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
     // Particles live in world space.
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -266,11 +307,11 @@ export class Overlay2D {
 
     // Balance meter over your head (no name tag), and what you just said.
     const head = project(skater.x, skater.y, skater.z + skater.headHeight);
-    if (head && skater.balance !== null) this.meter(ctx, head.x, head.y - 12, skater.balance);
+    if (head && skater.balance !== null) this.meter(ctx, head.x, head.y, skater.balance);
     this.speedShown = lerp(this.speedShown, skater.speed ?? 0, 1 - Math.exp(-dt * 10));
     // (drawn by the HUD, over the left stick: components/sesh/speedometer.tsx)
     speedo.value = skater.speed != null ? this.speedShown : null;
-    if (head && skater.chat) this.said.push({ x: head.x, bottom: head.y - (skater.balance !== null ? 22 : 8), text: skater.chat });
+    if (head && skater.chat) this.said.push({ x: head.x, bottom: head.y - (skater.balance !== null ? 54 : 8), text: skater.chat });
     ctx.textAlign = "start";
 
     // Floating trick names rise and fade.
@@ -372,29 +413,46 @@ export class Overlay2D {
 
   private speedShown = 0;
 
-  private meter(ctx: CanvasRenderingContext2D, centerX: number, y: number, balance: number): void {
-    const left = Math.round(centerX - METER_W / 2);
-    const top = Math.round(y);
+  /**
+   * Grind or manual balance: an arc over your head, like a gauge. Thick and big enough to read without
+   * looking at it: all of it goes green, yellow, red as you tip over, and the needle says to which side.
+   */
+  private meter(ctx: CanvasRenderingContext2D, x: number, headY: number, balance: number): void {
     const b = clamp(balance, -1, 1);
     const danger = Math.abs(b);
-    ctx.fillStyle = INK;
-    ctx.fillRect(left - 2, top - 2, METER_W + 4, 10);
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(left, top, METER_W, 6);
-    ctx.fillStyle = RED;
-    ctx.fillRect(left, top, 8, 6);
-    ctx.fillRect(left + METER_W - 8, top, 8, 6);
-    ctx.fillStyle = WARN;
-    ctx.fillRect(left + 8, top, 8, 6);
-    ctx.fillRect(left + METER_W - 16, top, 8, 6);
-    ctx.fillStyle = GREEN;
-    ctx.fillRect(left + 16, top, METER_W - 32, 6);
-    const markerX = Math.round(centerX + b * (METER_W / 2 - 2));
-    ctx.fillStyle = danger > 0.66 ? RED : danger > 0.33 ? WARN : INK;
-    ctx.fillRect(markerX - 2, top - 5, 4, 3);
-    ctx.fillRect(markerX - 2, top + 8, 4, 3);
-    ctx.fillStyle = INK;
-    ctx.fillRect(markerX - 1, top - 2, 2, 10);
+    const r = clamp(Math.min(this.width, this.height) * 0.11, 42, 60);
+    const cx = Math.round(x);
+    // (its middle a little over the head; the ends come down at the sides)
+    const cy = Math.round(headY - 12 + r * 0.45);
+    const top = -Math.PI / 2;
+    const color = danger > 0.66 ? RED : danger > 0.33 ? WARN : GREEN;
+    // Close to falling it throbs a little.
+    const w = 9 + (danger > 0.66 ? 2 + Math.sin(performance.now() / 45) * 1.5 : 0);
+    const arc = (from: number, to: number, width: number, style: string) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, top + from * METER_ARC, top + to * METER_ARC);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = style;
+      ctx.stroke();
+    };
+    ctx.lineCap = "round";
+    arc(-1, 1, w + 6, INK);
+    ctx.globalAlpha = 0.45;
+    arc(-1, 1, w, PAPER);
+    ctx.globalAlpha = 1;
+    // Filled from the middle to where you're leaning.
+    arc(Math.min(0, b), Math.max(0, b), w, color);
+    ctx.lineCap = "butt";
+    const a = top + b * METER_ARC;
+    const px = cx + Math.cos(a) * r;
+    const py = cy + Math.sin(a) * r;
+    ctx.beginPath();
+    ctx.arc(px, py, w * 0.5 + 4, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
   }
 
   destroy(): void {

@@ -62,6 +62,7 @@ const PLAYER_KEYS = [
   "sesh-name-kept",
   "sesh-blocked",
   "sesh-muted-voices",
+  "sesh-tanda-best",
 ];
 /** Each player's name and rider on this device (the server doesn't keep them): back when they are. */
 const NAMES_KEY = "sesh-names";
