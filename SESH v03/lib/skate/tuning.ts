@@ -73,7 +73,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
 ];
 
 // Bumped when the defaults change (old saved tweaks would otherwise override the new defaults).
-const STORAGE_KEY = "sesh-phys-3";
+const STORAGE_KEY = "sesh-phys-4";
 const DEFAULTS: Record<string, number> = { ...(PHYS as unknown as Record<string, number>) };
 const listeners = new Set<() => void>();
 let version = 0;

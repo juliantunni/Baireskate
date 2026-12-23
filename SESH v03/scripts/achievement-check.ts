@@ -153,8 +153,9 @@ check("hubba de la pirámide: desde arriba, bajándolo entero", () => {
   assert.ok(realGrind("hubba-pyramid-right-down-r", 50).has("hubba"));
 });
 check("gradas: 2,5 s con velocidad; despacio no alcanza", () => {
-  assert.ok(realGrind("gradas-e-0-0", 110).has("gradas"));
-  assert.ok(!realGrind("gradas-e-0-0", 45).has("gradas"));
+  assert.ok(realGrind("gradas-e-0-0", 110).has("gradas"), "rápido sí");
+  // (with the grinds of 23-dic, less friction and down to 5 of speed, 45 lasts 2,9 s: 35 doesn't)
+  assert.ok(!realGrind("gradas-e-0-0", 35).has("gradas"), "despacio no");
 });
 
 console.log("Logros: el server paga una vez");

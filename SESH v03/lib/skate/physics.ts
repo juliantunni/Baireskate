@@ -462,6 +462,36 @@ export class SkaterSim {
   private wallLeftAt = -10;
   /** How far the powerslide turn in progress has swung you (radians). */
   private slideTurned = 0;
+  /** Seconds rolling without moving an inch (pinned in a crease of the map). */
+  private pinned = 0;
+
+  /**
+   * Pinned: trying to roll (or pushed) but not moving at all for a while, wedged where every small step is
+   * blocked (a crease between a hubba and a bank's foot): set down on the nearest clear floor beside it.
+   */
+  private unpin(prevX: number, prevY: number, speed: number, dt: number): void {
+    const s = this.s;
+    const stuck = Math.hypot(s.x - prevX, s.y - prevY) < 1e-4 && (speed > 0.3 || s.kickBoost > 0);
+    this.pinned = stuck ? this.pinned + dt : 0;
+    if (this.pinned < 0.5) return;
+    this.pinned = 0;
+    for (const r of [1.5, 3, 5, 8]) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * TAU;
+        const x = s.x + Math.cos(a) * r;
+        const y = s.y + Math.sin(a) * r;
+        const h = heightAt(x, y);
+        if (Math.abs(h - s.z) > 2.5) continue;
+        // (somewhere you can roll on from: a small step from there, any way, is free)
+        const free = [0, 1, 2, 3].some((k) => !isBlocked(x, y, x + Math.cos((k * TAU) / 4) * 0.2, y + Math.sin((k * TAU) / 4) * 0.2, h));
+        if (!free || isBlocked(x, y, x, y, h)) continue;
+        s.x = x;
+        s.y = y;
+        s.z = h;
+        return;
+      }
+    }
+  }
   /** A pop still growing with the flick (see pop / air): seconds left, its full speed and what it got so far. */
   private popGrow: { left: number; full: number; given: number } | null = null;
   /** A trick flicked just before landing: it pops on the ground (see air), until `until` (this.time). */
@@ -892,6 +922,7 @@ export class SkaterSim {
     const climbing = s.groundVz;
     const speedBefore = Math.hypot(s.vx, s.vy);
     const impact = this.moveXY(dt);
+    this.unpin(prevX, prevY, speedBefore, dt);
     // Up a column's transition into its side (or glancing along a wall): ride the wall.
     if (impact > 0 && this.tryWallride(climbing)) return;
     // On nitro, stopped dead square against a wall or an obstacle: you fall (and the nitro goes).
