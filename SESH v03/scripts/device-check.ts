@@ -1,6 +1,8 @@
 // What explains the controls says it for the device in use, and only for it.
 import { TRICK_CATALOG } from "../lib/progress/catalog";
 import { QUESTS } from "../lib/quests/quests";
+import { dailyQuest } from "../lib/quests/daily";
+import { dailyPicks, dailyQuestId } from "../lib/quests/daily-picks";
 import { forDevice, type Device } from "../lib/skate/input-device";
 
 /** Words that belong to the other ones. */
@@ -11,7 +13,9 @@ const FOREIGN: Record<Device, RegExp> = {
 };
 const texts: [string, string][] = [];
 for (const t of TRICK_CATALOG) texts.push([t.id, t.tip.text]);
-for (const q of QUESTS) {
+// (and every challenge of the day: a few months of days have them all)
+const daily = new Map(Array.from({ length: 120 }, (_, d) => dailyPicks(d).map((c) => [c, dailyQuest(dailyQuestId(d, c))!] as const)).flat());
+for (const q of [...QUESTS, ...daily.values()]) {
   [q.name, q.description, ...q.offer, ...q.done].forEach((s) => texts.push([q.id, s]));
   for (const o of q.objectives) texts.push([`${q.id}/${o.id}`, o.label], [`${q.id}/${o.id}`, o.tip?.text ?? ""]);
 }

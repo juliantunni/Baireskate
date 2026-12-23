@@ -82,6 +82,8 @@ jobs:
         run: npx tsx scripts/podium-check.mts
       - name: home-lines-check (bots de la home)
         run: npx tsx scripts/home-lines-check.mts
+      - name: ghost-check (fantasmas, tanda y retos a la vista)
+        run: npx tsx scripts/ghost-check.mts
       - name: switch-check (otra cuenta en el mismo dispositivo)
         run: npx tsx scripts/switch-check.mts
       - name: crew-check (crews)

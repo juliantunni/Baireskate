@@ -29,7 +29,14 @@ export type MetricKind =
   /** The game ready to play, once per page (`ms` since the page opened, `ok` 1 or 0, `why` when not: webgl, other; `models` riders that didn't load). */
   | "load"
   /** Pressed the start screen's "Patinar ya!" or "Patinar" (`guest` 1 or 0). */
-  | "play_tap";
+  | "play_tap"
+  /** Two minutes against the clock, to the end (`points`). */
+  | "tanda"
+  /** A ghost: its link made (`id`, `points`), sent (`id`), opened (`id`), and skated against (`id`, `won`, `points`). */
+  | "ghost_save"
+  | "ghost_share"
+  | "ghost_open"
+  | "ghost_race";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */

@@ -2,7 +2,8 @@ import { PILETON_ALTO, PRINCIPIANTE, PRO } from "../skate/maps/villa-luro";
 import { GRIND_LINES, SHELLS } from "../skate/world";
 import { ALTO_AIR, MANUAL_DIST } from "./achievements-watch";
 import { DAILY_POOL, dailyPicks, dailyQuestId, dayNumber, parseDailyQuest } from "./daily-picks";
-import { BOX, STAIR_TOP, downTheStairs, inPolygon, onBox } from "./quests";
+import { by, slide } from "../skate/device-words";
+import { BOX, MANUAL, OLLIE, STAIR_TOP, downTheStairs, inPolygon, onBox } from "./quests";
 import type { ObjectiveDef, QuestDef, QuestInput, QuestMarker } from "./types";
 
 /**
@@ -61,6 +62,42 @@ const BOX_MID: QuestMarker = { x: (BOX.x0 + BOX.x1) / 2, y: (BOX.y0 + BOX.y1) / 
 
 /** What each challenge asks (ids from daily-picks.ts). */
 const CHALLENGES: Readonly<Record<string, { name: string; objective: () => ObjectiveDef }>> = {
+  "tres-ollies": {
+    name: "Tres ollies",
+    objective: () => ({
+      id: "o",
+      label: "Caé 3 ollies seguidos sin caerte",
+      goal: 3,
+      resets: true,
+      tip: {
+        text: `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Si te caés, la cuenta vuelve a cero.`,
+        moves: [OLLIE],
+      },
+      update: (input, progress, mem) => {
+        if (input.kind !== "event") return progress;
+        const { type } = input.e;
+        if (type === "pop") mem.up = true;
+        if (type === "bail") {
+          mem.up = false;
+          return 0;
+        }
+        if (type !== "land" || !mem.up) return progress;
+        mem.up = false;
+        return progress + 1;
+      },
+    }),
+  },
+  "manual-1": {
+    name: "Primer manual",
+    objective: () => ({
+      ...once("o", "Aguantá un manual 1 segundo", undefined, (input) => input.kind === "step" && (input.s.manual?.time ?? 0) >= 1),
+      tip: { text: `El manual: rodando, ${slide} para abajo y mantenelo.`, moves: [MANUAL] },
+    }),
+  },
+  "dos-distintos": {
+    name: "Dos en uno",
+    objective: () => once("o", "Un combo con 2 trucos distintos", undefined, (input) => input.kind === "bank" && input.combo.multiplier >= 2),
+  },
   cuadrada: { name: "La cuadrada", objective: () => grindOn("o", "Grindeá la barra cuadrada de punta a punta", (l) => l === "barra-cuadrada", { cover: 0.75 }) },
   circular: { name: "La circular", objective: () => grindOn("o", "Grindeá la barra circular de punta a punta", (l) => l === "barra-circular", { cover: 0.75 }) },
   volcan: { name: "Arriba del volcán", objective: () => grindOn("o", "Un stall en el borde del volcán", (l) => l.startsWith("volcano"), { secs: 0.4, stall: true }) },

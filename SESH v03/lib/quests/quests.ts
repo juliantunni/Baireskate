@@ -69,10 +69,10 @@ const lineMid = (is: (id: string) => boolean): QuestMarker | undefined => {
 // The stick moves, drawn in the HUD (x right, y down).
 const DIAG = 0.72;
 // (one flick of the right stick: up the ollie, up-left the kickflip, to the side a shove-it)
-const OLLIE: StickMove = { stick: "der", path: [[0, 0], [0, -1]], label: "Ollie" };
+export const OLLIE: StickMove = { stick: "der", path: [[0, 0], [0, -1]], label: "Ollie" };
 const KICKFLIP: StickMove = { stick: "der", path: [[0, 0], [-DIAG, -DIAG]], label: "Kickflip" };
 const SHOVE: StickMove = { stick: "der", path: [[0, 0], [-1, 0]], label: "Shove-it" };
-const MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, 1]], hold: true, label: "Manual" };
+export const MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, 1]], hold: true, label: "Manual" };
 const NOSE_MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, -1]], hold: true, label: "Nose manual" };
 const TAP: StickMove = { stick: "der", path: [[0, 0]], tap: true, label: "Tocá" };
 const FORWARD_HOLD: StickMove = { stick: "izq", path: [[0, 0], [0, -1]], hold: true, label: "Arriba" };
