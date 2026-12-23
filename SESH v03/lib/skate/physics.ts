@@ -1412,14 +1412,14 @@ export class SkaterSim {
 
   private pop(id: TrickId): void {
     const s = this.s;
-    // Left stick pulled back with a shove-it flick: a no comply 180, rider and board round together.
-    const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPulledBack() ? NO_COMPLY_OF[id] : undefined;
+    // Left stick pushed up with a shove-it flick: a no comply 180, rider and board round together.
+    const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPushedUp() ? NO_COMPLY_OF[id] : undefined;
     if (noComply) {
       this.noComply(noComply);
       return;
     }
-    // Left stick pulled back with a flick straight up: a boneless (a foot plant, the board grabbed up).
-    if (this.acceptInput && s.stance !== "nollie" && BONELESS_OF[id] && controls.leftPulledBack()) {
+    // Left stick pushed up with a flick straight up: a boneless (a foot plant, the board grabbed up).
+    if (this.acceptInput && s.stance !== "nollie" && BONELESS_OF[id] && controls.leftPushedUp()) {
       const def = this.stanced(TRICKS[BONELESS_OF[id]!]);
       this.enterAir(PHYS.ollieSpeed * BONELESS_POP);
       s.trick = { def, t: 0 };

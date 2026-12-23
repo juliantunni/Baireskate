@@ -74,7 +74,7 @@ const SHOVE: StickMove = { stick: "der", path: [[0, 0], [-1, 0]], label: "Shove-
 const MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, 1]], hold: true, label: "Manual" };
 const NOSE_MANUAL: StickMove = { stick: "der", path: [[0, 0], [0, -1]], hold: true, label: "Nose manual" };
 const TAP: StickMove = { stick: "der", path: [[0, 0]], tap: true, label: "Tocá" };
-const BRAKE: StickMove = { stick: "izq", path: [[0, 0], [0, 1]], hold: true, label: "Frenar" };
+const FORWARD_HOLD: StickMove = { stick: "izq", path: [[0, 0], [0, -1]], hold: true, label: "Arriba" };
 const BALANCE: StickMove = { stick: "izq", path: [[-0.6, 0], [0.6, 0]], label: "Equilibrio" };
 
 // --- Places ------------------------------------------------------------------------
@@ -224,9 +224,9 @@ export const QUESTS: readonly QuestDef[] = [
         moves: [KICKFLIP],
       }),
       how(landed("nocomply", "No comply", (id) => id === "no_comply" || id === "fs_no_comply"), {
-        text: "No comply: tirá el stick izquierdo para atrás (el pie al piso) y hacé un shove-it con el derecho. Caés de fakie.",
-        keys: "S + click izq. y arrastrá al costado",
-        moves: [BRAKE, SHOVE],
+        text: "No comply: tirá el stick izquierdo para arriba (el pie al piso) y hacé un shove-it con el derecho. Caés de fakie.",
+        keys: "W + click izq. y arrastrá al costado",
+        moves: [FORWARD_HOLD, SHOVE],
       }),
     ],
   },
