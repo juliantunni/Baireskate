@@ -39,6 +39,9 @@ const RECENTER_RATE = 9;
 /** How fast the camera height follows the skater (1/s). */
 const Z_RATE_GROUND = 5;
 const Z_RATE_AIR = 1.2;
+/** The low cam, in a big air: past this far above (or below) it, it goes after you, faster the further you are. */
+const AIR_SLACK = 10;
+const AIR_CATCH = 0.3;
 
 
 export interface Projected {
@@ -104,6 +107,8 @@ export class Camera {
   blend = 0;
   private lift = 0;
   private baseLift = 0;
+  /** How far back along the floor the whole view is moved this frame (keepInView). */
+  private slide = 0;
 
   /** Part way between a chase cam (0) and the high view (1), for easing from one to the other. */
   setBlend(t: number): void {
@@ -132,6 +137,7 @@ export class Camera {
     this.sin = Math.sin(angle);
     this.cos = Math.cos(angle);
     this.lift = this.baseLift + lift;
+    this.slide = 0;
   }
 
   resize(width: number, height: number): void {
@@ -151,7 +157,7 @@ export class Camera {
 
   /** The point the camera looks at, in world units (x, y on the floor, z up). */
   focusPoint(): { x: number; y: number; z: number } {
-    return { x: this.focusX, y: this.focusY, z: this.focusZ + this.lift };
+    return { x: this.focusX - this.fx * this.slide, y: this.focusY - this.fy * this.slide, z: this.focusZ + this.lift };
   }
 
   /** Screen y of the horizon (where the sky meets the far ground). */
@@ -256,7 +262,8 @@ export class Camera {
       diagLog(`camera focus was ${this.focusX},${this.focusY},${this.focusZ}`);
       this.hasFocus = false;
     }
-    const kz = 1 - Math.exp((-this.lastDtMs / 1000) * (airborne ? Z_RATE_AIR : Z_RATE_GROUND));
+    const airRate = Z_RATE_AIR + (1 - this.blend) * AIR_CATCH * Math.max(0, Math.abs(height - this.focusZ) - AIR_SLACK);
+    const kz = 1 - Math.exp((-this.lastDtMs / 1000) * (airborne ? airRate : Z_RATE_GROUND));
     this.focusZ = this.hasFocus ? this.focusZ + (height - this.focusZ) * kz : height;
     const cx = clamp(worldX + this.fx * this.view.lead, EDGE_INSET - OUTSIDE, PARK_W + OUTSIDE - EDGE_INSET);
     const cy = clamp(worldY + this.fy * this.view.lead, EDGE_INSET - OUTSIDE, PARK_H + OUTSIDE - EDGE_INSET);
@@ -284,7 +291,8 @@ export class Camera {
   /** World position of the eye, for back-face culling. */
   eye(): { x: number; y: number; z: number } {
     const d = this.eyeDistance();
-    return { x: this.focusX - this.fx * d * this.cos, y: this.focusY - this.fy * d * this.cos, z: d * this.sin + this.focusZ + this.lift };
+    const back = d * this.cos + this.slide;
+    return { x: this.focusX - this.fx * back, y: this.focusY - this.fy * back, z: d * this.sin + this.focusZ + this.lift };
   }
 
   /**
@@ -293,8 +301,8 @@ export class Camera {
    */
   projectInto(x: number, y: number, h: number, out: Projected): Projected {
     const distance = this.eyeDistance();
-    const wx = x - this.focusX;
-    const wy = y - this.focusY;
+    const wx = x - this.focusX + this.fx * this.slide;
+    const wy = y - this.focusY + this.fy * this.slide;
     const right = wx * this.rx + wy * this.ry;
     const back = -(wx * this.fx + wy * this.fy);
     const hz = h - this.focusZ - this.lift;
@@ -310,8 +318,22 @@ export class Camera {
 
   /** Distance along the view of a world point (below NEAR_DEPTH it's behind or too close to draw). */
   depthAt(x: number, y: number, h: number): number {
-    const back = -((x - this.focusX) * this.fx + (y - this.focusY) * this.fy);
+    const back = -((x - this.focusX) * this.fx + (y - this.focusY) * this.fy) - this.slide;
     return this.eyeDistance() - back * this.cos - (h - this.focusZ - this.lift) * this.sin;
+  }
+
+  /**
+   * Flat out the view looks far ahead of you, and closes in: this moves it all back along the floor, for this
+   * frame, so a point (height `z`) stays behind the lens's bottom edge: at least `min` away, and no more than
+   * `reach` (radians) under the middle of the view. After `nudge`, which clears it.
+   */
+  keepInView(x: number, y: number, z: number, min: number, reach: number): void {
+    const eye = this.eye();
+    const behind = (x - eye.x) * this.fx + (y - eye.y) * this.fy;
+    const angle = Math.atan2(this.sin, this.cos) + reach;
+    const need = angle < Math.PI / 2 - 0.05 ? Math.max(min, (eye.z - z) / Math.tan(angle)) : min;
+    // (a point that jumped, a new run: the focus catches up on its own)
+    if (behind < need && need - behind < SNAP_DISTANCE) this.slide = need - behind;
   }
 
   /** How far the eye is, times the view's distance (the look panel, and closing in with speed). */

@@ -53,10 +53,27 @@ export type LookKey = (typeof LOOK_FIELDS)[number]["key"];
 export type Look = Record<LookKey, number>;
 
 const KEY = "sesh-look";
-/** The look Julián picked (22-dic) for each kind of device: phones (touch), and computers and TVs. */
-const SHARED: Partial<Look> = { speedFrom: 0.84, saturation: 1.27, vignette: 0.18, chroma: 2.7, grain: 0.07, ink: 0.65 };
-const SCREEN: Partial<Look> = { ...SHARED, distance: 0.72, distanceHigh: 0.72, distanceDeep: 0.72, fov: 12, fovHigh: 12, fovDeep: 12, fisheye: 0.23, fisheyeDeep: 0.23, fisheyeHigh: 0.62, speedZoom: 0.46, speedBend: 2, speedFov: 39 };
-const PHONE: Partial<Look> = { ...SHARED, distance: 0.7, distanceHigh: 0.7, distanceDeep: 0.7, fov: 16, fovHigh: 16, fovDeep: 16, fisheye: 0.37, fisheyeDeep: 0.37, fisheyeHigh: 0.37, speedZoom: 0.17, speedBend: 1.53, speedFov: 50 };
+/** The look Julián picked (23-dic) for each kind of device: phones (touch), and computers and TVs. */
+const SHARED: Partial<Look> = {
+  distance: 0.58, fov: 24, fisheye: 0.24,
+  pitchHigh: 37, liftHigh: -10.5, distanceHigh: 0.72, fovHigh: 8, fisheyeHigh: 0.21,
+  deepFollow: 1,
+  speedFrom: 0.8, speedFov: 50, speedBend: 1.55,
+  speedFromHigh: 0.82, speedPitchHigh: -14.5, speedLiftHigh: 0.5, speedZoomHigh: 0.48, speedFovHigh: 43, speedBendHigh: 1.01, speedLinesHigh: 1,
+  saturation: 1.27, vignette: 0.18, chroma: 2.7, grain: 0.07, ink: 0.65,
+};
+const SCREEN: Partial<Look> = {
+  ...SHARED,
+  pitch: 21.5, lift: -6,
+  pitchDeep: 28.5, liftDeep: -13.5, distanceDeep: 0.63, fovDeep: 4, fisheyeDeep: 0,
+  speedPitch: 1.5, speedLift: 1, speedZoom: 0.25,
+};
+const PHONE: Partial<Look> = {
+  ...SHARED,
+  pitch: 17.5, lift: -4.5,
+  pitchDeep: 40, liftDeep: -20, distanceDeep: 0.55, fovDeep: 24, fisheyeDeep: 0.09,
+  speedPitch: 6, speedLift: -2, speedZoom: 0.31,
+};
 export const LOOK_ON_PHONE = (() => {
   try {
     return typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;

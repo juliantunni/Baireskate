@@ -21,6 +21,7 @@ import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
+import { WALL_H } from "../maps/types";
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { look, type Look } from "../look";
@@ -1308,7 +1309,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let speedFxHigh = 0;
   let linesFx = 0;
   let linesFxHigh = 0;
-  /** Extra angle (degrees) the low camera takes to see you over the deep end's wall (following you down in it), eased. */
+  /** Extra angle (degrees) the low camera takes to see you over the concrete behind you (a wall, a ramp), eased. */
   let overWall = 0;
   let appliedBlend = -1;
   let appliedDeep = -1;
@@ -1327,12 +1328,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const seesOver = (x: number, y: number, z: number): boolean => {
     const eye = camera.eye();
     for (let t = 0.25; t <= 1; t += 0.125) {
-      if (heightAt(x + (eye.x - x) * t, y + (eye.y - y) * t) + WALL_CLEAR > z + (eye.z - z) * t) return false;
+      const ground = heightAt(x + (eye.x - x) * t, y + (eye.y - y) * t);
+      // (not the map's end, where there's nothing, nor the highway's columns)
+      if (ground !== WALL_H && ground < CEILING_VIEW && ground + WALL_CLEAR > z + (eye.z - z) * t) return false;
     }
     return true;
   };
   /** How far over the concrete that has to pass. */
   const WALL_CLEAR = 3;
+  /** Flat out, looking ahead of you, the low camera still stays this far behind. */
+  const MIN_BEHIND = 10;
+  /** And you never go lower than this much of the way from the middle of the screen to its bottom. */
+  const IN_VIEW = 0.6;
   /** From your feet up to your head, roughly: what it has to see. */
   const HEAD = 12;
   /** Below this height the highway's underside stays in view. */
@@ -1596,7 +1603,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (s.mode !== "air") airChecked = false;
       if (stopAir && !airOnInvert && s.mode !== "air") endAir();
       else if (airOnInvert && s.mode !== "grind") endAir();
-      if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
+      if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5, 0.4);
       if (grind && grind.style !== "stall" && grind.style !== "slide" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
         overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 2);
       }
@@ -1629,17 +1636,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     camera.zoom = ofAll(L.distance, L.distanceHigh, L.distanceDeep) * (1 - atSpeed(L.speedZoom, L.speedZoomHigh));
     const extraPitch = atSpeed(L.speedPitch, L.speedPitchHigh);
     const extraLift = atSpeed(L.speedLift, L.speedLiftHigh);
-    // The low camera following you down the deep end: coming off a wall it would be inside it, so it tips
-    // up just enough to see you over it, and settles back.
+    // The low camera, coming down a wall or a ramp, would be inside the concrete behind you: it tips up just
+    // enough to see you over it, and settles back.
+    const lowCam = view !== "alta" && camBlend === 0 && playing && !watching;
+    const tip = (more: number) => {
+      camera.nudge(extraPitch + more, extraLift);
+      if (lowCam) camera.keepInView(s.x, s.y, s.z + HEAD / 2, MIN_BEHIND, ((camera3.fov * Math.PI) / 360) * IN_VIEW);
+    };
     let over = 0;
-    if (L.deepFollow && view !== "alta" && playing && inVertBowl(s.x, s.y, -DEEP_EXIT_OUT)) {
+    if (lowCam) {
       for (; over < 72; over += 6) {
-        camera.nudge(extraPitch + over, extraLift);
+        tip(over);
         if (seesOver(s.x, s.y, s.z + HEAD)) break;
       }
     }
     overWall += (over - overWall) * (1 - Math.exp(-dtMs / (over > overWall ? 90 : 350)));
-    camera.nudge(extraPitch + overWall, extraLift);
+    tip(overWall);
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
     const eye = camera.eye();

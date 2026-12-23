@@ -116,7 +116,7 @@ export class Overlay2D {
     if (this.floaters.length > 6) this.floaters.shift();
   }
 
-  dust(x: number, y: number, z: number, count: number, power: number): void {
+  dust(x: number, y: number, z: number, count: number, power: number, size = 1.6): void {
     for (let i = 0; i < count && this.particles.length < MAX_PARTICLES; i++) {
       const a = Math.random() * Math.PI * 2;
       const speed = (20 + Math.random() * 40) * power;
@@ -130,7 +130,7 @@ export class Overlay2D {
         life: 0,
         max: 0.35 + Math.random() * 0.3,
         color: DUST[i % DUST.length] ?? DUST[0],
-        size: 1.6,
+        size,
         gravity: 60,
       });
     }
