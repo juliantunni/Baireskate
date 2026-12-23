@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { menuView } from "@/lib/skate/menu-view";
 import { cn } from "@/lib/utils";
 import { PixelButton } from "./ui/pixel";
@@ -29,6 +29,33 @@ export function Loading({ children, className }: { children: React.ReactNode; cl
   );
 }
 
+/** Opened inside an app (Instagram, WhatsApp, Facebook, TikTok…): its own browser, often without WebGL. */
+function inApp(): boolean {
+  return typeof navigator !== "undefined" && /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|TikTok|musical_ly|BytedanceWebview|Twitter|Telegram|; wv\)/i.test(navigator.userAgent);
+}
+
+/** Copies the game's address, to open it in a real browser. */
+function CopyLink() {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    const url = window.location.origin;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = url;
+      area.style.cssText = "position:fixed;opacity:0";
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      if (!ok) return void window.prompt("Copiá el link:", url);
+    }
+    setDone(true);
+  };
+  return <PixelButton onClick={() => void copy()}>{done ? "¡Link copiado!" : "Copiar link"}</PixelButton>;
+}
+
 /** Until the park is drawn: that it's coming, or why it isn't. */
 export function ParkLoading({ className }: { className?: string }) {
   const ready = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
@@ -38,10 +65,17 @@ export function ParkLoading({ className }: { className?: string }) {
   if (!failed) return <Loading className={className}>Cargando el park…</Loading>;
   return (
     <div role="alert" className={cn("pointer-events-auto flex flex-col items-center gap-3 text-center", className)}>
-      <p className="rounded-lg border-2 border-ink bg-card px-3 py-2 text-sm leading-snug text-card-foreground">
-        {failed === "webgl" ? "Tu navegador no pudo abrir los gráficos 3D. Probá con otro navegador o reiniciá este." : "No se pudo cargar el park. Fijate la conexión y probá de nuevo."}
+      <p className="max-w-80 rounded-lg border-2 border-ink bg-card px-3 py-2 text-sm leading-snug text-card-foreground">
+        {failed === "webgl"
+          ? inApp()
+            ? "Este navegador (el de la app) no puede abrir los gráficos 3D. Copiá el link y abrilo en Chrome o Safari."
+            : "Tu navegador no pudo abrir los gráficos 3D. Abrilo en Chrome o activá la aceleración por hardware en la configuración del navegador."
+          : "No se pudo cargar el park. Fijate la conexión y probá de nuevo."}
       </p>
-      <PixelButton onClick={() => window.location.reload()}>Recargar</PixelButton>
+      <div className="flex flex-wrap justify-center gap-2">
+        {failed === "webgl" ? <CopyLink /> : null}
+        <PixelButton onClick={() => window.location.reload()}>Recargar</PixelButton>
+      </div>
     </div>
   );
 }

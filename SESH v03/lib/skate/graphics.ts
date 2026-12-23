@@ -83,6 +83,11 @@ export const graphics = {
     }
     emit();
   },
+  /** This session at the lowest level, whatever was picked (the light WebGL fallback: engine3d). */
+  forceLow(): void {
+    choice = "baja";
+    emit();
+  },
   /** Auto only: the game ran slow for a while, one level down (for this session). */
   stepDown(): boolean {
     if (choice !== "auto" || autoLevel === "baja") return false;

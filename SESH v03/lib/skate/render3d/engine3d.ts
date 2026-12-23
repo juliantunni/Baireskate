@@ -145,12 +145,29 @@ const BACK_IN_S = 0.7;
  * sound), cel-shaded at full resolution with hard sun shadows and ink lines,
  * a 3D squirrel, and the high Ragnarena-style camera.
  */
+/** When each part of the start was done (ms since the page opened), for the load metric. */
+export const loadTimes = { riders: 0, light: 0 };
+
 export async function createSkateEngine3D(container: HTMLElement, fontFamily: string): Promise<SkateEngine> {
   // Keep the palette colours as written: no colour-space conversions.
   THREE.ColorManagement.enabled = false;
   // The riders made in Blender: only who can skate right away; the rest come once the park's up (below).
   await loadFirstRiders(pickedRider());
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+  loadTimes.riders = Math.round(performance.now());
+  // WebGL: as fast as it gets; if that's refused (an old phone, an in-app browser, no hardware
+  // acceleration), the lightest it can be, and the game at its lowest graphics.
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+  } catch (first) {
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: false, precision: "mediump" });
+      graphics.forceLow();
+      loadTimes.light = 1;
+    } catch {
+      throw first;
+    }
+  }
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   // Full resolution (capped so phones stay fluid): the toon look wants clean edges.
   // (set by the graphics setting: applyGraphics below)
