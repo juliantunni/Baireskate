@@ -955,12 +955,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!banked || banked.id === lastBank) return;
     lastBank = banked.id;
     if (banked.points >= BIG_COMBO) cheer(true, banked.points >= HUGE_COMBO ? "big" : "small");
-    // A landed combo gives a short nitro and a little shake: the bigger it was, the stronger (Julián, 23-dic).
-    // (from nothing at 300 points to all of it at 30.000; not in a race, where the nitro is earned)
-    if (comp.racing || sim.s.mode === "bail") return;
+    // The game's core: every combo landed gives a short boost of speed, stacking up combo after combo,
+    // with a little shake; the bigger the combo, the stronger (Julián, 23-dic; races too, no nitro bar).
+    // (from a little at 300 points to all of it at 30.000)
+    if (sim.s.mode === "bail") return;
     const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / 2));
     if (k <= 0) return;
-    sim.comboBoost(0.35 + 0.65 * k, PHYS.pushTopSpeed + (PHYS.nitroTopSpeed - PHYS.pushTopSpeed) * (0.35 + 0.65 * k), 70 + 90 * k);
+    sim.comboBoost(0.35 + 0.65 * k, 14 + 36 * k, 70 + 90 * k);
     boostFx = { at: elapsed, k };
   });
   /** The last landed combo's kick (comboBoost): when and how strong, for the shake and the speed lines. */
@@ -1504,7 +1505,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
     }
     overlay.canvas.style.visibility = photoing || menu ? "hidden" : "";
-    comp.tickNitro(dtMs / 1000, hud.getSnapshot().combo !== null, PHYS.nitroSeconds);
     duelCommands();
     const watching = phase === "watching";
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.

@@ -68,6 +68,8 @@ jobs:
         run: npx tsx scripts/lock-check.ts
       - name: nitro-check
         run: npx tsx scripts/nitro-check.ts
+      - name: combo-boost-check
+        run: npx tsx scripts/combo-boost-check.ts
       - name: stall-check
         run: npx tsx scripts/stall-check.ts
       - name: account-check (borrar mi cuenta y filtro de insultos)

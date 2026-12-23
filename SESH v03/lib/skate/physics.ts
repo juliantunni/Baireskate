@@ -433,9 +433,14 @@ export class SkaterSim {
   private nitroCap = 0;
   /** A landed combo's kick (comboBoost): seconds left, how fast it can take you, how hard it pushes. */
   private kick = { t: 0, top: 0, accel: 0 };
-  /** Gives a short push forward, past the usual top speed (a landed combo: stronger the bigger it was). */
-  comboBoost(seconds: number, top: number, accel: number): void {
-    this.kick = { t: seconds, top, accel };
+  /**
+   * A landed combo: a short push forward, `gain` faster than you're going (or than the top push speed),
+   * past the usual top speed. Combos one after another stack up (never past the nitro's top speed).
+   */
+  comboBoost(seconds: number, gain: number, accel: number): void {
+    const s = this.s;
+    const now = Math.max(PHYS.pushTopSpeed, Math.hypot(s.vx, s.vy), this.kick.t > 0 ? this.kick.top : 0);
+    this.kick = { t: Math.max(this.kick.t, seconds), top: Math.min(PHYS.nitroTopSpeed, now + gain), accel: Math.max(this.kick.accel, accel) };
   }
   private events: SkateEvent[] = [];
   private time = 0;

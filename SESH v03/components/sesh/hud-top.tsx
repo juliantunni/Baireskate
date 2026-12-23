@@ -15,7 +15,7 @@ import { ClipButton, ClipRecording } from "./clip-ui";
 import { Camera } from "@phosphor-icons/react";
 import { shop } from "@/lib/outfit/shop";
 import { HangerIcon } from "./outfit-icons";
-import { CompButton, NitroBar } from "./comp-ui";
+import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 import { NewsDot } from "./news-dot";
 import { CrewButton } from "./crew-ui";
@@ -65,9 +65,6 @@ export function HudClock() {
             máx
           </span>
         ) : null}
-        <span className={stage.coins ? "ml-2" : undefined}>
-          <NitroBar />
-        </span>
         {view.earned ? (
           <span key={view.earned.id} className="coin-pop hud-ink absolute left-full ml-2 font-display text-[13px] leading-none text-[#7ad35a]" aria-live="polite">
             +{formatPoints(view.earned.coins)}
