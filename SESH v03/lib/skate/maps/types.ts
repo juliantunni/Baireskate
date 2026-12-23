@@ -230,6 +230,8 @@ export interface PoolObstacle extends Rect {
   profile: "curve" | "bank";
   /** Metal coping on the rim (grindable). */
   coping: boolean;
+  /** Stretches of rim left without coping: whatever falls in these circles (game coordinates). */
+  bare?: readonly { x: number; y: number; r: number }[];
   top: Material;
   side: Material;
   /** Level colour painted along its outline on the floor. */

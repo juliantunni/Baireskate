@@ -286,9 +286,7 @@ function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
         const inShell = z.r + 1.5;
         const reach = Math.sqrt(Math.max(0, inShell * inShell - (h - z.cz) ** 2));
         const k = h > 0.5 && d >= z.meet - 0.01 && d < reach ? reach / d : 1;
-        // (its outer edge a hair under the grid's cells it overlaps, so the two never flicker through each other)
-        const sink = d > z.outer - 5 ? 0.12 : 0;
-        out.positions.push(z.cx + Math.cos(a) * d * k, h - sink, z.cy + Math.sin(a) * d * k);
+        out.positions.push(z.cx + Math.cos(a) * d * k, h, z.cy + Math.sin(a) * d * k);
         out.uvs.push(clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1));
         tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
         if (!isConcreteMap) tint.setHex(0xe8cba0);
@@ -455,6 +453,82 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
   return out;
 }
 
+/** How far the grid still runs in under a round patch (just so no crack shows between the two). */
+const TRIM_LAP = 0.02;
+
+/**
+ * Cuts the grid's triangles along round patches' edges and drops what's inside (`indices` is rewritten).
+ * Returns the new vertices along the cuts, numbered on from the grid's own.
+ */
+function trimToCircles(
+  indices: number[],
+  grid: { positions: Float32Array; colors: Float32Array; uvs: Float32Array },
+  circles: readonly { cx: number; cy: number; r: number }[],
+): Omit<MeshData, "indices"> {
+  const added: Omit<MeshData, "indices"> = { positions: [], colors: [], uvs: [] };
+  const first = grid.positions.length / 3;
+  const read = (own: Float32Array, more: number[], size: number, i: number, k: number) => (i < first ? own[i * size + k]! : more[(i - first) * size + k]!);
+  const px = (i: number) => read(grid.positions, added.positions, 3, i, 0);
+  const py = (i: number) => read(grid.positions, added.positions, 3, i, 2);
+  for (const c of circles) {
+    const r = c.r - TRIM_LAP;
+    const gap = (i: number) => Math.hypot(px(i) - c.cx, py(i) - c.cy) - r;
+    const cuts = new Map<string, number>();
+    /** Where the side from a (outside) to b (inside) crosses the edge. */
+    const cut = (a: number, b: number): number => {
+      const key = `${a},${b}`;
+      const known = cuts.get(key);
+      if (known !== undefined) return known;
+      let lo = 0;
+      let hi = 1;
+      for (let n = 0; n < 24; n++) {
+        const t = (lo + hi) / 2;
+        if (Math.hypot(px(a) + (px(b) - px(a)) * t - c.cx, py(a) + (py(b) - py(a)) * t - c.cy) > r) lo = t;
+        else hi = t;
+      }
+      const x = px(a) + (px(b) - px(a)) * lo;
+      const y = py(a) + (py(b) - py(a)) * lo;
+      const id = first + added.positions.length / 3;
+      added.positions.push(x, terrainAt(x, y), y);
+      for (let k = 0; k < 3; k++) added.colors.push(read(grid.colors, added.colors, 3, a, k) * (1 - lo) + read(grid.colors, added.colors, 3, b, k) * lo);
+      for (let k = 0; k < 2; k++) added.uvs.push(read(grid.uvs, added.uvs, 2, a, k) * (1 - lo) + read(grid.uvs, added.uvs, 2, b, k) * lo);
+      cuts.set(key, id);
+      return id;
+    };
+    let kept = 0;
+    const more: number[] = [];
+    const keep = (a: number, b: number, d: number) => {
+      indices[kept++] = a;
+      indices[kept++] = b;
+      indices[kept++] = d;
+    };
+    const count = indices.length;
+    for (let t = 0; t < count; t += 3) {
+      const tri = [indices[t]!, indices[t + 1]!, indices[t + 2]!];
+      const out = tri.map((i) => gap(i) >= 0);
+      const n = out.filter(Boolean).length;
+      if (n === 3) keep(tri[0]!, tri[1]!, tri[2]!);
+      else if (n === 1) {
+        const k = out.indexOf(true);
+        const a = tri[k]!;
+        keep(a, cut(a, tri[(k + 1) % 3]!), cut(a, tri[(k + 2) % 3]!));
+      } else if (n === 2) {
+        const k = out.indexOf(false);
+        const inside = tri[k]!;
+        const a = tri[(k + 1) % 3]!;
+        const b = tri[(k + 2) % 3]!;
+        const ca = cut(a, inside);
+        const cb = cut(b, inside);
+        keep(a, b, cb);
+        more.push(a, cb, ca);
+      }
+    }
+    indices.length = kept;
+    for (const i of more) indices.push(i);
+  }
+  return added;
+}
+
 /** The floor never faces down: a flat triangle folded over by a snapped or tucked-in vertex is turned back (walls are left be). */
 function faceUp(indices: number[], p: Float32Array): void {
   for (let t = 0; t < indices.length; t += 3) {
@@ -618,13 +692,21 @@ export function buildGround(): THREE.Mesh {
       else indices.push(a, d, b, b, d, e);
     }
   }
-  const vring = vertRingMesh(verts, (cols + 1) * (rows + 1));
-  const patch = cradlePatchMesh(cradles, (cols + 1) * (rows + 1) + vring.positions.length / 3);
+  // The grid stops at the edge of those patches: where they overlapped, the floor's dirt (drawn over it) went
+  // on twice, in dark teeth.
+  const trim = trimToCircles(
+    indices,
+    { positions, colors, uvs },
+    [...verts.map((v) => ({ cx: v.cx, cy: v.cy, r: v.outer })), ...cradles.map((z) => ({ cx: z.cx, cy: z.cy, r: z.outer }))],
+  );
+  const gridCount = (cols + 1) * (rows + 1) + trim.positions.length / 3;
+  const vring = vertRingMesh(verts, gridCount);
+  const patch = cradlePatchMesh(cradles, gridCount + vring.positions.length / 3);
   // (concat, not spread: these run to hundreds of thousands of numbers)
   const ring: MeshData = {
-    positions: vring.positions.concat(patch.positions),
-    colors: vring.colors.concat(patch.colors),
-    uvs: vring.uvs.concat(patch.uvs),
+    positions: trim.positions.concat(vring.positions, patch.positions),
+    colors: trim.colors.concat(vring.colors, patch.colors),
+    uvs: trim.uvs.concat(vring.uvs, patch.uvs),
     indices: vring.indices.concat(patch.indices),
   };
   const geometry = new THREE.BufferGeometry();
