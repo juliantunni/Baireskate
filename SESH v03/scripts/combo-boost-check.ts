@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { PHYS } from "../lib/skate/constants";
 import { controls } from "../lib/skate/input";
 import { SkaterSim } from "../lib/skate/physics";
+import { OBSTACLES, heightAt } from "../lib/skate/world";
 
 const sim = new SkaterSim();
 controls.releaseAll();
@@ -33,10 +34,26 @@ for (let i = 0; i < 40; i++) {
   ride(0.3);
 }
 assert.ok(speed() <= PHYS.maxSpeed + 0.5, `tricks alone stop at the top speed: ${speed().toFixed(1)}`);
-// Landing the combo: the last boost, up to 200.
+// Landing the combo: the last boost, up to 200 (back at the straight's start, at the top speed).
+Object.assign(sim.s, { x: 1150, y: 32, z: 0, heading: Math.PI, vx: -PHYS.maxSpeed, vy: 0 });
 sim.comboBoost(0.9, 200, 240, 200);
 const many = ride(0.9);
 assert.ok(many > 185 && many <= 200.5, `landed, up to 200: ${many.toFixed(1)}`);
 const after = ride(3);
 assert.ok(speed() < many, `and it fades after: ${speed().toFixed(1)} (${after.toFixed(1)})`);
+// A fall cancels it, and so does a square hit on a wall on nitro (a fall too).
+// (a tall box, a column, with flat floor before its west face)
+const col = OBSTACLES.find((o) => o.kind === "box" && o.h > 40 && o.x1 - o.x0 < 40 && [10, 30, 50].every((d) => heightAt(o.x0 - d, (o.y0 + o.y1) / 2) === heightAt(o.x0 - 60, (o.y0 + o.y1) / 2)));
+assert.ok(col && col.kind === "box", "a column to hit");
+const cy = (col.y0 + col.y1) / 2;
+Object.assign(sim.s, { x: col.x0 - 60, y: cy, heading: 0, vx: 130, vy: 0 });
+sim.s.z = heightAt(sim.s.x, cy);
+// (no nitro: at 130 you bounce off; on nitro: a fall)
+ride(1);
+assert.notEqual(sim.s.mode, "bail", "at 130 without nitro: no fall");
+Object.assign(sim.s, { x: col.x0 - 60, y: cy, heading: 0, vx: 130, vy: 0 });
+sim.s.z = heightAt(sim.s.x, cy);
+sim.comboBoost(1.5, 1, 1);
+ride(1);
+assert.equal(sim.s.mode, "bail", `a wall square on at 130 on nitro: a fall (${sim.s.mode} at ${sim.s.x.toFixed(0)}, ${sim.s.y.toFixed(0)})`);
 console.log(`combo boost ok: ${PHYS.pushTopSpeed} → ${one.toFixed(0)} → ${two.toFixed(0)}, many ${many.toFixed(0)}, after ${speed().toFixed(0)}`);

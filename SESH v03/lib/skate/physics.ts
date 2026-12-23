@@ -770,7 +770,8 @@ export class SkaterSim {
     // Smooth transitions barely scrub speed, so a bowl keeps flowing like in THPS / Skate.
     const transition = onTransition(s.x, s.y);
     const roll = isSlow(s.x, s.y) ? PHYS.grassFriction : transition ? PHYS.rollFriction * 0.25 : PHYS.rollFriction;
-    const friction = roll + (transition ? 0 : PHYS.drag * forward * forward) + brake;
+    // (in a manual, only as much as manualFriction says: by default none, it doesn't slow you)
+    const friction = (roll + (transition ? 0 : PHYS.drag * forward * forward)) * (s.manual ? PHYS.manualFriction : 1) + brake;
     const decel = friction * dt;
     forward = Math.abs(forward) <= decel ? 0 : forward - Math.sign(forward) * decel;
     lateral *= Math.exp(-PHYS.grip * dt);
@@ -840,9 +841,16 @@ export class SkaterSim {
     const prevX = s.x;
     const prevY = s.y;
     const climbing = s.groundVz;
+    const speedBefore = Math.hypot(s.vx, s.vy);
     const impact = this.moveXY(dt);
     // Up a column's transition into its side (or glancing along a wall): ride the wall.
     if (impact > 0 && this.tryWallride(climbing)) return;
+    // On nitro, stopped dead square against a wall or an obstacle: you fall (and the nitro goes).
+    const boosting = this.nitro > 0 || this.kick.t > 0 || this.nitroCap > 0;
+    if (boosting && impact > PHYS.nitroBailImpact && impact > speedBefore * 0.7) {
+      this.bail("¡Te comiste la pared!");
+      return;
+    }
     if (impact > PHYS.bailImpact) {
       this.bail("¡Te comiste la pared!");
       return;
@@ -2062,6 +2070,10 @@ export class SkaterSim {
   private bail(reason: string): void {
     const s = this.s;
     this.jump = [];
+    // (falling cancels any nitro: the race's and the combos')
+    this.nitro = 0;
+    this.nitroCap = 0;
+    this.kick = { t: 0, top: 0, accel: 0 };
     if (s.wall) {
       s.wall = null;
       s.frame = null;

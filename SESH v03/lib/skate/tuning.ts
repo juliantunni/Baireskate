@@ -22,6 +22,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
       { key: "comboTrickBoost", label: "Velocidad por truco", min: 0, max: 10, step: 0.1 },
       { key: "comboTopSpeed", label: "Tope al bajar el combo", min: 152, max: 260, step: 1 },
       { key: "comboFull", label: "Combo para el tope (pts)", min: 10000, max: 500000, step: 5000 },
+      { key: "nitroBailImpact", label: "Choque que te tira (con nitro)", min: 30, max: 200, step: 5 },
     ],
   },
   {
@@ -65,6 +66,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
       { key: "slideFriction", label: "Fricción en slides", min: 0, max: 90, step: 1 },
       { key: "balanceDrift", label: "Inestabilidad en grinds", min: 0.2, max: 3, step: 0.05 },
       { key: "manualDrift", label: "Inestabilidad en manuals", min: 0.2, max: 3, step: 0.05 },
+      { key: "manualFriction", label: "Freno en manuals (× fricción)", min: 0, max: 2, step: 0.05 },
     ],
   },
 ];
