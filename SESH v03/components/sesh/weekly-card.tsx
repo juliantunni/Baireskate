@@ -19,24 +19,38 @@ const FLICK_SPEED = 0.5;
 
 /**
  * The week's news as you get into the park, until you close it: the pink button, or on a phone a swipe
- * to the right. Each one comes up until it's closed once; afterwards it's in the pause.
+ * to the right. Each one comes up until it's been opened or closed once, on any device with your account;
+ * afterwards it's in the pause.
  */
 export function WeeklyNotice() {
-  useSyncExternalStore(news.subscribe, news.get, () => 0);
   const { phase } = useHud();
   const competing = useCompeting();
+  return phase === "playing" && !competing ? <Notice /> : null;
+}
+function Notice() {
+  useSyncExternalStore(news.subscribe, news.get, () => 0);
   const drag = useRef<{ x: number; y: number; at: number; sideways: boolean } | null>(null);
   const [dx, setDx] = useState(0);
   const [held, setHeld] = useState(false);
   const [gone, setGone] = useState(false);
+  // (opened or closed it's read, for good; it stays while it's open, and slides out)
+  const [staying, setStaying] = useState(false);
   // (a swipe that ends on the card's own button isn't a tap on it)
   const swiped = useRef(false);
   useEffect(() => {
     if (!gone) return;
-    const timer = setTimeout(() => news.readUpdate(WEEKLY.id), 200);
+    const timer = setTimeout(() => setStaying(false), 200);
     return () => clearTimeout(timer);
   }, [gone]);
-  if (phase !== "playing" || competing || news.isRead(WEEKLY.id)) return null;
+  if (news.isRead(WEEKLY.id) && !staying) return null;
+  const read = () => {
+    setStaying(true);
+    news.readUpdate(WEEKLY.id);
+  };
+  const close = () => {
+    read();
+    setGone(true);
+  };
   const end = (e: React.PointerEvent, cancelled = false) => {
     const from = drag.current;
     drag.current = null;
@@ -44,7 +58,7 @@ export function WeeklyNotice() {
     if (!from?.sideways) return;
     const moved = e.clientX - from.x;
     const fast = moved > FLICK_PX && moved / Math.max(1, e.timeStamp - from.at) > FLICK_SPEED;
-    if (!cancelled && (moved > SWIPE_PX || fast)) setGone(true);
+    if (!cancelled && (moved > SWIPE_PX || fast)) close();
     else setDx(0);
   };
   return (
@@ -78,7 +92,7 @@ export function WeeklyNotice() {
         e.stopPropagation();
       }}
     >
-      <WeeklyCard onClose={() => setGone(true)} />
+      <WeeklyCard onOpen={read} onClose={close} />
     </div>
   );
 }
@@ -86,17 +100,18 @@ export function WeeklyNotice() {
 /**
  * The week's news (lib/weekly.ts): one line until it's tapped, then what's new, who won last week (or
  * who's ahead in this one) and when it closes. In the pause, `NUEVO` until it's been opened; with
- * `onClose`, a close button.
+ * `onClose` (in the park), a close button, and folding it closes it.
  */
-export function WeeklyCard({ className, onClose }: { className?: string; onClose?: () => void }) {
+export function WeeklyCard({ className, onOpen, onClose }: { className?: string; onOpen?: () => void; onClose?: () => void }) {
   const [open, setOpen] = useState(false);
   useSyncExternalStore(news.subscribe, news.get, () => 0);
   const fresh = !onClose && !news.isRead(WEEKLY.id);
-  const { data } = useSWR<WeeklyTop>("/api/park?top=1", fetchTop, { refreshInterval: 30_000 });
+  const { data } = useSWR<WeeklyTop>("/api/park?top=1", fetchTop, { refreshInterval: 120_000 });
   const won = data?.last ?? null;
   const ahead = data?.top[0] ?? null;
   const toggle = () => {
-    if (!open && !onClose) news.readUpdate(WEEKLY.id);
+    if (open && onClose) return onClose();
+    if (!open) (onOpen ?? (() => news.readUpdate(WEEKLY.id)))();
     setOpen(!open);
   };
   return (

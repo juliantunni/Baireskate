@@ -518,7 +518,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     a.download = name();
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    track("clip_download", { kind: "photo" });
+    track("clip_download", { kind: "photo", id: state.at });
   };
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
   const share = async () => {
@@ -529,7 +529,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     try {
       if (!navigator.canShare({ files: [file] })) throw new Error("no");
       await navigator.share({ files: [file], title: "SESH", text: "Mi foto en SESH" });
-      track("clip_share", { kind: "photo" });
+      track("clip_share", { kind: "photo", id: state.at });
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajala y compartila desde tu galería.");
     }

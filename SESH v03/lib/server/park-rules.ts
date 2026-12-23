@@ -258,8 +258,8 @@ export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math
 /** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
 const LINE_CLOCK_SLACK_S = 4;
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "guestCombo" | "daily" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "learn" | "outfit" | "prestigeGrant" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "guestCombo", "daily", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "learn", "outfit", "prestigeGrant"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "guestCombo" | "daily" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "learn" | "seen" | "outfit" | "prestigeGrant" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "guestCombo", "daily", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "learn", "seen", "outfit", "prestigeGrant"]);
 
 /** The most a guest can have waiting for their account (playing without signing in). */
 export const GUEST_PENDING_MAX = 150;
@@ -376,6 +376,10 @@ export function publicCardOf(profile: Partial<PlayerProfile> | undefined): Publi
   };
 }
 
+/** Things already told (lib/seen.ts) kept per player, and what an id looks like. */
+const MAX_SEEN = 200;
+const SEEN_ID = /^(npc|news):[a-z0-9:-]{1,40}$/;
+
 const REPORT_TEXT = 200;
 /** Reports kept at most (the oldest go). */
 export const MAX_REPORTS = 500;
@@ -430,6 +434,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.compWins ? { compWins: saved.compWins } : {}),
     ...(saved?.achievements ? { achievements: saved.achievements } : {}),
     ...(saved?.learned?.length ? { learned: saved.learned } : {}),
+    ...(saved?.seen?.length ? { seen: saved.seen } : {}),
     ...(saved?.outfit ? { outfit: saved.outfit } : {}),
     ...(saved?.pending ? { pending: saved.pending } : {}),
     ...(saved?.daily ? { daily: saved.daily } : {}),
@@ -531,6 +536,13 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       if (!fresh.length) return { profile, reply: { profile: { ...profile, boards: [] } }, dirty };
       profile.learned = [...had, ...new Set(fresh)];
       return { profile, reply: { profile: { ...profile, boards: [] } }, dirty: true };
+    }
+    case "seen": {
+      // What they've been told already (lib/seen.ts), added once each; the oldest go past the limit.
+      const had = profile.seen ?? [];
+      const fresh = [...new Set(Array.isArray(op.ids) ? op.ids.slice(0, MAX_SEEN).map(String) : [])].filter((id) => SEEN_ID.test(id) && !had.includes(id));
+      if (fresh.length) profile.seen = [...had, ...fresh].slice(-MAX_SEEN);
+      return { profile, reply: { profile: { ...profile, boards: [] } }, dirty: dirty || fresh.length > 0 };
     }
     case "outfit": {
       // What they wear: each piece must exist, be in its own category, and be theirs (or free).

@@ -100,6 +100,20 @@ export function addToonLights(scene: THREE.Scene): ToonLights {
 /** Layer for see-through things (glass, the mezzanine): drawn, but left out of the ink lines. */
 export const NO_INK_LAYER = 1;
 
+/**
+ * Layer for cut-out things (the chain-link fence: wire and holes in one texture). They're inked
+ * through their own normals material, which marks the wire (alpha 0) and keeps the holes: the lines
+ * of what stands behind show through the holes only, never over the wire, and the wire gets none.
+ */
+export const CUTOUT_LAYER = 2;
+let cutoutMap: THREE.Texture | null = null;
+
+export function inkCutout(object: THREE.Object3D, map: THREE.Texture): THREE.Object3D {
+  object.traverse((child: THREE.Object3D) => child.layers.set(CUTOUT_LAYER));
+  cutoutMap = map;
+  return object;
+}
+
 /** Keeps glass and other see-through things out of the ink pass. */
 export function noInk(object: THREE.Object3D): THREE.Object3D {
   object.traverse((child: THREE.Object3D) => child.layers.set(NO_INK_LAYER));
@@ -170,6 +184,9 @@ uniform vec3 uHaze;
 uniform float uVeil;
 uniform float uSpeedLines;
 uniform float uTime;
+/** The look panel (lib/skate/look.ts): brightness, contrast, saturation, warmth; vignette, chromatic aberration (px), grain, posterize steps. */
+uniform vec4 uGrade;
+uniform vec4 uFx;
 varying vec2 vUv;
 ${worldGlsl}
 float viewZ(vec2 uv) {
@@ -198,8 +215,15 @@ void main() {
     shade = 1.0 - smoothstep(lensR - 0.45, lensR, r) * 0.35;
   }
   vec3 color = texture2D(tColor, suv).rgb;
+  if (uFx.y > 0.0) {
+    // (red and blue pulled apart toward the edges)
+    vec2 off = (suv - 0.5) * uTexel * uFx.y * 2.0;
+    color.r = texture2D(tColor, suv + off).r;
+    color.b = texture2D(tColor, suv - off).b;
+  }
   float z = viewZ(suv);
-  vec3 n = texture2D(tNormal, suv).xyz * 2.0 - 1.0;
+  vec4 n4 = texture2D(tNormal, suv);
+  vec3 n = n4.xyz * 2.0 - 1.0;
   float depthEdge = 0.0;
   float normalEdge = 0.0;
   // Thicker lines up close, thinner far away.
@@ -207,13 +231,18 @@ void main() {
   for (int i = 0; i < 4; i++) {
     vec2 o = i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
     vec2 uv = suv + o * uTexel * w;
+    // (a cut-out's wire next to it: no line along it)
+    vec4 nn4 = texture2D(tNormal, uv);
+    if (nn4.a < 0.5) continue;
     float zn = viewZ(uv);
     // Relative depth jump: silhouettes and the edges of boxes, rails, coping.
     depthEdge = max(depthEdge, (zn - z) / z);
-    vec3 nn = texture2D(tNormal, uv).xyz * 2.0 - 1.0;
+    vec3 nn = nn4.xyz * 2.0 - 1.0;
     normalEdge = max(normalEdge, 1.0 - dot(n, nn));
   }
   float ink = max(smoothstep(0.035, 0.09, depthEdge), smoothstep(0.22, 0.5, normalEdge));
+  // On a cut-out's wire: nothing of what's behind it drawn over it.
+  if (n4.a < 0.5) ink = 0.0;
   // Fade the lines out into the distance and on the sky.
   ink *= 1.0 - smoothstep(1100.0, 2200.0, z);
   color = mix(color, uInk, ink * 0.85);
@@ -257,6 +286,15 @@ void main() {
     color *= 1.0 - shadeK;
     color = mix(color, vec3(1.0), line * 0.9);
   }
+  // The look panel's grade.
+  color = (color - 0.5) * uGrade.y + 0.5 + uGrade.x;
+  float luma = dot(color, vec3(0.299, 0.587, 0.114));
+  color = mix(vec3(luma), color, uGrade.z);
+  color += vec3(uGrade.w, uGrade.w * 0.2, -uGrade.w);
+  if (uFx.w > 0.5) color = floor(color * uFx.w + 0.5) / uFx.w;
+  if (uFx.z > 0.0) color += (fract(sin(dot(vUv * 913.7 + fract(uTime) * 37.1, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uFx.z;
+  if (uFx.x > 0.0) color *= 1.0 - uFx.x * smoothstep(0.35, 1.0, length((vUv - 0.5) * vec2(uAspect, 1.0)) / length(vec2(uAspect, 1.0) * 0.5));
+  color = clamp(color, 0.0, 1.0);
   color = mix(vec3(0.07, 0.07, 0.09), color * shade, lens);
   gl_FragColor = vec4(color, 1.0);
 }
@@ -355,6 +393,29 @@ export class ToonPost {
   // Both sides: the pipe, the cradle and the ramps are open surfaces seen from either side; drawn one-sided
   // they'd be missing here, and the edges of whatever is behind them would be inked across them.
   private readonly normalMaterial = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+  /** The normals of cut-out things: as MeshNormalMaterial, but nothing where their texture is clear. */
+  private readonly cutoutMaterial = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { map: { value: null as THREE.Texture | null } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      void main() {
+        vUv = uv;
+        vNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      void main() {
+        if (texture2D(map, vUv).a < 0.45) discard;
+        vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+        // (alpha 0 marks the wire: no ink on it, and no ink from it)
+        gl_FragColor = vec4(n * 0.5 + 0.5, 0.0);
+      }`,
+  });
   private readonly quadScene = new THREE.Scene();
   private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material: THREE.ShaderMaterial;
@@ -366,6 +427,11 @@ export class ToonPost {
   /** Ink line width multiplier (supersampled "ultra": the drawn pixels per screen pixel). */
   set inkScale(v: number) {
     if (this.material.uniforms.uInkScale) this.material.uniforms.uInkScale.value = v;
+  }
+  /** The look panel's grade (lib/skate/look.ts). */
+  setGrade(g: { brightness: number; contrast: number; saturation: number; warmth: number; vignette: number; chroma: number; grain: number; posterize: number }): void {
+    (this.material.uniforms.uGrade!.value as THREE.Vector4).set(g.brightness, g.contrast, g.saturation, g.warmth);
+    (this.material.uniforms.uFx!.value as THREE.Vector4).set(g.vignette, g.chroma, g.grain, g.posterize);
   }
   /** FXAA on or off right now (the graphics setting; only if it was built with it). */
   fxaaOn = true;
@@ -427,6 +493,8 @@ export class ToonPost {
         uVeil: { value: 0 },
         uSpeedLines: { value: 0 },
         uTime: { value: 0 },
+        uGrade: { value: new THREE.Vector4(0, 1, 1, 0) },
+        uFx: { value: new THREE.Vector4(0, 0, 0, 0) },
         uInvProj: { value: new THREE.Matrix4() },
         uCamWorld: { value: new THREE.Matrix4() },
       },
@@ -479,6 +547,30 @@ export class ToonPost {
     if (this.material.uniforms.uAspect) this.material.uniforms.uAspect.value = w / h;
   }
 
+  /**
+   * Where a point of the scene (NDC, -1..1) shows on the screen through the fisheye (NDC): the inverse of
+   * fisheyeUv, so labels over the riders follow the bent picture. Also how much bigger it shows there.
+   */
+  throughLens(x: number, y: number): { x: number; y: number; grow: number } {
+    const k = Number(this.material.uniforms.uFisheye?.value ?? 0);
+    if (!(k > 0)) return { x, y, grow: 1 };
+    const ax = Number(this.material.uniforms.uAspect?.value ?? 1);
+    const d2 = ax * ax + 1;
+    const edge = Math.max(ax, 1);
+    const c = 1 + (k * edge * edge) / d2;
+    // q (1 + k r2(q)) / c = p: solved by iterating q = p c / (1 + k r2(q)).
+    let qx = x;
+    let qy = y;
+    for (let i = 0; i < 8; i++) {
+      const r2 = (qx * qx * ax * ax + qy * qy) / d2;
+      const f = c / (1 + k * r2);
+      qx = x * f;
+      qy = y * f;
+    }
+    const r2 = (qx * qx * ax * ax + qy * qy) / d2;
+    return { x: qx, y: qy, grow: c / (1 + 3 * k * r2) };
+  }
+
   /** The lens: off (0), or how strong its barrel is (the chase cams look through a fisheye; the close one more). */
   setFisheye(strength: number): void {
     if (this.material.uniforms.uFisheye) this.material.uniforms.uFisheye.value = Math.max(0, strength);
@@ -505,6 +597,7 @@ export class ToonPost {
 
     if (u.uVeil) u.uVeil.value = this.veil;
 
+    camera.layers.enable(CUTOUT_LAYER);
     renderer.setRenderTarget(this.color);
     renderer.render(scene, camera);
     // (after drawing: the camera's matrices are this frame's)
@@ -518,14 +611,28 @@ export class ToonPost {
     scene.fog = null;
     scene.overrideMaterial = this.normalMaterial;
     camera.layers.disable(NO_INK_LAYER);
+    camera.layers.disable(CUTOUT_LAYER);
     const shadowsOn = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(this.normal);
     renderer.setClearColor(0x8080ff, 1);
     renderer.clear();
     renderer.render(scene, camera);
+    if (cutoutMap) {
+      // The cut-out things over it, with their holes.
+      const mask = camera.layers.mask;
+      const autoClear = renderer.autoClear;
+      camera.layers.set(CUTOUT_LAYER);
+      this.cutoutMaterial.uniforms.map!.value = cutoutMap;
+      scene.overrideMaterial = this.cutoutMaterial;
+      renderer.autoClear = false;
+      renderer.render(scene, camera);
+      renderer.autoClear = autoClear;
+      camera.layers.mask = mask;
+    }
     renderer.shadowMap.autoUpdate = shadowsOn;
     camera.layers.enable(NO_INK_LAYER);
+    camera.layers.enable(CUTOUT_LAYER);
     scene.overrideMaterial = null;
     scene.background = background;
     scene.fog = fog;
@@ -577,6 +684,7 @@ export class ToonPost {
     this.normal.dispose();
     this.material.dispose();
     this.normalMaterial.dispose();
+    this.cutoutMaterial.dispose();
     this.inked?.dispose();
     this.fxaaMaterial?.dispose();
     this.dofIn.dispose();

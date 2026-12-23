@@ -1,3 +1,4 @@
+import { seen } from "../seen";
 import { account } from "../account";
 import { achievements } from "./achievements";
 import { diogenesToday } from "./diogenes";
@@ -64,7 +65,6 @@ export const npcName = (id: NpcId) => NPC_BY_ID.get(id)?.name ?? id;
 
 /** Close enough to talk. */
 const TALK_RANGE = 26;
-const MET_KEY = "sesh-npc-met";
 
 export interface DialogOption {
   id: "accept" | "how" | "later" | "close" | "learn" | "shop" | "tips" | "nope" | "daily";
@@ -195,7 +195,7 @@ class Npcs {
     const at = this.tutorialAt();
     const hasQuest = NPCS.filter((n) => quests.next(n.id) !== null && !busy.has(n.id) && !tutorialWaits(n.id, at)).map((n) => n.id);
     // (signed in, what you've done elsewhere comes with the profile: not before it)
-    const known = account.get().status !== "loading" && (account.get().status !== "in" || legacy.get().coins !== null);
+    const known = seen.known();
     const tutor = known && at && !busy.has(at) ? at : null;
     if (near !== this.view.near || tutor !== this.view.tutor || hasQuest.join() !== this.view.hasQuest.join()) this.set({ near, hasQuest, tutor });
     if (this.view.dialog && this.view.dialog.npc !== near) this.set({ dialog: null });
@@ -405,28 +405,12 @@ class Npcs {
     if (this.view.shop) this.set({ shop: false });
   }
 
-  /** Who you've met (kept on this device; read once, it's asked every frame). */
-  private known: Set<string> | null = null;
+  /** Who you've met, and what they've told you (lib/seen.ts). */
   private met(id: string): boolean {
-    if (!this.known) {
-      try {
-        this.known = new Set(JSON.parse(localStorage.getItem(MET_KEY) ?? "[]") as string[]);
-        // (Christian's from before there were others)
-        if (localStorage.getItem("sesh-profe-met") === "1") this.known.add("christian");
-      } catch {
-        this.known = new Set();
-      }
-    }
-    return this.known.has(id);
+    return seen.has(`npc:${id}`);
   }
   private markMet(id: string): void {
-    if (this.met(id)) return;
-    this.known!.add(id);
-    try {
-      localStorage.setItem(MET_KEY, JSON.stringify([...this.known!]));
-    } catch {
-      // Fine: they'll introduce themselves again.
-    }
+    seen.add(`npc:${id}`);
   }
 
   /** Quests finished before this visit were already celebrated. */

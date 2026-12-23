@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useSyncExternalStore } from "react";
 import { startMetrics } from "@/lib/metrics";
 import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
@@ -12,6 +13,7 @@ import { ClipEditor } from "./clip-ui";
 import { PhotoUI } from "./photo-ui";
 import { GameCanvas } from "./game-canvas";
 import { GestureZone } from "./gesture-zone";
+import { LookPanel } from "./look-panel";
 import { GamepadBadge, usePadActive } from "./gamepad-ui";
 import { GraffitiPanel } from "./graffiti-panel";
 import { HudButtons, HudClock, RadialMenu } from "./hud-top";
@@ -28,10 +30,16 @@ import { CrtOverlay } from "./ui/crt-overlay";
 import { useHudStage } from "./hud-stage";
 import { NextSesh, PresenceNotice } from "./presence-ui";
 import { useHud } from "./use-hud";
+import { homeBots } from "@/lib/skate/home-bots";
+import { ParkLoading } from "./park-loading";
 import { PodiumGallery } from "./podium-ui";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
+
+const BotRecorder = dynamic(() => import("./bot-recorder").then((m) => m.BotRecorder), { ssr: false });
+const BotPreview = dynamic(() => import("./bot-recorder").then((m) => m.BotPreview), { ssr: false });
+const noChange = () => () => undefined;
 
 /**
  * Full-screen game: the 3D park underneath, the HUD on top. Clock and score
@@ -56,6 +64,9 @@ export function SeshApp() {
   const touch = useTouch();
   const shopOpen = useSyncExternalStore(shop.subscribe, () => shop.get().open, () => false);
   useEffect(startMetrics, []);
+  // Internal tool, ?diag&bots (previews and local only).
+  const botTool = useSyncExternalStore(noChange, homeBots.tool, () => false);
+  const previewing = useSyncExternalStore(homeBots.subscribe, homeBots.previewing, () => false);
 
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink">
@@ -64,6 +75,7 @@ export function SeshApp() {
       <div className={painting || photoing || phase === "intro" ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
+          {botTool ? <BotRecorder /> : null}
           {stage.people ? <OnlineBar /> : null}
           <TutorialStep />
           <QuestTracker />
@@ -109,9 +121,16 @@ export function SeshApp() {
         </div>
       </div>
 
-      {phase === "intro" ? <StartScreen /> : null}
+      {phase === "intro" ? (
+        previewing ? <BotPreview /> : <StartScreen />
+      ) : (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <ParkLoading />
+        </div>
+      )}
       {phase === "paused" && !shopOpen ? <PauseMenu /> : null}
       <ShopPanel />
+      <LookPanel />
       {painting ? <GraffitiPanel /> : null}
       {phase === "over" ? <ResultsScreen /> : null}
       <ChusmearPanel />

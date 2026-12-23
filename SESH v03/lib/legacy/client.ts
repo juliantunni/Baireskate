@@ -24,8 +24,15 @@ import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type 
  * tools for graffiti. The server keeps the count and decides.
  */
 
-const POLL_MS = 10000;
-const FLUSH_MS = 4000;
+// (each ask runs a function on the server, and its CPU is what the hosting plan runs out of first)
+/** Between asks for what's new: with the live connection up others' graffiti comes over it, so only now and then. */
+const POLL_LIVE_MS = 90_000;
+const POLL_MS = 30_000;
+/** It didn't answer: again soon. */
+const RETRY_MS = 10_000;
+/** Between batches of floor marks (sooner when there are many; leaving sends what's left). */
+const FLUSH_MS = 20_000;
+const FLUSH_FULL = 300;
 const API = "/api/park";
 
 export type WearUpdate = { reset: true; base: string | null; marks: WearMark[] } | { reset: false; marks: WearMark[] };
@@ -70,6 +77,8 @@ export interface LegacyView {
   achievements: Readonly<Record<string, number>>;
   /** Tricks the server knows you've learned (lib/progress/catalog.ts ids). */
   learned: readonly string[];
+  /** What the server knows you've been told already (lib/seen.ts). */
+  seen: readonly string[];
   /** Months you won the monthly ranking (YYYY-MM). */
   champion: readonly string[];
   /** What you wear (lib/outfit). */
@@ -107,7 +116,7 @@ const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], champion: [], outfit: {} };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], seen: [], champion: [], outfit: {} };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -138,6 +147,8 @@ class LegacyClient {
   relay: {
     stroke?: (stroke: GraffitiStroke) => void;
     erase?: (ids: string[]) => void;
+    /** Is it up? */
+    live?: () => boolean;
   } = {};
 
   /** How the others (and the weekly ranking) see you; empty until the server answers. */
@@ -176,7 +187,12 @@ class LegacyClient {
     void this.loadProfile();
     void this.checkAdmin();
     // (not while the tab is hidden: a phone with the game left open shouldn't keep asking the database)
-    this.timers.push(setInterval(() => document.visibilityState === "visible" && void this.poll(false), POLL_MS));
+    this.timers.push(
+      setInterval(() => {
+        const wait = !this.view.online ? RETRY_MS : this.relay.live?.() ? POLL_LIVE_MS : POLL_MS;
+        if (document.visibilityState === "visible" && Date.now() - this.polledAt >= wait) void this.poll(false);
+      }, 5000),
+    );
     this.timers.push(setInterval(() => void this.flush(), FLUSH_MS));
     // Banked combos pay coins.
     hud.subscribe(() => {
@@ -191,7 +207,8 @@ class LegacyClient {
     window.addEventListener("pagehide", this.leave);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") this.leave();
-      else void this.poll(false);
+      // (back to the tab: not again if it's just asked)
+      else if (Date.now() - this.polledAt >= POLL_MS) void this.poll(false);
     });
   }
 
@@ -336,6 +353,7 @@ class LegacyClient {
   /** A mark the renderer has already drawn here; it goes to the server with the next batch. */
   addMark(mark: Omit<WearMark, "seq">): void {
     this.pending.push(mark);
+    if (this.pending.length === FLUSH_FULL) void this.flush();
   }
 
   clearWear(): void {
@@ -378,10 +396,12 @@ class LegacyClient {
   // --- Sync -------------------------------------------------------------------
 
   private polling = false;
+  private polledAt = 0;
 
   private async poll(first: boolean): Promise<void> {
     if (this.polling) return;
     this.polling = true;
+    this.polledAt = Date.now();
     let more = false;
     try {
       more = await this.pollOnce(first);
@@ -491,6 +511,7 @@ class LegacyClient {
       ...(profile.quests ? { quests: profile.quests } : {}),
       ...(profile.achievements ? { achievements: profile.achievements } : {}),
       ...(profile.learned ? { learned: profile.learned } : {}),
+      ...(profile.seen ? { seen: profile.seen } : {}),
       ...(profile.champion ? { champion: profile.champion } : {}),
       ...(profile.outfit ? { outfit: profile.outfit } : {}),
       ...(profile.customColor ? { customColor: profile.customColor } : {}),
@@ -713,6 +734,17 @@ class LegacyClient {
     } catch (error) {
       if (error instanceof Refused) return error.message;
       return "Sin conexión con el parque";
+    }
+  }
+
+  /** Told already, for any device (lib/seen.ts). */
+  async markSeen(ids: readonly string[]): Promise<void> {
+    if (!account.earns() || !ids.length) return;
+    try {
+      const { profile } = await post<{ profile?: PlayerProfile }>({ op: "seen", player: this.player, ids: [...ids] });
+      this.takeProfile(profile);
+    } catch {
+      // Kept on this device; it goes the next time.
     }
   }
 

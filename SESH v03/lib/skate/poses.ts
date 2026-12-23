@@ -96,6 +96,8 @@ const BASE_IDS = [
   "grab",
   "lean",
   "ticTac",
+  "powerslideFS",
+  "powerslideBS",
   "manual",
   "noseManual",
   "stallTail",
@@ -103,6 +105,7 @@ const BASE_IDS = [
   "stallRock",
   "stallDisaster",
   "stallBlunt",
+  "stallNoseblunt",
   "stallInvert",
   "stallAxle",
   "land",
@@ -176,13 +179,16 @@ export const POSTURE_INFO: Record<PostureId, { name: string; text: string; uses:
   grab: { name: "Grab", text: "Agarrando la tabla en el aire. Es la pose completa: reemplaza a \"En el aire\" y a \"Agachado\" mientras dura el grab.", uses: "all" },
   lean: { name: "Curva", text: "Inclinado del todo en una curva hacia el pecho. Se suma: lo que cambia respecto de Parado, según cuánto doblás (para el otro lado, al revés).", uses: "all" },
   ticTac: { name: "Tic-tac", text: "Pose completa: el peso atrás haciendo tic-tacs.", uses: "all" },
+  powerslideFS: { name: "Powerslide FS", text: "Pose completa: la tabla cruzada frenando, girando hacia el pecho (frontside). El juego ya pone la tabla de costado.", uses: "all" },
+  powerslideBS: { name: "Powerslide BS", text: "Pose completa: la tabla cruzada frenando, girando hacia la espalda (backside). El juego ya pone la tabla de costado.", uses: "all" },
   manual: { name: "Manual", text: "Pose completa: en manual sobre las ruedas de atrás.", uses: "all" },
   noseManual: { name: "Nose manual", text: "En manual sobre las ruedas de adelante.", uses: "all" },
   stallTail: { name: "Stall: tail", text: "Pose completa: parado sobre la cola en el borde. Todos los stalls salen de Parado, sin agacharse.", uses: "all" },
   stallNose: { name: "Stall: nose", text: "Sobre la nariz.", uses: "all" },
   stallRock: { name: "Stall: rock", text: "Rock to fakie: a caballo del borde.", uses: "all" },
   stallDisaster: { name: "Stall: disaster", text: "La tabla cruzada en el coping.", uses: "all" },
-  stallBlunt: { name: "Stall: blunt", text: "Blunt y noseblunt: la tabla parada sobre el coping.", uses: "all" },
+  stallBlunt: { name: "Stall: blunt", text: "La tabla parada sobre el coping, de cola.", uses: "all" },
+  stallNoseblunt: { name: "Stall: noseblunt", text: "La tabla parada sobre el coping, de nariz (el juego da vuelta al rider sobre la tabla).", uses: "all" },
   stallInvert: { name: "Stall: invert", text: "Handplant: cabeza abajo sobre una mano.", uses: "all" },
   stallAxle: { name: "Stall: axle", text: "50-50 en el borde.", uses: "all" },
   land: { name: "Aterrizaje", text: "Al tocar el piso después de un salto: se llega de golpe y se vuelve a la pose de rodar en un ratito.", uses: "all" },
@@ -243,6 +249,9 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   }),
   lean: like(STAND, { body: { rx: deg(-0.28) }, head: { rx: deg(0.15) } }),
   ticTac: like(STAND, { body: { rz: deg(0.14) } }),
+  // (agachado, tirado hacia el lado del giro, to start with)
+  powerslideFS: like(STAND, { body: { py: -0.9, rx: deg(-0.3) }, frontLeg: { rz: deg(0.35), sy: 0.8 }, backLeg: { rz: deg(-0.35), sy: 0.8 }, head: { ry: deg(-0.45) } }),
+  powerslideBS: like(STAND, { body: { py: -0.9, rx: deg(0.3) }, frontLeg: { rz: deg(0.35), sy: 0.8 }, backLeg: { rz: deg(-0.35), sy: 0.8 }, head: { ry: deg(-0.45) } }),
   // (new: as standing until they're posed in the editor)
   manual: like(STAND, {}),
   noseManual: like(STAND, {}),
@@ -255,6 +264,7 @@ export const DEFAULT_POSTURES: Record<PostureId, Posture> = {
   stallRock: like(STAND, { body: { py: -0.7 }, frontArm: { rz: deg(1.6) }, backArm: { rz: deg(-1.6) } }),
   stallDisaster: like(STAND, { body: { py: -0.7 }, frontArm: { rz: deg(1.5) }, backArm: { rz: deg(-1.5) } }),
   stallBlunt: like(STAND, { body: { py: -0.6, rz: deg(-0.3), px: 0.6 }, frontArm: { rz: deg(1.4) }, backArm: { rz: deg(-1.9) } }),
+  stallNoseblunt: like(STAND, {}),
   stallInvert: like(STAND, {
     body: { rz: deg(Math.PI * 0.94), py: 12, px: 0.6 },
     frontArm: { rz: deg(0.15) },
@@ -300,6 +310,8 @@ for (const [id, pose] of Object.entries(SAVED as Record<string, unknown>)) {
   const into = DEFAULT_POSTURES[id as PostureId];
   for (const [piece, j] of Object.entries(pose as Record<string, Partial<Joint>>)) if (piece in into) into[piece as PieceId] = { ...into[piece as PieceId], ...j };
 }
+// (the noseblunt not made yet: the blunt it shared until now)
+if (!("stallNoseblunt" in (SAVED as Record<string, unknown>))) DEFAULT_POSTURES.stallNoseblunt = JSON.parse(JSON.stringify(DEFAULT_POSTURES.stallBlunt)) as Posture;
 // (a turning grind's FS posture not made yet: its BS one to start from)
 for (const f of TURNING_GRINDS)
   if (!(grindFsPosture(f) in (SAVED as Record<string, unknown>))) DEFAULT_POSTURES[grindFsPosture(f)] = JSON.parse(JSON.stringify(DEFAULT_POSTURES[grindPosture(f)])) as Posture;

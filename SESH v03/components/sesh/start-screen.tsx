@@ -9,10 +9,12 @@ import { legacy } from "@/lib/legacy/client";
 import { menuMusic } from "@/lib/skate/audio/menu-music";
 import { controls } from "@/lib/skate/input";
 import { menuView } from "@/lib/skate/menu-view";
+import { track } from "@/lib/metrics";
 import { DEFAULT_PREFS, PLAYER_CATS, isPlayerCat, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { HowToPlay } from "./how-to-play";
+import { Loading, ParkLoading, Wheel } from "./park-loading";
 import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
@@ -46,6 +48,7 @@ export function StartScreen() {
     return () => menuMusic.set(false);
   }, []);
   if (me.status === "in" || noLogin) return <FullMenu />;
+  if (me.entering) return <Entering />;
   return <Welcome loading={me.status === "loading"} configured={me.configured} failed={me.result === "error"} onNoLogin={() => setNoLogin(true)} />;
 }
 
@@ -56,10 +59,11 @@ const KEPT_NAME = "sesh-name-kept";
 
 function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean; configured: boolean; failed: boolean; onNoLogin: () => void }) {
   const [help, setHelp] = useState(false);
+  const { leaving } = useSyncExternalStore(account.subscribe, account.get, account.get);
   useEffect(() => menuView.setStage("park"), []);
 
   // Straight to the park: nothing to fill in.
-  const skateAsGuest = () => {
+  const skateAsGuest = (tapped = true) => {
     const name = prefs.get().name.trim();
     try {
       if (name && name !== GUEST_NAME) localStorage.setItem(KEPT_NAME, name);
@@ -68,10 +72,24 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
     }
     // Guests ride the cockroach, from the entrance.
     prefs.set({ character: "cucaracha", area: START_AREAS[0]!.id, name: GUEST_NAME });
-    if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
+    // (it can only be asked for on a tap)
+    if (tapped && controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
     account.playAsGuest();
+    track("play_tap", { guest: 1 });
     session.start();
   };
+  // A tap from before this was running (app/layout.tsx): in, once it's known you aren't signed in.
+  const early = useRef(skateAsGuest);
+  useEffect(() => {
+    early.current = skateAsGuest;
+  });
+  useEffect(() => {
+    (window as unknown as { __seshUp?: boolean }).__seshUp = true;
+    const root = document.documentElement;
+    if (loading || !root.dataset.earlyTap) return;
+    delete root.dataset.earlyTap;
+    early.current(false);
+  }, [loading]);
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto text-card-foreground">
@@ -80,15 +98,19 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:w-1/2" />
 
-        <div className="mt-auto flex w-full flex-col gap-3 short:my-auto short:w-1/2">
-          <PixelButton tone="paper" disabled={loading || !configured} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
+        <ParkLoading className="my-auto short:absolute short:left-0 short:top-[72%] short:w-1/2" />
+
+        <SkatingNow className="self-center short:absolute short:left-0 short:top-[74%] short:w-1/2" />
+
+        <div className="flex w-full flex-col gap-3 short:my-auto short:w-1/2">
+          <PixelButton tone="paper" disabled={loading || leaving || !configured} aria-busy={loading || leaving} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
             <span className="flex items-center gap-2 text-[15px] leading-none">
-              <GoogleMark />
-              Entrar con Google
+              {loading || leaving ? <Wheel className="size-4" /> : <GoogleMark />}
+              {leaving ? "Abriendo Google…" : "Entrar con Google"}
             </span>
             <span className="text-[11px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
           </PixelButton>
-          <PixelButton autoFocus onClick={skateAsGuest} className="py-4 text-[15px]">
+          <PixelButton autoFocus data-early onClick={() => skateAsGuest()} className="py-4 text-[15px]">
             Patinar ya!
           </PixelButton>
           {failed ? (
@@ -111,6 +133,36 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         </div>
       </div>
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+    </div>
+  );
+}
+
+/** How many are in the park right now: once it's drawn, and only if there's someone. */
+function SkatingNow({ className }: { className?: string }) {
+  const ready = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
+  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 60_000 });
+  if (!ready || !online) return null;
+  return (
+    <p className={cn("flex justify-center", className)}>
+      <span className="flex items-center gap-2 rounded-lg border-2 border-ink bg-card px-2.5 py-1.5 font-display text-[12px] uppercase leading-none text-card-foreground">
+        <span aria-hidden="true" className="size-2.5 rounded-full border-2 border-ink bg-[#3ecf5a]" />
+        {online} patinando ahora
+      </span>
+    </p>
+  );
+}
+
+/** Signed in here before, or just back from Google: your account's on its way (no buttons to hit by mistake). */
+function Entering() {
+  useEffect(() => menuView.setStage("park"), []);
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-20 text-card-foreground">
+      <MenuFilm />
+      <div className="relative mx-auto flex min-h-full w-full max-w-xs flex-col px-4 pt-[max(1.75rem,env(safe-area-inset-top))]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:mx-auto short:w-1/2" />
+        <Loading className="absolute inset-x-0 top-1/2">Entrando a tu cuenta…</Loading>
+      </div>
     </div>
   );
 }
@@ -168,7 +220,7 @@ function FullMenu() {
   const me = useSyncExternalStore(account.subscribe, account.get, account.get);
   const current = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const park = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
-  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 20_000 });
+  const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 60_000 });
   // Signed in with Google: one of the cats, all yours (the cockroach is the guests').
   const [viewing, setViewing] = useState(() => Math.max(0, PLAYER_CATS.findIndex((c) => c.id === current.character)));
   const shown = PLAYER_CATS[viewing]!;
@@ -225,6 +277,7 @@ function FullMenu() {
     if (current.area !== START_AREAS[0]?.id) prefs.set({ area: START_AREAS[0]!.id });
     // Ask for motion access inside the tap on touch devices (iOS requirement).
     if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
+    track("play_tap", { guest: 0 });
     session.start();
   };
 
@@ -239,6 +292,7 @@ function FullMenu() {
           <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:mx-auto short:w-1/2" />
 
           <div ref={stage} className="relative h-[clamp(9.5rem,36dvh,22rem)]">
+            <ParkLoading className="absolute inset-0 justify-center" />
             <span className="sr-only" aria-live="polite">
               Personaje {viewing + 1} de {PLAYER_CATS.length}
             </span>

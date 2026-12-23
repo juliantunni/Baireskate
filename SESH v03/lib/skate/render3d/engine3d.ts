@@ -1,3 +1,4 @@
+import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
 import { diagEnabled, diagFlag, diagLog, diagStatus } from "../diag";
 import { simplifyFloor } from "./simplify";
@@ -20,8 +21,10 @@ import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
+import { WALL_H } from "../maps/types";
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
-import { Camera, FISHEYE } from "../render/camera";
+import { Camera } from "../render/camera";
+import { look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
 import { PodiumStudio } from "./podium-studio";
@@ -49,7 +52,9 @@ import { playerMenu } from "../../multiplayer/player-menu";
 import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
-import { MENU_PARK, MENU_RIDER, menuLap, menuView } from "../menu-view";
+import { LINES_PER_SPOT } from "../../home-lines";
+import { homeBots } from "../home-bots";
+import { MENU_PARK_FOV, MENU_RIDER, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
 import type { QuestSample } from "../../quests/types";
@@ -82,14 +87,11 @@ const BOARD_TRUCKS = 1.8;
 /** Seconds getting up takes, from where the fall left you back into the posture. */
 const RAGDOLL_OUT_S = 0.35;
 /**
- * Speed on the chase cams (share of the top push speed): from SPEED_FROM the lens opens up to
- * SPEED_FOV degrees wider and bends SPEED_BEND more (full SPEED_SPAN later); from LINES_FROM the speed
- * lines come in. Easing in and out (ms).
+ * Speed (share of the top push speed), each camera with its own amounts (lib/skate/look.ts): from the look's
+ * speedFrom the camera moves, the lens opens wider and bends more (full SPEED_SPAN later); from LINES_FROM
+ * the speed lines come in. Easing in and out (ms).
  */
-const SPEED_FROM = 0.65;
 const SPEED_SPAN = 0.5;
-const SPEED_FOV = 12;
-const SPEED_BEND = 0.22;
 const LINES_FROM = 0.92;
 const LINES_SPAN = 0.25;
 const SPEED_IN_MS = 500;
@@ -105,15 +107,18 @@ export interface SkateEngine {
   destroy(): void;
 }
 
-
+/** The NPCs' size (Christian and the rest): as built. */
+const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */
-const SKATER_SCALE = 1;
+const SKATER_SCALE = RIDER_SIZE;
+/** How high the feet stand on the board, in the park's units. */
+const STANDOFF = BOARD_STANDOFF * RIDER_SIZE;
 /** Height of the top of the figure above the board, for the name tag. */
 const SKATER_HEIGHT = 12.5;
 /** The bubble over the fence's Polaroids, this far above their middle. */
 const WALL_BUBBLE = 10;
 /** Board size relative to its full 12-unit (80 cm) length. */
-const BOARD_SCALE = 0.85;
+const BOARD_SCALE = 0.85 * RIDER_SIZE;
 /** Seconds the landing posture takes to ease back into rolling. */
 const LAND_S = 0.4;
 
@@ -288,13 +293,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Dozens of small pieces each, drawn three times a frame (picture, ink, shadow): one per moving part.
     mergeJoints(rig.root, [rig.body, rig.head, ...(rig.joints ?? [])]);
     if (rig.prop) mergeJoints(rig.prop, []);
-    rig.root.scale.setScalar(SKATER_SCALE);
+    rig.root.scale.setScalar(NPC_SCALE);
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
     scene.add(rig.root);
     // (Diógenes' barrel: it stays where he left it while he turns)
     if (rig.prop) {
-      rig.prop.scale.setScalar(SKATER_SCALE);
+      rig.prop.scale.setScalar(NPC_SCALE);
       scene.add(rig.prop);
     }
     return { def, rig, facing: def.heading };
@@ -405,7 +410,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     dressBoard();
   });
   // Other players riding the park right now.
-  const remotes = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF });
+  const remotes = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
+  const botSkaters = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
   net.start();
   const camera = new Camera();
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
@@ -427,12 +433,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   resize();
   // Graphics (the pause menu): resolution, the sun's shadows and FXAA, changed as you play.
+  let inkBase = 1;
   const applyGraphics = () => {
     const level = LEVELS[graphics.level()];
     pixelRatio = pixelRatioFor(graphics.level());
     renderer.setPixelRatio(pixelRatio);
     // (supersampled, the ink samples as far in screen pixels as it does at 1x: the same line, smoother)
-    post.inkScale = supersampleFor(graphics.level());
+    inkBase = supersampleFor(graphics.level());
     resize();
     post.fxaaOn = level.fxaa && !diagFlag("nofxaa");
     const shadows = level.shadows > 0 && !diagFlag("noshadow");
@@ -540,7 +547,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const placePhotoCamera = () => {
     const pc = photo.camera;
     const s = sim.s;
-    const tall = SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF;
+    const tall = SKATER_HEIGHT * SKATER_SCALE + STANDOFF;
     const film = photo.film;
     if (film) {
       // Filming a crew mate: the camera's anchor is them (as they ride; it stays where they were if they go).
@@ -603,16 +610,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     post.setFisheye(pc.fisheye * 0.6);
   };
   // --- The menu's park (menu-view.ts) --------------------------------------------
-  /** Your character standing for the menu, or someone rolling round the park. */
-  const stageMenu = (dt: number) => {
+  /** Your character standing for the menu, or nobody (the empty park). */
+  const stageMenu = () => {
     const s = sim.s;
     if (menuView.stage() === "rider") {
       const { x, y, heading } = MENU_RIDER;
       Object.assign(s, { x, y, z: heightAt(x, y), vx: 0, vy: 0, vz: 0, heading, mode: "ride", onFoot: true, pushing: false, pushClock: 0 });
       return;
     }
-    const lap = menuLap(elapsed);
-    Object.assign(s, { x: lap.x, y: lap.y, z: heightAt(lap.x, lap.y), vx: lap.vx, vy: lap.vy, vz: 0, heading: lap.heading, mode: "ride", onFoot: false, pushing: lap.pushing, pushClock: lap.pushing ? s.pushClock + dt : 0 });
+    // The empty park: nobody's drawn, the light just stays on what the camera sees.
+    const { x, y } = menuView.spot().to;
+    Object.assign(s, { x, y, z: heightAt(x, y), vx: 0, vy: 0, vz: 0, heading: 0, mode: "ride", onFoot: true, pushing: false, pushClock: 0 });
   };
   const placeMenuCamera = () => {
     post.setFisheye(menuView.stage() === "park" ? 0.35 : 0);
@@ -630,13 +638,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       camera3.fov = fov;
       camera3.setViewOffset(viewW, viewH, viewW / 2 - (r.x + r.w / 2), viewH / 2 - (r.y + r.h / 2), viewW, viewH);
     } else {
-      const { from, to, fov } = MENU_PARK;
+      const { from, to } = menuView.spot();
       // (a slow drift, so it never looks like a picture)
       const t = elapsed * 0.12;
       camera3.clearViewOffset();
       camera3.position.set(from.x + Math.sin(t) * 8, from.z + Math.sin(t * 1.7) * 2, from.y + Math.cos(t) * 8);
       camera3.lookAt(to.x + Math.sin(t * 0.8) * 14, to.z, to.y);
-      camera3.fov = fov;
+      camera3.fov = MENU_PARK_FOV;
     }
     camera3.updateProjectionMatrix();
     camera3.updateMatrixWorld();
@@ -660,12 +668,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const combo = new ComboTracker();
   // Dev-only test hook: put {"x","y","heading", ...} in <body data-sesh-teleport> and fire a "sesh:teleport"
   // event to move the skater (works from browser tooling that can't reach page globals).
+  const placeAt = (data: Partial<typeof sim.s>) => {
+    Object.assign(sim.s, { vx: 0, vy: 0, vz: 0, mode: "ride" }, data);
+    sim.s.z = data.z ?? heightAt(sim.s.x, sim.s.y);
+    camera.snapYaw(sim.s.heading);
+  };
   const onTeleport = () => {
     try {
       const data = JSON.parse(document.body.dataset.seshTeleport ?? "{}") as Partial<typeof sim.s>;
-      Object.assign(sim.s, { vx: 0, vy: 0, vz: 0, mode: "ride" }, data);
-      sim.s.z = data.z ?? heightAt(sim.s.x, sim.s.y);
-      camera.snapYaw(sim.s.heading);
+      placeAt(data);
       document.body.dataset.seshState = JSON.stringify({ x: sim.s.x, y: sim.s.y, z: sim.s.z, mode: sim.s.mode });
     } catch {
       // Ignore malformed test input.
@@ -792,7 +803,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // player, a duel (after asking).
   const pickAt = (at: { x: number; y: number }): boolean => {
     if (hud.getSnapshot().phase !== "playing") return false;
-    const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55);
+    const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55);
     if (me && Math.hypot(me.x - at.x, me.y - at.y) < Math.max(PICK_PX, me.scale * 7)) {
       radialMenu.toggle();
       return true;
@@ -1005,7 +1016,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         }
         showNames();
         pendingNames.push({ text: event.name, color: WARN });
-        overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
+        // (metal on the edge only: a slide is wood)
+        if (event.style !== "slide") overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
         break;
       case "grindEnd":
         if (concreteGrind) hit("concreteOut");
@@ -1018,6 +1030,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         endAir();
         hit("bail");
+        hit("bodyHit");
         post.hit(elapsed);
         camera.shake();
         overlay.dust(s.x, s.y, s.z, 14, 1.5);
@@ -1071,15 +1084,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     hud.update({ timeLeft: SESSION_SECONDS });
   };
 
-  // World -> CSS pixels for the overlay (approximate near the edges: it ignores the fisheye).
+  // World -> CSS pixels for the overlay, through the fisheye like the picture (names stay on the riders).
   const v = new THREE.Vector3();
   const project: Projector = (x, y, h) => {
     v.set(x, h, y).applyMatrix4(camera3.matrixWorldInverse);
     if (v.z > -3) return null;
     const depth = -v.z;
     v.applyMatrix4(camera3.projectionMatrix);
-    const scale = viewH / (2 * Math.tan((camera3.fov * Math.PI) / 360) * depth);
-    return { x: ((v.x + 1) / 2) * viewW, y: ((1 - v.y) / 2) * viewH, scale };
+    const lens = post.throughLens(v.x, v.y);
+    const scale = (viewH / (2 * Math.tan((camera3.fov * Math.PI) / 360) * depth)) * lens.grow;
+    return { x: ((lens.x + 1) / 2) * viewW, y: ((1 - lens.y) / 2) * viewH, scale };
   };
 
   const shellFwd = new THREE.Vector3();
@@ -1112,10 +1126,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let ragdollOut: { snap: ReturnType<typeof snapshotRig>; at: number } | null = null;
   /** This frame's pose, also sent to the other players. */
   let lastPose: PoseState | null = null;
+  /** The powerslide posture: how far in (eased), the side it's on (FS +1, BS -1, the rider's frame), and when last eased. */
+  let slideMix = 0;
+  let slidePosture = 1;
+  let slideAt = 0;
 
   const updateSkater = () => {
     const s = sim.s;
     const pose = boardPose(s, prefs.goofy());
+    // (the board's shifts and lifts are for a full-size board: smaller riders, smaller shifts)
+    pose.along *= RIDER_SIZE;
+    pose.lift *= RIDER_SIZE;
     const stall = stallKind(s);
     const bailing = s.mode === "bail";
     if (bailing && !wasBailing) bailStarted = elapsed;
@@ -1123,6 +1144,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     wasBailing = bailing;
     if (!bailing) preBailVel.set(s.vx, s.vz, s.vy);
 
+    // Powersliding: its FS or BS posture, eased in and out (the side kept while it eases out).
+    const sliding = s.powerslide && !s.onFoot && s.mode !== "air" && s.mode !== "grind" && s.mode !== "bail";
+    if (sliding) slidePosture = s.slideSide * (s.switchStance !== prefs.goofy() ? -1 : 1) >= 0 ? 1 : -1;
+    slideMix = clamp(slideMix + (sliding ? 1 : -1) * Math.min(0.1, elapsed - slideAt) / 0.12, 0, 1);
+    slideAt = elapsed;
     const input = {
         x: s.x + Math.cos(pose.yaw) * pose.along,
         y: s.y + Math.sin(pose.yaw) * pose.along,
@@ -1146,6 +1172,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         stall,
         speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
         ticTac: s.mode === "ride" && s.ticTacNose,
+        powerslide: slideMix * slidePosture,
         grind: s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null,
         // (a turning grind: the FS posture when the board turns the FS way, in the rider's own frame,
         // mirrored itself riding switch or goofy, and without the half turn of a fakie)
@@ -1168,11 +1195,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       };
     if (s.onFoot) {
       // On foot: standing on the ground, the board under the arm.
-      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > floorAt(s.x, s.y, s.z) + 0.3 });
+      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, powerslide: 0, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > floorAt(s.x, s.y, s.z) + 0.3 });
     }
     lastPose = input;
     const ride = s.grind ? (s.grind.style === "grind" || s.grind.style === "crooked" ? BOARD_TRUCKS : BOARD_GRIND) : BOARD_RIDE;
-    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF : deckStand(ride) * BOARD_SCALE, SKATER_SCALE);
+    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF * RIDER_SIZE : deckStand(ride) * BOARD_SCALE, SKATER_SCALE);
 
     const ax = Math.cos(pose.yaw) * pose.along;
     const ay = Math.sin(pose.yaw) * pose.along;
@@ -1254,7 +1281,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     // On a shell (the pipe, the cradle): stand on its wall, whichever way up that is.
     // Only what stands between the camera and the rider goes see-through.
-    riderAt.set(s.x, s.z + 5, s.y);
+    // (nobody there in the menu's empty park: nothing to see through)
+    if (hud.getSnapshot().phase === "intro" && menuView.stage() === "park") riderAt.copy(camera3.position);
+    else riderAt.set(s.x, s.z + 5, s.y);
     updateShellOcclusion(camera3.position, riderAt);
     painter.syncFade();
     if (s.frame && !bailing) {
@@ -1283,10 +1312,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let currentView: CameraMode | null = null;
   /** 0 = chase cam, 1 = high view (eased between them going in and out of the deep end). */
   let camBlend = cameraMode.get() === "alta" ? 1 : 0;
-  /** How much of the speed lens (0..1) and of the speed lines is on, eased. */
+  /** What the top of that is: the high view (0), or the low camera's own view of the deep end (1). */
+  let deepTop = 0;
+  /** How much of the speed effects (0..1) and of the speed lines is on, eased: the low camera's, the high one's. */
   let speedFx = 0;
-  let speedLines = 0;
+  let speedFxHigh = 0;
+  let linesFx = 0;
+  let linesFxHigh = 0;
+  /** Extra angle (degrees) the low camera takes to see you over the concrete behind you (a wall, a ramp), eased. */
+  let overWall = 0;
   let appliedBlend = -1;
+  let appliedDeep = -1;
+  let appliedLook: Look | null = null;
   let inDeep = false;
   /** Seconds the camera takes to rise out of (or settle back into) the chase view. */
   const CAM_BLEND_S = 0.7;
@@ -1297,7 +1334,25 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const DEEP_EXIT_OUT = 2;
   /** Lowest the camera's focus goes while it's up over the deep end. */
   const DEEP_CAM_FLOOR = -12;
-  /** Graffiti camera: below this height the highway's underside stays in view. */
+  /** The concrete is out of the way between you and the camera (its eye now). */
+  const seesOver = (x: number, y: number, z: number): boolean => {
+    const eye = camera.eye();
+    for (let t = 0.25; t <= 1; t += 0.125) {
+      const ground = heightAt(x + (eye.x - x) * t, y + (eye.y - y) * t);
+      // (not the map's end, where there's nothing, nor the highway's columns)
+      if (ground !== WALL_H && ground < CEILING_VIEW && ground + WALL_CLEAR > z + (eye.z - z) * t) return false;
+    }
+    return true;
+  };
+  /** How far over the concrete that has to pass. */
+  const WALL_CLEAR = 3;
+  /** Flat out, looking ahead of you, the low camera still stays this far behind. */
+  const MIN_BEHIND = 10;
+  /** And you never go lower than this much of the way from the middle of the screen to its bottom. */
+  const IN_VIEW = 0.6;
+  /** From your feet up to your head, roughly: what it has to see. */
+  const HEAD = 12;
+  /** Below this height the highway's underside stays in view. */
   const CEILING_VIEW = 100;
   let wasShown = false;
   /** Watching: where the camera's point is (the free camera flies it; following, it's the player's). */
@@ -1307,7 +1362,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const v = spectate.get();
     const target = v.mode === "follow" ? lastTags.find((t) => t.id === v.target) : undefined;
     if (target) {
-      const feet = target.h - SKATER_HEIGHT * SKATER_SCALE - BOARD_STANDOFF;
+      const feet = target.h - SKATER_HEIGHT * SKATER_SCALE - STANDOFF;
       const same = watchPrev?.id === target.id;
       const vx = same && dt > 0 ? (target.x - watchPrev!.x) / dt : 0;
       const vy = same && dt > 0 ? (target.y - watchPrev!.y) / dt : 0;
@@ -1339,8 +1394,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   const diag = diagEnabled();
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
-  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay } });
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay, wear } });
   let diagFrame = 0;
+  const botTool = homeBots.tool();
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;
   if (diagFlag("noshadow")) renderer.shadowMap.enabled = false;
@@ -1351,33 +1407,48 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     last = now;
     elapsed += dtMs / 1000;
     if (session.consumeReset()) resetRun();
+    const go = botTool ? homeBots.takeGo() : null;
+    if (go) placeAt(go);
     // Camera picked in the HUD: the high view, or the chase cam through a fisheye. Down in the deep end the
-    // chase cam would be inside its walls, so there it eases up to the high view (keeping the fisheye lens)
+    // chase cam would be inside its walls, so there it eases up to a view of its own (the look's "Deep end")
     // and back down once you're out of it, flying out or rolling back into the next bowl.
     const view = cameraMode.get();
     const ds = sim.s;
-    if (view !== "alta") {
+    if (view !== "alta" && !look.get().deepFollow) {
       if (!inDeep && inVertBowl(ds.x, ds.y, DEEP_ENTER_IN) && ds.z < -DEEP_ENTER_DROP) inDeep = true;
       else if (inDeep && !inVertBowl(ds.x, ds.y, -DEEP_EXIT_OUT)) inDeep = false;
     } else {
       inDeep = false;
     }
-    const target = view === "alta" || inDeep ? 1 : 0;
+    const showing = look.showing();
+    const asDeep = inDeep || (showing === "deep" && view !== "alta");
+    const target = view === "alta" || asDeep ? 1 : 0;
     if (view !== currentView) {
       currentView = view;
-      post.setFisheye(FISHEYE[view]);
+      post.setFisheye(view === "alta" ? look.get().fisheyeHigh : look.get().fisheye);
       // (a new chase view to ease from)
       appliedBlend = -1;
       // Switching by hand is instant; only the deep end eases.
-      if (!inDeep) camBlend = target;
+      if (!asDeep) camBlend = target;
     }
     const step = dtMs / 1000 / CAM_BLEND_S;
+    // (down at the low camera it doesn't show: straight to it; from the high one, eased)
+    const top = asDeep ? 1 : view === "alta" ? 0 : deepTop;
+    if (camBlend === 0 || view === "alta") deepTop = top;
+    else deepTop = top > deepTop ? Math.min(top, deepTop + step) : Math.max(top, deepTop - step);
     camBlend = target > camBlend ? Math.min(target, camBlend + step) : Math.max(target, camBlend - step);
-    if (camBlend !== appliedBlend) {
+    // (the look panel moved an angle or a height)
+    const tuned = look.get();
+    if (tuned !== appliedLook) {
+      appliedLook = tuned;
+      camera.tune = tuned;
+      camera.setBlend(camera.blend);
+    }
+    if (camBlend !== appliedBlend || deepTop !== appliedDeep) {
       appliedBlend = camBlend;
+      appliedDeep = deepTop;
+      camera.deep = deepTop;
       camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend));
-      // The ceiling goes as soon as the camera starts to rise (it climbs through it).
-      setCeilingVisible(view !== "alta" && camBlend < 0.02);
       resize();
     }
 
@@ -1396,7 +1467,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         resize();
       }
     }
-    if (menu) stageMenu(dtMs / 1000);
+    menuView.setHome(menu);
+    if (menu) stageMenu();
     // Graffiti mode: the game stands still, the camera orbits and the fisheye is off (so paint lands where you point).
     if ((phase === "graffiti") !== painting) {
       painting = phase === "graffiti";
@@ -1541,9 +1613,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (s.mode !== "air") airChecked = false;
       if (stopAir && !airOnInvert && s.mode !== "air") endAir();
       else if (airOnInvert && s.mode !== "grind") endAir();
-      if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
-      if (grind && grind.style !== "stall" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
-        overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), grind.style === "slide" ? 1 : 2);
+      if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5, 0.4);
+      if (grind && grind.style !== "stall" && grind.style !== "slide" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
+        overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 2);
       }
     }
 
@@ -1567,27 +1639,59 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const camZ = inDeep ? Math.max(s.z, DEEP_CAM_FLOOR) : s.z;
       camera.follow(s.x + s.vx * LOOK_AHEAD_S, s.y + s.vy * LOOK_AHEAD_S, camZ, s.mode === "air" || s.mode === "bail");
     }
+    // The look panel (lib/skate/look.ts), and closing in on you with speed (chase cams).
+    const L = look.get();
+    const ofAll = (low: number, high: number, deep: number) => low + (high + (deep - high) * camera.deep - low) * camera.blend;
+    const atSpeed = (low: number, high: number) => low * speedFx + high * speedFxHigh;
+    camera.zoom = ofAll(L.distance, L.distanceHigh, L.distanceDeep) * (1 - atSpeed(L.speedZoom, L.speedZoomHigh));
+    const extraPitch = atSpeed(L.speedPitch, L.speedPitchHigh);
+    const extraLift = atSpeed(L.speedLift, L.speedLiftHigh);
+    // The low camera, coming down a wall or a ramp, would be inside the concrete behind you: it tips up just
+    // enough to see you over it, and settles back.
+    const lowCam = view !== "alta" && camBlend === 0 && playing && !watching;
+    const tip = (more: number) => {
+      camera.nudge(extraPitch + more, extraLift);
+      if (lowCam) camera.keepInView(s.x, s.y, s.z + HEAD / 2, MIN_BEHIND, ((camera3.fov * Math.PI) / 360) * IN_VIEW);
+    };
+    let over = 0;
+    if (lowCam) {
+      for (; over < 72; over += 6) {
+        tip(over);
+        if (seesOver(s.x, s.y, s.z + HEAD)) break;
+      }
+    }
+    overWall += (over - overWall) * (1 - Math.exp(-dtMs / (over > overWall ? 90 : 350)));
+    tip(overWall);
+    post.inkScale = inkBase * L.ink;
+    post.setGrade(L);
     const eye = camera.eye();
     const focus = camera.focusPoint();
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
-    // Speed (chase cams): picking up speed the lens opens wider and bends more; flat out, white lines
-    // rush in from the edges.
-    const chase = playing && !watching && !painting && !photoing && view !== "alta" && camBlend < 0.5;
-    const fast = chase && s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
+    // The ceiling only goes while the camera is up through it (the deep end's view, tuned high enough).
+    if (!menu && !painting && !photoing) setCeilingVisible(view !== "alta" && eye.z < CEILING_VIEW);
+    // Speed: picking it up the camera moves, the lens opens wider and bends more; flat out, white lines rush
+    // in from the edges. Each camera has its own amounts (none in the deep end's view).
+    const inRun = playing && !watching && !painting && !photoing;
+    const going = s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
+    const fast = showing === "speed" ? LINES_FROM + SPEED_SPAN + LINES_SPAN + 1 : going;
+    const fastLow = inRun && view !== "alta" && camBlend < 0.5 ? fast : 0;
+    const fastHigh = inRun && view === "alta" ? fast : 0;
     const ease = (to: number, from: number) => from + (to - from) * (1 - Math.exp(-dtMs / (to > from ? SPEED_IN_MS : SPEED_OUT_MS)));
-    speedFx = ease(smooth01((fast - SPEED_FROM) / SPEED_SPAN), speedFx);
-    speedLines = ease(smooth01((fast - LINES_FROM) / LINES_SPAN), speedLines);
+    speedFx = ease(smooth01((fastLow - L.speedFrom) / SPEED_SPAN), speedFx);
+    speedFxHigh = ease(smooth01((fastHigh - L.speedFromHigh) / SPEED_SPAN), speedFxHigh);
+    linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
+    linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
     if (!menu && !painting && !photoing) {
-      const fov = camera.fovYDegrees + SPEED_FOV * speedFx;
+      const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh);
       if (Math.abs(camera3.fov - fov) > 0.01) {
         camera3.fov = fov;
         camera3.updateProjectionMatrix();
       }
-      if (currentView) post.setFisheye(FISHEYE[currentView] + SPEED_BEND * speedFx);
+      if (currentView) post.setFisheye(ofAll(L.fisheye, L.fisheyeHigh, L.fisheyeDeep) + atSpeed(L.speedBend, L.speedBendHigh));
     }
-    post.setSpeedLines(speedLines, elapsed);
+    post.setSpeedLines(linesFx * L.speedLines + linesFxHigh * L.speedLinesHigh, elapsed);
     camera3.updateMatrixWorld();
     if (painting) {
       painter.updateCamera();
@@ -1602,9 +1706,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (menu) placeMenuCamera();
 
     updateSkater();
-    // Watching: no skater of your own.
-    rig.root.visible = !watching && !(photoing && photo.camera.view === "first");
-    board.visible = !watching;
+    // Watching, or the menu's empty park: no skater of your own.
+    const nobody = watching || (menu && menuView.stage() === "park");
+    rig.root.visible = !nobody && !(photoing && photo.camera.view === "first");
+    board.visible = !nobody;
     // You, for the others (hidden on the start screen and while watching); then them.
     const shown = phase !== "intro" && !watching;
     const sg = sim.s.mode === "grind" ? sim.s.grind : null;
@@ -1612,6 +1717,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const sound = { grind: grindSound, powerslide: wasPowerslide, stallConcrete: sg !== null && sg.style === "stall" && onConcrete(sg.line) } as const;
     if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown, sound), shown !== wasShown);
     wasShown = shown;
+    if (botTool && playing) {
+      homeBots.here = { x: sim.s.x, y: sim.s.y, heading: sim.s.heading };
+      const pose = lastPose;
+      if (pose) homeBots.feed(now, () => encodeState(rig.root, board, pose, true, sound));
+    }
+    // The riders behind the home (once the park's up: they don't hold it back).
+    const home = menu && menuView.stage() === "park" && menuView.ready();
+    homeBots.tick(now, home, graphics.level() === "baja" ? 1 : LINES_PER_SPOT);
+    botSkaters.update(homeBots.players, now, elapsed);
     const zombies = comp.zombies;
     const tags = remotes.update(net.players, now, elapsed).map((t) => (zombies.includes(t.id) ? { ...t, color: ZOMBIE_RED } : t));
     lastTags = tags;
@@ -1719,7 +1833,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       renderer.setRenderTarget(null);
       renderer.render(scene, camera3);
     } else post.render(renderer, scene, camera3, elapsed);
-    if (menu) menuView.drawn();
+    menuView.drawn();
     if (diag && ++diagFrame % 30 === 0) {
       const c = camera3.position;
       const r = renderer.info.render;
@@ -1739,7 +1853,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     overlay.update(
       dtMs / 1000,
       project,
-      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat, speed },
+      { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat, speed },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
       [...tags, ...npcTags],
     );
@@ -1752,7 +1866,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (photo.wantsShot) photo.take(canvas);
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {
-      anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + BOARD_STANDOFF) * 0.55) : null);
+      anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55) : null);
       // The quest's arrow: a pin over the spot when it's in view, an arrow at the edge pointing to it when not.
       const guideTo = (x: number, y: number, up: number): GuidePoint => {
         const h = heightAt(x, y) + up;
@@ -1784,6 +1898,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       observer.disconnect();
       painter.dispose();
       remotes.dispose();
+      botSkaters.dispose();
       wear.dispose();
       unsubscribeBoard();
       unsubscribeCheer();

@@ -363,6 +363,9 @@ function Trim({ state }: { state: Extract<ClipState, { kind: "editing" }> }) {
   );
 }
 
+/** One clip, for the metrics (its file's blob address ends in a random id): shared twice still counts once. */
+const shareId = (url: string) => url.slice(-12);
+
 function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
   const [note, setNote] = useState<string | null>(null);
   const guard = useDiscardGuard(useVhsPaid(), "el VHS", () => clips.discard());
@@ -372,7 +375,7 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
     setNote(null);
     try {
       await navigator.share({ files: [file()], title: "SESH", text: "Mi clip en SESH" });
-      track("clip_share");
+      track("clip_share", { kind: "clip", id: shareId(state.url) });
       achievements.unlock("clip");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajalo y compartilo desde tu galería.");
@@ -385,7 +388,7 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
         <a
           href={state.url}
           download={state.name}
-          onClick={() => track("clip_download")}
+          onClick={() => track("clip_download", { kind: "clip", id: shareId(state.url) })}
           className="flex items-center justify-center gap-2 rounded-lg border-[3px] border-ink bg-primary px-3 py-2.5 font-display text-[13px] uppercase leading-none shadow-[3px_3px_0_0_var(--ink)]"
         >
           <Download className="size-4" aria-hidden="true" />

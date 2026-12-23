@@ -2,14 +2,16 @@ import * as THREE from "three";
 import { legacy, type WearUpdate } from "../../legacy/client";
 import { WEAR_PX, type WearKind, type WearMark } from "../../legacy/types";
 import type { Skater } from "../physics";
-import { WORLD_H, WORLD_W, slopeAt, terrainAt } from "../world";
+import { WORLD_H, WORLD_W, heightAt, slopeAt } from "../world";
+import { GRAIN_GLSL, WEAR_SHADE_GLSL, grainShader, setWearTiles } from "./concrete-grain";
 import { NO_INK_LAYER } from "./toon";
 
 /**
  * Floor wear (Legacy): the concrete greys a little wherever wheels roll, and
  * powerslides, foot brakes and slams leave rubber and scuff marks. All of it is
  * painted, seen from above, onto canvases laid over the ground (multiplied
- * over it, so white = clean concrete), and kept on the park server.
+ * over it, so white = clean concrete), and kept on the park server. The same
+ * layer lays the concrete's grain over the floor.
  *
  * The floor is split into tiles so a new mark only re-uploads the tile it's on.
  */
@@ -21,7 +23,7 @@ const TILE_PAD = 8;
 /** Uploads to the GPU at most this often. */
 const UPLOAD_S = 0.2;
 
-/** Dirt from rolling: a faint band under the board (passes over it don't darken it further). */
+/** Dirt from rolling: a faint band under the board (passes over it build up, to a ceiling). */
 const DIRT = { step: 5, w: 3.2, a: 0.05 };
 /** Powerslide rubber: one thin line per truck (wheels about 0.6 units wide; the trucks sit 3 either side of the middle). */
 const SKID = { step: 1, w: 0.6, a: 0.16, truck: 3 };
@@ -34,13 +36,18 @@ const MAX_MARK_POINTS = 80;
 /** Too steep (the deep end's walls): marks seen from above would smear down them. */
 const MAX_MARK_SLOPE = 1.6;
 
-/** The texture has one channel: the same darkening on all three. */
+/**
+ * The texture has one channel: how much has been laid there, marks multiplied over each other (so
+ * passes over the same line build up, the way grime does). Drawn, it eases into a ceiling (WEAR_CAP, concrete-grain.ts)
+ * instead of going black: a line ridden back and forth a hundred times is a deep grey, never a black
+ * band. A little warmer than grey (the dirt's brown), and over it the concrete's grain (concrete-grain.ts).
+ */
 const GREY_MAP = /* glsl */ `
 #ifdef USE_MAP
-  diffuseColor.rgb *= vec3(texture2D(map, vMapUv).r);
+  diffuseColor.rgb *= wearShade(texture2D(map, vMapUv).r);
 #endif
+${GRAIN_GLSL}
 `;
-
 const INK: Record<WearKind, string> = {
   dirt: "74,68,60",
   skid: "22,20,20",
@@ -150,6 +157,7 @@ export class WearLayer {
         g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
         g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
         g.setIndex(indices);
+        g.computeVertexNormals();
         g.computeBoundingSphere();
         // Multiplied over what's already drawn: white leaves the floor as it is, grey darkens it.
         const material = new THREE.MeshBasicMaterial({
@@ -168,7 +176,10 @@ export class WearLayer {
         });
         material.toneMapped = false;
         material.onBeforeCompile = (shader) => {
-          shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", GREY_MAP);
+          grainShader(shader);
+          shader.fragmentShader = shader.fragmentShader
+            .replace("void main() {", WEAR_SHADE_GLSL + "void main() {")
+            .replace("#include <map_fragment>", GREY_MAP);
         };
         const mesh = new THREE.Mesh(g, material);
         mesh.layers.set(NO_INK_LAYER);
@@ -178,6 +189,8 @@ export class WearLayer {
       }
     }
     this.group.name = "wear";
+    // The obstacles' concrete reads the same tiles (their tops gather the same grime).
+    setWearTiles(this.tiles, TILES_X, TILES_Y, tw, th);
     legacy.closeMarks = () => this.settle();
     this.unsubscribe = legacy.onWear((update) => this.apply(update));
   }
@@ -242,10 +255,9 @@ export class WearLayer {
       ctx.globalAlpha = 1;
       if (m.kind === "clean") ctx.strokeStyle = `rgba(${INK.clean},${m.a})`;
       else {
-        // The mark's own tone (its ink over clean concrete), drawn "darken": going over the same line
-        // again leaves it as it was instead of piling up darker and darker (riding back and forth in a
-        // bowl left a black band); only a darker mark shows over a lighter one.
-        ctx.globalCompositeOperation = "darken";
+        // The mark's own tone (its ink over clean concrete), multiplied: going over the same line builds
+        // it up (the shader eases that into a ceiling, so it never ends a black band).
+        ctx.globalCompositeOperation = "multiply";
         ctx.strokeStyle = toneOf(m.kind, m.a);
       }
       ctx.lineWidth = m.w;
@@ -307,7 +319,8 @@ export class WearLayer {
 
   /** Called every frame while playing: what the skater is doing leaves marks. */
   track(s: Skater, speed: number, dt: number): void {
-    const onFloor = s.mode === "ride" && !s.shell && s.z < terrainAt(s.x, s.y) + 1 && s.x > 0 && s.y > 0 && s.x < WORLD_W && s.y < WORLD_H;
+    // (on the floor or on top of an obstacle, a ramp, a hubba: their concrete shows the same grime)
+    const onFloor = s.mode === "ride" && !s.shell && !s.wall && s.z < heightAt(s.x, s.y) + 1 && s.x > 0 && s.y > 0 && s.x < WORLD_W && s.y < WORLD_H;
     const g = onFloor ? slopeAt(s.x, s.y) : { x: 0, y: 0 };
     const flat = Math.hypot(g.x, g.y) < MAX_MARK_SLOPE;
     const ok = onFloor && flat;

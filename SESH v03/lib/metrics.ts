@@ -25,7 +25,11 @@ export type MetricKind =
   /** A challenge of the day done (`id`, `tier` 1-3). */
   | "reto"
   /** Signed in with Google from the game (`moved`: coins earned as a guest that went to the account). */
-  | "guest_login";
+  | "guest_login"
+  /** The game ready to play, once per page (`ms` since the page opened, `ok` 1 or 0, `why` when not: webgl, other; `models` riders that didn't load). */
+  | "load"
+  /** Pressed the start screen's "Patinar ya!" or "Patinar" (`guest` 1 or 0). */
+  | "play_tap";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */

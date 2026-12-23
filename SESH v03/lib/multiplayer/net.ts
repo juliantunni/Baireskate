@@ -156,6 +156,7 @@ class Net {
     legacy.relay = {
       stroke: (stroke: GraffitiStroke) => this.send({ t: "stroke", stroke }),
       erase: (ids: string[]) => this.send({ t: "erase", ids }),
+      live: () => this.view.status === "online",
     };
     // What the others see as your best is this session's (it starts over each time you go skate);
     // the weekly ranking keeps the week's best on the server.
@@ -226,7 +227,8 @@ class Net {
     if (this.view.status !== "off") this.set({ status: "connecting", count: 0, roster: [] });
   }
 
-  private look(): RemoteLook {
+  /** How you look to the others. */
+  look(): RemoteLook {
     const board = legacy.activeBoard();
     // (a guest's boards aren't saved on the server: nothing to show)
     // (every board is public now)

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { controls } from "../lib/skate/input";
 import { SkaterSim, boardPose } from "../lib/skate/physics";
 import { holdKind, scoreLine } from "../lib/skate/line";
+import { grindBoardTurn, grindFamily } from "../lib/skate/poses";
 import { FlickRecognizer, recognize, TRICKS, type Token } from "../lib/skate/tricks";
 import { GRIND_LINE_BY_ID, heightAt } from "../lib/skate/world";
 
@@ -113,6 +114,43 @@ check("grind with the board a bit off, edge on heels: BS", name(grind(null, { an
   const travel = Math.atan2(sim.s.vy, sim.s.vx);
   (sim as any).exitGrind(20);
   check("…ridden away fakie", Math.cos(sim.s.heading - travel) < 0, true);
+}
+
+// Every slide, whichever way you come at it: the posture the game picks (engine3d grindFS) is the name's side.
+{
+  let bad = 0, n = 0;
+  for (const end of [[0, 1], [0, -1], [1, 0], [-1, 0]] as [number, number][])
+    for (const frontside of [true, false])
+      for (const angle of [1.2, 1.4, -1.2, -1.4, 1.9, -1.9])
+        for (const rollingFakie of [false, true]) {
+          const sim = grind([end], { frontside, angle });
+          // (popped rolling backwards: the sim had it as fakie)
+          if (rollingFakie) {
+            const s2 = new SkaterSim();
+            const along = ledge.length / 2;
+            const nx = -ledge.dy, ny = ledge.dx, side = frontside ? -1 : 1;
+            Object.assign(s2.s, { x: ledge.ax + ledge.dx * along + nx * side * 2, y: ledge.ay + ledge.dy * along + ny * side * 2, z: ledge.h + 2, mode: "air", fakie: true });
+            s2.s.heading = Math.atan2(ledge.dy, ledge.dx) + angle;
+            s2.s.vx = ledge.dx * 80 - nx * side * 10;
+            s2.s.vy = ledge.dy * 80 - ny * side * 10;
+            stick([end]);
+            (s2 as any).lockGrind(ledge, along, 80, 80);
+            Object.assign(sim, { s: s2.s });
+          }
+          const g = (sim as any).s.grind;
+          if (!g || g.style !== "slide") continue;
+          const f = grindFamily(g.name)!;
+          const off = g.boardOffset - (g.fakie ? Math.PI : 0);
+          const got = Math.sign(Math.sin(off));
+          const fsPosture = got !== 0 && got === grindBoardTurn(f, true);
+          const namedFS = /(^|\s)FS\s/.test(g.name);
+          n++;
+          if (fsPosture !== namedFS) {
+            bad++;
+            console.log(`   mismatch: ${g.name} (end ${end}, ${frontside ? "toes" : "heels"}, angle ${angle}, ${rollingFakie ? "rolling fakie" : ""})`);
+          }
+        }
+  check(`slides: the posture matches the name's FS / BS (${n} cases)`, bad, 0);
 }
 
 // --- Stalls on a coping --------------------------------------------------------

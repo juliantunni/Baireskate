@@ -166,6 +166,15 @@ function ParkDot({ x, y }: { x: number; y: number }) {
   );
 }
 
+/** To the recorder of the riders behind the home (components/sesh/bot-recorder.tsx). */
+function BotsLink() {
+  return (
+    <a href="/?diag&bots" className="self-start rounded-lg border-[3px] border-ink bg-card px-3 py-2 font-display text-[13px] uppercase text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
+      Grabar bots de la home
+    </a>
+  );
+}
+
 export function AdminApp({ tools = false }: { tools?: boolean }) {
   const [status, setStatus] = useState<Status>("loading");
   const [password, setPassword] = useState("");
@@ -318,6 +327,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
         {tools ? (
           <div className="w-full max-w-6xl">
             <div className="flex flex-col gap-4">
+              <BotsLink />
               <RiderTestPanel />
               <PoseEditorPanel />
             </div>
@@ -347,6 +357,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
         </header>
         {tools ? (
           <>
+            <BotsLink />
             <RiderTestPanel />
             <PoseEditorPanel />
           </>

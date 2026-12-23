@@ -57,7 +57,7 @@ export function WeeklyTop({ className, variant = "panel", initial = "week", onCl
   const menu = variant === "menu";
   const Frame = menu ? "section" : GbcPanel;
   const [tab, setTab] = useState<"week" | "month">(initial);
-  const week = useSWR("/api/park?top=1", fetchTop, { refreshInterval: 30_000, revalidateOnFocus: true });
+  const week = useSWR("/api/park?top=1", fetchTop, { refreshInterval: 120_000, revalidateOnFocus: true });
   const monthly = useSyncExternalStore(champion.subscribe, champion.get, () => null);
   const monthFailed = useSyncExternalStore(champion.subscribe, champion.error, () => false);
   const month = tab === "month";

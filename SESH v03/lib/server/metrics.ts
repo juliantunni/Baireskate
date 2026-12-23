@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -108,7 +108,16 @@ export interface MetricsDay {
   newPlayers: number;
   quests: number;
   clips: number;
+  /** Clips shared or downloaded (each clip and action once; older games without an id: each time). */
   shares: number;
+  /** The same for photos. */
+  photoShares: number;
+  /** Pressed "Patinar" on the start screen (players). */
+  tapped: number;
+  /** The game got ready (players), didn't (players), and the median seconds it took. */
+  loaded: number;
+  loadFailed: number;
+  loadSec: number | null;
   /** Median minutes skated per session (null: no sessions that day). */
   sessionMin: number | null;
   sessions: number;
@@ -145,8 +154,12 @@ export interface MetricsSummary {
   engagement: MetricsEngagementDay[];
   /** The weekly shop's pieces bought in those days (most first). */
   weeklyItems: { id: string; buys: number; coins: number }[];
-  totals: { players: number; skaters: number; quests: number; clips: number; shares: number };
+  totals: { players: number; skaters: number; quests: number; clips: number; shares: number; photoShares: number };
 }
+
+/** Shares and downloads, once per clip (or photo) and action: an id from the game, or each event from older ones. */
+const shareCount = (what: "clip" | "photo") =>
+  sql.raw(`count(distinct (kind, player, coalesce(data->>'id', id::text))) filter (where kind in ('clip_share', 'clip_download') and coalesce(data->>'kind', 'clip') = '${what}')`);
 
 const rows = <T,>(r: unknown): T[] => ((r as { rows?: T[] }).rows ?? (r as T[]));
 
@@ -166,7 +179,12 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
         (select count(*) from firsts f where f.first_day = d.day) as new_players,
         count(*) filter (where e.kind = 'quest') as quests,
         count(*) filter (where e.kind = 'clip_rec') as clips,
-        count(*) filter (where e.kind in ('clip_share', 'clip_download')) as shares
+        ${shareCount("clip")} as shares,
+        ${shareCount("photo")} as photo_shares,
+        count(distinct e.player) filter (where e.kind = 'play_tap') as tapped,
+        count(distinct e.player) filter (where e.kind = 'load' and e.data->>'ok' = '1') as loaded,
+        count(distinct e.player) filter (where e.kind = 'load' and e.data->>'ok' = '0') as load_failed,
+        percentile_cont(0.5) within group (order by (e.data->>'ms')::numeric) filter (where e.kind = 'load' and e.data->>'ok' = '1' and e.data->>'ms' ~ '^[0-9]+$') as load_ms
       from generate_series(${today} - ${days - 1}::int, ${today}, interval '1 day') as d(day)
       left join metrics_events e on e.env = ${env} and e.day = d.day::date
       group by d.day order by d.day desc`),
@@ -229,7 +247,8 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
         count(distinct player) filter (where kind = 'skate') as skaters,
         count(*) filter (where kind = 'quest') as quests,
         count(*) filter (where kind = 'clip_rec') as clips,
-        count(*) filter (where kind in ('clip_share', 'clip_download')) as shares
+        ${shareCount("clip")} as shares,
+        ${shareCount("photo")} as photo_shares
       from metrics_events where env = ${env}`),
   )[0] ?? {};
   const n = (v: unknown) => Number(v ?? 0);
@@ -244,6 +263,11 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       quests: n(r.quests),
       clips: n(r.clips),
       shares: n(r.shares),
+      photoShares: n(r.photo_shares),
+      tapped: n(r.tapped),
+      loaded: n(r.loaded),
+      loadFailed: n(r.load_failed),
+      loadSec: r.load_ms === null || r.load_ms === undefined ? null : Math.round(n(r.load_ms) / 100) / 10,
       sessionMin: byDay.has(String(r.day)) ? Math.round(n(byDay.get(String(r.day))?.median) * 10) / 10 : null,
       sessions: n(byDay.get(String(r.day))?.sessions),
     })),
@@ -262,6 +286,6 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       };
     }),
     weeklyItems: items.map((r) => ({ id: String(r.id ?? "?"), buys: n(r.buys), coins: n(r.coins) })),
-    totals: { players: n(tot.players), skaters: n(tot.skaters), quests: n(tot.quests), clips: n(tot.clips), shares: n(tot.shares) },
+    totals: { players: n(tot.players), skaters: n(tot.skaters), quests: n(tot.quests), clips: n(tot.clips), shares: n(tot.shares), photoShares: n(tot.photo_shares) },
   };
 }

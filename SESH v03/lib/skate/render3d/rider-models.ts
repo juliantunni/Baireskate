@@ -22,6 +22,10 @@ const FILES: Partial<Record<CharacterId, string>> = {
 
 let loading: Promise<void> | null = null;
 let ready = false;
+let failed = 0;
+
+/** Riders whose model didn't come (the metrics: a slow or broken download). */
+export const riderModelFailures = () => failed;
 
 export const riderModelsReady = () => ready;
 /** A rider made in Blender (shown only once its model is in, never the code-built stand-in). */
@@ -34,11 +38,15 @@ export function loadRiderModels(): Promise<void> {
     ...Object.entries(FILES).map(async ([kind, url]) => {
       try {
         const res = await fetch(url!);
-        if (!res.ok) return;
+        if (!res.ok) {
+          failed += 1;
+          return;
+        }
         const rider = await parseRider(await res.arrayBuffer(), { springyTail: kind !== "cucaracha" });
         if (!rider.report.error) registerModelRider(kind as CharacterId, rider.build);
       } catch {
         // That one stays the code-built cat.
+        failed += 1;
       }
     }),
   ]).then(() => {
