@@ -13,10 +13,12 @@ import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, questGuide, radialMenu, tutorGuide } from "@/lib/skate/screen-anchor";
 import { BoardTuner } from "./board-tuner";
-import { StickDrawing, StickTip, goofyMove } from "./stick-tip";
+import { StickDrawing, StickTip, goofyMove, moveLabel } from "./stick-tip";
 import { TapAway } from "./ui/tap-away";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
+import { by } from "@/lib/skate/device-words";
+import { forDevice, useDevice } from "@/lib/skate/input-device";
 
 const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false };
 const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
@@ -32,6 +34,7 @@ export const useCompeting = () => useSyncExternalStore(comp.subscribe, () => com
 export function NpcDialog() {
   const view = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
   const { phase } = useHud();
+  const device = useDevice();
   if (phase !== "playing") return null;
   const d = view.dialog;
   if (!d) return null;
@@ -43,7 +46,7 @@ export function NpcDialog() {
     <GbcPanel className="pointer-events-auto relative flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${name} te habla`}>
       <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{name}</p>
       <p className="text-pretty text-base font-medium leading-snug" aria-live="polite">
-        {d.lines[d.index]?.text}
+        {forDevice(d.lines[d.index]?.text ?? "", device)}
       </p>
       {d.lines[d.index]?.by ? <p className="-mt-1 text-sm italic leading-snug text-muted-foreground">— {d.lines[d.index]!.by}</p> : null}
       {d.lines[d.index]?.tip ? <StickTip tip={d.lines[d.index]!.tip!} /> : null}
@@ -77,6 +80,7 @@ export function QuestTracker() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
   const competing = useCompeting();
+  const device = useDevice();
   const [howFor, setHowFor] = useState<string | null>(null);
   // Tasks just done: they stay a moment, struck out by a line drawn across, then fade away.
   const [struck, setStruck] = useState<{ key: string; label: string }[]>([]);
@@ -132,7 +136,7 @@ export function QuestTracker() {
           <ul className="flex flex-col gap-0.5" aria-label={active ? `Misión: ${active.def.name}` : "Misión"}>
             {struck.map((s) => (
               <li key={s.key} className="task-done hud-ink text-base font-semibold leading-tight text-card">
-                <span className="task-strike">{s.label}</span>
+                <span className="task-strike">{forDevice(s.label, device)}</span>
               </li>
             ))}
             {left.map((o, i) => {
@@ -141,7 +145,7 @@ export function QuestTracker() {
               return (
                 <li key={o.id} className={cn("hud-ink flex items-center gap-1.5 text-base font-semibold leading-tight text-card", (i > 0 || struck.length > 0) && "opacity-55")}>
                   <span>
-                    {o.label}
+                    {forDevice(o.label, device)}
                     {count && i === 0 ? <span className="tabular-nums text-secondary"> ({count})</span> : null}
                   </span>
                   {i === 0 && o.tip ? (
@@ -150,7 +154,7 @@ export function QuestTracker() {
                       onClick={() => setHowFor((id) => (id === o.id ? null : o.id))}
                       className="pointer-events-auto relative before:absolute before:-inset-2.5 before:content-[''] flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] [-webkit-text-stroke:0] focus-visible:outline-2 focus-visible:outline-trim"
                       aria-expanded={showing !== null}
-                      aria-label={`Cómo se hace: ${o.label}`}
+                      aria-label={`Cómo se hace: ${forDevice(o.label, device)}`}
                     >
                       ?
                     </button>
@@ -232,6 +236,7 @@ export function MissionNotice() {
  */
 export function TaskNotice() {
   const { phase } = useHud();
+  const device = useDevice();
   const [notice, setNotice] = useState<{ key: number; label: string } | null>(null);
   useEffect(() => {
     let n = 0;
@@ -253,7 +258,7 @@ export function TaskNotice() {
   return (
     <div key={notice.key} role="status" className="task-out flex max-w-[min(86vw,26rem)] justify-center text-center text-[clamp(18px,6.6vmin,38px)]">
       <p className="combo-pop text-white italic leading-[1.05] [font-family:var(--font-display)] [font-weight:900] [paint-order:stroke_fill] [-webkit-text-stroke:0.12em_var(--ink)] [text-shadow:0.07em_0.07em_0_var(--ink)]">
-        <span className="task-strike task-strike-big">{notice.label}</span>
+        <span className="task-strike task-strike-big">{forDevice(notice.label, device)}</span>
       </p>
     </div>
   );
@@ -274,6 +279,9 @@ export function usePendingHighlights(): ReadonlySet<QuestHighlight> {
   return new Set(h ? [h] : []);
 }
 
+/** Over your skater, while a step needs your menu. */
+const TO_MENU = by("Presioná sobre tu personaje", "Click en tu personaje (o M)", "%menu%: tu menú");
+
 /**
  * A quest step that's "tap your skater": a ring pulsing round them (until the
  * menu opens).
@@ -282,6 +290,7 @@ export function SkaterHint() {
   const pending = usePendingHighlights();
   const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   const { phase } = useHud();
+  const device = useDevice();
   const ref = useRef<HTMLDivElement>(null);
   // (anything in your menu: open it first)
   const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("chat") || pending.has("comp") || pending.has("photo")) && !open && phase === "playing";
@@ -302,7 +311,7 @@ export function SkaterHint() {
     <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }}>
       <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent" />
       <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent [animation-delay:0.6s]" />
-      <span className="hud-ink absolute left-1/2 top-12 -translate-x-1/2 whitespace-nowrap font-display text-xs uppercase text-accent">Presioná sobre tu personaje</span>
+      <span className="hud-ink absolute left-1/2 top-12 -translate-x-1/2 whitespace-nowrap font-display text-xs uppercase text-accent">{forDevice(TO_MENU, device)}</span>
     </div>
   );
 }
@@ -317,6 +326,7 @@ export function QuestGesture() {
   const talk = useSyncExternalStore(npc.subscribe, npc.get, npc.get);
   const goofy = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS).stance === "goofy";
   const { phase } = useHud();
+  const device = useDevice();
   const [beat, setBeat] = useState(0);
   const active = view.active;
   const current = active?.def.objectives.find((o) => (active.progress[o.id] ?? 0) < o.goal);
@@ -342,7 +352,7 @@ export function QuestGesture() {
     >
       <div className="flex flex-col items-center gap-1">
         <StickDrawing move={move} size="size-28" caption={false} />
-        {move.label ? <span className="hud-ink font-display text-[12px] uppercase leading-none text-card">{move.label}</span> : null}
+        {move.label ? <span className="hud-ink font-display text-[12px] uppercase leading-none text-card">{moveLabel(move, device)}</span> : null}
       </div>
     </div>
   );

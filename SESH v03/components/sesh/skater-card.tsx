@@ -10,6 +10,8 @@ import { TRICK_TOTAL, trickLevel } from "@/lib/progress/catalog";
 import type { CharacterId } from "@/lib/skate/prefs";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
+import { DeviceText } from "./device-text";
+import { press } from "@/lib/skate/device-words";
 import { NewsDot } from "./news-dot";
 import { RiderPreview } from "./rider-preview";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -97,7 +99,7 @@ export function SkaterCard({ title, label, character, outfit, board, level, achi
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-0.5">
             <PanelTitle className="min-w-0 truncate">{title}</PanelTitle>
-            {onPick ? <p className="font-sans text-sm font-semibold leading-tight text-muted-foreground">Tu progreso: tocá cada parte para ver más</p> : null}
+            {onPick ? <p className="font-sans text-sm font-semibold leading-tight text-muted-foreground">Tu progreso: <DeviceText>{press}</DeviceText> cada parte para ver más</p> : null}
             {crew && !onPick ? (
               <p className="flex min-w-0 items-center gap-1 font-sans text-sm font-semibold leading-tight text-muted-foreground">
                 <UsersThree className="size-4 shrink-0" weight="bold" aria-hidden="true" />

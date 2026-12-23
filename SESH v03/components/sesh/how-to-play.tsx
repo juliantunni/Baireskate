@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { StickMove } from "@/lib/quests/types";
+import { useDevice, type Device } from "@/lib/skate/input-device";
 import { GyroToggle } from "./gyro-toggle";
 import { StickDrawing } from "./stick-tip";
 import { CloseButton } from "./ui/close-button";
@@ -11,10 +12,16 @@ import { GbcPanel, PanelTitle } from "./ui/pixel";
 const MOVE: StickMove = { stick: "izq", path: [[-0.75, 0], [0.75, 0]], label: "Te movés" };
 const TRICK: StickMove = { stick: "der", path: [[0, 0.2], [0, -1]], label: "Trucos" };
 
+/** How you move and do tricks, with each device. */
+const HOW: Record<Device, string> = {
+  touch: "Con tu dedo izquierdo te movés y con el otro hacés trucos.",
+  keys: "Con WASD o las flechas te movés. Para los trucos, apretá el click izquierdo y arrastrá el mouse.",
+  pad: "Con el stick izquierdo te movés y con el derecho hacés trucos.",
+};
+
 /** How to play: one short page. Esc (or the X, or a tap outside) closes it. */
 export function HowToPlay({ onClose }: { onClose: () => void }) {
-  // Phones and tablets: the gyro switch; computers: a line on the keyboard, mouse and joystick.
-  const [touch] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches);
+  const device = useDevice();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -41,18 +48,13 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
           <CloseButton onClick={onClose} />
         </div>
 
-        <div className="flex items-end justify-around" role="img" aria-label="Con el pulgar izquierdo te movés; con el derecho deslizás para hacer trucos">
+        <div className="flex items-end justify-around" role="img" aria-label={HOW[device]}>
           <StickDrawing move={MOVE} size="size-24" />
           <StickDrawing move={TRICK} size="size-24" />
         </div>
 
         <div className="flex flex-col gap-3 text-sm leading-snug">
-          <p>Con tu dedo izquierdo te movés y con el otro hacés trucos. La idea es que los descubras jugando... como sucede con el skate ¿no?</p>
-          {!touch ? (
-            <p className="text-xs text-muted-foreground">
-              En la compu: WASD o flechas para moverte, y arrastrá con click izquierdo para los trucos. Con joystick, los dos sticks.
-            </p>
-          ) : null}
+          <p>{HOW[device]} La idea es que los descubras jugando... como sucede con el skate ¿no?</p>
           <p>
             Encadená las pruebas con <strong>grinds</strong>, <strong>slides</strong> y <strong>manuals</strong> para hacer <strong>Combos</strong>, ganar{" "}
             <strong>monedas</strong> y rankear en el top semanal. Podés canjear tus monedas por distintos personajes, tablas nuevas para personalizar, y muchos
@@ -62,7 +64,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
           <p className="font-medium">Divertite y respetá al resto. El park es de todos y todas &lt;3</p>
         </div>
 
-        {touch ? <GyroToggle /> : null}
+        {device === "touch" ? <GyroToggle /> : null}
       </GbcPanel>
     </div>
   );

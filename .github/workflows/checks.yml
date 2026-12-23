@@ -52,6 +52,8 @@ jobs:
         run: npx tsx scripts/outfit-check.ts
       - name: skate-check
         run: npx tsx scripts/skate-check.ts
+      - name: device-check (los controles, explicados para lo que se usa)
+        run: npx tsx scripts/device-check.ts
       - name: walk-check
         run: npx tsx scripts/walk-check.ts
       - name: tap-check

@@ -11,7 +11,8 @@ import { radialMenu, tapTargets } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { StickDrawing } from "./stick-tip";
 import { useHud } from "./use-hud";
-import { useTouch } from "./use-touch";
+import { by, flick, hook } from "@/lib/skate/device-words";
+import { forDevice, useDevice } from "@/lib/skate/input-device";
 
 /** How far a drag reads as a full stick push, in CSS px. */
 const TRAVEL = 54;
@@ -31,6 +32,11 @@ interface Pt {
   t: number;
 }
 
+/** The first things to do, over the zone. */
+const TO_PUSH = by("tocá", "apretá W o hacé click", "apretá %push%");
+const PUSH_HINT = by("Tocá para avanzar", "W o click para avanzar", "%push% para avanzar");
+const OLLIE_HINT = by("Ollie: deslizá para arriba", "Ollie: click y arrastrá para arriba", "Ollie: stick derecho para arriba");
+
 /**
  * The right side of the screen, for everything the right thumb does (no stick,
  * no buttons): wherever you put your thumb down is the stick's centre.
@@ -47,7 +53,7 @@ export function GestureZone({ active }: { active: boolean }) {
   const tricks = useSyncExternalStore(learned.subscribe, learned.get, () => NONE);
   const following = useSyncExternalStore(quests.subscribe, () => quests.get().active !== null, () => false);
   const talking = useSyncExternalStore(npc.subscribe, () => npc.get().dialog !== null, () => false);
-  const touch = useTouch();
+  const device = useDevice();
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [trail, setTrail] = useState<Pt[]>([]);
@@ -111,11 +117,11 @@ export function GestureZone({ active }: { active: boolean }) {
     setTimeout(() => setTrail([]), 200);
   };
 
-  // On a computer W pushes too: it counts for the hint.
+  // On a computer W pushes too, and a joystick's button: it counts for the hint.
   useEffect(() => {
     if (phase !== "playing") return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || (event.code !== "KeyW" && event.code !== "ArrowUp")) return;
+      if (event.repeat || (event.code !== "KeyW" && event.code !== "ArrowUp" && event.code !== "PadKick")) return;
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       setTaps((n) => n + 1);
     };
@@ -151,20 +157,20 @@ export function GestureZone({ active }: { active: boolean }) {
       {hint ? (
         <div aria-hidden="true" className="pointer-events-none absolute bottom-[18%] left-1/2 flex w-40 max-w-full -translate-x-1/2 flex-col items-center gap-3 text-center">
           {/* (the thumb's spot only on a touch screen; on a computer, just the words) */}
-          {touch ? (
+          {device === "touch" ? (
             <span className="relative flex size-24 items-center justify-center">
               <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card" />
               <span className="tap-ripple absolute inset-0 rounded-full border-[3px] border-card [animation-delay:0.6s]" />
               <span className="size-10 rounded-full border-[3px] border-ink bg-card/90 shadow-[2px_2px_0_0_var(--ink)]" />
             </span>
           ) : null}
-          <span className="hud-ink font-display text-sm uppercase text-card">{touch ? "Tocá para avanzar" : "W o click para avanzar"}</span>
+          <span className="hud-ink font-display text-sm uppercase text-card">{forDevice(PUSH_HINT, device)}</span>
         </div>
       ) : null}
       {trickHint ? (
         <div aria-hidden="true" className="pointer-events-none absolute bottom-[18%] left-1/2 flex w-40 max-w-full -translate-x-1/2 flex-col items-center gap-2 text-center">
           <StickDrawing move={FIRST_TRICK} size="size-24" caption={false} />
-          <span className="hud-ink font-display text-sm uppercase leading-tight text-card">{touch ? "Ollie: deslizá para arriba" : "Ollie: click y arrastrá para arriba"}</span>
+          <span className="hud-ink font-display text-sm uppercase leading-tight text-card">{forDevice(OLLIE_HINT, device)}</span>
         </div>
       ) : null}
       {origin ? (
@@ -183,7 +189,7 @@ export function GestureZone({ active }: { active: boolean }) {
         </div>
       ) : null}
       <span className="sr-only">
-        Zona de gestos: tocá para empujar; tocá al llegar a una baranda, un cantero o un coping para grindar o hacer un stall; deslizá y soltá para los trucos; mantené abajo o arriba para manual o nose manual; en el aire mantené una dirección para un grab.
+        Zona de gestos: {forDevice(TO_PUSH, device)} para empujar; {forDevice(hook, device)} al llegar a una baranda, un cantero o un coping para grindar o hacer un stall; {forDevice(flick, device)} y soltá para los trucos; mantené abajo o arriba para manual o nose manual; en el aire mantené una dirección para un grab.
       </span>
     </div>
   );

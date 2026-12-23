@@ -21,6 +21,8 @@ import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
+import { by } from "../device-words";
+import { forDevice } from "../input-device";
 import { WALL_H } from "../maps/types";
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
@@ -76,6 +78,9 @@ const MAX_STEPS = 8;
 const WATCH_SPEED = 260;
 const WATCH_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const LOOK_AHEAD_S = 0.22;
+/** The bubbles over whoever (or whatever) you're next to. */
+const TO_TALK = by("PRESIONÁ PARA HABLAR", "CLICK O E PARA HABLAR", "%interact% PARA HABLAR");
+const TO_LOOK = by("PRESIONÁ PARA VER", "CLICK O E PARA VER", "%interact% PARA VER");
 /** The feet stand this far above the floor (board + wheels). */
 const BOARD_STANDOFF = 3;
 /** The board's centre above the floor (model units): its wheels (bottom at -1.9) sink in just a little. */
@@ -1811,10 +1816,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         // Next to them: the bubble to tap (or E); otherwise "!" if they have something for you.
         // (the tutorial's next one has its own pin instead)
         // (the "!" only from close enough to matter, not through half the park's walls)
-        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : "PRESIONÁ PARA HABLAR") : npcView.hasQuest.includes(p.def.id) && npcView.tutor !== p.def.id && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
+        chat: !playing || talkingHere ? null : near ? (p.def.id === "diogenes" ? DIOGENES_BUBBLE : forDevice(TO_TALK)) : npcView.hasQuest.includes(p.def.id) && npcView.tutor !== p.def.id && Math.hypot(s.x - p.def.x, s.y - p.def.y) < 220 ? "!" : null,
       };
     });
-    if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: "PRESIONÁ PARA VER" });
+    if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: forDevice(TO_LOOK) });
     showMarkers(elapsed);
     takePodiumPhoto();
     lights.follow(s.x, s.z, s.y);

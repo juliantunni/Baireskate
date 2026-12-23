@@ -335,7 +335,7 @@ export function CrewPanel() {
                 </PixelButton>
               </form>
             ) : (
-              <p className="text-xs leading-snug">Ya te pueden invitar: pedile a alguien con crew que te sume desde su menú o tocándote en el park.</p>
+              <p className="text-xs leading-snug">Ya te pueden invitar: pedile a alguien con crew que te sume desde su menú.</p>
             )}
           </>
         ) : (

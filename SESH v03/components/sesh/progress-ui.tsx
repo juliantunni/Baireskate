@@ -12,6 +12,8 @@ import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import { AchievementsPanel } from "./achievements-ui";
 import { Plaques, SkaterCard, type CardPart } from "./skater-card";
 import { TricksPanel } from "./tricks-ui";
+import { DeviceText } from "./device-text";
+import { pickSomeone } from "@/lib/skate/device-words";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { WeeklyTop } from "./weekly-top";
@@ -109,7 +111,7 @@ export function ProgressPanel({ onClose }: { onClose: () => void }) {
           <p className="text-sm leading-snug">
             {loaded ? (loaded.compWins ? "Cada una te sumó prestigio para subir de nivel." : "Todavía ninguna. La primera te suma prestigio para subir de nivel.") : loading ? "Cargando…" : "No se pudo cargar: probá de nuevo en un rato."}
           </p>
-          <p className="text-xs leading-snug text-muted-foreground">Para armar una, tocá a alguien en el park y elegí Desafiar.</p>
+          <p className="text-xs leading-snug text-muted-foreground">Para armar una, <DeviceText>{pickSomeone}</DeviceText> y elegí Desafiar.</p>
         </Detail>
       ) : null}
       {part === "placas" ? (
