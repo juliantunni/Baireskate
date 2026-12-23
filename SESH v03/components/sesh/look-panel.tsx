@@ -156,7 +156,8 @@ export function LookPanel() {
                   value={values[f.key]}
                   onChange={(e) => {
                     // (what you move is what you see)
-                    if (g.startsWith("Cámara")) cameraMode.set(g === "Cámara alta" ? "alta" : "seguir");
+                    if (g !== "Imagen") cameraMode.set(g.endsWith("cámara alta") || g === "Cámara alta" ? "alta" : "seguir");
+                    look.show(g.startsWith("Velocidad") ? "speed" : g.startsWith("Deep end") ? "deep" : null);
                     look.set({ [f.key as LookKey]: Number(e.target.value) });
                   }}
                   className="min-w-0 flex-1 touch-none"

@@ -86,9 +86,9 @@ const BOARD_TRUCKS = 1.8;
 /** Seconds getting up takes, from where the fall left you back into the posture. */
 const RAGDOLL_OUT_S = 0.35;
 /**
- * Speed on the chase cams (share of the top push speed): from the look's speedFrom the camera closes in,
- * the lens opens wider and bends more (lib/skate/look.ts, full SPEED_SPAN later); from LINES_FROM the
- * speed lines come in. Easing in and out (ms).
+ * Speed (share of the top push speed), each camera with its own amounts (lib/skate/look.ts): from the look's
+ * speedFrom the camera moves, the lens opens wider and bends more (full SPEED_SPAN later); from LINES_FROM
+ * the speed lines come in. Easing in and out (ms).
  */
 const SPEED_SPAN = 0.5;
 const LINES_FROM = 0.92;
@@ -1015,7 +1015,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         }
         showNames();
         pendingNames.push({ text: event.name, color: WARN });
-        overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
+        // (metal on the edge only: a slide is wood)
+        if (event.style !== "slide") overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 10);
         break;
       case "grindEnd":
         if (concreteGrind) hit("concreteOut");
@@ -1300,10 +1301,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let currentView: CameraMode | null = null;
   /** 0 = chase cam, 1 = high view (eased between them going in and out of the deep end). */
   let camBlend = cameraMode.get() === "alta" ? 1 : 0;
-  /** How much of the speed lens (0..1) and of the speed lines is on, eased. */
+  /** What the top of that is: the high view (0), or the low camera's own view of the deep end (1). */
+  let deepTop = 0;
+  /** How much of the speed effects (0..1) and of the speed lines is on, eased: the low camera's, the high one's. */
   let speedFx = 0;
-  let speedLines = 0;
+  let speedFxHigh = 0;
+  let linesFx = 0;
+  let linesFxHigh = 0;
   let appliedBlend = -1;
+  let appliedDeep = -1;
   let appliedLook: Look | null = null;
   let inDeep = false;
   /** Seconds the camera takes to rise out of (or settle back into) the chase view. */
@@ -1373,7 +1379,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const go = botTool ? homeBots.takeGo() : null;
     if (go) placeAt(go);
     // Camera picked in the HUD: the high view, or the chase cam through a fisheye. Down in the deep end the
-    // chase cam would be inside its walls, so there it eases up to the high view (keeping the fisheye lens)
+    // chase cam would be inside its walls, so there it eases up to a view of its own (the look's "Deep end")
     // and back down once you're out of it, flying out or rolling back into the next bowl.
     const view = cameraMode.get();
     const ds = sim.s;
@@ -1383,16 +1389,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     } else {
       inDeep = false;
     }
-    const target = view === "alta" || inDeep ? 1 : 0;
+    const showing = look.showing();
+    const asDeep = inDeep || (showing === "deep" && view !== "alta");
+    const target = view === "alta" || asDeep ? 1 : 0;
     if (view !== currentView) {
       currentView = view;
       post.setFisheye(view === "alta" ? look.get().fisheyeHigh : look.get().fisheye);
       // (a new chase view to ease from)
       appliedBlend = -1;
       // Switching by hand is instant; only the deep end eases.
-      if (!inDeep) camBlend = target;
+      if (!asDeep) camBlend = target;
     }
     const step = dtMs / 1000 / CAM_BLEND_S;
+    // (down at the low camera it doesn't show: straight to it; from the high one, eased)
+    const top = asDeep ? 1 : view === "alta" ? 0 : deepTop;
+    if (camBlend === 0 || view === "alta") deepTop = top;
+    else deepTop = top > deepTop ? Math.min(top, deepTop + step) : Math.max(top, deepTop - step);
     camBlend = target > camBlend ? Math.min(target, camBlend + step) : Math.max(target, camBlend - step);
     // (the look panel moved an angle or a height)
     const tuned = look.get();
@@ -1401,8 +1413,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       camera.tune = tuned;
       camera.setBlend(camera.blend);
     }
-    if (camBlend !== appliedBlend) {
+    if (camBlend !== appliedBlend || deepTop !== appliedDeep) {
       appliedBlend = camBlend;
+      appliedDeep = deepTop;
+      camera.deep = deepTop;
       camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend));
       // The ceiling goes as soon as the camera starts to rise (it climbs through it).
       setCeilingVisible(view !== "alta" && camBlend < 0.02);
@@ -1571,8 +1585,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (stopAir && !airOnInvert && s.mode !== "air") endAir();
       else if (airOnInvert && s.mode !== "grind") endAir();
       if (powerslide && Math.random() < 0.5) overlay.dust(s.x, s.y, s.z, 1, 0.5);
-      if (grind && grind.style !== "stall" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
-        overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), grind.style === "slide" ? 1 : 2);
+      if (grind && grind.style !== "stall" && grind.style !== "slide" && Math.random() < clamp(grind.speed / 140, 0.25, 1)) {
+        overlay.sparks(s.x, s.y, s.z, Math.cos(s.heading), Math.sin(s.heading), 2);
       }
     }
 
@@ -1598,8 +1612,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     // The look panel (lib/skate/look.ts), and closing in on you with speed (chase cams).
     const L = look.get();
-    const ofBoth = (low: number, high: number) => low + (high - low) * camera.blend;
-    camera.zoom = ofBoth(L.distance, L.distanceHigh) * (1 - L.speedZoom * speedFx);
+    const ofAll = (low: number, high: number, deep: number) => low + (high + (deep - high) * camera.deep - low) * camera.blend;
+    const atSpeed = (low: number, high: number) => low * speedFx + high * speedFxHigh;
+    camera.nudge(atSpeed(L.speedPitch, L.speedPitchHigh), atSpeed(L.speedLift, L.speedLiftHigh));
+    camera.zoom = ofAll(L.distance, L.distanceHigh, L.distanceDeep) * (1 - atSpeed(L.speedZoom, L.speedZoomHigh));
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
     const eye = camera.eye();
@@ -1607,22 +1623,27 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
-    // Speed (chase cams): picking up speed the lens opens wider and bends more; flat out, white lines
-    // rush in from the edges.
-    const chase = playing && !watching && !painting && !photoing && view !== "alta" && camBlend < 0.5;
-    const fast = chase && s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
+    // Speed: picking it up the camera moves, the lens opens wider and bends more; flat out, white lines rush
+    // in from the edges. Each camera has its own amounts (none in the deep end's view).
+    const inRun = playing && !watching && !painting && !photoing;
+    const going = s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
+    const fast = showing === "speed" ? LINES_FROM + SPEED_SPAN + LINES_SPAN + 1 : going;
+    const fastLow = inRun && view !== "alta" && camBlend < 0.5 ? fast : 0;
+    const fastHigh = inRun && view === "alta" ? fast : 0;
     const ease = (to: number, from: number) => from + (to - from) * (1 - Math.exp(-dtMs / (to > from ? SPEED_IN_MS : SPEED_OUT_MS)));
-    speedFx = ease(smooth01((fast - L.speedFrom) / SPEED_SPAN), speedFx);
-    speedLines = ease(smooth01((fast - LINES_FROM) / LINES_SPAN), speedLines) * L.speedLines;
+    speedFx = ease(smooth01((fastLow - L.speedFrom) / SPEED_SPAN), speedFx);
+    speedFxHigh = ease(smooth01((fastHigh - L.speedFromHigh) / SPEED_SPAN), speedFxHigh);
+    linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
+    linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
     if (!menu && !painting && !photoing) {
-      const fov = camera.fovYDegrees + ofBoth(L.fov, L.fovHigh) + L.speedFov * speedFx;
+      const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh);
       if (Math.abs(camera3.fov - fov) > 0.01) {
         camera3.fov = fov;
         camera3.updateProjectionMatrix();
       }
-      if (currentView) post.setFisheye((currentView === "alta" ? L.fisheyeHigh : L.fisheye) + L.speedBend * speedFx);
+      if (currentView) post.setFisheye(ofAll(L.fisheye, L.fisheyeHigh, L.fisheyeDeep) + atSpeed(L.speedBend, L.speedBendHigh));
     }
-    post.setSpeedLines(speedLines, elapsed);
+    post.setSpeedLines(linesFx * L.speedLines + linesFxHigh * L.speedLinesHigh, elapsed);
     camera3.updateMatrixWorld();
     if (painting) {
       painter.updateCamera();

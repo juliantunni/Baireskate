@@ -21,6 +21,10 @@ export const CAMERA_VIEWS = {
 /** How strong each chase view's fisheye is (the high view has none). */
 export const FISHEYE = { alta: 0.08, seguir: 0.32 } as const;
 export type CameraView = keyof typeof CAMERA_VIEWS;
+/** The angle never goes flatter or steeper than this (straight down has no "up" to look along). */
+const MIN_PITCH = (2 * Math.PI) / 180;
+const MAX_PITCH = (88 * Math.PI) / 180;
+
 const FOLLOW_EASE_MS = 140;
 const SNAP_DISTANCE = TILE * 14;
 /** Anything closer to the eye than this (world units along the view) is culled. */
@@ -93,18 +97,22 @@ export class Camera {
   }
 
   /** Each view's angle (degrees) and how far up it's moved (the look panel, lib/skate/look.ts); in with the next setBlend. */
-  tune = { pitch: 16, lift: 0, pitchHigh: 46, liftHigh: 0 };
+  tune = { pitch: 16, lift: 0, pitchHigh: 46, liftHigh: 0, pitchDeep: 46, liftDeep: 0 };
+  /** What's at the top of the blend: the high view's angle and height (0), or the deep end's (1). */
+  deep = 0;
   /** How far to the high view it is now (0 to 1). */
   blend = 0;
   private lift = 0;
+  private baseLift = 0;
 
   /** Part way between a chase cam (0) and the high view (1), for easing from one to the other. */
   setBlend(t: number): void {
     const a = CAMERA_VIEWS.seguir;
     const b = CAMERA_VIEWS.alta;
     const mix = (x: number, y: number) => x + (y - x) * t;
+    const top = (high: number, deep: number) => high + (deep - high) * this.deep;
     this.view = {
-      pitch: (mix(this.tune.pitch, this.tune.pitchHigh) * Math.PI) / 180,
+      pitch: (mix(this.tune.pitch, top(this.tune.pitchHigh, this.tune.pitchDeep)) * Math.PI) / 180,
       fov: mix(a.fov, b.fov),
       distance: mix(a.distance, b.distance),
       lead: mix(a.lead, b.lead),
@@ -113,10 +121,17 @@ export class Camera {
       facing: mix(a.facing, b.facing),
     };
     this.blend = t;
-    this.lift = mix(this.tune.lift, this.tune.liftHigh);
-    this.sin = Math.sin(this.view.pitch);
-    this.cos = Math.cos(this.view.pitch);
+    this.baseLift = mix(this.tune.lift, top(this.tune.liftHigh, this.tune.liftDeep));
+    this.nudge(0, 0);
     this.resize(this.viewW, this.viewH);
+  }
+
+  /** This much more angle (degrees) and height on top of the view's, for this frame (speed). */
+  nudge(pitch: number, lift: number): void {
+    const angle = clamp(this.view.pitch + (pitch * Math.PI) / 180, MIN_PITCH, MAX_PITCH);
+    this.sin = Math.sin(angle);
+    this.cos = Math.cos(angle);
+    this.lift = this.baseLift + lift;
   }
 
   resize(width: number, height: number): void {
