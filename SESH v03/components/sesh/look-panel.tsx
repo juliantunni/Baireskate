@@ -171,7 +171,8 @@ export function LookPanel() {
                   disabled={g.startsWith("Deep end") && values.deepFollow === 1}
                   onChange={(e) => {
                     // (what you move is what you see)
-                    if (g !== "Imagen") cameraMode.set(g.endsWith("cámara alta") || g === "Cámara alta" ? "alta" : "seguir");
+                    if (f.key === "fogHigh") cameraMode.set("alta");
+                    else if (g !== "Imagen" && g !== "Niebla") cameraMode.set(g.endsWith("cámara alta") || g === "Cámara alta" ? "alta" : "seguir");
                     look.show(g.startsWith("Velocidad") ? "speed" : g.startsWith("Deep end") ? "deep" : null);
                     look.set({ [f.key as LookKey]: Number(e.target.value) });
                   }}

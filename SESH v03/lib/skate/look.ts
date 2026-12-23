@@ -38,6 +38,11 @@ export const LOOK_FIELDS = [
   { group: "Velocidad · cámara alta", key: "speedFovHigh", name: "Campo extra (°)", min: 0, max: 50, step: 1, def: 0 },
   { group: "Velocidad · cámara alta", key: "speedBendHigh", name: "Ojo de pez extra", min: 0, max: 2, step: 0.01, def: 0 },
   { group: "Velocidad · cámara alta", key: "speedLinesHigh", name: "Líneas de velocidad", min: 0, max: 1, step: 0.01, def: 0 },
+  // (in metres from the camera; with the high camera, "En cámara alta" of it)
+  { group: "Niebla", key: "fogNear", name: "Empieza a (m)", min: 0, max: 150, step: 1, def: 30 },
+  { group: "Niebla", key: "fogFar", name: "Tapa a (m)", min: 20, max: 300, step: 1, def: 150 },
+  { group: "Niebla", key: "fogAmount", name: "Cantidad", min: 0, max: 1, step: 0.01, def: 0.7 },
+  { group: "Niebla", key: "fogHigh", name: "En cámara alta", min: 0, max: 1, step: 0.01, def: 0.5 },
   { group: "Imagen", key: "brightness", name: "Brillo", min: -0.4, max: 0.4, step: 0.01, def: 0 },
   { group: "Imagen", key: "contrast", name: "Contraste", min: 0.5, max: 1.8, step: 0.01, def: 1 },
   { group: "Imagen", key: "saturation", name: "Saturación", min: 0, max: 2, step: 0.01, def: 1 },

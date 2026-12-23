@@ -1664,6 +1664,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     tip(overWall);
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
+    post.setFog(L.fogNear * 15, L.fogFar * 15, L.fogAmount * (1 + (L.fogHigh - 1) * camera.blend));
     const eye = camera.eye();
     const focus = camera.focusPoint();
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
