@@ -28,6 +28,7 @@ import { DAILY_COIN_CAP } from "@/lib/legacy/unlocks";
 import { session } from "@/lib/skate/session";
 import { controls } from "@/lib/skate/input";
 import { useHudStage } from "./hud-stage";
+import { secondFinger } from "./second-finger";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
 /** The cameras, as the button names them. */
@@ -158,7 +159,7 @@ export function HudButtons() {
   const pending = usePendingHighlights();
   const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex flex-col items-end gap-2" {...secondFinger}>
       <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
         <Menu className="size-5" aria-hidden="true" />
         <NewsDot spot="pause" />
@@ -372,6 +373,7 @@ export function RadialMenu() {
           <div
             key={item.key}
             role="menuitem"
+            {...secondFinger}
             className={cn("radial-pop pointer-events-auto absolute", item.big ? "-ml-[28px] -mt-[28px]" : "-ml-[22px] -mt-[22px]")}
             style={{ left: Math.cos(a) * r, top: Math.sin(a) * r - 30, animationDelay: `${i * 40}ms` }}
           >
