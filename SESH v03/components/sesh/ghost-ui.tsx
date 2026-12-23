@@ -11,6 +11,7 @@ import { session } from "@/lib/skate/session";
 import { tanda, type TandaView } from "@/lib/skate/tanda";
 import { useCompeting } from "./quest-ui";
 import { secondFinger } from "./second-finger";
+import { ShareLink } from "./share-link";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { formatPoints, useHud } from "./use-hud";
@@ -213,74 +214,27 @@ function AfterRace({ vs, points, again }: { vs: Ghost; points: number; again: ()
 
 /** A ghost's link, out to the world: the park's chat, the phone's share sheet (or WhatsApp), or copied. */
 function ShareGhost({ id, text }: { id: string; text: string }) {
-  const [note, setNote] = useState<string | null>(null);
   const [said, setSaid] = useState(false);
   useSyncExternalStore(net.subscribe, net.get, net.get);
-  const url = `${window.location.origin}${ghostPath(id)}`;
-  const canShare = typeof navigator.share === "function";
   const sent = () => track("ghost_share", { id });
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setNote("Link copiado.");
-      sent();
-    } catch {
-      setNote("No se pudo copiar solo: mantené apretado el link y copialo.");
-    }
-  };
-  const share = async () => {
-    try {
-      await navigator.share({ title: "SESH", text, url });
-      sent();
-    } catch (error) {
-      if ((error as Error).name !== "AbortError") setNote("No se pudo compartir. Copiá el link.");
-    }
-  };
   return (
-    <>
-      <p className="select-all break-all rounded-md border-2 border-ink px-2 py-1.5 text-xs">{url}</p>
-      <div className="flex flex-col gap-2 short:grid short:grid-cols-2">
-        {canShare ? (
-          <PixelButton onClick={() => void share()}>
-            <Share2 className="size-4" aria-hidden="true" />
-            Compartir
-          </PixelButton>
-        ) : (
-          <PixelButton
-            onClick={() => {
-              window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank", "noopener");
-              sent();
-            }}
-          >
-            <Share2 className="size-4" aria-hidden="true" />
-            WhatsApp
-          </PixelButton>
-        )}
-        {net.canChat ? (
-          <PixelButton
-            tone="paper"
-            className="short:order-last short:col-span-2"
-            disabled={said}
-            onClick={() => {
-              net.say(sayGhost(text, id));
-              setSaid(true);
-              sent();
-            }}
-          >
-            <MessagesSquare className="size-4" aria-hidden="true" />
-            {said ? "Ya está en el chat" : "Tirarlo al chat del park"}
-          </PixelButton>
-        ) : null}
-        <PixelButton tone="paper" onClick={() => void copy()}>
-          Copiar el link
+    <ShareLink url={`${window.location.origin}${ghostPath(id)}`} text={text} onSent={sent}>
+      {net.canChat ? (
+        <PixelButton
+          tone="paper"
+          className="short:order-last short:col-span-2"
+          disabled={said}
+          onClick={() => {
+            net.say(sayGhost(text, id));
+            setSaid(true);
+            sent();
+          }}
+        >
+          <MessagesSquare className="size-4" aria-hidden="true" />
+          {said ? "Ya está en el chat" : "Tirarlo al chat del park"}
         </PixelButton>
-      </div>
-      {note ? (
-        <p role="status" className="text-sm leading-snug">
-          {note}
-        </p>
       ) : null}
-    </>
+    </ShareLink>
   );
 }
 

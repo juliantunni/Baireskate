@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { INVITE_COOKIE } from "@/lib/invite";
 
 /**
  * Logging in with Google (it keeps your progress). Plain OAuth (authorization
@@ -19,6 +20,12 @@ export const AUTH_COOKIE = "sesh_auth";
 export const STATE_COOKIE = "sesh_oauth";
 /** Set by the game just before going to Google: the player id this device had (linked on the first login). */
 export const DEVICE_COOKIE = "sesh_device";
+/**
+ * This browser has had an account: another one made here isn't someone new (an invitation doesn't pay).
+ * It says nothing about whose.
+ */
+export const KNOWN_COOKIE = "sesh_known";
+export const knownCookie = () => `${KNOWN_COOKIE}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=${365 * 24 * 3600}${secure()}`;
 const SESSION_S = 180 * 24 * 3600;
 
 const env = () => ({
@@ -97,6 +104,7 @@ export function googleRedirect(request: Request): { url: string; cookie: string 
 }
 
 export const clearState = () => `${STATE_COOKIE}=; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=0${secure()}`;
+export const clearInvite = () => `${INVITE_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0${secure()}`;
 export const clearDevice = () => `${DEVICE_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0${secure()}`;
 
 /**

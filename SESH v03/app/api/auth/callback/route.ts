@@ -1,5 +1,6 @@
 import { mergeMetrics } from "@/lib/server/metrics";
-import { DEVICE_COOKIE, STATE_COOKIE, authConfigured, clearDevice, clearState, cookieOf, googleIdentity, sessionCookie } from "@/lib/server/account";
+import { DEVICE_COOKIE, KNOWN_COOKIE, STATE_COOKIE, accountOf, authConfigured, clearDevice, clearInvite, clearState, cookieOf, googleIdentity, knownCookie, sessionCookie } from "@/lib/server/account";
+import { INVITE_COOKIE } from "@/lib/invite";
 import { parkStore } from "@/lib/server/park-db";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const { sub, name } = await googleIdentity(request, code);
     const device = cookieOf(request, DEVICE_COOKIE) ?? "";
-    const player = await parkStore.link(sub, device);
+    const { player, fresh } = await parkStore.link(sub, device);
     // This device's visits so far count as the account's (one player, not two).
     await mergeMetrics(device, player).catch(() => undefined);
     // What this device earned as a guest ("sin guardar") is the account's now.
@@ -28,8 +29,17 @@ export async function GET(request: Request): Promise<Response> {
       console.error("[auth] pending", error);
       return 0;
     });
+    // Someone new, sent by a friend: both get coins once they've skated a little (lib/invite.ts).
+    const by = cookieOf(request, INVITE_COOKIE) ?? "";
+    const newHere = fresh && !cookieOf(request, KNOWN_COOKIE) && !accountOf(request);
+    const invited = by && newHere
+      ? await parkStore.invite(player, by).catch((error: unknown) => {
+          console.error("[auth] invite", error);
+          return false;
+        })
+      : false;
     // (the game counts the login in its metrics: a guest who signed in, and with how many coins)
-    return back(moved > 0 ? `ok&moved=${moved}` : "ok", [sessionCookie({ sub, player, name }), clearDevice()]);
+    return back(`ok${moved > 0 ? `&moved=${moved}` : ""}${invited ? "&invited=1" : ""}`, [sessionCookie({ sub, player, name }), knownCookie(), clearDevice(), clearInvite()]);
   } catch (error) {
     console.error("[auth]", error);
     return back("error", []);

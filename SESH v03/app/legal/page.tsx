@@ -143,8 +143,9 @@ export default function LegalPage() {
 
           <Item title="Cookies">
             <p>
-              Usamos solo cookies necesarias: una para mantener tu sesión de Google iniciada (dura hasta 180 días) y otras de un
-              solo uso durante el login. No usamos cookies de publicidad ni de seguimiento.
+              Usamos solo cookies necesarias: una para mantener tu sesión de Google iniciada (dura hasta 180 días), otras de un
+              solo uso durante el login y una que recuerda que en este navegador ya hubo una cuenta (dura un año y no dice cuál), para
+              que nadie cobre dos veces una invitación. No usamos cookies de publicidad ni de seguimiento.
             </p>
           </Item>
 

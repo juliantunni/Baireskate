@@ -36,7 +36,11 @@ export type MetricKind =
   | "ghost_save"
   | "ghost_share"
   | "ghost_open"
-  | "ghost_race";
+  | "ghost_race"
+  /** An invitation (lib/invite.ts): sent, its link opened by someone without an account, and paid (they landed their tricks). Signing in with one is guest_login's `invited`. */
+  | "invite_share"
+  | "invite_open"
+  | "invite_paid";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */
@@ -73,7 +77,8 @@ export function startMetrics(): void {
     const login = localStorage.getItem(LOGIN_EVENT_KEY);
     if (login) {
       localStorage.removeItem(LOGIN_EVENT_KEY);
-      track("guest_login", { moved: Number((JSON.parse(login) as { moved?: unknown }).moved) || 0 });
+      const { moved, invited } = JSON.parse(login) as { moved?: unknown; invited?: unknown };
+      track("guest_login", { moved: Number(moved) || 0, invited: Number(invited) || 0 });
     }
   } catch {
     // Not counted.

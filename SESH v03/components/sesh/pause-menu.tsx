@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
 import { parkClock } from "@/lib/skate/clock";
@@ -15,6 +15,8 @@ import { HowToPlay } from "./how-to-play";
 import { AchievementsPanel } from "./achievements-ui";
 import { ProgressPanel } from "./progress-ui";
 import { TricksPanel } from "./tricks-ui";
+import { InvitePanel, askedToInvite } from "./invite-ui";
+import { INVITE_COINS } from "@/lib/invite";
 import { PauseChat } from "./chat-box";
 import { SystemButtons } from "./hud-top";
 import { NewsDot } from "./news-dot";
@@ -34,6 +36,8 @@ const CLEAN_TEXT: Record<Clean, string> = {
 
 export function PauseMenu() {
   const [help, setHelp] = useState(false);
+  const [invite, setInvite] = useState(askedToInvite);
+  const closeInvite = useCallback(() => setInvite(false), []);
   const [pad, setPad] = useState(false);
   const [logros, setLogros] = useState(false);
   const [progreso, setProgreso] = useState(false);
@@ -202,6 +206,9 @@ export function PauseMenu() {
             >
               Tanda (2 min)
             </PixelButton>
+            <PixelButton tone="paper" onClick={() => setInvite(true)} className="col-span-2 short:col-span-1">
+              Invitar (+${INVITE_COINS})
+            </PixelButton>
             <PixelButton tone="paper" onClick={() => setTrucos(true)} className="relative">
               Trucos
               <NewsDot spot="truco" />
@@ -275,6 +282,7 @@ export function PauseMenu() {
       {/* (always at the bottom, over whatever the menu shows) */}
       <PauseChat />
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+      {invite ? <InvitePanel onClose={closeInvite} /> : null}
       {pad ? <GamepadSettings onClose={() => setPad(false)} /> : null}
       {logros ? <AchievementsPanel onClose={() => setLogros(false)} /> : null}
       {trucos ? <TricksPanel onClose={() => setTrucos(false)} /> : null}

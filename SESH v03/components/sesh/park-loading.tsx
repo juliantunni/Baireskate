@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { addressToCopy } from "@/lib/invited";
 import { menuView } from "@/lib/skate/menu-view";
 import { cn } from "@/lib/utils";
 import { PixelButton } from "./ui/pixel";
@@ -30,15 +31,15 @@ export function Loading({ children, className }: { children: React.ReactNode; cl
 }
 
 /** Opened inside an app (Instagram, WhatsApp, Facebook, TikTok…): its own browser, often without WebGL. */
-function inApp(): boolean {
+export function inApp(): boolean {
   return typeof navigator !== "undefined" && /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|TikTok|musical_ly|BytedanceWebview|Twitter|Telegram|; wv\)/i.test(navigator.userAgent);
 }
 
-/** Copies the game's address, to open it in a real browser. */
-function CopyLink() {
+/** Copies the game's address (with the invitation or the ghost you came with), to open it in a real browser. */
+export function CopyLink() {
   const [done, setDone] = useState(false);
   const copy = async () => {
-    const url = window.location.origin;
+    const url = addressToCopy();
     try {
       await navigator.clipboard.writeText(url);
     } catch {

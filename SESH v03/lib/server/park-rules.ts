@@ -1,4 +1,5 @@
 import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
+import { INVITE_CODE, INVITE_COINS, INVITE_TRICKS } from "@/lib/invite";
 import { cleanName } from "@/lib/profanity.mjs";
 import { onSale } from "@/lib/outfit/rotation";
 import { OUTFIT_CATEGORIES, type Outfit } from "@/lib/outfit/types";
@@ -302,6 +303,24 @@ function payNewTricks(profile: PlayerProfile, line: LineReport | undefined, room
   return (paid.size - had) * NEW_TRICK_COINS;
 }
 
+/**
+ * A new account that came with an invitation: who invited it, once and never themselves (the callback
+ * only asks for accounts just made). Null: it stays as it was.
+ */
+export function withInvite(profile: PlayerProfile, by: string): PlayerProfile | null {
+  if (!INVITE_CODE.test(by) || profile.invite || by === authorTag(profile.id)) return null;
+  return { ...profile, invite: { by } };
+}
+
+/** The invitation pays once enough different tricks have landed: the new one's coins, and who else is owed theirs. */
+function payInvite(profile: PlayerProfile, now: number): string | null {
+  const { invite } = profile;
+  if (!invite || invite.paidAt || (profile.trickPaid?.length ?? 0) < INVITE_TRICKS) return null;
+  profile.invite = { ...invite, paidAt: now };
+  profile.coins += INVITE_COINS;
+  return invite.by;
+}
+
 /** A line's points as the server counts them (and the clock check); 0 for a game from before lines. */
 function countLine(profile: PlayerProfile, line: LineReport | undefined, now: number): number {
   if (line === undefined) return 0;
@@ -400,7 +419,7 @@ export function publicCardOf(profile: Partial<PlayerProfile> | undefined): Publi
 
 /** Things already told (lib/seen.ts) kept per player, and what an id looks like. */
 const MAX_SEEN = 200;
-const SEEN_ID = /^(npc|news):[a-z0-9:-]{1,40}$/;
+const SEEN_ID = /^(npc|news|invite):[a-z0-9:-]{1,40}$/;
 
 const REPORT_TEXT = 200;
 /** Reports kept at most (the oldest go). */
@@ -426,7 +445,9 @@ export function cleanReport(r: Partial<ParkReport> | undefined): ParkReport {
 export interface ProfileResult {
   profile: PlayerProfile;
   /** What goes back to the game. */
-  reply: { profile: PlayerProfile; coins?: number; prestige?: number; newTricks?: number };
+  reply: { profile: PlayerProfile; coins?: number; prestige?: number; newTricks?: number; invite?: number };
+  /** Their invitation just paid: the public tag of who sent it, owed the same (the stores pay it). */
+  inviter?: string;
   /** The profile changed and must be saved. */
   dirty: boolean;
 }
@@ -458,6 +479,8 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
     ...(saved?.learned?.length ? { learned: saved.learned } : {}),
     ...(saved?.trickPaid?.length ? { trickPaid: saved.trickPaid } : {}),
     ...(saved?.seen?.length ? { seen: saved.seen } : {}),
+    ...(saved?.invite ? { invite: saved.invite } : {}),
+    ...(saved?.invited ? { invited: saved.invited } : {}),
     ...(saved?.outfit ? { outfit: saved.outfit } : {}),
     ...(saved?.pending ? { pending: saved.pending } : {}),
     ...(saved?.daily ? { daily: saved.daily } : {}),
@@ -485,8 +508,9 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
       const coins = payLine(profile, points, now) + newTricks;
       profile.coins += coins;
       profile.bestCombo = Math.max(profile.bestCombo, points);
+      const inviter = payInvite(profile, now);
       // (without the boards: their drawings are heavy and haven't changed)
-      return { profile, reply: { profile: { ...profile, boards: [] }, coins, newTricks }, dirty: true };
+      return { profile, reply: { profile: { ...profile, boards: [] }, coins, newTricks, ...(inviter ? { invite: INVITE_COINS } : {}) }, ...(inviter ? { inviter } : {}), dirty: true };
     }
     case "guestCombo": {
       // Same count and the same day's cap, but the coins wait for an account (and aren't ranked).

@@ -181,6 +181,10 @@ export interface PlayerProfile {
   learned?: string[];
   /** Tricks whose first landing was paid (NEW_TRICK_COINS each, once). */
   trickPaid?: string[];
+  /** Came with someone's invitation (lib/invite.ts): their public tag, and when it paid. */
+  invite?: { by: string; paidAt?: number };
+  /** Invitations of yours that paid you. */
+  invited?: number;
   /** Regulars met, news and updates read (lib/seen.ts): not told again on any device. */
   seen?: string[];
   /** What they wear (lib/outfit): one piece per category, each bought (or free). */

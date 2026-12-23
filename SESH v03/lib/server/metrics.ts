@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -162,6 +162,8 @@ export interface MetricsEngagementDay {
   /** Signed in with Google from the game, and how many of them brought coins earned as a guest. */
   logins: number;
   loginsWithCoins: number;
+  /** Invitations: links sent, opened by someone without an account (players), new accounts that came with one, and paid. */
+  invites: [number, number, number, number];
   /** Buys in the weekly shop, and the coins spent there. */
   weeklyBuys: number;
   weeklyCoins: number;
@@ -283,10 +285,14 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
         count(*) filter (where kind = 'reto' and data->>'tier' = '3') as r3,
         count(*) filter (where kind = 'guest_login') as logins,
         count(*) filter (where kind = 'guest_login' and coalesce(${num("moved")}, 0) > 0) as logins_coins,
+        count(*) filter (where kind = 'invite_share') as i_sent,
+        count(distinct player) filter (where kind = 'invite_open') as i_open,
+        count(*) filter (where kind = 'guest_login' and data->>'invited' = '1') as i_in,
+        count(*) filter (where kind = 'invite_paid') as i_paid,
         count(*) filter (where kind = 'buy' and data->>'weekly' = '1') as weekly_buys,
         coalesce(sum(${num("price")}) filter (where kind = 'buy' and data->>'weekly' = '1'), 0) as weekly_coins
       from metrics_events
-      where env = ${env} and day > ${today} - ${days}::int and kind in ('daily', 'reto', 'guest_login', 'buy')
+      where env = ${env} and day > ${today} - ${days}::int and kind in ('daily', 'reto', 'guest_login', 'buy', 'invite_share', 'invite_open', 'invite_paid')
       group by day`),
   );
   const hookDay = new Map(hooks.map((r) => [String(r.day), r]));
@@ -350,6 +356,7 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
         retos: [n(r.r1), n(r.r2), n(r.r3)] as [number, number, number],
         logins: n(r.logins),
         loginsWithCoins: n(r.logins_coins),
+        invites: [n(r.i_sent), n(r.i_open), n(r.i_in), n(r.i_paid)] as [number, number, number, number],
         weeklyBuys: n(r.weekly_buys),
         weeklyCoins: n(r.weekly_coins),
       };

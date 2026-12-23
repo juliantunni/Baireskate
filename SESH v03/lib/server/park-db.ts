@@ -5,9 +5,10 @@ import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
+import { INVITE_COINS, INVITE_MAX } from "@/lib/invite";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, FIRST_PODIUM, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, publicBoardOf, publicCardOf, spendPaint, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, withInvite, rankMonth, rankWeek, MONTHLY_TOP, MONTHLY_PAID, FIRST_PODIUM, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
 
 /**
  * The park's memory on the server: graffiti, floor wear and player profiles.
@@ -16,7 +17,7 @@ import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, authorTag, pu
  * player. Without one (playing on your own computer) it lives in files next to
  * the game (.data/park/). Both follow the same rules (park-rules.ts).
  */
-export type ApplyResult = { rev: number; profile?: PlayerProfile; seqs?: number[]; coins?: number; prestige?: number; paint?: { color: string; left: number } };
+export type ApplyResult = { rev: number; profile?: PlayerProfile; seqs?: number[]; coins?: number; prestige?: number; paint?: { color: string; left: number }; newTricks?: number; invite?: number };
 
 export interface ParkStore {
   /** Shared online: players erase only their own graffiti, and nobody cleans the floor for everyone. */
@@ -36,9 +37,11 @@ export interface ParkStore {
   /**
    * The player id a Google account plays as (lib/server/account.ts). The first
    * time, it's the id this device had (`device`), so its progress carries over,
-   * unless another account already has that one: then a new id.
+   * unless another account already has that one: then a new id. `fresh`: the account is new.
    */
-  link(sub: string, device: string): Promise<string>;
+  link(sub: string, device: string): Promise<{ player: string; fresh: boolean }>;
+  /** An account just made came with this player's invitation (their public tag); whether it counts. */
+  invite(player: string, by: string): Promise<boolean>;
   /** Signed in on this device: what it earned as a guest moves to the account (coins moved). */
   claimPending(device: string, player: string): Promise<number>;
   /** Moderation (the admin page, lib/server/admin.ts): erases these strokes whoever painted them. */
@@ -360,17 +363,29 @@ class FileParkStore implements ParkStore {
     });
   }
 
-  link(sub: string, device: string): Promise<string> {
+  invite(player: string, by: string): Promise<boolean> {
+    return this.serial(async () => {
+      const s = await this.load();
+      if (!ID.test(player) || !Object.keys(s.profiles).some((id) => authorTag(id) === by)) return false;
+      const profile = withInvite(applyProfileOp(s.profiles[player], { op: "profile", player }).profile, by);
+      if (!profile) return false;
+      s.profiles[player] = profile;
+      this.scheduleSave();
+      return true;
+    });
+  }
+
+  link(sub: string, device: string): Promise<{ player: string; fresh: boolean }> {
     return this.serial(async () => {
       const s = await this.load();
       const accounts = (s.accounts ??= {});
       const known = accounts[sub];
-      if (known) return known.player;
+      if (known) return { player: known.player, fresh: false };
       const taken = Object.values(accounts).some((a) => a.player === device);
       const player = ID.test(device) && !taken ? device : newPlayerId();
       accounts[sub] = { player, at: Date.now() };
       this.scheduleSave();
-      return player;
+      return { player, fresh: true };
     });
   }
 
@@ -386,6 +401,11 @@ class FileParkStore implements ParkStore {
         this.awardMonth(s, monthOf().prev);
         const result = applyProfileOp(s.profiles[p.player], p);
         s.profiles[p.player] = result.profile;
+        const host = result.inviter ? Object.entries(s.profiles).find(([id]) => authorTag(id) === result.inviter)?.[1] : undefined;
+        if (host && (host.invited ?? 0) < INVITE_MAX) {
+          host.coins += INVITE_COINS;
+          host.invited = (host.invited ?? 0) + 1;
+        }
         if (p.op === "combo" && comboPoints(p.points) > 0) {
           const { week } = weekOf();
           if (s.weekly.week !== week) {
@@ -463,7 +483,7 @@ class FileParkStore implements ParkStore {
 
 // One store per server process, kept across hot reloads in development (bump the version when
 // the store's code changes, so a reload swaps in the new one).
-const STORE_VERSION = 12;
+const STORE_VERSION = 13;
 const holder = globalThis as unknown as { __seshParkStore?: { version: number; store: ParkStore } };
 if (holder.__seshParkStore?.version !== STORE_VERSION) {
   const db = getDb();
