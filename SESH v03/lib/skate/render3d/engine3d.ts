@@ -955,7 +955,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!banked || banked.id === lastBank) return;
     lastBank = banked.id;
     if (banked.points >= BIG_COMBO) cheer(true, banked.points >= HUGE_COMBO ? "big" : "small");
+    // A landed combo gives a short nitro and a little shake: the bigger it was, the stronger (Julián, 23-dic).
+    // (from nothing at 300 points to all of it at 30.000; not in a race, where the nitro is earned)
+    if (comp.racing || sim.s.mode === "bail") return;
+    const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / 2));
+    if (k <= 0) return;
+    sim.comboBoost(0.35 + 0.65 * k, PHYS.pushTopSpeed + (PHYS.nitroTopSpeed - PHYS.pushTopSpeed) * (0.35 + 0.65 * k), 70 + 90 * k);
+    boostFx = { at: elapsed, k };
   });
+  /** The last landed combo's kick (comboBoost): when and how strong, for the shake and the speed lines. */
+  let boostFx = { at: -10, k: 0 };
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
@@ -1692,7 +1701,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
       if (currentView) post.setFisheye(ofAll(L.fisheye, L.fisheyeHigh, L.fisheyeDeep) + atSpeed(L.speedBend, L.speedBendHigh));
     }
-    post.setSpeedLines(linesFx * L.speedLines + linesFxHigh * L.speedLinesHigh, elapsed);
+    // A landed combo's kick: strong speed lines fading over its second, and a short shake.
+    const sinceBoost = elapsed - boostFx.at;
+    const boostLines = sinceBoost < 1.2 ? (1 - sinceBoost / 1.2) * (0.5 + 0.5 * boostFx.k) : 0;
+    post.setSpeedLines(Math.max(linesFx * L.speedLines + linesFxHigh * L.speedLinesHigh, boostLines), elapsed);
+    if (sinceBoost < 0.35 && inRun && !photoing) {
+      const amp = (1 - sinceBoost / 0.35) * (0.25 + 0.9 * boostFx.k);
+      camera3.position.x += (Math.random() - 0.5) * amp;
+      camera3.position.y += (Math.random() - 0.5) * amp;
+      camera3.position.z += (Math.random() - 0.5) * amp;
+    }
     camera3.updateMatrixWorld();
     if (painting) {
       painter.updateCamera();

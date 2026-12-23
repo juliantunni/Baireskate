@@ -431,6 +431,12 @@ export class SkaterSim {
   /** Nitro (races): seconds left of it, and the extra top speed it leaves behind (fades away after). */
   nitro = 0;
   private nitroCap = 0;
+  /** A landed combo's kick (comboBoost): seconds left, how fast it can take you, how hard it pushes. */
+  private kick = { t: 0, top: 0, accel: 0 };
+  /** Gives a short push forward, past the usual top speed (a landed combo: stronger the bigger it was). */
+  comboBoost(seconds: number, top: number, accel: number): void {
+    this.kick = { t: seconds, top, accel };
+  }
   private events: SkateEvent[] = [];
   private time = 0;
   /** When you last came off a wall (no hopping straight back on). */
@@ -455,6 +461,7 @@ export class SkaterSim {
     this.slideTurned = 0;
     this.nitro = 0;
     this.nitroCap = 0;
+    this.kick = { t: 0, top: 0, accel: 0 };
   }
 
   /** Whether the player's input counts this step (land() needs it to catch a manual). */
@@ -788,6 +795,16 @@ export class SkaterSim {
       if (!s.braking) {
         const ahead = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
         const gain = Math.min(PHYS.nitroAccel * dt, Math.max(0, PHYS.nitroTopSpeed - Math.max(0, ahead)));
+        s.vx += Math.cos(s.heading) * gain;
+        s.vy += Math.sin(s.heading) * gain;
+      }
+    } else if (this.kick.t > 0 && s.mode === "ride") {
+      // A landed combo's kick: the same push, shorter and as strong as the combo was big.
+      this.kick.t = Math.max(0, this.kick.t - dt);
+      this.nitroCap = Math.max(this.nitroCap, this.kick.top - PHYS.maxSpeed);
+      if (!s.braking && !s.manual) {
+        const ahead = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
+        const gain = Math.min(this.kick.accel * dt, Math.max(0, this.kick.top - Math.max(0, ahead)));
         s.vx += Math.cos(s.heading) * gain;
         s.vy += Math.sin(s.heading) * gain;
       }
