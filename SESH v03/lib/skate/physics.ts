@@ -26,6 +26,7 @@ import {
   slopeAt,
   type GrindLine,
   hubbaEscape,
+  pipeInset,
 } from "./world";
 
 export type SkaterMode = "ride" | "air" | "grind" | "bail";
@@ -2281,7 +2282,8 @@ export class SkaterSim {
       const qy = y - cy;
       const qz = z - sh.cz;
       const dist = Math.hypot(qx, qy, qz) || 1e-6;
-      return { nx: qx / dist, ny: qy / dist, nz: qz / dist, dist, within: t >= 0 && t <= L, cx, cy, cz: sh.cz };
+      const inset = pipeInset(sh, z);
+      return { nx: qx / dist, ny: qy / dist, nz: qz / dist, dist, within: t >= inset && t <= L - inset, cx, cy, cz: sh.cz };
     }
     const qx = x - sh.cx;
     const qy = y - sh.cy;

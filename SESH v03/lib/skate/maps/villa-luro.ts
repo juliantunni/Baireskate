@@ -329,7 +329,9 @@ const TUBE_DIR = (() => {
   const len = Math.hypot(dx, dy);
   return { x: dx / len, y: dy / len };
 })();
-const TUBE: Shell = { kind: "pipe", ax: gx(TUBE_RIM_A[1]), ay: gy(TUBE_RIM_A[0]), bx: gx(TUBE_RIM_B[1]), by: gy(TUBE_RIM_B[0]), cz: -TUBE_FLOOR + TUBE_R, r: TUBE_R };
+/** Its ends lean in as they rise, about 16° (as the real one's: the roof is shorter than the foot). */
+const TUBE_LEAN = Math.tan((16 * Math.PI) / 180);
+const TUBE: Shell = { kind: "pipe", ax: gx(TUBE_RIM_A[1]), ay: gy(TUBE_RIM_A[0]), bx: gx(TUBE_RIM_B[1]), by: gy(TUBE_RIM_B[0]), cz: -TUBE_FLOOR + TUBE_R, r: TUBE_R, lean: TUBE_LEAN };
 /** Its channel: the bottom of the ring, running on a little into both bowls (their walls take over there). */
 function tubeChannel(): Lobe {
   const a = P(TUBE_RIM_A[0] - TUBE_DIR.x * 45, TUBE_RIM_A[1] - TUBE_DIR.y * 45);
@@ -343,7 +345,14 @@ function tubeSides(): BoxObstacle[] {
     const off = (TUBE_R / S + 4) * side;
     const nx = -TUBE_DIR.y * off;
     const ny = TUBE_DIR.x * off;
-    out.push(wallBox(`tube-side-${side}`, [TUBE_RIM_A[0] + nx, TUBE_RIM_A[1] + ny], [TUBE_RIM_B[0] + nx, TUBE_RIM_B[1] + ny], 8, TUBE.cz + 10, { hidden: true }));
+    // In two steps, so nothing solid is left in the air where the ends lean in.
+    const top = TUBE.cz + 10;
+    for (const [id, h, from] of [["", top, top / 2], ["-foot", top / 2, 0]] as const) {
+      const inset = (from * TUBE_LEAN) / S;
+      const a = [TUBE_RIM_A[0] + nx + TUBE_DIR.x * inset, TUBE_RIM_A[1] + ny + TUBE_DIR.y * inset] as const;
+      const b = [TUBE_RIM_B[0] + nx - TUBE_DIR.x * inset, TUBE_RIM_B[1] + ny - TUBE_DIR.y * inset] as const;
+      out.push(wallBox(`tube-side-${side}${id}`, a, b, 8, h, { hidden: true }));
+    }
   }
   return out;
 }
