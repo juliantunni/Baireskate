@@ -656,7 +656,8 @@ export const VILLA_LURO: MapDef = {
   // Where you can start (start screen), by level. World units; each on a floor, facing something to ride.
   areas: [
     // Beginners start at the park's entrance.
-    { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: START_HEADING },
+    // (anywhere round the entrance, in Julián's circle (23-dic): the same start every time wore a mark on the floor)
+    { id: "principiante", name: "Principiante", x: gx(1935), y: gy(900), heading: START_HEADING, spread: { x: 1298, y: 231, r: 70 } },
     { id: "amateur", name: "Amateur", x: 794 + ORIGIN, y: 268 + ORIGIN, heading: 0.6 },
     { id: "avanzado", name: "Avanzado", x: 653 + ORIGIN, y: 177 + ORIGIN, heading: Math.PI },
     { id: "pro", name: "Profesional", x: 330 + ORIGIN, y: 265 + ORIGIN, heading: 1.1 },

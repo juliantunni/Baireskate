@@ -24,7 +24,7 @@ import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo
 import { by } from "../device-words";
 import { forDevice } from "../input-device";
 import { WALL_H } from "../maps/types";
-import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
+import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -1072,6 +1072,22 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   /** Seconds left of the haze clearing (see BACK_IN_S). */
   let backIn = 0;
+  /** Where to start in an area: its spot, or (with `spread`) a random clear spot on its floor inside the circle. */
+  const startPoint = (area: (typeof AREAS)[number]) => {
+    const c = area.spread;
+    if (!c) return area;
+    const floor = heightAt(area.x, area.y);
+    for (let i = 0; i < 40; i++) {
+      const r = c.r * Math.sqrt(Math.random());
+      const a = Math.random() * Math.PI * 2;
+      const x = c.x + Math.cos(a) * r;
+      const y = c.y + Math.sin(a) * r;
+      if (x < 6 || y < 6 || x > WORLD_W - 6 || y > WORLD_H - 6) continue;
+      if (Math.abs(heightAt(x, y) - floor) > 0.5 || isBlocked(x, y, x, y, floor, 8)) continue;
+      return { x, y, heading: area.heading + (Math.random() - 0.5) * 0.5 };
+    }
+    return area;
+  };
   /** On the board at the start, standing on its floor. */
   const toStart = () => {
     sim.reset();
@@ -1079,10 +1095,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Start in the area picked on the start screen, standing on its floor.
     const area = AREAS.find((a) => a.id === prefs.get().area) ?? AREAS[0];
     if (area) {
-      sim.s.x = area.x;
-      sim.s.y = area.y;
-      sim.s.heading = area.heading;
-      sim.s.z = heightAt(area.x, area.y);
+      const at = startPoint(area);
+      sim.s.x = at.x;
+      sim.s.y = at.y;
+      sim.s.heading = at.heading;
+      sim.s.z = heightAt(at.x, at.y);
     }
     racePrev = { x: sim.s.x, y: sim.s.y };
     camera.snapYaw(sim.s.heading);
