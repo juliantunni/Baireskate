@@ -1162,6 +1162,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   /** The comic book hits where a fall lands. */
   const comics = new ComicImpacts(scene);
   let comicsT = 0;
+  const comicRider = new THREE.Vector3();
   let ragdollLast: ReturnType<typeof snapshotRig> | null = null;
   let ragdollOut: { snap: ReturnType<typeof snapshotRig>; at: number } | null = null;
   /** This frame's pose, also sent to the other players. */
@@ -1295,14 +1296,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (ragdollLast) ragdollOut = { snap: ragdollLast, at: elapsed };
       ragdollLast = null;
     }
-    comics.update(elapsed - comicsT);
+    comicRider.set(s.x, s.z, s.y);
+    comics.update(elapsed - comicsT, comicRider);
     comicsT = elapsed;
     if (ragdoll) {
       const dt = elapsed - ragdollT;
       ragdollT = elapsed;
       const hit = ragdoll.step(dt, { x: s.x, z: s.y, vx: s.vx, vz: s.vy }, floorAt, board);
       if (hit) {
-        comics.spawn(hit.at, hit.strength);
+        comics.spawn(hit.at, hit.strength, comicRider);
         overlay.dust(hit.at.x, hit.at.z, hit.at.y - 1.5, Math.round(8 + 10 * hit.strength), 0.8 + hit.strength);
       }
       ragdollLast = snapshotRig(rig);

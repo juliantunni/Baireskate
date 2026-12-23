@@ -13,8 +13,8 @@ const GOLPE_URL = "/fx/golpe.svg";
 const GOLPE_ASPECT = 125.28 / 44.64;
 
 const POP_S = 0.09;
-const HOLD_S = 0.35;
-const FADE_S = 0.25;
+const HOLD_S = 0.12;
+const FADE_S = 0.2;
 
 let texture: THREE.CanvasTexture | null = null;
 
@@ -50,6 +50,8 @@ interface Burst {
   sprite: THREE.Sprite;
   age: number;
   size: number;
+  /** Where it is from the rider (it goes along with them as they slide). */
+  offset: THREE.Vector3;
 }
 
 export class ComicImpacts {
@@ -59,8 +61,8 @@ export class ComicImpacts {
     texture ??= golpeTexture();
   }
 
-  /** A hit at `at` (three), `strength` 0..1. */
-  spawn(at: THREE.Vector3, strength: number): void {
+  /** A hit at `at` (three), `strength` 0..1, by the rider at `rider` (it follows them: update). */
+  spawn(at: THREE.Vector3, strength: number, rider: THREE.Vector3): void {
     texture ??= golpeTexture();
     const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false });
     mat.rotation = (Math.random() - 0.5) * 0.25;
@@ -70,12 +72,14 @@ export class ComicImpacts {
     sprite.position.copy(at).add(new THREE.Vector3(0, 4, 0));
     sprite.scale.setScalar(0.01);
     this.scene.add(sprite);
-    this.bursts.push({ sprite, age: 0, size: 22 + 10 * strength });
+    this.bursts.push({ sprite, age: 0, size: 22 + 10 * strength, offset: sprite.position.clone().sub(rider) });
   }
 
-  update(dt: number): void {
+  /** `rider`: where the rider is now (the hits go along with them). */
+  update(dt: number, rider?: THREE.Vector3): void {
     for (const b of this.bursts) {
       b.age += dt;
+      if (rider) b.sprite.position.copy(rider).add(b.offset);
       const t = b.age;
       // Pops in past its size and settles back, with a shake while it's fresh.
       const s = t < POP_S ? 0.5 + (t / POP_S) * 0.75 : t < POP_S * 2 ? 1.25 - ((t - POP_S) / POP_S) * 0.25 : 1 + (t - POP_S * 2) * 0.1;
