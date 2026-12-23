@@ -117,6 +117,12 @@
     animation: wheel-spin 0.9s linear infinite;
     will-change: transform;
   }
+  /* Tapped before the game's code was here (app/layout.tsx): taken, it goes in as soon as it can. */
+  html[data-early-tap] [data-early] {
+    opacity: 0.6;
+    transform: translate(3px, 4px);
+    box-shadow: none;
+  }
   /* What's said only if it's taking long. */
   .wait-long {
     animation: wait-long 0.4s 7s both;

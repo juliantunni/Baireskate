@@ -23,7 +23,7 @@ import { clips } from "../clip";
 import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo";
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
-import { look } from "../look";
+import { look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
 import { PodiumStudio } from "./podium-studio";
@@ -1304,6 +1304,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let speedFx = 0;
   let speedLines = 0;
   let appliedBlend = -1;
+  let appliedLook: Look | null = null;
   let inDeep = false;
   /** Seconds the camera takes to rise out of (or settle back into) the chase view. */
   const CAM_BLEND_S = 0.7;
@@ -1393,6 +1394,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     const step = dtMs / 1000 / CAM_BLEND_S;
     camBlend = target > camBlend ? Math.min(target, camBlend + step) : Math.max(target, camBlend - step);
+    // (the look panel moved an angle or a height)
+    const tuned = look.get();
+    if (tuned !== appliedLook) {
+      appliedLook = tuned;
+      camera.tune = tuned;
+      camera.setBlend(camera.blend);
+    }
     if (camBlend !== appliedBlend) {
       appliedBlend = camBlend;
       camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend));
@@ -1590,7 +1598,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     // The look panel (lib/skate/look.ts), and closing in on you with speed (chase cams).
     const L = look.get();
-    camera.zoom = L.distance * (1 - L.speedZoom * speedFx);
+    const ofBoth = (low: number, high: number) => low + (high - low) * camera.blend;
+    camera.zoom = ofBoth(L.distance, L.distanceHigh) * (1 - L.speedZoom * speedFx);
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
     const eye = camera.eye();
@@ -1606,7 +1615,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     speedFx = ease(smooth01((fast - L.speedFrom) / SPEED_SPAN), speedFx);
     speedLines = ease(smooth01((fast - LINES_FROM) / LINES_SPAN), speedLines) * L.speedLines;
     if (!menu && !painting && !photoing) {
-      const fov = camera.fovYDegrees + L.fov + L.speedFov * speedFx;
+      const fov = camera.fovYDegrees + ofBoth(L.fov, L.fovHigh) + L.speedFov * speedFx;
       if (Math.abs(camera3.fov - fov) > 0.01) {
         camera3.fov = fov;
         camera3.updateProjectionMatrix();

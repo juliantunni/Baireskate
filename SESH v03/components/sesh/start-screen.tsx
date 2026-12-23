@@ -63,7 +63,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
   useEffect(() => menuView.setStage("park"), []);
 
   // Straight to the park: nothing to fill in.
-  const skateAsGuest = () => {
+  const skateAsGuest = (tapped = true) => {
     const name = prefs.get().name.trim();
     try {
       if (name && name !== GUEST_NAME) localStorage.setItem(KEPT_NAME, name);
@@ -72,11 +72,24 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
     }
     // Guests ride the cockroach, from the entrance.
     prefs.set({ character: "cucaracha", area: START_AREAS[0]!.id, name: GUEST_NAME });
-    if (controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
+    // (it can only be asked for on a tap)
+    if (tapped && controls.gyro === "off" && window.matchMedia("(pointer: coarse)").matches) void controls.enableGyro();
     account.playAsGuest();
     track("play_tap", { guest: 1 });
     session.start();
   };
+  // A tap from before this was running (app/layout.tsx): in, once it's known you aren't signed in.
+  const early = useRef(skateAsGuest);
+  useEffect(() => {
+    early.current = skateAsGuest;
+  });
+  useEffect(() => {
+    (window as unknown as { __seshUp?: boolean }).__seshUp = true;
+    const root = document.documentElement;
+    if (loading || !root.dataset.earlyTap) return;
+    delete root.dataset.earlyTap;
+    early.current(false);
+  }, [loading]);
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto text-card-foreground">
@@ -97,7 +110,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
             </span>
             <span className="text-[11px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
           </PixelButton>
-          <PixelButton autoFocus onClick={skateAsGuest} className="py-4 text-[15px]">
+          <PixelButton autoFocus data-early onClick={() => skateAsGuest()} className="py-4 text-[15px]">
             Patinar ya!
           </PixelButton>
           {failed ? (

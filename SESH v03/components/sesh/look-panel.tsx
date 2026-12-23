@@ -2,7 +2,9 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { SlidersHorizontal, X } from "@phosphor-icons/react";
-import { LOOK_DEFAULTS, LOOK_FIELDS, look, type LookKey } from "@/lib/skate/look";
+import { cn } from "@/lib/utils";
+import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
+import { LOOK_DEFAULTS, LOOK_FIELDS, LOOK_ON_PHONE, look, type LookKey } from "@/lib/skate/look";
 
 /** Where the panel never shows (an internal tool: local and preview only). */
 const PRODUCTION = /(^|\.)seshplay\.com$|^seshplay\.vercel\.app$|^villaluroskate\.vercel\.app$/;
@@ -15,6 +17,7 @@ const ON_KEY = "sesh-look-panel";
  */
 export function LookPanel() {
   const values = useSyncExternalStore(look.subscribe, look.get, () => LOOK_DEFAULTS);
+  const camera = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, (): CameraMode => "seguir");
   const [allowed, setAllowed] = useState(false);
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState(false);
@@ -72,20 +75,30 @@ export function LookPanel() {
     window.location.href = url.toString();
   };
   const copy = async () => {
-    const changed = Object.fromEntries(LOOK_FIELDS.filter((f) => values[f.key] !== f.def).map((f) => [f.key, values[f.key]]));
+    // (what isn't neutral, and what was turned back to it; which kind of device they're for)
+    const changed = LOOK_FIELDS.filter((f) => values[f.key] !== f.def || values[f.key] !== LOOK_DEFAULTS[f.key]).map((f) => [f.key, values[f.key]]);
+    const text = JSON.stringify({ para: LOOK_ON_PHONE ? "celu" : "compu", ...Object.fromEntries(changed) }, null, 1);
     try {
-      await navigator.clipboard.writeText(JSON.stringify(changed, null, 1));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // No clipboard here.
+      // (a phone on the computer's address, over http, has no clipboard: the old way)
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.cssText = "position:fixed;opacity:0";
+      document.body.append(area);
+      area.select();
+      const done = document.execCommand("copy");
+      area.remove();
+      if (!done) return void window.prompt("Copiá los valores:", text);
     }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
   return (
     <div
       role="dialog"
       aria-label="Filtros"
-      className="pointer-events-auto fixed inset-y-2 right-2 z-50 flex w-[min(19rem,calc(100vw-1rem))] flex-col rounded-lg border-[3px] border-ink bg-card/95 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]"
+      className="pointer-events-auto fixed inset-y-2 right-2 z-50 flex w-[min(19rem,calc(100vw-1rem))] portrait:max-sm:left-2 portrait:max-sm:top-auto portrait:max-sm:h-[46dvh] portrait:max-sm:w-auto flex-col rounded-lg border-[3px] border-ink bg-card/95 text-card-foreground shadow-[3px_3px_0_0_var(--ink)]"
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
@@ -116,6 +129,19 @@ export function LookPanel() {
             </select>
           </label>
         </section>
+        <div className="mb-3 flex gap-1.5" role="group" aria-label="Cámara que estás viendo">
+          {(["seguir", "alta"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={camera === m}
+              onClick={() => cameraMode.set(m)}
+              className={cn("min-h-9 flex-1 rounded-md border-2 border-ink px-2 text-xs font-bold", camera === m ? "bg-primary text-primary-foreground" : "bg-card")}
+            >
+              {m === "seguir" ? "Ver cámara baja" : "Ver cámara alta"}
+            </button>
+          ))}
+        </div>
         {groups.map((g) => (
           <section key={g} className="mb-3">
             <h3 className="mb-1 font-display text-[11px] uppercase text-muted-foreground">{g}</h3>
@@ -128,14 +154,18 @@ export function LookPanel() {
                   max={f.max}
                   step={f.step}
                   value={values[f.key]}
-                  onChange={(e) => look.set({ [f.key as LookKey]: Number(e.target.value) })}
+                  onChange={(e) => {
+                    // (what you move is what you see)
+                    if (g.startsWith("Cámara")) cameraMode.set(g === "Cámara alta" ? "alta" : "seguir");
+                    look.set({ [f.key as LookKey]: Number(e.target.value) });
+                  }}
                   className="min-w-0 flex-1 touch-none"
                 />
                 <button
                   type="button"
-                  onClick={() => look.set({ [f.key as LookKey]: f.def })}
+                  onClick={() => look.set({ [f.key as LookKey]: LOOK_DEFAULTS[f.key] })}
                   title="Volver al valor del juego"
-                  className={values[f.key] === f.def ? "w-10 text-right tabular-nums text-muted-foreground" : "w-10 text-right font-bold tabular-nums text-primary"}
+                  className={values[f.key] === LOOK_DEFAULTS[f.key] ? "w-10 text-right tabular-nums text-muted-foreground" : "w-10 text-right font-bold tabular-nums text-primary"}
                 >
                   {values[f.key]}
                 </button>

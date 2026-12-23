@@ -53,6 +53,12 @@ for(var k in o){if(k.indexOf("sesh")===0&&typeof o[k]==="string")localStorage.se
 history.replaceState(null,"",location.pathname+location.search);}
 }catch(e){}})();`
 
+/**
+ * "Patinar ya!" is on screen before the game's code has arrived (a slow phone): a tap then is kept
+ * here, shown as taken (globals.css), and followed once the start screen is up (start-screen.tsx).
+ */
+const EARLY_TAP_SCRIPT = `document.addEventListener("click",function(e){if(!window.__seshUp&&e.target.closest&&e.target.closest("[data-early]"))document.documentElement.dataset.earlyTap="1"},true)`
+
 export const viewport: Viewport = {
   themeColor: '#304060',
   colorScheme: 'dark',
@@ -69,9 +75,10 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="es" className={`${rubik.variable} ${barlow.variable} ${marker.variable} bg-background`}>
+    <html lang="es" suppressHydrationWarning className={`${rubik.variable} ${barlow.variable} ${marker.variable} bg-background`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: MOVE_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: EARLY_TAP_SCRIPT }} />
       </head>
       <body className="antialiased">
         {children}

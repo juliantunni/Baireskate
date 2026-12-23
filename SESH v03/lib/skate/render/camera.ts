@@ -92,13 +92,19 @@ export class Camera {
     this.resize(this.viewW, this.viewH);
   }
 
+  /** Each view's angle (degrees) and how far up it's moved (the look panel, lib/skate/look.ts); in with the next setBlend. */
+  tune = { pitch: 16, lift: 0, pitchHigh: 46, liftHigh: 0 };
+  /** How far to the high view it is now (0 to 1). */
+  blend = 0;
+  private lift = 0;
+
   /** Part way between a chase cam (0) and the high view (1), for easing from one to the other. */
   setBlend(t: number): void {
     const a = CAMERA_VIEWS.seguir;
     const b = CAMERA_VIEWS.alta;
     const mix = (x: number, y: number) => x + (y - x) * t;
     this.view = {
-      pitch: mix(a.pitch, b.pitch),
+      pitch: (mix(this.tune.pitch, this.tune.pitchHigh) * Math.PI) / 180,
       fov: mix(a.fov, b.fov),
       distance: mix(a.distance, b.distance),
       lead: mix(a.lead, b.lead),
@@ -106,6 +112,8 @@ export class Camera {
       yawAir: mix(a.yawAir, b.yawAir),
       facing: mix(a.facing, b.facing),
     };
+    this.blend = t;
+    this.lift = mix(this.tune.lift, this.tune.liftHigh);
     this.sin = Math.sin(this.view.pitch);
     this.cos = Math.cos(this.view.pitch);
     this.resize(this.viewW, this.viewH);
@@ -128,7 +136,7 @@ export class Camera {
 
   /** The point the camera looks at, in world units (x, y on the floor, z up). */
   focusPoint(): { x: number; y: number; z: number } {
-    return { x: this.focusX, y: this.focusY, z: this.focusZ };
+    return { x: this.focusX, y: this.focusY, z: this.focusZ + this.lift };
   }
 
   /** Screen y of the horizon (where the sky meets the far ground). */
@@ -261,7 +269,7 @@ export class Camera {
   /** World position of the eye, for back-face culling. */
   eye(): { x: number; y: number; z: number } {
     const d = this.eyeDistance();
-    return { x: this.focusX - this.fx * d * this.cos, y: this.focusY - this.fy * d * this.cos, z: d * this.sin + this.focusZ };
+    return { x: this.focusX - this.fx * d * this.cos, y: this.focusY - this.fy * d * this.cos, z: d * this.sin + this.focusZ + this.lift };
   }
 
   /**
@@ -274,7 +282,7 @@ export class Camera {
     const wy = y - this.focusY;
     const right = wx * this.rx + wy * this.ry;
     const back = -(wx * this.fx + wy * this.fy);
-    const hz = h - this.focusZ;
+    const hz = h - this.focusZ - this.lift;
     const camY = -back * this.sin + hz * this.cos;
     const depth = distance - back * this.cos - hz * this.sin;
     const scale = this.focal / Math.max(NEAR_DEPTH * 0.5, depth);
@@ -288,7 +296,7 @@ export class Camera {
   /** Distance along the view of a world point (below NEAR_DEPTH it's behind or too close to draw). */
   depthAt(x: number, y: number, h: number): number {
     const back = -((x - this.focusX) * this.fx + (y - this.focusY) * this.fy);
-    return this.eyeDistance() - back * this.cos - (h - this.focusZ) * this.sin;
+    return this.eyeDistance() - back * this.cos - (h - this.focusZ - this.lift) * this.sin;
   }
 
   /** How far the eye is, times the view's distance (the look panel, and closing in with speed). */

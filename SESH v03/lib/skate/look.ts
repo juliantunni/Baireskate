@@ -4,10 +4,17 @@
  * The defaults are the game as it ships.
  */
 export const LOOK_FIELDS = [
-  { group: "Cámara", key: "distance", name: "Distancia", min: 0.4, max: 2, step: 0.01, def: 1 },
-  { group: "Cámara", key: "fov", name: "Campo de visión (°)", min: -25, max: 40, step: 1, def: 0 },
-  { group: "Cámara", key: "fisheye", name: "Ojo de pez", min: 0, max: 1.5, step: 0.01, def: 0.32 },
-  { group: "Cámara", key: "fisheyeHigh", name: "Ojo de pez (alta)", min: 0, max: 1.5, step: 0.01, def: 0.08 },
+  // (the angle: 0 looks level, 90 straight down; the height moves the whole camera, what it looks at too)
+  { group: "Cámara baja", key: "pitch", name: "Ángulo (°)", min: 2, max: 40, step: 0.5, def: 16 },
+  { group: "Cámara baja", key: "lift", name: "Altura", min: -8, max: 40, step: 0.5, def: 0 },
+  { group: "Cámara baja", key: "distance", name: "Distancia", min: 0.4, max: 2, step: 0.01, def: 1 },
+  { group: "Cámara baja", key: "fov", name: "Campo de visión (°)", min: -25, max: 40, step: 1, def: 0 },
+  { group: "Cámara baja", key: "fisheye", name: "Ojo de pez", min: 0, max: 1.5, step: 0.01, def: 0.32 },
+  { group: "Cámara alta", key: "pitchHigh", name: "Ángulo (°)", min: 20, max: 85, step: 0.5, def: 46 },
+  { group: "Cámara alta", key: "liftHigh", name: "Altura", min: -20, max: 60, step: 0.5, def: 0 },
+  { group: "Cámara alta", key: "distanceHigh", name: "Distancia", min: 0.4, max: 2, step: 0.01, def: 1 },
+  { group: "Cámara alta", key: "fovHigh", name: "Campo de visión (°)", min: -25, max: 40, step: 1, def: 0 },
+  { group: "Cámara alta", key: "fisheyeHigh", name: "Ojo de pez", min: 0, max: 1.5, step: 0.01, def: 0.08 },
   { group: "Velocidad", key: "speedFrom", name: "Desde (velocidad)", min: 0, max: 1.2, step: 0.01, def: 0.45 },
   { group: "Velocidad", key: "speedZoom", name: "Se acerca", min: 0, max: 0.8, step: 0.01, def: 0.25 },
   { group: "Velocidad", key: "speedBend", name: "Ojo de pez extra", min: 0, max: 2, step: 0.01, def: 0.9 },
@@ -30,16 +37,16 @@ export type Look = Record<LookKey, number>;
 const KEY = "sesh-look";
 /** The look Julián picked (22-dic) for each kind of device: phones (touch), and computers and TVs. */
 const SHARED: Partial<Look> = { speedFrom: 0.84, saturation: 1.27, vignette: 0.18, chroma: 2.7, grain: 0.07, ink: 0.65 };
-const SCREEN: Partial<Look> = { ...SHARED, distance: 0.72, fov: 12, fisheye: 0.23, fisheyeHigh: 0.62, speedZoom: 0.46, speedBend: 2, speedFov: 39 };
-const PHONE: Partial<Look> = { ...SHARED, distance: 0.7, fov: 16, fisheye: 0.37, fisheyeHigh: 0.37, speedZoom: 0.17, speedBend: 1.53, speedFov: 50 };
-const isPhone = (() => {
+const SCREEN: Partial<Look> = { ...SHARED, distance: 0.72, distanceHigh: 0.72, fov: 12, fovHigh: 12, fisheye: 0.23, fisheyeHigh: 0.62, speedZoom: 0.46, speedBend: 2, speedFov: 39 };
+const PHONE: Partial<Look> = { ...SHARED, distance: 0.7, distanceHigh: 0.7, fov: 16, fovHigh: 16, fisheye: 0.37, fisheyeHigh: 0.37, speedZoom: 0.17, speedBend: 1.53, speedFov: 50 };
+export const LOOK_ON_PHONE = (() => {
   try {
     return typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   } catch {
     return false;
   }
 })();
-export const LOOK_DEFAULTS = { ...Object.fromEntries(LOOK_FIELDS.map((f) => [f.key, f.def])), ...(isPhone ? PHONE : SCREEN) } as Look;
+export const LOOK_DEFAULTS = { ...Object.fromEntries(LOOK_FIELDS.map((f) => [f.key, f.def])), ...(LOOK_ON_PHONE ? PHONE : SCREEN) } as Look;
 
 let current: Look = { ...LOOK_DEFAULTS };
 const listeners = new Set<() => void>();
