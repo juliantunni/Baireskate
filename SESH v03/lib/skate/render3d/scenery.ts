@@ -1083,12 +1083,14 @@ export function buildBars(): THREE.Group {
   const woodPosts: Box[] = [];
   const steel: Seg[] = [];
   const wood: Seg[] = [];
+  /** The barra cuadrada: a square bar (the rest are round). */
+  const square: Seg[] = [];
   /** Concrete hubbas, by width. */
   const concrete = new Map<number, Seg[]>();
   const post = (list: Box[], x: number, y: number, top: number) => {
     const bottom = terrainAt(x, y);
     if (top - bottom < 0.5) return;
-    list.push({ cx: x, cy: y, cz: (top + bottom) / 2, len: 1.4, w: 1.4, h: top - bottom, angle: 0, pitch: 0 });
+    list.push({ cx: x, cy: y, cz: (top + bottom) / 2, len: RAIL_POST, w: RAIL_POST, h: top - bottom, angle: 0, pitch: 0 });
   };
   for (const rail of RAILS) {
     const hb = rail.hb ?? rail.h;
@@ -1098,7 +1100,7 @@ export function buildBars(): THREE.Group {
       concrete.set(w, [...(concrete.get(w) ?? []), seg]);
       continue;
     }
-    (rail.material === "wood" ? wood : steel).push(seg);
+    (rail.id.includes("cuadrada") ? square : rail.material === "wood" ? wood : steel).push(seg);
     const posts = rail.material === "wood" ? woodPosts : steelPosts;
     const len = Math.hypot(rail.bx - rail.ax, rail.by - rail.ay);
     const n = Math.max(2, Math.round(len / 40) + 1);
@@ -1137,14 +1139,21 @@ export function buildBars(): THREE.Group {
   // Bars: the top 0.9 above the line (as the boxes were), `thick` deep, `w` wide.
   // Concrete hubbas stand on the floor (a block down to it); steel and wood bars are held up by posts.
   for (const [segs, color, w, thick, ground] of [
-    [steel, 0xb8c0d0, 1.8, 1.8, false],
-    [wood, 0xc89050, 1.8, 1.8, false],
+    [square, RAIL_TONE, 1.8 * RIDER_SIZE, 1.8 * RIDER_SIZE, false],
     [edges, 0xb8c0d0, 1.3, 1.1, false],
     ...[...concrete].map(([width, list]) => [list, HUBBA_TONE, width, 7, true] as const),
   ] as const) {
     if (segs.length === 0) continue;
     // (a concrete hubba's top right at its grind edges' height, where you grind and land on it: physics)
-    const mesh = new THREE.Mesh(sweepBars(chainSegments(segs), w, thick, ground, ground ? 0 : 0.9), toonMaterial(color));
+    const mesh = new THREE.Mesh(sweepBars(chainSegments(segs), w, thick, ground, ground ? 0 : segs === square ? 0.9 * RIDER_SIZE : 0.9), toonMaterial(color));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  // Rails (steel and wood alike): a round pipe like the coping, centred on the line, dark grey.
+  const rails = [...steel, ...wood];
+  if (rails.length > 0) {
+    const mesh = new THREE.Mesh(sweepPipe(chainSegments(rails), COPING_RADIUS), toonMaterial(RAIL_TONE));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -1160,8 +1169,8 @@ export function buildBars(): THREE.Group {
   const dummy = new THREE.Object3D();
   dummy.rotation.order = "YZX";
   for (const [list, color] of [
-    [steelPosts, 0xb8c0d0],
-    [woodPosts, 0xc89050],
+    [steelPosts, RAIL_TONE],
+    [woodPosts, RAIL_TONE],
   ] as const) {
     if (list.length === 0) continue;
     const mesh = new THREE.InstancedMesh(unit, toonMaterial(color), list.length);
@@ -1247,6 +1256,10 @@ function chainSegments(segs: ReadonlyArray<{ ax: number; ay: number; az: number;
 /** Coping pipe radius (world units; 15 are a metre). */
 /** The coping bar, as thick against the board as at full size (smaller riders, a thinner bar). */
 const COPING_RADIUS = 0.9 * RIDER_SIZE;
+/** Rails and their posts: dark grey, almost black (Julián, 23-dic). */
+const RAIL_TONE = 0x2a2b2f;
+/** A rail's post, square, as thin against the riders as at full size. */
+const RAIL_POST = 1.4 * RIDER_SIZE;
 
 /**
  * A round pipe swept along runs of points (centred on them), its rings kept upright and widened
