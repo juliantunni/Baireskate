@@ -72,12 +72,14 @@ const SCREEN: Partial<Look> = {
   pitch: 21.5, lift: -6,
   pitchDeep: 28.5, liftDeep: -13.5, distanceDeep: 0.63, fovDeep: 4, fisheyeDeep: 0,
   speedPitch: 1.5, speedLift: 1, speedZoom: 0.25,
+  fogNear: 0, fogFar: 31, fogAmount: 0.45, fogHigh: 1,
 };
 const PHONE: Partial<Look> = {
   ...SHARED,
   pitch: 17.5, lift: -4.5,
   pitchDeep: 40, liftDeep: -20, distanceDeep: 0.55, fovDeep: 24, fisheyeDeep: 0.09,
   speedPitch: 6, speedLift: -2, speedZoom: 0.31,
+  fogNear: 8, fogFar: 30, fogAmount: 0.36, fogHigh: 1,
 };
 export const LOOK_ON_PHONE = (() => {
   try {
