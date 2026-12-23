@@ -38,6 +38,9 @@ function texture(): { value: THREE.Texture } {
  * they gather matches the floor's. Filled in once the wear layer is built; white until then.
  */
 const WEAR_TILES = 8;
+/** The blur of "the floor round about" (mip levels down: 7 is about 128 texels, some 40 units) and how much it's drawn up (the obstacle's own footprint is clean, and pulls it down). */
+const AROUND_BIAS = 7;
+const AROUND_GAIN = 1.4;
 const blankWear = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 blankWear.needsUpdate = true;
 const wearMaps = Array.from({ length: WEAR_TILES }, () => ({ value: blankWear as THREE.Texture }));
@@ -68,20 +71,20 @@ const WEAR_LOOKUP_GLSL = /* glsl */ `
 uniform sampler2D uWear0, uWear1, uWear2, uWear3, uWear4, uWear5, uWear6, uWear7;
 uniform vec4 uWearRect[${WEAR_TILES}];
 uniform vec4 uWearGrid;
-float wearAt(vec2 p) {
+float wearAt(vec2 p, float bias) {
   int tx = int(clamp(floor(p.x / uWearGrid.z), 0.0, uWearGrid.x - 1.0));
   int ty = int(clamp(floor(p.y / uWearGrid.w), 0.0, uWearGrid.y - 1.0));
   int k = ty * int(uWearGrid.x) + tx;
   vec4 r = uWearRect[k];
   vec2 uv = (p - r.xy) / r.zw;
-  if (k == 0) return texture2D(uWear0, uv).r;
-  if (k == 1) return texture2D(uWear1, uv).r;
-  if (k == 2) return texture2D(uWear2, uv).r;
-  if (k == 3) return texture2D(uWear3, uv).r;
-  if (k == 4) return texture2D(uWear4, uv).r;
-  if (k == 5) return texture2D(uWear5, uv).r;
-  if (k == 6) return texture2D(uWear6, uv).r;
-  return texture2D(uWear7, uv).r;
+  if (k == 0) return texture2D(uWear0, uv, bias).r;
+  if (k == 1) return texture2D(uWear1, uv, bias).r;
+  if (k == 2) return texture2D(uWear2, uv, bias).r;
+  if (k == 3) return texture2D(uWear3, uv, bias).r;
+  if (k == 4) return texture2D(uWear4, uv, bias).r;
+  if (k == 5) return texture2D(uWear5, uv, bias).r;
+  if (k == 6) return texture2D(uWear6, uv, bias).r;
+  return texture2D(uWear7, uv, bias).r;
 }
 `;
 
@@ -129,9 +132,13 @@ export function concreteGrain<M extends THREE.Material>(material: M): M {
         `#include <map_fragment>
 ${GRAIN_GLSL}
   {
-    // (only on what faces up: seen from above, the wear would smear down a wall)
+    // The grime of the floor round about (the wear, blurred over a metre or two), on every face:
+    // obstacles in a well-worn corner are as grubby as the floor there.
+    float around = 1.0 - (1.0 - wearAt(vGrainP.xz, ${AROUND_BIAS.toFixed(1)})) * ${AROUND_GAIN.toFixed(2)};
+    diffuseColor.rgb *= wearShade(clamp(around, 0.0, 1.0));
+    // And the marks themselves, sharp, on what faces up (seen from above they'd smear down a wall).
     float up = smoothstep(0.55, 0.8, normalize(vGrainN).y);
-    if (up > 0.0) diffuseColor.rgb *= mix(vec3(1.0), wearShade(wearAt(vGrainP.xz)), up);
+    if (up > 0.0) diffuseColor.rgb *= mix(vec3(1.0), wearShade(wearAt(vGrainP.xz, 0.0)), up);
   }`,
       );
   };
