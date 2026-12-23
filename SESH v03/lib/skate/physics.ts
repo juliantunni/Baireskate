@@ -619,13 +619,9 @@ export class SkaterSim {
 
   // --- Riding ---------------------------------------------------------------
 
-  private ride(dt: number, acceptInput: boolean, trick: TrickId | null): void {
+  /** A manual (on the floor, or on a shell's wall): start, hold and balance it. False: you bailed off it. */
+  private manualStep(dt: number, acceptInput: boolean): boolean {
     const s = this.s;
-    let speed = Math.hypot(s.vx, s.vy);
-    s.pushing = false;
-
-    // Manual: push the right stick all the way down on the ground (all the way up: nose manual), or
-    // land with it there (see land). Then ease it back and balance with it, up and down.
     const intent = acceptInput ? controls.manual() : null;
     if (!s.manual && intent) this.startManual(intent.nose);
     // (only while in one: asking marks the press as a manual's, and a manual's press lets go without a trick,
@@ -645,9 +641,20 @@ export class SkaterSim {
       m.balance += m.balanceVel * dt;
       if (Math.abs(m.balance) >= 1) {
         this.bail(m.nose ? "¡Se te fue el nose manual!" : "¡Se te fue el manual!");
-        return;
+        return false;
       }
     }
+    return true;
+  }
+
+  private ride(dt: number, acceptInput: boolean, trick: TrickId | null): void {
+    const s = this.s;
+    let speed = Math.hypot(s.vx, s.vy);
+    s.pushing = false;
+
+    // Manual: push the right stick all the way down on the ground (all the way up: nose manual), or
+    // land with it there (see land). Then ease it back and balance with it, up and down.
+    if (!this.manualStep(dt, acceptInput)) return;
 
     // Brake: left stick held back. Slow = foot brake, fast = powerslide. Back and to one side
     // (down-left / down-right) at speed: a sharp powerslide turn that way.
@@ -2257,7 +2264,8 @@ export class SkaterSim {
     s.groundVz = 0;
     s.vertLock = null;
     s.vert = false;
-    if (s.manual) {
+    // (rolling into it in a manual, the manual goes on up the wall; flying in, it's over)
+    if (s.manual && flying) {
       s.manual = null;
       this.events.push({ type: "manualEnd" });
     }
@@ -2305,6 +2313,8 @@ export class SkaterSim {
     const speed = Math.hypot(s.vx, s.vy, s.vz);
     s.pushing = false;
     if (shell.contact) {
+      // A manual goes on round the wall (balanced as on the floor).
+      if (!this.manualStep(dt, acceptInput)) return;
       const steer = acceptInput ? controls.steer() : 0;
       // Powerslide turn (back and to one side, at speed): the board goes sideways and the line
       // swings round the wall's normal, hard, scrubbing speed; as far as on the flat, no more.
@@ -2333,7 +2343,7 @@ export class SkaterSim {
         s.vy = s.vy * cos + cy * sin;
         s.vz = s.vz * cos + cz * sin;
       }
-      if (acceptInput && controls.takeKick()) {
+      if (acceptInput && !s.manual && controls.takeKick()) {
         const quick = this.time - s.lastKickAt < PHYS.kickCadence;
         s.lastKickAt = this.time;
         const gain = Math.min(quick ? PHYS.kickGainFast : PHYS.kickGain, Math.max(0, PHYS.pushTopSpeed - speed));
@@ -2343,13 +2353,20 @@ export class SkaterSim {
         s.vz += s.vz * k;
         this.events.push({ type: "kick" });
       }
+      // Brake (left stick back), as on the floor: the foot brake, or a powerslide at speed.
+      s.braking = acceptInput && !s.manual && !sliding && controls.braking() && speed > 2;
+      if (s.braking) s.powerslide = speed > PHYS.powerslideMinSpeed;
       // Smooth concrete: barely any friction, like a bowl's transition.
-      const drop = PHYS.rollFriction * 0.25 * dt;
+      const drop = PHYS.rollFriction * 0.25 * dt + (s.braking ? (s.powerslide ? PHYS.powerslideDecel : PHYS.footBrakeDecel) * dt : 0);
       const keep = speed > drop ? (speed - drop) / speed : 0;
       s.vx *= keep;
       s.vy *= keep;
       s.vz *= keep;
       if (trickId) {
+        if (s.manual) {
+          s.manual = null;
+          this.events.push({ type: "manualEnd" });
+        }
         // Pop off the wall, straight out from it.
         const base = s.stance === "nollie" ? inNollieStance(TRICKS[trickId]) : TRICKS[trickId];
         const def = this.stanced(base);
