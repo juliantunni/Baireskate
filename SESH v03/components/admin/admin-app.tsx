@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { MetricsPanel } from "./metrics-panel";
 import { ReportsPanel } from "./reports-panel";
 import { RiderTestPanel } from "./rider-test-panel";
+import { OutfitTryPanel } from "./outfit-try-panel";
 import { PoseEditorPanel } from "./pose-editor-panel";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 
@@ -329,6 +330,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
             <div className="flex flex-col gap-4">
               <BotsLink />
               <RiderTestPanel />
+              <OutfitTryPanel />
               <PoseEditorPanel />
             </div>
           </div>
@@ -359,6 +361,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
           <>
             <BotsLink />
             <RiderTestPanel />
+              <OutfitTryPanel />
             <PoseEditorPanel />
           </>
         ) : null}

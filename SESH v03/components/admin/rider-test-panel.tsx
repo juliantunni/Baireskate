@@ -176,7 +176,7 @@ export function RiderTestPanel() {
               {row(r.textured === 0, r.textured ? `${r.textured} con textura: uso su color promedio` : "Solo colores")}
               {row(r.bytes <= LIMITS.kb * 1024, `${Math.round(r.bytes / 1024)} KB (tope ${LIMITS.kb})`)}
             </ul>
-            <p className="text-sm text-muted-foreground">La tabla del archivo no se usa: va la del juego. La ropa todavía no se le ajusta.</p>
+            <p className="text-sm text-muted-foreground">La tabla del archivo no se usa: va la del juego. La ropa se le prueba abajo, en el Probador de ropa (recargá la página después de elegir otro .glb).</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {r.error ? null : (
                 <a href="/?pj" className="rounded-lg border-[3px] border-ink bg-primary px-3 py-2 font-display text-[13px] uppercase text-primary-foreground shadow-[3px_3px_0_0_var(--ink)]">
