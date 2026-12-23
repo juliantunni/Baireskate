@@ -116,6 +116,34 @@ export function grainShader(shader: THREE.WebGLProgramParametersWithUniforms): v
   );
 }
 
+/**
+ * The floor's grime over paint (graffiti-paint.ts): what was laid after it was painted (painting clears
+ * the wear under it, WearLayer.cover), as it is on the concrete there. The marks, sharp, on what faces up
+ * (as on the floor); on walls, the blur of the floor round about (as on an obstacle's sides).
+ */
+export function wearOver<M extends THREE.Material>(material: M): M {
+  const before = material.onBeforeCompile.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    grainShader(shader);
+    wearMaps.forEach((u, i) => (shader.uniforms[`uWear${i}`] = u));
+    shader.uniforms.uWearRect = wearRects;
+    shader.uniforms.uWearGrid = wearGrid;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", WEAR_SHADE_GLSL + WEAR_LOOKUP_GLSL + "void main() {")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+  {
+    float up = smoothstep(0.55, 0.8, abs(normalize(vGrainN).y));
+    float around = clamp(1.0 - (1.0 - wearAt(vGrainP.xz, ${AROUND_BIAS.toFixed(1)})) * ${AROUND_GAIN.toFixed(2)}, 0.0, 1.0);
+    diffuseColor.rgb *= mix(wearShade(around), wearShade(wearAt(vGrainP.xz, 0.0)), up);
+  }`,
+      );
+  };
+  return material;
+}
+
 /** The grain on a material (after its colour and texture), and the floor's grime on what faces up. */
 export function concreteGrain<M extends THREE.Material>(material: M): M {
   const before = material.onBeforeCompile.bind(material);

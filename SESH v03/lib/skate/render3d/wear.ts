@@ -352,6 +352,54 @@ export class WearLayer {
     legacy.addMark(m);
   }
 
+  /**
+   * New paint on what faces up: the wear under it cleared (sent like any mark, so it keeps its place in
+   * order: marks laid later go over the paint, concrete-grain.ts wearOver). `pts` as a graffiti
+   * stroke's (three space and normals, 6 per point). A little inside the paint's width, and spray
+   * (soft, see-through) only partly, so its edge doesn't leave a clean outline round it.
+   */
+  cover(pts: number[], width: number, tool: string, breaks: number[] = []): void {
+    const w = Math.min(40, width * 0.85);
+    const a = tool === "spray" ? 0.6 : 1;
+    let run: number[] = [];
+    const flush = () => {
+      if (run.length === 2) run.push(round((run[0] ?? 0) + 0.3), run[1] ?? 0);
+      if (run.length >= 4) {
+        // (the paint's ends are round, half its width past its first and last points: the cover reaches as far)
+        const stretch = (i: number, j: number) => {
+          const dx = (run[i] ?? 0) - (run[j] ?? 0);
+          const dy = (run[i + 1] ?? 0) - (run[j + 1] ?? 0);
+          const d = Math.hypot(dx, dy) || 1;
+          run[i] = round((run[i] ?? 0) + (dx / d) * w * 0.5);
+          run[i + 1] = round((run[i + 1] ?? 0) + (dy / d) * w * 0.5);
+        };
+        stretch(0, 2);
+        stretch(run.length - 2, run.length - 4);
+        const m = { kind: "clean" as const, w, a, pts: run };
+        this.drawMark(m);
+        legacy.addMark(m);
+      }
+      run = [];
+    };
+    for (let k = 0; k + 5 < pts.length; k += 6) {
+      const up = Math.abs(pts[k + 4] ?? 0) > 0.8;
+      // (a jump to another surface: no line across)
+      if (breaks.includes(k / 6)) flush();
+      if (!up) {
+        flush();
+        continue;
+      }
+      run.push(round(pts[k] ?? 0), round(pts[k + 2] ?? 0));
+      if (run.length / 2 >= MAX_MARK_POINTS) {
+        const last = run.slice(-2);
+        flush();
+        run = last;
+      }
+    }
+    flush();
+    this.upload(0, true);
+  }
+
   /** Scrubs the floor clean along a drag (the graffiti eraser); `done` closes the mark at the end of the drag. */
   scrub(x: number, y: number, done = false): void {
     if (done) {
