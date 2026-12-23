@@ -107,6 +107,9 @@ export interface SkateEngine {
   destroy(): void;
 }
 
+/** Each trick added to a combo: this much faster (up to the top speed); landing it, up to COMBO_TOP_SPEED. */
+const TRICK_BOOST = 5;
+const COMBO_TOP_SPEED = 200;
 /** The NPCs' size (Christian and the rest): as built. */
 const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */
@@ -955,14 +958,21 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!banked || banked.id === lastBank) return;
     lastBank = banked.id;
     if (banked.points >= BIG_COMBO) cheer(true, banked.points >= HUGE_COMBO ? "big" : "small");
-    // The game's core: every combo landed gives a short boost of speed, stacking up combo after combo,
-    // with a little shake; the bigger the combo, the stronger (Julián, 23-dic; races too, no nitro bar).
-    // (from a little at 300 points to all of it at 30.000)
-    if (sim.s.mode === "bail") return;
+    // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
+    // sparks under the board; the bigger the combo, the stronger the shake and the burst.
+    if (sim.s.mode === "bail" || banked.points <= 0) return;
     const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / 2));
-    if (k <= 0) return;
-    sim.comboBoost(0.35 + 0.65 * k, 14 + 36 * k, 70 + 90 * k);
+    sim.comboBoost(0.9, COMBO_TOP_SPEED, 120 + 120 * k, COMBO_TOP_SPEED);
     boostFx = { at: elapsed, k };
+    overlay.sparks(sim.s.x, sim.s.y, sim.s.z, Math.cos(sim.s.heading), Math.sin(sim.s.heading), Math.round(8 + 16 * k));
+  });
+  // The game's core (Julián, 23-dic; races too, no nitro bar): every trick added to a combo speeds you
+  // up a little more, up to the top speed; landing the combo (above) gives the last boost.
+  let comboTricks = 0;
+  const unsubscribeBoost = hud.subscribe(() => {
+    const n = hud.getSnapshot().combo?.names.length ?? 0;
+    if (n > comboTricks && sim.s.mode !== "bail") sim.comboBoost(1.2, TRICK_BOOST, 90);
+    comboTricks = n;
   });
   /** The last landed combo's kick (comboBoost): when and how strong, for the shake and the speed lines. */
   let boostFx = { at: -10, k: 0 };
@@ -1921,6 +1931,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       wear.dispose();
       unsubscribeBoard();
       unsubscribeCheer();
+      unsubscribeBoost();
       boardModel.dispose();
       unsubscribePrefs();
       unsubscribeGraphics();
