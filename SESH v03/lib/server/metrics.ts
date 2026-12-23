@@ -79,6 +79,20 @@ export async function recordEvent(e: { player: string; kind: MetricKind; data: R
   return true;
 }
 
+/**
+ * The raw events of one kind (the latest first, at most 200) of the last `days` days, for a closer look
+ * (the PM's report: why a load failed, how long it took). Players only as the first 6 characters.
+ */
+export async function recentEvents(env: string, kind: MetricKind, days = 2): Promise<{ day: string; player: string; data: unknown }[] | null> {
+  const db = getDb();
+  if (!db) return null;
+  await ensure(db);
+  const result = await db.execute(sql`select day::text as day, left(player, 6) as player, data from metrics_events
+    where env = ${env} and kind = ${kind} and day >= (now() at time zone ${TZ})::date - ${Math.max(0, days - 1)}::int
+    order by day desc, id desc limit 200`);
+  return rows<{ day: string; player: string; data: unknown }>(result);
+}
+
 /** A device's id logged into an account with another id: its events become the account's. */
 export async function mergeMetrics(from: string, to: string): Promise<void> {
   const db = getDb();

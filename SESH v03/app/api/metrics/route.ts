@@ -1,6 +1,6 @@
 import { hasMetricsToken, isAdmin } from "@/lib/server/admin";
 import { parkStore } from "@/lib/server/park-db";
-import { cleanEvent, metricsSummary, recordEvent } from "@/lib/server/metrics";
+import { METRIC_KINDS, cleanEvent, metricsSummary, recentEvents, recordEvent, type MetricKind } from "@/lib/server/metrics";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -35,6 +35,13 @@ export async function GET(request: Request): Promise<Response> {
   if (!isAdmin(request) && !hasMetricsToken(request)) return Response.json({ error: "no" }, { status: 401 });
   const env = new URL(request.url).searchParams.get("env") ?? "production";
   if (!["production", "preview", "development"].includes(env)) return Response.json({ error: "env" }, { status: 400 });
+  // ?events=<kind>&days=N: that kind's raw events (the data each one carried), for a closer look.
+  const kind = new URL(request.url).searchParams.get("events");
+  if (kind) {
+    if (!(METRIC_KINDS as readonly string[]).includes(kind)) return Response.json({ error: "kind" }, { status: 400 });
+    const days = Math.min(14, Math.max(1, Number(new URL(request.url).searchParams.get("days")) || 2));
+    return Response.json({ events: await recentEvents(env, kind as MetricKind, days) }, { headers: { "cache-control": "no-store" } });
+  }
   const [summary, waiting] = await Promise.all([metricsSummary(env), parkStore.reports().catch(() => null)]);
   const reports = waiting
     ? {
