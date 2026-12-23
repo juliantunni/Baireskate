@@ -592,9 +592,73 @@ function shoePieces(item: OutfitItem, w: WrapData): Record<Limb, Piece[]> {
   return out;
 }
 
+/**
+ * The head under a hat: long fur sticking out at the sides right where the hat's edge goes (a Persian's
+ * top tufts) lies flat on the skull, or it'd come through the brim. The cheeks' fur, below the hat, stays
+ * as it is. Per mesh of the head, its flattened copy (none on a head without tufts there).
+ */
+const flattened = new WeakMap<WrapData, Map<THREE.BufferGeometry, THREE.BufferGeometry>>();
+function flattenedHair(w: WrapData): Map<THREE.BufferGeometry, THREE.BufferGeometry> {
+  const known = flattened.get(w);
+  if (known) return known;
+  const out = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  flattened.set(w, out);
+  const { c, r, up, side } = w.skull;
+  for (const { geometry, matrix } of w.geos.head) {
+    const pos = geometry.attributes.position!;
+    const back = matrix.clone().invert();
+    const moved = new Map<number, THREE.Vector3>();
+    for (let i = 0; i < pos.count; i++) {
+      const d = V().fromBufferAttribute(pos, i).applyMatrix4(matrix).sub(c);
+      const h = d.dot(up);
+      // (from the ears' base down to just under the hat's edge, farther out than the skull gets there)
+      if (h > 0 || h < -0.16 * r || Math.abs(d.dot(side)) < 1.1 * r) continue;
+      // The skull's radius there: it widens downward.
+      const R = 1.015 * r - 0.68 * h;
+      if (d.length() > R) moved.set(i, d.setLength(R).add(c).applyMatrix4(back));
+    }
+    if (!moved.size) continue;
+    const flat = geometry.clone();
+    const to = flat.attributes.position!;
+    for (const [i, p] of moved) to.setXYZ(i, p.x, p.y, p.z);
+    // The normals, only of the faces that changed (the rest keeps the file's).
+    if (geometry.attributes.normal) {
+      flat.computeVertexNormals();
+      const n = flat.attributes.normal!;
+      const was = geometry.attributes.normal;
+      const touched = new Set<number>();
+      const index = flat.index;
+      const count = index ? index.count : to.count;
+      for (let t = 0; t < count; t += 3) {
+        const tri = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k));
+        if (tri.some((i) => moved.has(i))) tri.forEach((i) => touched.add(i));
+      }
+      for (let i = 0; i < n.count; i++) if (!touched.has(i)) n.setXYZ(i, was.getX(i), was.getY(i), was.getZ(i));
+    }
+    out.set(geometry, flat);
+  }
+  return out;
+}
+
+/** The head's surface as the hats are moulded on it (its hair flattened). */
+function hatCaster(w: WrapData): Cast {
+  const hair = flattenedHair(w);
+  return caster(w.geos.head.map((g) => ({ geometry: hair.get(g.geometry) ?? g.geometry, matrix: g.matrix })));
+}
+
+/** Puts the head's flattened hair on a rider (with a hat) or its own back (without). */
+function wearHair(rig: SkaterRig, w: WrapData, hat: boolean): void {
+  const hair = flattenedHair(w);
+  if (!hair.size) return;
+  rig.head.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const [own, flat] of hair) if (o.geometry === own || o.geometry === flat) o.geometry = hat ? flat : own;
+  });
+}
+
 function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
   const { c, r, front, up, side } = w.skull;
-  const cast = caster(w.geos.head);
+  const cast = hatCaster(w);
   const out: Piece[] = [];
   // The crown: as far down as the hat comes; the ears pass through (they're clamped out of it).
   // (lower at the back and the sides than over the big eyes in front)
@@ -610,6 +674,19 @@ function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
     }
   }
   settle(g, 6, r);
+  // Below the ears' base there's nothing to keep out: a bucket hat's edge goes over the skull there, wider
+  // at the sides than the dome above, and a beanie's a little (or a sliver of head shows by the ears). A
+  // cap's edge hugs the dome: opened there it'd look like a bell.
+  const open = item.style === "bucket" ? 1.2 : item.style === "beanie" ? 1.04 : 0;
+  for (let pass = 0; open && pass < 2; pass++) {
+    const most = g.r.map((v) => (item.style === "bucket" ? r : v) * open);
+    for (let k = 0; k < g.r.length; k++) {
+      if (g.dir[k]!.dot(up) > 0.02) continue;
+      const hit = cast(c, g.dir[k]!, r * 3);
+      if (hit !== null) g.r[k] = Math.max(g.r[k]!, Math.min(hit, most[k]!));
+    }
+    if (pass === 0) settle(g, 1, r);
+  }
   out.push({ geometry: solid(g, 0.1, 0.24), color: "main" });
   const rim = (j: number) => g.from[(g.rows - 1) * g.cols + j]!.clone().addScaledVector(g.dir[(g.rows - 1) * g.cols + j]!, g.r[(g.rows - 1) * g.cols + j]! + 0.3);
   if (item.style === "beanie") out.push({ geometry: solid(g, 0.3, 0.32, { i0: g.rows - 3, i1: g.rows - 1 }), color: "accent" });
@@ -649,7 +726,7 @@ function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
 /** Headphones: a band hugging the skull ear to ear (a little behind the ears), and a cup on each side. */
 function phonesPieces(item: OutfitItem, w: WrapData): Piece[] {
   const { c, r, front, up, side } = w.skull;
-  const cast = caster(w.geos.head);
+  const cast = hatCaster(w);
   // The band's plane: up and side, leaned back so it passes behind the ears.
   const lean = 0.32;
   const top = up.clone().multiplyScalar(Math.cos(lean)).addScaledVector(front, -Math.sin(lean)).normalize();
@@ -751,6 +828,7 @@ export function dressWrapped(rig: SkaterRig, w: WrapData, outfit: Outfit, add: (
     for (const part of ["frontLeg", "backLeg"] as const) put(part, shoes[part], kicks);
   }
   const hat = get(outfit.gorra);
+  wearHair(rig, w, hat?.category === "gorra");
   if (handMade(hat)) return true;
   if (hat?.category === "gorra") {
     const p = made(hat.id, () => ({ head: hat.style === "headphones" ? phonesPieces(hat, w) : hatPieces(hat, w) }));

@@ -327,6 +327,9 @@ function limbFrame(rig: SkaterRig, piece: "frontLeg" | "backLeg" | "frontArm" | 
   return f;
 }
 
+/** The widest a skull is, side to side, for its depth (the cats' round heads: 1.246). */
+const SKULL_WIDTH = 1.25;
+
 /** The skull on the head: a frame at its middle, x to where the face looks (the rider's chest side), y up. */
 function headFrame(rig: SkaterRig): { frame: THREE.Group; r: number } {
   const o = rig.head;
@@ -337,8 +340,11 @@ function headFrame(rig: SkaterRig): { frame: THREE.Group; r: number } {
   const side = new THREE.Vector3().crossVectors(front, up);
   const box = new THREE.Box3();
   for (const p of pts) box.expandByPoint(new THREE.Vector3(p.dot(front), p.dot(up), p.dot(side)));
-  // As wide as the head side to side (less the cheeks' fur), sitting on its chin.
-  const r = ((box.max.z - box.min.z) / 2) * 0.82;
+  // As wide as the head side to side (less the cheeks' fur), sitting on its chin. Long fur sticking out
+  // at the sides (a Persian's tufts) isn't skull: the width counts only up to what goes with the head's
+  // depth, face to nape, or the hats would come out wider, higher up and flat.
+  const width = Math.min(box.max.z - box.min.z, (box.max.x - box.min.x) * SKULL_WIDTH);
+  const r = (width / 2) * 0.82;
   // (a touch up and back: the hats sit on the crown, over the big eyes)
   const at = new THREE.Vector3((box.min.x + box.max.x) / 2 - r * 0.12, box.min.y + r * 1.32, (box.min.z + box.max.z) / 2);
   const frame = new THREE.Group();
