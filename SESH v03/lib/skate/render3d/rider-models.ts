@@ -5,8 +5,9 @@ import { loadOutfitModels } from "./outfit-models";
 
 /**
  * The riders made in Blender (Julián's cats), loaded once from public/models/riders and registered
- * with skater3d's buildSkater. Wait for loadRiderModels() before building a rider (the engine, the
- * previews do); until then a cat comes out as the code-built one.
+ * with skater3d's buildSkater. The engine waits only for the ones it needs to start (loadFirstRiders:
+ * the guests' cockroach, and your own cat) and brings the rest in after the park's up; the previews wait
+ * for them all (loadRiderModels). Until its model is in, a cat comes out as the code-built one.
  */
 const FILES: Partial<Record<CharacterId, string>> = {
   gato_negro: "/models/riders/gato_negro.glb",
@@ -20,7 +21,11 @@ const FILES: Partial<Record<CharacterId, string>> = {
   cucaracha: "/models/riders/cucaracha.glb",
 };
 
-let loading: Promise<void> | null = null;
+const loads = new Map<CharacterId, Promise<void>>();
+/** In, or not coming (it failed: the code-built one stands in). */
+const settled = new Set<CharacterId>();
+const listeners = new Set<(kind: CharacterId) => void>();
+let all: Promise<void> | null = null;
 let ready = false;
 let failed = 0;
 
@@ -30,27 +35,47 @@ export const riderModelFailures = () => failed;
 export const riderModelsReady = () => ready;
 /** A rider made in Blender (shown only once its model is in, never the code-built stand-in). */
 export const hasRiderModel = (kind: CharacterId) => kind in FILES;
+/** Whether this rider can be built as it should look (nothing on its way). */
+export const riderReady = (kind: CharacterId) => !hasRiderModel(kind) || settled.has(kind);
+/** Called as each model comes in. */
+export function onRiderModel(listener: (kind: CharacterId) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
-export function loadRiderModels(): Promise<void> {
-  if (typeof window === "undefined") return Promise.resolve();
-  loading ??= Promise.all([
-    loadOutfitModels(),
-    ...Object.entries(FILES).map(async ([kind, url]) => {
+function load(kind: CharacterId): Promise<void> {
+  const url = FILES[kind];
+  if (!url) return Promise.resolve();
+  let going = loads.get(kind);
+  if (!going) {
+    going = (async () => {
       try {
-        const res = await fetch(url!);
-        if (!res.ok) {
-          failed += 1;
-          return;
-        }
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(String(res.status));
         const rider = await parseRider(await res.arrayBuffer(), { springyTail: kind !== "cucaracha" });
-        if (!rider.report.error) registerModelRider(kind as CharacterId, rider.build);
+        if (!rider.report.error) registerModelRider(kind, rider.build);
       } catch {
         // That one stays the code-built cat.
         failed += 1;
       }
-    }),
-  ]).then(() => {
+      settled.add(kind);
+      listeners.forEach((l) => l(kind));
+    })();
+    loads.set(kind, going);
+  }
+  return going;
+}
+
+/** What the park needs to open: the cockroach (a guest skates it at a tap) and `own`, if they're another. */
+export async function loadFirstRiders(own: CharacterId | null): Promise<void> {
+  if (typeof window === "undefined") return;
+  await Promise.all([load("cucaracha"), own ? load(own) : undefined]);
+}
+
+export function loadRiderModels(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  all ??= Promise.all([loadOutfitModels(), ...(Object.keys(FILES) as CharacterId[]).map(load)]).then(() => {
     ready = true;
   });
-  return loading;
+  return all;
 }

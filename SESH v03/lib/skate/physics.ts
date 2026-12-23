@@ -95,7 +95,8 @@ export type SkateEvent =
   /** `replaces`: it takes the place of the jump's last trick (a 360 Shove-it out of two shuvits). */
   | { type: "trick"; trick: TrickDef; replaces?: boolean; slow?: boolean }
   /** `spin.replaces`: the spin and the jump's one trick land as one ("FS 180 Kickflip"): it takes that trick's place. */
-  | { type: "land"; hard: boolean; spin: { name: string; points: number; replaces?: boolean } | null; slow?: boolean }
+  /** `feel`: how straight a trick's landing was: "clean", or "sketchy" (barely saved). Nothing if in between, or no trick. */
+  | { type: "land"; hard: boolean; spin: { name: string; points: number; replaces?: boolean } | null; feel?: "clean" | "sketchy"; slow?: boolean }
   | { type: "grindStart"; name: string; style: GrindStyle; kind: GrindLine["kind"] }
   | { type: "grindEnd" }
   | { type: "bail"; reason: string }
@@ -462,6 +463,12 @@ export class SkaterSim {
   private slideTurned = 0;
   /** A pop still growing with the flick (see pop / air): seconds left, its full speed and what it got so far. */
   private popGrow: { left: number; full: number; given: number } | null = null;
+  /** A trick flicked just before landing: it pops on the ground (see air), until `until` (this.time). */
+  private landTrick: { id: TrickId; until: number } | null = null;
+  /** In the air from rolling off an edge, not popped: for a moment a trick still pops (PHYS.coyote). */
+  private rolledOff = false;
+  /** When you last asked to get up from a fall. */
+  private getUpAt = -10;
   /** The tricks of the jump in progress (to name combinations: late, doubles, a spin with a flip). */
   private jump: TrickDef[] = [];
   /** The jump in progress was popped on the flat almost standing still. */
@@ -487,6 +494,9 @@ export class SkaterSim {
   reset(): void {
     Object.assign(this.s, createSkater());
     this.events = [];
+    this.landTrick = null;
+    this.rolledOff = false;
+    this.getUpAt = -10;
     this.slideTurned = 0;
     this.nitro = 0;
     this.nitroCap = 0;
@@ -506,8 +516,13 @@ export class SkaterSim {
       const step = (Math.PI / TURNAROUND_S) * dt;
       s.turnLag = Math.abs(s.turnLag) <= step ? 0 : s.turnLag - Math.sign(s.turnLag) * step;
     }
-    const trick = acceptInput ? controls.takeTrick() : null;
+    let trick = acceptInput ? controls.takeTrick() : null;
     if (!acceptInput) controls.clearTricks();
+    // One flicked just before landing pops now that you're down; on a rail, falling, or too late, it's forgotten.
+    if (this.landTrick && (s.mode !== "air" || this.time > this.landTrick.until)) {
+      if (s.mode === "ride" && !s.onFoot && !s.shell && this.time <= this.landTrick.until) trick ??= this.landTrick.id;
+      this.landTrick = null;
+    }
     s.regrindCooldown = Math.max(0, s.regrindCooldown - dt);
 
     // Off the board (only rolling on the ground, nothing going on) or back on it.
@@ -903,6 +918,7 @@ export class SkaterSim {
     if (!vertWall && (ground < s.z - PHYS.step || (s.groundVz > 35 && ground < predicted - 1.2))) {
       // Rolled off an edge or a kicker lip.
       this.enterAir(clamp(s.groundVz * 0.95 * PHYS.launchScale, 0, PHYS.maxLaunch));
+      this.rolledOff = true;
       return;
     }
     // How fast the ground lifts you (what launches you off a lip). Stepping up onto something,
@@ -1443,9 +1459,11 @@ export class SkaterSim {
     return s.switchStance ? inSwitch(fakie) : fakie;
   }
 
-  private pop(id: TrickId): void {
+  /** `late`: just off an edge (PHYS.coyote): never lower than the edge threw you, and no wall to climb. */
+  private pop(id: TrickId, late = false): void {
     const s = this.s;
     const slow = this.slowOnFlat();
+    const thrown = late ? s.vz : 0;
     // Left stick pushed up with a shove-it flick: a no comply 180, rider and board round together.
     const noComply = this.acceptInput && s.stance !== "nollie" && controls.leftPushedUp() ? NO_COMPLY_OF[id] : undefined;
     if (noComply) {
@@ -1469,7 +1487,7 @@ export class SkaterSim {
     // (Not up a bank: off a sloped bank you fly on forward, the way you were going.)
     const slope = slopeAt(s.x, s.y);
     const steep = Math.hypot(slope.x, slope.y);
-    const climbing = steep > 0.45 && onTransition(s.x, s.y) && !onBank(s.x, s.y) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
+    const climbing = !late && steep > 0.45 && onTransition(s.x, s.y) && !onBank(s.x, s.y) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
     const groundVz = s.groundVz;
     // How high: as far as the flick has gone yet (input popPower), growing for a moment as it goes on (air).
     const full = def.nose ? PHYS.nollieSpeed : PHYS.ollieSpeed;
@@ -1478,6 +1496,10 @@ export class SkaterSim {
     this.enterAir(given);
     this.slowJump = slow;
     this.popGrow = { left: POP_GROW_S, full, given };
+    if (thrown > given) {
+      s.vz = thrown;
+      this.popGrow = null;
+    }
     if (climbing > 25) {
       const nx = slope.x / steep;
       const ny = slope.y / steep;
@@ -1538,6 +1560,7 @@ export class SkaterSim {
     const s = this.s;
     this.popGrow = null;
     this.slowJump = false;
+    this.rolledOff = false;
     s.mode = "air";
     s.vz = vz;
     s.airSpin = 0;
@@ -1557,9 +1580,31 @@ export class SkaterSim {
 
   // --- Air ------------------------------------------------------------------
 
+  /** Seconds until you touch the ground, the way you're falling (Infinity: not within `within`). */
+  private landsIn(within: number): number {
+    const s = this.s;
+    for (let t = 0; t <= within; t += 1 / 60) {
+      const z = s.z + s.vz * t - (PHYS.airGravity * t * t) / 2;
+      if (z <= heightAt(s.x + s.vx * t, s.y + s.vy * t)) return t;
+    }
+    return Infinity;
+  }
+
   private air(dt: number, acceptInput: boolean, trickId: TrickId | null): void {
     const s = this.s;
     s.airTime += dt;
+    if (trickId && this.rolledOff && s.airTime <= PHYS.coyote) {
+      this.pop(trickId, true);
+      return;
+    }
+    // No time left to turn it (or nothing to pop off): kept for the ground (see step).
+    if (trickId) {
+      const window = POP_ONLY.has(trickId) ? PHYS.landBufferPop : PHYS.landBufferFlip;
+      if (this.landsIn(window) <= window) {
+        this.landTrick = { id: trickId, until: this.time + window + 0.1 };
+        trickId = null;
+      }
+    }
     // The flick still going out: the pop gets the rest of its height.
     const grow = this.popGrow;
     if (grow && grow.left > 0) {
@@ -1691,6 +1736,8 @@ export class SkaterSim {
 
     let spin: { name: string; points: number } | null = null;
     const travelSpeed = Math.hypot(s.vx, s.vy);
+    // (rolling too slowly to land crooked: a first ollie is a clean one too)
+    let feel: "clean" | "sketchy" | undefined = travelSpeed <= 30 ? "clean" : undefined;
     if (s.vert) {
       // Transition air: you come back down the wall facing down it, keeping your sideways carve,
       // and the drop turns into speed down the transition.
@@ -1706,6 +1753,7 @@ export class SkaterSim {
       s.vy += down.y * drop;
       s.heading = Math.atan2(s.vy, s.vx);
       s.fakie = false;
+      feel = "clean";
       // Every transition air comes back around 180; spinning more makes it a 360, 540...
       const degrees = 180 + Math.abs((s.airSpin * 180) / Math.PI);
       const match = SPIN_POINTS.find(([min]) => degrees >= min) ?? [0, "180", 200];
@@ -1717,6 +1765,8 @@ export class SkaterSim {
         this.bail("¡Aterrizaste cruzado!");
         return;
       }
+      const crooked = Math.min(off, Math.PI - off);
+      feel = crooked <= PHYS.cleanAngle ? "clean" : crooked >= PHYS.sketchyAngle ? "sketchy" : undefined;
       // Landing backwards (a 180) rides away fakie, the board on the line of travel.
       s.fakie = off >= Math.PI - PHYS.bailLandAngle;
       s.heading = s.fakie ? wrapAngle(travel + Math.PI) : travel;
@@ -1754,9 +1804,14 @@ export class SkaterSim {
     s.vert = false;
     s.vertLock = null;
     s.groundVz = 0;
-    this.events.push({ type: "land", hard: fall < -170, spin: this.landSpin(spin), slow: this.slowJump });
+    const hard = fall < -170;
+    // Only a jump with something in it feels like anything: hopping off a kerb doesn't.
+    if (this.jump.length === 0 && !spin) feel = undefined;
+    else if (hard && feel === "clean") feel = undefined;
+    this.events.push({ type: "land", hard, spin: this.landSpin(spin), feel, slow: this.slowJump });
     // Landing with the right stick all the way down (or up, or a manual key held) catches a manual, to keep the combo going.
-    const caught = this.acceptInput ? controls.manualOnLanding() : null;
+    // (not with a trick waiting to pop: the stick's still where its flick ended)
+    const caught = this.acceptInput && !this.landTrick ? controls.manualOnLanding() : null;
     if (caught) this.startManual(caught === "nose");
   }
 
@@ -2140,6 +2195,8 @@ export class SkaterSim {
       s.vx *= BAIL_KEEP;
       s.vy *= BAIL_KEEP;
     }
+    this.landTrick = null;
+    this.getUpAt = -10;
     this.events.push({ type: "bail", reason });
   }
 
@@ -2156,6 +2213,13 @@ export class SkaterSim {
         this.bailDown = true;
         s.vx *= BAIL_KEEP;
         s.vy *= BAIL_KEEP;
+      }
+      // Asked to get up, and down long enough: up you get, already pushing off.
+      if (this.acceptInput && controls.takeKick()) this.getUpAt = this.time;
+      if (s.bailTime <= PHYS.bailSeconds - PHYS.bailGetUp && this.time - this.getUpAt <= PHYS.bailGetUpEarly) {
+        s.bailTime = 0;
+        this.getUpAt = -10;
+        controls.kick();
       }
       // The count to getting up runs once you're down (a long fall still leaves you there a while).
       s.bailTime -= dt;

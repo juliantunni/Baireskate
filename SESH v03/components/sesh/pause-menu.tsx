@@ -8,6 +8,7 @@ import { TIMES } from "@/lib/skate/prefs";
 import { GRAPHICS, graphics, graphicsChoices } from "@/lib/skate/graphics";
 import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
+import { haptics } from "@/lib/skate/haptics";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
@@ -59,6 +60,7 @@ export function PauseMenu() {
   const { shared, admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const sfxLevel = useSyncExternalStore(sfx.subscribe, sfx.sfxVolume, () => 1);
   const musicLevel = useSyncExternalStore(sfx.subscribe, sfx.musicVolume, () => 1);
+  const buzz = useSyncExternalStore(haptics.subscribe, haptics.on, () => true);
   const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
 
   const main = !wipe && !confirm && !cleaning && !gfx;
@@ -234,6 +236,12 @@ export function PauseMenu() {
             <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label="Volumen">
               <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
               <Level label="Música" value={musicLevel} onChange={(v) => sfx.setMusicVolume(v)} />
+              {haptics.supported() ? (
+                <button type="button" role="switch" aria-checked={buzz} onClick={() => haptics.set(!buzz)} className="flex min-h-11 items-center justify-between gap-2 text-left font-display text-[12px] uppercase short:col-span-2">
+                  Vibración
+                  <span className={cn("rounded-md border-2 border-ink px-2 py-1 text-[11px] leading-none", buzz ? "bg-primary" : "bg-card")}>{buzz ? "Sí" : "No"}</span>
+                </button>
+              ) : null}
             </div>
             <PixelButton tone="paper" onClick={() => session.start()}>
               Reiniciar

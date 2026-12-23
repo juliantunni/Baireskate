@@ -224,6 +224,11 @@ class Comp {
     const v = this.view;
     return v.phase === "countdown" && v.in;
   }
+  /** In a S.K.A.T.E game right now (no combo nitro there). */
+  get skating(): boolean {
+    const v = this.view;
+    return v.phase === "live" && v.mode === "skate" && v.in;
+  }
   /** Racing right now (in it, live, not over the line yet). */
   get racing(): boolean {
     const v = this.view;
