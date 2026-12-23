@@ -117,7 +117,7 @@ export function GhostPanel() {
   const earns = account.earns();
   const again = () => ghostRun.record(lookNow(), ghostRun.lastStart ?? undefined);
   return (
-    <GbcPanel className="pointer-events-auto relative z-30 flex w-[min(22rem,88vw)] flex-col gap-3 p-3" role="dialog" aria-label="Fantasma">
+    <GbcPanel className="pointer-events-auto relative z-30 flex max-h-[calc(100dvh-3rem)] w-[min(22rem,88vw)] flex-col gap-3 overflow-y-auto overscroll-contain p-3 short:gap-2 short:p-2" role="dialog" aria-label="Fantasma">
       <div className="flex items-center gap-2">
         <GhostIcon className="size-5 shrink-0" aria-hidden="true" />
         <h2 className="flex-1 font-display text-sm uppercase leading-tight">
@@ -181,28 +181,33 @@ export function GhostPanel() {
               </div>
             ))}
           </dl>
-          <PixelButton autoFocus onClick={() => ghostRun.race()}>
-            Revancha
-          </PixelButton>
-          <PixelButton tone="paper" onClick={again}>
-            Grabar el mío y devolvérsela
-          </PixelButton>
-          {state.points > state.vs.points ? <TellWin key={state.points} vs={state.vs} points={state.points} /> : null}
+          <AfterRace key={state.points} vs={state.vs} points={state.points} again={again} />
         </>
       ) : null}
     </GbcPanel>
   );
 }
 
-/** You beat them: to tell the others (they get the same ghost to try). */
-function TellWin({ vs, points }: { vs: Ghost; points: number }) {
-  const [open, setOpen] = useState(false);
-  if (open) return <ShareGhost id={vs.id} text={`Le gané a ${vs.name}: ${formatPoints(points)} a ${formatPoints(vs.points)} en ${GHOST_S} segundos. ¿Vos podés?`} />;
+/** After racing one: again, yours back or, if you beat them, telling the others (they get the same ghost to try). */
+function AfterRace({ vs, points, again }: { vs: Ghost; points: number; again: () => void }) {
+  const [telling, setTelling] = useState(false);
+  // (in the buttons' place: all of it doesn't fit on a phone lying down)
+  if (telling) return <ShareGhost id={vs.id} text={`Le gané a ${vs.name}: ${formatPoints(points)} a ${formatPoints(vs.points)} en ${GHOST_S} segundos. ¿Vos podés?`} />;
   return (
-    <PixelButton tone="paper" onClick={() => setOpen(true)}>
-      <Share2 className="size-4" aria-hidden="true" />
-      Contar que le ganaste
-    </PixelButton>
+    <>
+      <PixelButton autoFocus onClick={() => ghostRun.race()}>
+        Revancha
+      </PixelButton>
+      <PixelButton tone="paper" onClick={again}>
+        Grabar el mío y devolvérsela
+      </PixelButton>
+      {points > vs.points ? (
+        <PixelButton tone="paper" onClick={() => setTelling(true)}>
+          <Share2 className="size-4" aria-hidden="true" />
+          Contar que le ganaste
+        </PixelButton>
+      ) : null}
+    </>
   );
 }
 
@@ -234,7 +239,7 @@ function ShareGhost({ id, text }: { id: string; text: string }) {
   return (
     <>
       <p className="select-all break-all rounded-md border-2 border-ink px-2 py-1.5 text-xs">{url}</p>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 short:grid short:grid-cols-2">
         {canShare ? (
           <PixelButton onClick={() => void share()}>
             <Share2 className="size-4" aria-hidden="true" />
@@ -254,6 +259,7 @@ function ShareGhost({ id, text }: { id: string; text: string }) {
         {net.canChat ? (
           <PixelButton
             tone="paper"
+            className="short:order-last short:col-span-2"
             disabled={said}
             onClick={() => {
               net.say(sayGhost(text, id));
