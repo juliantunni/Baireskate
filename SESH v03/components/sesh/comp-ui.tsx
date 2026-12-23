@@ -11,6 +11,7 @@ import { StickDrawing, byHand, goofyMove } from "./stick-tip";
 import { SKATE_WORD, comp, compModes, modeName, type CompView, type SkateState } from "@/lib/multiplayer/comp";
 import { duel } from "@/lib/multiplayer/duel";
 import { net } from "@/lib/multiplayer/net";
+import { tanda } from "@/lib/skate/tanda";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { TapAway } from "./ui/tap-away";
@@ -95,6 +96,19 @@ export function CompPanel() {
               <span className="text-sm leading-snug text-muted-foreground">{m.blurb}</span>
             </button>
           ))}
+          {view.to ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                comp.leave();
+                tanda.start();
+              }}
+              className="flex flex-col items-start gap-0.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 text-left shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+            >
+              <span className="font-display text-[14px] uppercase leading-none">Tanda</span>
+              <span className="text-sm leading-snug text-muted-foreground">Solo vos: 2 minutos para hacer tu récord de puntos.</span>
+            </button>
+          )}
         </div>
         <PixelButton tone="paper" className="self-end px-3 py-2" onClick={() => comp.leave()}>
           Cancelar

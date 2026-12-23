@@ -55,9 +55,11 @@ import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./re
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
 import { LINES_PER_SPOT } from "../../home-lines";
+import { ghostRun } from "../ghost-run";
 import { haptics } from "../haptics";
 import { homeBots } from "../home-bots";
 import { startPoint } from "../start-point";
+import { tanda } from "../tanda";
 import { MENU_PARK_FOV, MENU_RIDER, menuView } from "../menu-view";
 import { anchors, questGuide, radialMenu, tapTargets, tutorGuide, type GuidePoint } from "../screen-anchor";
 import { quests } from "../../quests/tracker";
@@ -431,6 +433,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   });
   // Other players riding the park right now.
   const remotes = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
+  // (a ghost to beat, see-through)
+  const ghostSkaters = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF, ghost: true });
   const botSkaters = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
   net.start();
   const camera = new Camera();
@@ -1469,6 +1473,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
   if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay, wear, painter } });
   let diagFrame = 0;
+  /** On a ghost's start line, counting down. */
+  let holding = false;
   const botTool = homeBots.tool();
   const diagNoPost = diagFlag("nopost");
   if (diagFlag("nopaint")) painter.group.visible = false;
@@ -1479,7 +1485,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const dtMs = Math.max(0, Math.min(100, now - last));
     last = now;
     elapsed += dtMs / 1000;
-    if (session.consumeReset()) resetRun();
+    if (session.consumeReset()) {
+      resetRun();
+      tanda.cancel();
+      ghostRun.restarted();
+    }
     const go = botTool ? homeBots.takeGo() : null;
     if (go) placeAt(go);
     // Camera picked in the HUD: the high view, or the chase cam through a fisheye. Down in the deep end the
@@ -1569,6 +1579,28 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     overlay.canvas.style.visibility = photoing || menu ? "hidden" : "";
     duelCommands();
+    // A competition starts: your own tanda or ghost steps aside.
+    if (comp.playing) {
+      tanda.cancel();
+      if (ghostRun.busy) ghostRun.close();
+    }
+    if (tanda.takeFresh()) combo.discard();
+    const hold = playing ? ghostRun.held : null;
+    if (hold) {
+      if (!holding) {
+        sim.reset();
+        sfx.silenceLoops();
+        pendingNames = [];
+        trail.length = 0;
+      }
+      if (!holding || sim.s.x !== hold.x || sim.s.y !== hold.y) placeAt(hold);
+      combo.discard();
+    } else if (holding) {
+      // (what was pressed during the countdown isn't a trick at the go)
+      while (controls.takeKick());
+      controls.clearTricks();
+    }
+    holding = hold !== null;
     const watching = phase === "watching";
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.
     const clipKind = clips.get().kind;
@@ -1586,9 +1618,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (!menu && phase !== "paused" && phase !== "graffiti" && phase !== "photo" && !watching && !reviewing) {
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
-        sim.step(STEP, playing && !npc.talking && !podiums.get().open && !comp.frozen);
+        sim.step(STEP, playing && !npc.talking && !podiums.get().open && !comp.frozen && !holding);
         // On the start line for the countdown: nobody moves.
-        if (comp.frozen) Object.assign(sim.s, { vx: 0, vy: 0 });
+        if (comp.frozen || holding) Object.assign(sim.s, { vx: 0, vy: 0 });
         // Carrera: through the next ring?
         const pass = comp.racePass;
         if (pass !== null) {
@@ -1613,6 +1645,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         if (playing) quests.step(questSample(), STEP);
         accumulator -= STEP;
       }
+      if (playing && !npc.talking) tanda.tick(dtMs / 1000);
       if (OUTSIDE > 0 && outsideBy(sim.s.x, sim.s.y) > OUTSIDE) backInside();
     }
 
@@ -1804,6 +1837,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const pose = lastPose;
       if (pose) homeBots.feed(now, () => encodeState(rig.root, board, pose, true, sound));
     }
+    if (playing) {
+      ghostRun.here = { x: sim.s.x, y: sim.s.y, heading: sim.s.heading };
+      const pose = lastPose;
+      if (pose) ghostRun.frame(now, () => encodeState(rig.root, board, pose, true, sound));
+    }
+    const ghostTags = ghostSkaters.update(ghostRun.players, now, elapsed);
     // The riders behind the home (once the park's up: they don't hold it back).
     const home = menu && menuView.stage() === "park" && menuView.ready();
     homeBots.tick(now, home, graphics.level() === "baja" ? 1 : LINES_PER_SPOT);
@@ -1937,7 +1976,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       project,
       { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat, speed },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
-      [...tags, ...npcTags],
+      [...tags, ...ghostTags, ...npcTags],
     );
     // Recording a clip: this frame, while the WebGL picture is still there to copy.
     if (clips.recording) clips.frame(canvas, overlay.canvas);
@@ -1983,6 +2022,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       painter.dispose();
       remotes.dispose();
       botSkaters.dispose();
+      ghostSkaters.dispose();
       wear.dispose();
       unsubscribeBoard();
       unsubscribeCheer();

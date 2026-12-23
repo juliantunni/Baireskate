@@ -47,7 +47,9 @@ export function ShopPanel() {
   // In "Esta semana" (pieces of every kind): the last one picked, for the button below.
   const [weekPick, setWeekPick] = useState<string | null>(null);
   const close = useRef(shop.close);
+  // (only while it's open: otherwise Escape is the pause's)
   useEffect(() => {
+    if (!view.open) return;
     const onKey = (event: KeyboardEvent) => {
       // (the colour wheel, when open over the board editor, closes first)
       if (event.key !== "Escape" || document.querySelector("[data-color-wheel]")) return;
@@ -56,7 +58,7 @@ export function ShopPanel() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [view.open]);
   if (!view.open) return null;
 
   const category = view.category;

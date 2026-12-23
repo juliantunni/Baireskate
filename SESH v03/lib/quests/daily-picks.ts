@@ -43,11 +43,15 @@ export function dailyPay(streak: number): { coins: number; bonus: boolean } {
 
 /** Every challenge there is (daily.ts says what each asks), with what it pays and how hard it is. */
 export const DAILY_POOL: readonly { id: string; coins: number; tier: 1 | 2 | 3 }[] = [
-  { id: "cuadrada", coins: 4, tier: 1 },
-  { id: "circular", coins: 4, tier: 1 },
-  { id: "escalera", coins: 4, tier: 1 },
-  { id: "cajon-flip", coins: 4, tier: 1 },
-  { id: "volcan", coins: 4, tier: 1 },
+  // (the first of the day is for whoever's just started)
+  { id: "tres-ollies", coins: 4, tier: 1 },
+  { id: "manual-1", coins: 4, tier: 1 },
+  { id: "dos-distintos", coins: 4, tier: 1 },
+  { id: "cuadrada", coins: 6, tier: 2 },
+  { id: "circular", coins: 6, tier: 2 },
+  { id: "escalera", coins: 6, tier: 2 },
+  { id: "cajon-flip", coins: 6, tier: 2 },
+  { id: "volcan", coins: 6, tier: 2 },
   { id: "stalls-paloma", coins: 6, tier: 2 },
   { id: "gradas", coins: 6, tier: 2 },
   { id: "hubba", coins: 6, tier: 2 },

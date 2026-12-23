@@ -107,6 +107,27 @@ export interface RemoteTag {
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 
+const GHOST_OPACITY = 0.45;
+/** A ghost's look: its own copies of the materials, see-through (the originals are shared with everyone). */
+function seeThrough(root: THREE.Object3D): void {
+  const copies = new Map<THREE.Material, THREE.Material>();
+  const copy = (m: THREE.Material) => {
+    let c = copies.get(m);
+    if (!c) {
+      c = m.clone();
+      c.transparent = true;
+      c.opacity = m.opacity * GHOST_OPACITY;
+      copies.set(m, c);
+    }
+    return c;
+  };
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.material = Array.isArray(o.material) ? o.material.map(copy) : copy(o.material);
+    o.castShadow = false;
+  });
+}
+
 export class RemoteSkaters {
   private readonly remotes = new Map<string, Remote>();
   /** This frame's sound state of everyone shown (see remote-audio). */
@@ -114,7 +135,7 @@ export class RemoteSkaters {
 
   constructor(
     private readonly scene: THREE.Scene,
-    private readonly opts: { skaterScale: number; boardScale: number; headHeight: number },
+    private readonly opts: { skaterScale: number; boardScale: number; headHeight: number; ghost?: boolean },
   ) {}
 
   private build(player: RemotePlayer): Remote {
@@ -122,6 +143,7 @@ export class RemoteSkaters {
     applyOutfit(rig, player.char, decodeOutfit(player.fit));
     const board = buildBoardModel({ ...DEFAULT_BOARD, ...player.board, top: player.drawings?.top ?? null, bottom: player.drawings?.bottom ?? null });
     board.group.scale.setScalar(this.opts.boardScale);
+    if (this.opts.ghost) for (const o of [rig.root, board.group]) seeThrough(o);
     this.scene.add(rig.root, board.group);
     return { rig, board, lookRev: player.lookRev, delay: DELAY_MS };
   }

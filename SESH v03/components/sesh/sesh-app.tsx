@@ -24,6 +24,8 @@ import { shop } from "@/lib/outfit/shop";
 import { AchievementNotice } from "./achievements-ui";
 import { ChusmearPanel, PlayerMenuPanel } from "./player-menu";
 import { CrewPanel, SkaterNewsBubble } from "./crew-ui";
+import { DailyNotice } from "./daily-ui";
+import { GhostPanel, TandaClock } from "./ghost-ui";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
@@ -79,6 +81,7 @@ export function SeshApp() {
           {stage.people ? <OnlineBar /> : null}
           <TutorialStep />
           <QuestTracker />
+          <DailyNotice />
           <WeeklyNotice />
           <PresenceNotice />
           {/* (photo mode shows them itself, over its own controls) */}
@@ -105,6 +108,8 @@ export function SeshApp() {
           <WatchPanel />
           <DuelPanel />
           <CompPanel />
+          <TandaClock />
+          <GhostPanel />
           <PlayerMenuPanel />
           <NpcDialog />
           {photoing ? null : <ChatInput />}
