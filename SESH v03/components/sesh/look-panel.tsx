@@ -145,7 +145,21 @@ export function LookPanel() {
         {groups.map((g) => (
           <section key={g} className="mb-3">
             <h3 className="mb-1 font-display text-[11px] uppercase text-muted-foreground">{g}</h3>
-            {LOOK_FIELDS.filter((f) => f.group === g).map((f) => (
+            {LOOK_FIELDS.filter((f) => f.group === g).map((f) => f.key === "deepFollow" ? (
+              <label key={f.key} className="flex min-h-9 items-center gap-2 py-0.5 text-xs font-bold">
+                <input
+                  type="checkbox"
+                  checked={values.deepFollow === 1}
+                  onChange={(e) => {
+                    cameraMode.set("seguir");
+                    look.show(null);
+                    look.set({ deepFollow: e.target.checked ? 1 : 0 });
+                  }}
+                  className="size-5 shrink-0 accent-primary"
+                />
+                La cámara baja sigue como siempre (sin subir)
+              </label>
+            ) : (
               <label key={f.key} className="flex items-center gap-2 py-0.5 text-xs">
                 <span className="w-28 shrink-0 leading-tight">{f.name}</span>
                 <input
@@ -154,13 +168,14 @@ export function LookPanel() {
                   max={f.max}
                   step={f.step}
                   value={values[f.key]}
+                  disabled={g.startsWith("Deep end") && values.deepFollow === 1}
                   onChange={(e) => {
                     // (what you move is what you see)
                     if (g !== "Imagen") cameraMode.set(g.endsWith("cámara alta") || g === "Cámara alta" ? "alta" : "seguir");
                     look.show(g.startsWith("Velocidad") ? "speed" : g.startsWith("Deep end") ? "deep" : null);
                     look.set({ [f.key as LookKey]: Number(e.target.value) });
                   }}
-                  className="min-w-0 flex-1 touch-none"
+                  className="min-w-0 flex-1 touch-none disabled:opacity-40"
                 />
                 <button
                   type="button"

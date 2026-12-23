@@ -1308,6 +1308,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let speedFxHigh = 0;
   let linesFx = 0;
   let linesFxHigh = 0;
+  /** Extra angle (degrees) the low camera takes to see you over the deep end's wall (following you down in it), eased. */
+  let overWall = 0;
   let appliedBlend = -1;
   let appliedDeep = -1;
   let appliedLook: Look | null = null;
@@ -1321,7 +1323,19 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const DEEP_EXIT_OUT = 2;
   /** Lowest the camera's focus goes while it's up over the deep end. */
   const DEEP_CAM_FLOOR = -12;
-  /** Graffiti camera: below this height the highway's underside stays in view. */
+  /** The concrete is out of the way between you and the camera (its eye now). */
+  const seesOver = (x: number, y: number, z: number): boolean => {
+    const eye = camera.eye();
+    for (let t = 0.25; t <= 1; t += 0.125) {
+      if (heightAt(x + (eye.x - x) * t, y + (eye.y - y) * t) + WALL_CLEAR > z + (eye.z - z) * t) return false;
+    }
+    return true;
+  };
+  /** How far over the concrete that has to pass. */
+  const WALL_CLEAR = 3;
+  /** From your feet up to your head, roughly: what it has to see. */
+  const HEAD = 12;
+  /** Below this height the highway's underside stays in view. */
   const CEILING_VIEW = 100;
   let wasShown = false;
   /** Watching: where the camera's point is (the free camera flies it; following, it's the player's). */
@@ -1383,7 +1397,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // and back down once you're out of it, flying out or rolling back into the next bowl.
     const view = cameraMode.get();
     const ds = sim.s;
-    if (view !== "alta") {
+    if (view !== "alta" && !look.get().deepFollow) {
       if (!inDeep && inVertBowl(ds.x, ds.y, DEEP_ENTER_IN) && ds.z < -DEEP_ENTER_DROP) inDeep = true;
       else if (inDeep && !inVertBowl(ds.x, ds.y, -DEEP_EXIT_OUT)) inDeep = false;
     } else {
@@ -1418,8 +1432,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       appliedDeep = deepTop;
       camera.deep = deepTop;
       camera.setBlend(camBlend * camBlend * (3 - 2 * camBlend));
-      // The ceiling goes as soon as the camera starts to rise (it climbs through it).
-      setCeilingVisible(view !== "alta" && camBlend < 0.02);
       resize();
     }
 
@@ -1614,8 +1626,20 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const L = look.get();
     const ofAll = (low: number, high: number, deep: number) => low + (high + (deep - high) * camera.deep - low) * camera.blend;
     const atSpeed = (low: number, high: number) => low * speedFx + high * speedFxHigh;
-    camera.nudge(atSpeed(L.speedPitch, L.speedPitchHigh), atSpeed(L.speedLift, L.speedLiftHigh));
     camera.zoom = ofAll(L.distance, L.distanceHigh, L.distanceDeep) * (1 - atSpeed(L.speedZoom, L.speedZoomHigh));
+    const extraPitch = atSpeed(L.speedPitch, L.speedPitchHigh);
+    const extraLift = atSpeed(L.speedLift, L.speedLiftHigh);
+    // The low camera following you down the deep end: coming off a wall it would be inside it, so it tips
+    // up just enough to see you over it, and settles back.
+    let over = 0;
+    if (L.deepFollow && view !== "alta" && playing && inVertBowl(s.x, s.y, -DEEP_EXIT_OUT)) {
+      for (; over < 72; over += 6) {
+        camera.nudge(extraPitch + over, extraLift);
+        if (seesOver(s.x, s.y, s.z + HEAD)) break;
+      }
+    }
+    overWall += (over - overWall) * (1 - Math.exp(-dtMs / (over > overWall ? 90 : 350)));
+    camera.nudge(extraPitch + overWall, extraLift);
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
     const eye = camera.eye();
@@ -1623,6 +1647,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
+    // The ceiling only goes while the camera is up through it (the deep end's view, tuned high enough).
+    if (!menu && !painting && !photoing) setCeilingVisible(view !== "alta" && eye.z < CEILING_VIEW);
     // Speed: picking it up the camera moves, the lens opens wider and bends more; flat out, white lines rush
     // in from the edges. Each camera has its own amounts (none in the deep end's view).
     const inRun = playing && !watching && !painting && !photoing;

@@ -16,6 +16,8 @@ export const LOOK_FIELDS = [
   { group: "Cámara alta", key: "fovHigh", name: "Campo de visión (°)", min: -25, max: 40, step: 1, def: 0 },
   { group: "Cámara alta", key: "fisheyeHigh", name: "Ojo de pez", min: 0, max: 1.5, step: 0.01, def: 0.08 },
   // (the low camera, down in the deep end: it rises to these and comes back on the way out)
+  // (1: it doesn't rise; the low camera goes on behind you as anywhere else, and the rest of these do nothing)
+  { group: "Deep end (cámara baja)", key: "deepFollow", name: "Seguir como siempre", min: 0, max: 1, step: 1, def: 0 },
   { group: "Deep end (cámara baja)", key: "pitchDeep", name: "Ángulo (°)", min: 5, max: 85, step: 0.5, def: 46 },
   { group: "Deep end (cámara baja)", key: "liftDeep", name: "Altura", min: -20, max: 60, step: 0.5, def: 0 },
   { group: "Deep end (cámara baja)", key: "distanceDeep", name: "Distancia", min: 0.4, max: 2, step: 0.01, def: 1 },
