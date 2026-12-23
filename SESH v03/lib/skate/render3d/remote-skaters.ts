@@ -7,6 +7,7 @@ import type { RemoteSound } from "../audio/remote-audio";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
+import { riderReady } from "./rider-models";
 import { decodeOutfit } from "../../outfit/types";
 
 /**
@@ -145,6 +146,8 @@ export class RemoteSkaters {
         this.remove(player.id);
         r = undefined;
       }
+      // (its model's still on its way, just after the park opens: they show up with it)
+      if (!r && !riderReady(player.char)) continue;
       r ??= this.build(player);
       this.remotes.set(player.id, r);
 

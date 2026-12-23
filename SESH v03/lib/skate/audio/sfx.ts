@@ -5,10 +5,14 @@
 // --- Recorded samples (Julián's takes at the park, public/audio/skate) -------------------------
 
 /** One-shots: a few takes each, one picked at random (never the same twice running), pitch nudged a little. */
-export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement" | "questCheck" | "questDone" | "emptyCan" | "bodyHit";
+export type SampleName = "pop" | "land" | "bail" | "grindIn" | "concreteIn" | "concreteOut" | "slideIn" | "revert" | "air" | "graffitiMode" | "sprayOut" | "wooo" | "whistle" | "clap" | "boardClap" | "achievement" | "questCheck" | "questDone" | "emptyCan" | "bodyHit" | "landClean" | "comboDone";
 const SAMPLES: Record<SampleName, { files: string[]; gain: number; jitter: number }> = {
   pop: { files: ["pop_1", "pop_2"], gain: 0.9, jitter: 0.06 },
   land: { files: ["land_1", "land_2"], gain: 1, jitter: 0.06 },
+  // Waiting for Julián's recordings (silent until their files are listed here): over `land` when a trick
+  // lands straight, and closing a combo of two tricks or more, too small for the crew's cheer.
+  landClean: { files: [], gain: 0.7, jitter: 0.03 },
+  comboDone: { files: [], gain: 0.7, jitter: 0.03 },
   bail: { files: ["bail_tabla_1", "bail_tabla_2"], gain: 1, jitter: 0.05 },
   // The skater hitting the floor, under the board's clatter.
   bodyHit: { files: ["golpe_1", "golpe_2", "golpe_3"], gain: 0.8, jitter: 0.06 },

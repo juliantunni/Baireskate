@@ -52,6 +52,7 @@ export function outsideBy(x: number, y: number): number {
 export const THEME = ACTIVE_MAP.theme;
 export const OBSTACLES: readonly Obstacle[] = ACTIVE_MAP.obstacles;
 /** Boxes with a transition round their foot (wallride columns). */
+const FENCES: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && o.side === "fence" && !o.hidden);
 const FILLETS: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && (o.fillet ?? 0) > 0);
 
 export const RAILS: readonly Rail[] = ACTIVE_MAP.rails;
@@ -984,6 +985,17 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
     // Already inside this block (shouldn't happen, but never leave you trapped in one): let you out.
     if (hubbaTop(b, fx, fy, -1) !== null) continue;
     return true;
+  }
+  return false;
+}
+
+/** Whether a chain-link fence stands between two points of the floor (the camera's behind it). */
+export function fenceBetween(ax: number, ay: number, bx: number, by: number): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 2));
+  for (let i = 0; i <= n; i++) {
+    const x = ax + ((bx - ax) * i) / n;
+    const y = ay + ((by - ay) * i) / n;
+    for (const o of FENCES) if (rectDistance(o, x, y) < 1.5) return true;
   }
   return false;
 }
