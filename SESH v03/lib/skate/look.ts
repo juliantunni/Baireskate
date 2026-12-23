@@ -59,7 +59,7 @@ const SHARED: Partial<Look> = {
   pitchHigh: 37, liftHigh: -10.5, distanceHigh: 0.72, fovHigh: 8, fisheyeHigh: 0.21,
   deepFollow: 1,
   speedFrom: 0.8, speedFov: 50, speedBend: 1.55,
-  speedFromHigh: 0.82, speedPitchHigh: -14.5, speedLiftHigh: 0.5, speedZoomHigh: 0.48, speedFovHigh: 43, speedBendHigh: 1.01, speedLinesHigh: 1,
+  speedFromHigh: 0.82, speedPitchHigh: -14.5, speedLiftHigh: 0.5, speedZoomHigh: 0.48, speedFovHigh: 43, speedBendHigh: 1.01,
   saturation: 1.27, vignette: 0.18, chroma: 2.7, grain: 0.07, ink: 0.65,
 };
 const SCREEN: Partial<Look> = {
