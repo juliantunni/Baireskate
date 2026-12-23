@@ -260,9 +260,11 @@ export interface Rail {
  * axis level at height cz from a to b, radius r) or the hood of a cradle
  * (a ball of radius r centred at (cx, cy, cz), the part above its centre
  * facing (dx, dy) within `spread` radians and up to `top` radians of elevation).
+ * `lean`: a pipe's mouths lean in over the deck, this far along the axis per unit of height (its roof is
+ * shorter than its foot).
  */
 export type Shell =
-  | { kind: "pipe"; ax: number; ay: number; bx: number; by: number; cz: number; r: number; bridge?: { lip: number; reach: number } }
+  | { kind: "pipe"; ax: number; ay: number; bx: number; by: number; cz: number; r: number; lean?: number; bridge?: { lip: number; reach: number } }
   | { kind: "sphere"; cx: number; cy: number; cz: number; r: number; dx: number; dy: number; spread: number; top: number; tilt?: number };
 
 /** A short full pipe over a channel, its axis from (ax, ay) to (bx, by), centre height cz. Drawn only (the channel below is what you ride). */

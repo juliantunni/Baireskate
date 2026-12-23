@@ -1343,6 +1343,11 @@ export function rampForCoping(lineId: string): RampObstacle | null {
   return found && found.kind === "ramp" ? found : null;
 }
 
+/** How far in from its ends a pipe starts at height z (its mouths lean in over the deck). */
+export function pipeInset(sh: { lean?: number }, z: number): number {
+  return (sh.lean ?? 0) * Math.max(0, z);
+}
+
 /** How far above a shell's outside a rider still counts as on it (it's 3 thick: never reached from inside). */
 const ROOF_REACH = 2.5;
 
@@ -1365,6 +1370,8 @@ export function roofAt(x: number, y: number, z: number): number {
       // (the crail's arch: up to the spine's hump over it)
       const out = Math.max(sh.r + 3, sh.bridge ? sh.bridge.lip - sh.cz : 0);
       if (d < out) top = sh.cz + Math.sqrt(out * out - d * d);
+      const inset = pipeInset(sh, top);
+      if (t < inset || t > L - inset) continue;
     } else {
       const qx = x - sh.cx;
       const qy = y - sh.cy;
