@@ -429,6 +429,8 @@ export interface SkaterPoseInput {
   ticTac: boolean;
   /** Holding a stall: each one has its own body position. */
   stall: "axle" | "tail" | "nose" | "rock" | "invert" | "disaster" | "blunt" | "noseblunt" | null;
+  /** Powersliding: how much (0..1, easing in and out), plus for the FS posture (turning toward the chest, in the rider's own frame), minus for BS. */
+  powerslide?: number;
   /** Grinding or sliding (not a stall): its family ("Crooked", "Boardslide"…). */
   grind?: GrindFamily | null;
   /** A turning grind's board turned the FS way (poses grindBoardTurn): its FS posture. */
@@ -515,6 +517,7 @@ function ridePose(p: SkaterPoseInput): Posture {
   // "Agachado", would take over the grab's posture: a grab right off an ollie on flat)
   if (p.trick && !p.grabbing) acc = trickPose(P, p.trick.id, Math.min(1, Math.max(0, p.trick.t)));
   if (p.ticTac) acc = mixPosture(acc, P.ticTac, 1);
+  if (p.powerslide) acc = mixPosture(acc, p.powerslide > 0 ? P.powerslideFS : P.powerslideBS, Math.min(1, Math.abs(p.powerslide)));
   if (p.grind) acc = mixPosture(acc, P[p.grindFS && grindTurns(p.grind) ? grindFsPosture(p.grind) : grindPosture(p.grind)], 1);
   const stall = p.stall ? STALLS[p.stall] : null;
   if (stall) acc = mixPosture(acc, P[stall], 1);
@@ -540,7 +543,7 @@ const STALLS: Record<NonNullable<SkaterPoseInput["stall"]>, PostureId> = {
   rock: "stallRock",
   disaster: "stallDisaster",
   blunt: "stallBlunt",
-  noseblunt: "stallBlunt",
+  noseblunt: "stallNoseblunt",
   invert: "stallInvert",
   axle: "stallAxle",
 };

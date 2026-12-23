@@ -68,6 +68,8 @@ function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch
   }
   if (input.airborne && input.grabbing) return { along: 0, lift: 5, pitch: 0, roll: 0, riderLift: 2 };
   if (input.ticTac) return { along: 0, lift: 0, pitch: 1.1, roll: 0, riderLift: 0 };
+  // (powersliding the game puts the board sideways: physics boardPose)
+  if (input.powerslide) return { along: 0, lift: 0, pitch: 0, roll: 0, riderLift: 0, yaw: Math.PI / 2 };
   return { along: 0, lift: 0, pitch: 0, roll: 0, riderLift: 0 };
 }
 
@@ -126,6 +128,7 @@ const STALL_OF: Partial<Record<PostureId, SkaterPoseInput["stall"]>> = {
   stallRock: "rock",
   stallDisaster: "disaster",
   stallBlunt: "blunt",
+  stallNoseblunt: "noseblunt",
   stallInvert: "invert",
   stallAxle: "axle",
 };
@@ -149,6 +152,9 @@ function inputFor(id: PostureId, moving: boolean, t: number, keys?: TrickKeys): 
       return { ...input, lean: moving ? Math.sin(t * 1.5) : 1 };
     case "ticTac":
       return { ...input, ticTac: true };
+    case "powerslideFS":
+    case "powerslideBS":
+      return { ...input, powerslide: id === "powerslideFS" ? 1 : -1, speed: 120 };
     case "manual":
     case "noseManual":
       return { ...input, manual: id === "manual" ? "tail" : "nose" };
@@ -174,7 +180,8 @@ function inputFor(id: PostureId, moving: boolean, t: number, keys?: TrickKeys): 
         return { ...input, airborne: true, trick: { id: trick, t: moving ? (t / (TRICKS[trick].duration * 2.5)) % 1.3 : still } };
       }
       const stall = STALL_OF[id];
-      return stall ? { ...input, stall, crouch: moving ? wave * 0.4 : 0 } : input;
+      // (a noseblunt: the game turns the rider round on the board)
+      return stall ? { ...input, stall, heading: stall === "noseblunt" ? Math.PI : 0, crouch: moving ? wave * 0.4 : 0 } : input;
     }
   }
 }
@@ -837,7 +844,7 @@ export function PoseEditorPanel() {
           board.group.rotateX(base.roll);
           if (base.pitch) board.group.rotateZ(base.pitch * 0.32);
         }
-        boardOffset(rig, board.group, false);
+        boardOffset(rig, board.group, false, input.stall === "noseblunt");
         // A no comply 180: the game turns the rider and board round by itself (the posture doesn't), so
         // moving, the whole stage swings round as in the park (physics noComply, TURNAROUND_S).
         const nc = mv && input.trick && (input.trick.id === "no_comply" || input.trick.id === "fs_no_comply") ? input.trick : null;
