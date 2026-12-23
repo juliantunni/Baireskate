@@ -2,7 +2,7 @@ import { cleanLine, type LineLook } from "./home-lines";
 import { scoreLine, type LineReport } from "./skate/line";
 
 /**
- * A ghost: a line someone skated, to challenge whoever opens its link (?fantasma=<id>) even when they're
+ * A ghost: a line someone skated, to challenge whoever opens its link (/f/<id>, which goes to ?fantasma=<id>) even when they're
  * not online. The rider's states (as the home's bots keep them), where it starts, and each combo with
  * when it was banked: the server counts the points from the combos themselves.
  */
@@ -11,6 +11,16 @@ export const GHOST_S = 20;
 export const GHOST_OVER_S = 6;
 export const GHOST_PARAM = "fantasma";
 export const GHOST_ID = /^g_[0-9a-f]{12}$/;
+/** Its link: a page with its own card (app/f/[id]) that takes you to the game with the challenge. */
+export const ghostPath = (id: string): string => `/f/${id}`;
+
+/** A challenge said in the chat: the words, then the ghost's id (the chat shows a button in its place). */
+const SAID = /\s*\b(g_[0-9a-f]{12})$/;
+export const sayGhost = (text: string, id: string): string => `${text} ${id}`;
+export function heardGhost(said: string): { text: string; ghost?: string } {
+  const found = SAID.exec(said);
+  return found ? { text: said.slice(0, found.index), ghost: found[1]! } : { text: said };
+}
 /** Each player's newest are kept. */
 export const GHOSTS_EACH = 10;
 

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Ghost as GhostIcon, Share2 } from "lucide-react";
+import { Ghost as GhostIcon, MessagesSquare, Share2 } from "lucide-react";
 import { account } from "@/lib/account";
-import { GHOST_S } from "@/lib/ghost";
+import { GHOST_S, ghostPath, sayGhost, type Ghost } from "@/lib/ghost";
 import { net } from "@/lib/multiplayer/net";
 import { track } from "@/lib/metrics";
 import { ghostRun, type GhostState } from "@/lib/skate/ghost-run";
+import { session } from "@/lib/skate/session";
 import { tanda, type TandaView } from "@/lib/skate/tanda";
 import { useCompeting } from "./quest-ui";
 import { secondFinger } from "./second-finger";
@@ -78,7 +79,6 @@ export function GhostPanel() {
   const rival = useSyncExternalStore(ghostRun.subscribe, ghostRun.challenge, () => null);
   const problem = useSyncExternalStore(ghostRun.subscribe, ghostRun.problem, () => null);
   useSyncExternalStore(account.subscribe, account.get, account.get);
-  const [read, setRead] = useState(false);
   // In the park with a ghost's link: its challenge comes up.
   useEffect(() => {
     if (phase === "playing") ghostRun.offer();
@@ -86,10 +86,10 @@ export function GhostPanel() {
   if (phase !== "playing") return null;
 
   if (state.kind === "idle") {
-    return problem && !read ? (
+    return problem ? (
       <GbcPanel className="pointer-events-auto flex w-[min(20rem,86vw)] items-center gap-3 p-2.5" role="status">
         <p className="flex-1 text-sm leading-snug">{problem}</p>
-        <CloseButton onClick={() => setRead(true)} />
+        <CloseButton onClick={() => ghostRun.readProblem()} />
       </GbcPanel>
     ) : null;
   }
@@ -117,7 +117,7 @@ export function GhostPanel() {
   const earns = account.earns();
   const again = () => ghostRun.record(lookNow(), ghostRun.lastStart ?? undefined);
   return (
-    <GbcPanel className="pointer-events-auto relative z-30 flex w-[min(22rem,88vw)] flex-col gap-3 p-3" role="dialog" aria-label="Fantasma">
+    <GbcPanel className="pointer-events-auto relative z-30 flex max-h-[calc(100dvh-3rem)] w-[min(22rem,88vw)] flex-col gap-3 overflow-y-auto overscroll-contain p-3 short:gap-2 short:p-2" role="dialog" aria-label="Fantasma">
       <div className="flex items-center gap-2">
         <GhostIcon className="size-5 shrink-0" aria-hidden="true" />
         <h2 className="flex-1 font-display text-sm uppercase leading-tight">
@@ -165,7 +165,12 @@ export function GhostPanel() {
           </PixelButton>
         </>
       ) : null}
-      {state.kind === "sent" ? <Send url={state.url} points={state.points} /> : null}
+      {state.kind === "sent" ? (
+        <>
+          <p className="text-sm leading-snug">{formatPoints(state.points)} puntos. Mandásela a quien quieras desafiar.</p>
+          <ShareGhost id={state.id} text={`Hice ${formatPoints(state.points)} puntos en ${GHOST_S} segundos. ¿Me ganás?`} />
+        </>
+      ) : null}
       {state.kind === "result" ? (
         <>
           <dl className="grid grid-cols-2 gap-2 text-center">
@@ -176,23 +181,44 @@ export function GhostPanel() {
               </div>
             ))}
           </dl>
-          <PixelButton autoFocus onClick={() => ghostRun.race()}>
-            Revancha
-          </PixelButton>
-          <PixelButton tone="paper" onClick={again}>
-            Grabar el mío y devolvérsela
-          </PixelButton>
+          <AfterRace key={state.points} vs={state.vs} points={state.points} again={again} />
         </>
       ) : null}
     </GbcPanel>
   );
 }
 
-function Send({ url, points }: { url: string; points: number }) {
+/** After racing one: again, yours back or, if you beat them, telling the others (they get the same ghost to try). */
+function AfterRace({ vs, points, again }: { vs: Ghost; points: number; again: () => void }) {
+  const [telling, setTelling] = useState(false);
+  // (in the buttons' place: all of it doesn't fit on a phone lying down)
+  if (telling) return <ShareGhost id={vs.id} text={`Le gané a ${vs.name}: ${formatPoints(points)} a ${formatPoints(vs.points)} en ${GHOST_S} segundos. ¿Vos podés?`} />;
+  return (
+    <>
+      <PixelButton autoFocus onClick={() => ghostRun.race()}>
+        Revancha
+      </PixelButton>
+      <PixelButton tone="paper" onClick={again}>
+        Grabar el mío y devolvérsela
+      </PixelButton>
+      {points > vs.points ? (
+        <PixelButton tone="paper" onClick={() => setTelling(true)}>
+          <Share2 className="size-4" aria-hidden="true" />
+          Contar que le ganaste
+        </PixelButton>
+      ) : null}
+    </>
+  );
+}
+
+/** A ghost's link, out to the world: the park's chat, the phone's share sheet (or WhatsApp), or copied. */
+function ShareGhost({ id, text }: { id: string; text: string }) {
   const [note, setNote] = useState<string | null>(null);
-  const text = `Hice ${formatPoints(points)} en ${GHOST_S} segundos en SESH. Superá mi línea:`;
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  const sent = () => track("ghost_share", { id: url.slice(-14) });
+  const [said, setSaid] = useState(false);
+  useSyncExternalStore(net.subscribe, net.get, net.get);
+  const url = `${window.location.origin}${ghostPath(id)}`;
+  const canShare = typeof navigator.share === "function";
+  const sent = () => track("ghost_share", { id });
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -212,18 +238,40 @@ function Send({ url, points }: { url: string; points: number }) {
   };
   return (
     <>
-      <p className="text-sm leading-snug">
-        {formatPoints(points)} puntos. Mandale el link a quien quieras desafiar.
-      </p>
       <p className="select-all break-all rounded-md border-2 border-ink px-2 py-1.5 text-xs">{url}</p>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 short:grid short:grid-cols-2">
         {canShare ? (
           <PixelButton onClick={() => void share()}>
             <Share2 className="size-4" aria-hidden="true" />
             Compartir
           </PixelButton>
+        ) : (
+          <PixelButton
+            onClick={() => {
+              window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank", "noopener");
+              sent();
+            }}
+          >
+            <Share2 className="size-4" aria-hidden="true" />
+            WhatsApp
+          </PixelButton>
+        )}
+        {net.canChat ? (
+          <PixelButton
+            tone="paper"
+            className="short:order-last short:col-span-2"
+            disabled={said}
+            onClick={() => {
+              net.say(sayGhost(text, id));
+              setSaid(true);
+              sent();
+            }}
+          >
+            <MessagesSquare className="size-4" aria-hidden="true" />
+            {said ? "Ya está en el chat" : "Tirarlo al chat del park"}
+          </PixelButton>
         ) : null}
-        <PixelButton tone={canShare ? "paper" : "primary"} onClick={() => void copy()}>
+        <PixelButton tone="paper" onClick={() => void copy()}>
           Copiar el link
         </PixelButton>
       </div>
@@ -233,6 +281,28 @@ function Send({ url, points }: { url: string; points: number }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+/** On a chat line with a challenge: to take it. */
+export function AcceptGhost({ id, name }: { id: string; name: string }) {
+  const competing = useCompeting();
+  const { phase } = useHud();
+  if (phase !== "playing" && phase !== "paused") return null;
+  return (
+    <button
+      type="button"
+      disabled={competing}
+      onClick={() => {
+        if (phase === "paused") session.resume();
+        void ghostRun.accept(id);
+      }}
+      aria-label={`Aceptar el desafío de ${name || "Skater"}`}
+      className="tap-area pointer-events-auto relative mt-0.5 flex h-7 items-center gap-1 self-start rounded-lg border-2 border-ink bg-accent px-2 font-display text-[11px] uppercase leading-none text-accent-foreground disabled:opacity-50"
+    >
+      <GhostIcon className="size-3.5" aria-hidden="true" />
+      ¡Dale!
+    </button>
   );
 }
 

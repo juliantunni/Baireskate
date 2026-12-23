@@ -1,3 +1,4 @@
+import { heardGhost } from "../ghost";
 import { decodeOutfit, encodeOutfit } from "../outfit/types";
 import { account } from "../account";
 import { questAction } from "../quests/action-event";
@@ -66,6 +67,8 @@ export interface ChatLine {
   name: string;
   text: string;
   self: boolean;
+  /** A ghost to skate against (lib/ghost.ts), said with the line. */
+  ghost?: string;
   /** Said by the park itself (a new best skater…), not a player. */
   system: boolean;
   at: number;
@@ -392,9 +395,9 @@ class Net {
     };
   }
 
-  private line(name: string, text: string, self: boolean, system = false, tag = ""): void {
+  private line(name: string, text: string, self: boolean, system = false, tag = "", ghost?: string): void {
     this.lineKey += 1;
-    this.set({ log: [...this.view.log, { key: this.lineKey, tag, name, text, self, system, at: Date.now() }].slice(-LOG_LINES) });
+    this.set({ log: [...this.view.log, { key: this.lineKey, tag, name, text, self, system, at: Date.now(), ...(ghost ? { ghost } : {}) }].slice(-LOG_LINES) });
   }
 
   /** Who's online, for the list (and the count). */
@@ -462,7 +465,7 @@ class Net {
         if (Array.isArray(msg.p)) this.addSample(String(msg.id), msg.p as number[]);
         return;
       case "chat": {
-        const text = String(msg.text ?? "");
+        const { text, ghost } = msg.system === true ? { text: String(msg.text ?? ""), ghost: undefined } : heardGhost(String(msg.text ?? ""));
         if (msg.system === true) {
           this.line("", text, false, true);
           // The park's new best: the crew cheers (loud if it's you).
@@ -472,7 +475,7 @@ class Net {
         const until = Date.now() + CHAT_BUBBLE_MS;
         if (msg.id === this.selfId) {
           this.ownChat = { text, until };
-          this.line(prefs.get().name || "Vos", text, true);
+          this.line(prefs.get().name || "Vos", text, true, false, "", ghost);
           return;
         }
         const player = this.players.get(String(msg.id));
@@ -480,7 +483,7 @@ class Net {
         // (the park muted: only your crew's lines)
         if (this.parkMuted && !crew.isMate(player.tag)) return;
         player.chat = { text, until };
-        this.line(player.name, text, false, false, player.tag);
+        this.line(player.name, text, false, false, player.tag, ghost);
         return;
       }
       case "cchat": {

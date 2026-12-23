@@ -26,7 +26,7 @@ export type GhostState =
   | { kind: "run"; vs: Ghost | null; left: number; points: number; theirs: number }
   /** Recorded: to send, or not. */
   | { kind: "take"; take: GhostTake; points: number; saving: boolean; error: string | null }
-  | { kind: "sent"; url: string; points: number }
+  | { kind: "sent"; id: string; points: number }
   | { kind: "result"; vs: Ghost; points: number };
 
 class GhostRun {
@@ -36,6 +36,7 @@ class GhostRun {
   /** The one whose link you opened. */
   private rival: Ghost | null = null;
   private asked = false;
+  private loading = false;
   private missing: string | null = null;
   private offered = false;
   private start: GhostStart | null = null;
@@ -93,21 +94,43 @@ class GhostRun {
       // No storage: only this page.
     }
     if (!id) return;
+    if (await this.fetch(id)) this.offer();
+  }
+
+  /** A challenge from the chat: its menu comes up. */
+  async accept(id: string): Promise<void> {
+    if (this.busy || this.loading) return;
+    this.loading = true;
+    const found = await this.fetch(id);
+    this.loading = false;
+    // (nothing of yours goes: a take not sent yet, or a line you've started meanwhile)
+    if (found && (this.state.kind === "idle" || this.state.kind === "result" || this.state.kind === "sent")) this.open();
+  }
+
+  /** The ghost to skate against, by its id. */
+  private async fetch(id: string): Promise<boolean> {
     if (!GHOST_ID.test(id)) return this.lost("Ese link de fantasma no es válido.");
     try {
       const res = await fetch(`/api/ghost?id=${id}`);
       const body = (await res.json()) as { ghost?: Ghost; error?: string };
       if (!body.ghost) return this.lost(body.error ?? "Ese fantasma ya no está.");
       this.rival = body.ghost;
+      this.missing = null;
       track("ghost_open", { id });
       this.listeners.forEach((l) => l());
-      this.offer();
+      return true;
     } catch {
-      this.lost("No se pudo cargar el fantasma. Recargá la página.");
+      return this.lost("No se pudo cargar el fantasma. Probá de nuevo.");
     }
   }
-  private lost(text: string): void {
+  private lost(text: string): false {
     this.missing = text;
+    this.listeners.forEach((l) => l());
+    return false;
+  }
+  /** Why it couldn't be skated, read. */
+  readProblem(): void {
+    this.missing = null;
     this.listeners.forEach((l) => l());
   }
 
@@ -250,7 +273,7 @@ class GhostRun {
       if (this.state.kind !== "take" || this.state.take !== s.take) return;
       if (body.id) {
         track("ghost_save", { id: body.id, points: body.points ?? s.points });
-        return this.set({ kind: "sent", url: `${window.location.origin}/?${GHOST_PARAM}=${body.id}`, points: body.points ?? s.points });
+        return this.set({ kind: "sent", id: body.id, points: body.points ?? s.points });
       }
       error = body.error ?? error;
     } catch {

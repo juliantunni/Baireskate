@@ -8,10 +8,14 @@ import { GHOSTS_EACH, type Ghost } from "@/lib/ghost";
 /** The ghosts (lib/ghost.ts): in the database, or in .data/ghosts.json on your own computer. */
 export interface GhostStore {
   get(id: string): Promise<Ghost | null>;
+  /** Only what its link's card says. */
+  card(id: string): Promise<GhostCard | null>;
   add(player: string, ghost: Omit<Ghost, "id">): Promise<string>;
   /** "Borrar mi cuenta": all of theirs. */
   removeOf(player: string): Promise<void>;
 }
+
+export type GhostCard = Pick<Ghost, "name" | "points">;
 
 const newId = () => `g_${randomBytes(6).toString("hex")}`;
 
@@ -34,6 +38,10 @@ export function fileGhosts(file = path.join(process.cwd(), ".data", "ghosts.json
       if (!found) return null;
       const { player: _player, ...ghost } = found;
       return ghost;
+    },
+    card: async (id) => {
+      const found = (await read()).find((g) => g.id === id);
+      return found ? { name: found.name, points: found.points } : null;
     },
     add: async (player, ghost) => {
       const list = await read();
@@ -61,6 +69,11 @@ export function dbGhosts(db: Db): GhostStore {
       await table();
       const { rows } = await db.execute(sql`select data from park_ghosts where id = ${id}`);
       return rows[0] ? { ...(rows[0].data as Omit<Ghost, "id">), id } : null;
+    },
+    card: async (id) => {
+      await table();
+      const { rows } = await db.execute(sql`select data->>'name' as name, (data->>'points')::float8 as points from park_ghosts where id = ${id}`);
+      return rows[0] ? { name: String(rows[0].name), points: Number(rows[0].points) } : null;
     },
     add: async (player, ghost) => {
       await table();
