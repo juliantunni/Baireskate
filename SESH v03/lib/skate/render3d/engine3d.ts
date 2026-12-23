@@ -1356,7 +1356,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   const diag = diagEnabled();
   // Diag: the scene and renderer on window, to measure triangles and draw calls from the console.
-  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay } });
+  if (diag) Object.assign(window as unknown as Record<string, unknown>, { __sesh: { scene, renderer, camera: camera3, post, puddles, sim, overlay, wear } });
   let diagFrame = 0;
   const botTool = homeBots.tool();
   const diagNoPost = diagFlag("nopost");

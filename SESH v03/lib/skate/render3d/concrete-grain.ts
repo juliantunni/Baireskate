@@ -32,6 +32,59 @@ function texture(): { value: THREE.Texture } {
   return concrete;
 }
 
+/**
+ * Floor wear (wear.ts) as concrete-grain materials see it: the same tiles, seen from above, laid on
+ * whatever faces up (the tops of the cajón, the hubbas, the ramps, the cradle's floor), so the grime
+ * they gather matches the floor's. Filled in once the wear layer is built; white until then.
+ */
+const WEAR_TILES = 8;
+const blankWear = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+blankWear.needsUpdate = true;
+const wearMaps = Array.from({ length: WEAR_TILES }, () => ({ value: blankWear as THREE.Texture }));
+const wearRects = { value: Array.from({ length: WEAR_TILES }, () => new THREE.Vector4(0, 0, 1, 1)) };
+/** Tiles across, tile size (park units). */
+const wearGrid = { value: new THREE.Vector4(1, 1, 1e9, 1e9) };
+
+/** The wear layer's tiles (row by row, `cols` across, each `tw` × `th` without its padding). */
+export function setWearTiles(tiles: { texture: THREE.Texture; x0: number; y0: number; x1: number; y1: number }[], cols: number, rows: number, tw: number, th: number): void {
+  tiles.slice(0, WEAR_TILES).forEach((t, i) => {
+    wearMaps[i]!.value = t.texture;
+    wearRects.value[i]!.set(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
+  });
+  wearGrid.value.set(cols, rows, tw, th);
+}
+
+/** How a wear value (1 clean, 0 worn through) darkens: easing into a ceiling, never black, a little warm. */
+export const WEAR_CAP = 0.36;
+export const WEAR_SHADE_GLSL = /* glsl */ `
+vec3 wearShade(float v) {
+  float d = 1.0 - v;
+  float dark = ${WEAR_CAP.toFixed(2)} * (1.0 - exp(-d / ${WEAR_CAP.toFixed(2)}));
+  return vec3(1.0) - dark * vec3(0.9, 1.0, 1.15);
+}
+`;
+
+const WEAR_LOOKUP_GLSL = /* glsl */ `
+uniform sampler2D uWear0, uWear1, uWear2, uWear3, uWear4, uWear5, uWear6, uWear7;
+uniform vec4 uWearRect[${WEAR_TILES}];
+uniform vec4 uWearGrid;
+float wearAt(vec2 p) {
+  int tx = int(clamp(floor(p.x / uWearGrid.z), 0.0, uWearGrid.x - 1.0));
+  int ty = int(clamp(floor(p.y / uWearGrid.w), 0.0, uWearGrid.y - 1.0));
+  int k = ty * int(uWearGrid.x) + tx;
+  vec4 r = uWearRect[k];
+  vec2 uv = (p - r.xy) / r.zw;
+  if (k == 0) return texture2D(uWear0, uv).r;
+  if (k == 1) return texture2D(uWear1, uv).r;
+  if (k == 2) return texture2D(uWear2, uv).r;
+  if (k == 3) return texture2D(uWear3, uv).r;
+  if (k == 4) return texture2D(uWear4, uv).r;
+  if (k == 5) return texture2D(uWear5, uv).r;
+  if (k == 6) return texture2D(uWear6, uv).r;
+  return texture2D(uWear7, uv).r;
+}
+`;
+
 /** The GLSL that multiplies diffuseColor by the grain (needs vGrainP, vGrainN). */
 export const GRAIN_GLSL = /* glsl */ `
   {
@@ -60,13 +113,27 @@ export function grainShader(shader: THREE.WebGLProgramParametersWithUniforms): v
   );
 }
 
-/** The grain on a material (after its colour and texture). */
+/** The grain on a material (after its colour and texture), and the floor's grime on what faces up. */
 export function concreteGrain<M extends THREE.Material>(material: M): M {
   const before = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     grainShader(shader);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n" + GRAIN_GLSL);
+    wearMaps.forEach((u, i) => (shader.uniforms[`uWear${i}`] = u));
+    shader.uniforms.uWearRect = wearRects;
+    shader.uniforms.uWearGrid = wearGrid;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", WEAR_SHADE_GLSL + WEAR_LOOKUP_GLSL + "void main() {")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+${GRAIN_GLSL}
+  {
+    // (only on what faces up: seen from above, the wear would smear down a wall)
+    float up = smoothstep(0.55, 0.8, normalize(vGrainN).y);
+    if (up > 0.0) diffuseColor.rgb *= mix(vec3(1.0), wearShade(wearAt(vGrainP.xz)), up);
+  }`,
+      );
   };
   material.customProgramCacheKey = () => "concrete-grain";
   return material;

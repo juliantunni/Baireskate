@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { legacy, type WearUpdate } from "../../legacy/client";
 import { WEAR_PX, type WearKind, type WearMark } from "../../legacy/types";
 import type { Skater } from "../physics";
-import { WORLD_H, WORLD_W, slopeAt, terrainAt } from "../world";
-import { GRAIN_GLSL, grainShader } from "./concrete-grain";
+import { WORLD_H, WORLD_W, heightAt, slopeAt } from "../world";
+import { GRAIN_GLSL, WEAR_SHADE_GLSL, grainShader, setWearTiles } from "./concrete-grain";
 import { NO_INK_LAYER } from "./toon";
 
 /**
@@ -38,16 +38,13 @@ const MAX_MARK_SLOPE = 1.6;
 
 /**
  * The texture has one channel: how much has been laid there, marks multiplied over each other (so
- * passes over the same line build up, the way grime does). Drawn, it eases into a ceiling (WEAR_CAP)
+ * passes over the same line build up, the way grime does). Drawn, it eases into a ceiling (WEAR_CAP, concrete-grain.ts)
  * instead of going black: a line ridden back and forth a hundred times is a deep grey, never a black
  * band. A little warmer than grey (the dirt's brown), and over it the concrete's grain (concrete-grain.ts).
  */
-const WEAR_CAP = 0.36;
 const GREY_MAP = /* glsl */ `
 #ifdef USE_MAP
-  float d = 1.0 - texture2D(map, vMapUv).r;
-  float dark = ${WEAR_CAP.toFixed(2)} * (1.0 - exp(-d / ${WEAR_CAP.toFixed(2)}));
-  diffuseColor.rgb *= vec3(1.0) - dark * vec3(0.9, 1.0, 1.15);
+  diffuseColor.rgb *= wearShade(texture2D(map, vMapUv).r);
 #endif
 ${GRAIN_GLSL}
 `;
@@ -180,7 +177,9 @@ export class WearLayer {
         material.toneMapped = false;
         material.onBeforeCompile = (shader) => {
           grainShader(shader);
-          shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", GREY_MAP);
+          shader.fragmentShader = shader.fragmentShader
+            .replace("void main() {", WEAR_SHADE_GLSL + "void main() {")
+            .replace("#include <map_fragment>", GREY_MAP);
         };
         const mesh = new THREE.Mesh(g, material);
         mesh.layers.set(NO_INK_LAYER);
@@ -190,6 +189,8 @@ export class WearLayer {
       }
     }
     this.group.name = "wear";
+    // The obstacles' concrete reads the same tiles (their tops gather the same grime).
+    setWearTiles(this.tiles, TILES_X, TILES_Y, tw, th);
     legacy.closeMarks = () => this.settle();
     this.unsubscribe = legacy.onWear((update) => this.apply(update));
   }
@@ -318,7 +319,8 @@ export class WearLayer {
 
   /** Called every frame while playing: what the skater is doing leaves marks. */
   track(s: Skater, speed: number, dt: number): void {
-    const onFloor = s.mode === "ride" && !s.shell && s.z < terrainAt(s.x, s.y) + 1 && s.x > 0 && s.y > 0 && s.x < WORLD_W && s.y < WORLD_H;
+    // (on the floor or on top of an obstacle, a ramp, a hubba: their concrete shows the same grime)
+    const onFloor = s.mode === "ride" && !s.shell && !s.wall && s.z < heightAt(s.x, s.y) + 1 && s.x > 0 && s.y > 0 && s.x < WORLD_W && s.y < WORLD_H;
     const g = onFloor ? slopeAt(s.x, s.y) : { x: 0, y: 0 };
     const flat = Math.hypot(g.x, g.y) < MAX_MARK_SLOPE;
     const ok = onFloor && flat;
