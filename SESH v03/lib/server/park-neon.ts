@@ -7,9 +7,10 @@ import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
+import { INVITE_CODE, INVITE_COINS, INVITE_MAX } from "@/lib/invite";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
 import { newPlayerId } from "./account";
-import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, rankMonth, MONTHLY_TOP, MONTHLY_PAID, FIRST_PODIUM, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
+import { ID, PROFILE_OPS, WEEKLY_TOP, MAX_REPORTS, applyProfileOp, publicBoardOf, publicCardOf, spendPaint, authorTag, cleanIds, cleanMarks, cleanStroke, comboPoints, publicStroke, rankedAs, weekBefore, weekOf, monthOf, monthPrize, payMonthPrize, movePending, weekPoints, weeksOfMonth, withInvite, rankMonth, MONTHLY_TOP, MONTHLY_PAID, FIRST_PODIUM, podiumOf, podiumWithout, publicPodium, type StoredPodium, type ProfileOp, type WeekRow } from "./park-rules";
 
 /** The coins / best combo / weekly ranking reset that came with v04 (see resetOnce). */
 const ECONOMY_RESET = "v04-economy";
@@ -602,17 +603,31 @@ export class NeonParkStore implements ParkStore {
     return this.accountsReady;
   }
 
-  async link(sub: string, device: string): Promise<string> {
+  async invite(player: string, by: string): Promise<boolean> {
+    await this.ensure();
+    if (!ID.test(player) || !INVITE_CODE.test(by)) return false;
+    return this.db.transaction(async (tx) => {
+      const host = await tx.select({ id: parkProfiles.id }).from(parkProfiles).where(sql`${parkProfiles.data}->>'tag' = ${by}`).limit(1);
+      if (!host[0]) return false;
+      const [row] = await tx.select({ data: parkProfiles.data }).from(parkProfiles).where(eq(parkProfiles.id, player)).for("update");
+      const data = withInvite(applyProfileOp(row?.data, { op: "profile", player }).profile, by);
+      if (!data) return false;
+      await tx.insert(parkProfiles).values({ id: player, data }).onConflictDoUpdate({ target: parkProfiles.id, set: { data, updatedAt: new Date() } });
+      return true;
+    });
+  }
+
+  async link(sub: string, device: string): Promise<{ player: string; fresh: boolean }> {
     await this.accountsTable();
     const known = await this.db.execute(sql`select player from park_accounts where sub = ${sub}`);
-    if (known.rows[0]) return String(known.rows[0].player);
+    if (known.rows[0]) return { player: String(known.rows[0].player), fresh: false };
     // This device's id, unless another account already plays as it (then a new one). A race with
     // another login of the same account keeps whichever got there first.
     const taken = ID.test(device) ? await this.db.execute(sql`select 1 from park_accounts where player = ${device}`) : null;
     const player = taken && taken.rows.length === 0 ? device : newPlayerId();
-    await this.db.execute(sql`insert into park_accounts (sub, player) values (${sub}, ${player}) on conflict do nothing`);
+    const made = await this.db.execute(sql`insert into park_accounts (sub, player) values (${sub}, ${player}) on conflict do nothing returning player`);
     const linked = await this.db.execute(sql`select player from park_accounts where sub = ${sub}`);
-    return String(linked.rows[0]?.player ?? player);
+    return { player: String(linked.rows[0]?.player ?? player), fresh: made.rows.length > 0 };
   }
 
   async claimPending(device: string, player: string): Promise<number> {
@@ -652,6 +667,17 @@ export class NeonParkStore implements ParkStore {
           .insert(parkProfiles)
           .values({ id: op.player, data: result.profile })
           .onConflictDoUpdate({ target: parkProfiles.id, set: { data: light ? keepBoards(result.profile) : result.profile, updatedAt: new Date() } });
+      }
+      // Their invitation paid: whoever sent it gets the same, up to INVITE_MAX of them.
+      if (result.inviter) {
+        const paid = sql`coalesce((${parkProfiles.data}->>'invited')::int, 0)`;
+        await tx
+          .update(parkProfiles)
+          .set({
+            data: sql`${parkProfiles.data} || jsonb_build_object('coins', coalesce((${parkProfiles.data}->>'coins')::numeric, 0) + ${INVITE_COINS}::int, 'invited', ${paid} + 1)`,
+            updatedAt: new Date(),
+          })
+          .where(and(sql`${parkProfiles.data}->>'tag' = ${result.inviter}`, sql`${paid} < ${INVITE_MAX}::int`));
       }
       // (a light read has no drawings to send back: the game keeps the boards it has)
       if (light && result.reply.profile) result.reply = { ...result.reply, profile: { ...result.reply.profile, boards: [] } };

@@ -5,6 +5,7 @@ import { Hand, UserRound } from "lucide-react";
 import { net } from "@/lib/multiplayer/net";
 import { presence } from "@/lib/multiplayer/presence";
 import { nextSesh } from "@/lib/weekly";
+import { InviteLine } from "./invite-ui";
 import { useCompeting } from "./quest-ui";
 import { useHud } from "./use-hud";
 
@@ -37,12 +38,16 @@ export function PresenceNotice() {
   );
 }
 
-/** Alone in the park: when the next meet-up is (lib/weekly.ts; nothing if there's none). */
+/** Alone in the park: when the next meet-up is (lib/weekly.ts; nothing if there's none), and inviting someone. */
 export function NextSesh() {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
   const { phase } = useHud();
   if (phase !== "playing" || view.status !== "online" || view.count !== 1) return null;
   const when = nextSesh();
-  if (!when) return null;
-  return <p className="hud-ink text-sm font-semibold leading-tight text-card">{when === "ahora" ? "Hay sesh ahora: quedate, ya caen" : `Próxima sesh: ${when}`}</p>;
+  return (
+    <>
+      {when ? <p className="hud-ink text-sm font-semibold leading-tight text-card">{when === "ahora" ? "Hay sesh ahora: quedate, ya caen" : `Próxima sesh: ${when}`}</p> : null}
+      <InviteLine />
+    </>
+  );
 }

@@ -83,6 +83,12 @@ export interface LegacyView {
   champion: readonly string[];
   /** What you wear (lib/outfit). */
   outfit: Outfit;
+  /** You came with an invitation still to pay: different tricks landed so far (lib/invite.ts). */
+  inviteTricks: number | null;
+  /** Invitations of yours that paid you. */
+  invited: number;
+  /** The invitation you came with just paid (0: not this visit). */
+  invitePaid: number;
 }
 
 function playerId(): string {
@@ -116,7 +122,7 @@ const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], seen: [], champion: [], outfit: {} };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], seen: [], champion: [], outfit: {}, inviteTricks: null, invited: 0, invitePaid: 0 };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -498,7 +504,10 @@ class LegacyClient {
   private takeProfile(profile: PlayerProfile | undefined): void {
     if (!profile) return;
     const session = profile.session;
+    const { invite } = profile;
     this.set({
+      inviteTricks: invite && !invite.paidAt ? (profile.trickPaid?.length ?? 0) : null,
+      invited: profile.invited ?? 0,
       coins: profile.coins,
       owned: profile.owned,
       // (a profile without cans comes from a server older than them: keep what we know rather than
@@ -654,7 +663,7 @@ class LegacyClient {
       earned: coins > 0 ? { coins, id: this.earnedId } : this.view.earned,
     });
     try {
-      const { profile, newTricks } = await post<{ profile?: PlayerProfile; newTricks?: number }>({
+      const { profile, newTricks, invite } = await post<{ profile?: PlayerProfile; newTricks?: number; invite?: number }>({
         op: "combo",
         player: this.player,
         points,
@@ -667,9 +676,12 @@ class LegacyClient {
       });
       this.takeProfile(profile);
       // Tricks landed for the first time pay apart: shown with what the combo paid.
-      if (newTricks) {
+      if (newTricks || invite) {
         this.earnedId += 1;
-        this.set({ earned: { coins: coins + newTricks, id: this.earnedId } });
+        this.set({ earned: { coins: coins + (newTricks ?? 0) + (invite ?? 0), id: this.earnedId } });
+      }
+      if (invite) {
+        this.set({ invitePaid: this.view.invitePaid + 1 });
       }
     } catch (error) {
       // Refused (a line the server doesn't believe): the coins shown go back at the next profile load.

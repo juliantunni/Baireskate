@@ -1,4 +1,4 @@
-import { accountOf, authConfigured, sessionCookie } from "@/lib/server/account";
+import { accountOf, authConfigured, knownCookie, sessionCookie } from "@/lib/server/account";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -12,6 +12,10 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 /** Log out. */
-export async function DELETE(): Promise<Response> {
-  return Response.json({ account: null }, { headers: { ...noStore, "set-cookie": sessionCookie(null) } });
+export async function DELETE(request: Request): Promise<Response> {
+  const headers = new Headers(noStore);
+  headers.append("set-cookie", sessionCookie(null));
+  // (signed in since before the mark existed)
+  if (accountOf(request)) headers.append("set-cookie", knownCookie());
+  return Response.json({ account: null }, { headers });
 }

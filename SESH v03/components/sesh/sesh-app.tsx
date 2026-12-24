@@ -26,6 +26,7 @@ import { ChusmearPanel, PlayerMenuPanel } from "./player-menu";
 import { CrewPanel, SkaterNewsBubble } from "./crew-ui";
 import { DailyNotice } from "./daily-ui";
 import { GhostPanel, TandaClock } from "./ghost-ui";
+import { InviteNotice, InviteProgress } from "./invite-ui";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
@@ -81,9 +82,11 @@ export function SeshApp() {
           {stage.people ? <OnlineBar /> : null}
           <TutorialStep />
           <QuestTracker />
+          <InviteNotice />
           <DailyNotice />
           <WeeklyNotice />
           <PresenceNotice />
+          <InviteProgress />
           {/* (photo mode shows them itself, over its own controls) */}
           {photoing ? null : (
             <>

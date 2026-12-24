@@ -469,9 +469,10 @@ export class SkaterSim {
    * Pinned: trying to roll (or pushed) but not moving at all for a while, wedged where every small step is
    * blocked (a crease between a hubba and a bank's foot): set down on the nearest clear floor beside it.
    */
-  private unpin(prevX: number, prevY: number, speed: number, dt: number): void {
+  private unpin(prevX: number, prevY: number, impact: number, dt: number): void {
     const s = this.s;
-    const stuck = Math.hypot(s.x - prevX, s.y - prevY) < 1e-4 && (speed > 0.3 || s.kickBoost > 0);
+    // (only pushing into something and getting nowhere: standing still on the floor is not being pinned)
+    const stuck = Math.hypot(s.x - prevX, s.y - prevY) < 1e-4 && impact > 0 && (Math.hypot(s.vx, s.vy) > 0.3 || s.kickBoost > 0);
     this.pinned = stuck ? this.pinned + dt : 0;
     if (this.pinned < 0.5) return;
     this.pinned = 0;
@@ -922,7 +923,7 @@ export class SkaterSim {
     const climbing = s.groundVz;
     const speedBefore = Math.hypot(s.vx, s.vy);
     const impact = this.moveXY(dt);
-    this.unpin(prevX, prevY, speedBefore, dt);
+    this.unpin(prevX, prevY, impact, dt);
     // Up a column's transition into its side (or glancing along a wall): ride the wall.
     if (impact > 0 && this.tryWallride(climbing)) return;
     // On nitro, stopped dead square against a wall or an obstacle: you fall (and the nitro goes).

@@ -96,6 +96,8 @@ const set = (patch: Partial<AccountView>) => {
   listeners.forEach((l) => l());
 };
 let loading: Promise<void> | null = null;
+/** Told just before going to Google (lib/invited.ts leaves who invited you). */
+const leaving = new Set<() => void>();
 
 export const account = {
   get: (): AccountView => view,
@@ -121,13 +123,14 @@ export const account = {
         // Just signed in: the metrics count it once the game starts (after a reload, as the account's player).
         if (result === "ok") {
           try {
-            localStorage.setItem(LOGIN_EVENT_KEY, JSON.stringify({ moved: Number(url.searchParams.get("moved")) || 0 }));
+            localStorage.setItem(LOGIN_EVENT_KEY, JSON.stringify({ moved: Number(url.searchParams.get("moved")) || 0, invited: url.searchParams.get("invited") === "1" ? 1 : 0 }));
           } catch {
             // No storage: not counted.
           }
         }
         url.searchParams.delete("login");
         url.searchParams.delete("moved");
+        url.searchParams.delete("invited");
         window.history.replaceState(null, "", url.toString());
       }
       if (result === "ok" || signedHere()) set({ entering: true });
@@ -150,10 +153,14 @@ export const account = {
     })();
     return loading;
   },
+  onLeaving(listener: () => void): void {
+    leaving.add(listener);
+  },
   /** Off to Google; the server links this device's progress the first time. */
   signIn(): void {
     if (view.leaving) return;
     set({ leaving: true });
+    leaving.forEach((l) => l());
     // (back here with the browser's arrow, the page as it was: it can be asked again)
     window.addEventListener("pageshow", (event) => event.persisted && set({ leaving: false }), { once: true });
     const device = localStorage.getItem(PLAYER_KEY) ?? "";

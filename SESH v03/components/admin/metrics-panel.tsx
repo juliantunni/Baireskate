@@ -182,12 +182,13 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                     <th className={th} title="La racha más larga entre los que cobraron ese día">Racha máx.</th>
                     <th className={th} title="Retos del día cumplidos: fácil / medio / difícil">Retos F/M/D</th>
                     <th className={th} title="Entraron con Google desde el juego (cuántos traían monedas de invitado)">Logins</th>
+                    <th className={th} title="Invitaciones: links mandados / abiertos por alguien sin cuenta / cuentas nuevas que llegaron por una / cobradas">Invitaciones</th>
                     <th className={th} title="Compras en la sección Esta semana, y monedas gastadas ahí">Shop semanal</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.engagement.map((e) => {
-                    const empty = e.daily + e.retos[0] + e.retos[1] + e.retos[2] + e.logins + e.weeklyBuys === 0;
+                    const empty = e.daily + e.retos[0] + e.retos[1] + e.retos[2] + e.logins + e.weeklyBuys + e.invites[0] + e.invites[1] === 0;
                     return (
                       <tr key={e.day} className={cn(empty && "text-muted-foreground")}>
                         <td className={td}>{e.day.slice(5)}</td>
@@ -195,6 +196,7 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                         <td className={td}>{e.topStreak || "—"}</td>
                         <td className={td}>{e.retos.join(" / ")}</td>
                         <td className={td}>{e.logins ? `${e.logins} (${e.loginsWithCoins} con $)` : 0}</td>
+                        <td className={td}>{e.invites.join(" / ")}</td>
                         <td className={td}>{e.weeklyBuys ? `${e.weeklyBuys} · $${e.weeklyCoins}` : 0}</td>
                       </tr>
                     );

@@ -1,5 +1,5 @@
 import { DELETE_CONFIRM } from "@/lib/legal";
-import { accountOf, sessionCookie } from "@/lib/server/account";
+import { accountOf, knownCookie, sessionCookie } from "@/lib/server/account";
 import { anonymizeMetrics } from "@/lib/server/metrics";
 import { ghosts } from "@/lib/server/ghosts";
 import { parkStore } from "@/lib/server/park-db";
@@ -45,5 +45,8 @@ export async function DELETE(request: Request): Promise<Response> {
     console.error("[account] delete", error);
     return Response.json({ error: "No se pudo borrar. Probá de nuevo en un rato." }, { status: 500 });
   }
-  return Response.json({ deleted: true }, { headers: { "cache-control": "no-store", "set-cookie": sessionCookie(null) } });
+  const headers = new Headers({ "cache-control": "no-store" });
+  headers.append("set-cookie", sessionCookie(null));
+  if (account) headers.append("set-cookie", knownCookie());
+  return Response.json({ deleted: true }, { headers });
 }

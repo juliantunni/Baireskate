@@ -19,6 +19,7 @@ import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
 import { GhostInvite } from "./ghost-ui";
+import { InviteWelcome } from "./invite-ui";
 import { RankPopup } from "./weekly-top";
 
 const fetchOnline = async (url: string): Promise<number | null> => {
@@ -105,6 +106,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
 
         <div className="flex w-full flex-col gap-3 short:my-auto short:w-1/2">
           <GhostInvite />
+          <InviteWelcome />
           <PixelButton tone="paper" disabled={loading || leaving || !configured} aria-busy={loading || leaving} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
             <span className="flex items-center gap-2 text-[15px] leading-none">
               {loading || leaving ? <Wheel className="size-4" /> : <GoogleMark />}
