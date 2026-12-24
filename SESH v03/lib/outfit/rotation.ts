@@ -38,6 +38,11 @@ export function seasonOver(item: OutfitItem, now = Date.now()): boolean {
   return !!item.season && now >= Date.parse(`${item.season.until}T00:00:00-03:00`) + 24 * 3600e3;
 }
 
+/** The holidays' present in the shop these days, if there's one. */
+export function seasonPresent(now = Date.now()): OutfitItem | undefined {
+  return OUTFIT_ITEMS.find((i) => i.season && !seasonOver(i, now));
+}
+
 /** Yours: bought, or free (a holiday's free piece, after its days, only if you put it on then: it's in `owned`). */
 export function isYours(item: OutfitItem, owned: readonly string[], now = Date.now()): boolean {
   return owned.includes(item.id) || (item.price === 0 && !seasonOver(item, now));

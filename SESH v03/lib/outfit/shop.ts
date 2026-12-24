@@ -1,4 +1,4 @@
-import { isYours, onSale } from "./rotation";
+import { isYours, onSale, seasonPresent } from "./rotation";
 import { diagEnabled } from "../skate/diag";
 import { questAction } from "../quests/action-event";
 import { account } from "../account";
@@ -91,7 +91,8 @@ class Shop {
     session.pause();
     this.tried = {};
     // (a holiday's present you don't have yet: straight to where it is)
-    const present = OUTFIT_ITEMS.find((i) => i.season && onSale(i.id) && !this.view.owned.includes(i.id) && this.view.worn[i.category] !== i.id);
+    const gift = seasonPresent();
+    const present = gift && !this.view.owned.includes(gift.id) && this.view.worn[gift.category] !== gift.id ? gift : undefined;
     this.refresh({ open: true, error: null, busy: false, ...(present ? { category: present.category, boards: false } : {}) });
     track("shop_open");
     questAction("shop");

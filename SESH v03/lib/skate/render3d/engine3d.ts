@@ -70,7 +70,8 @@ import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
 import { ComicImpacts } from "./comic-impact";
 import { blendFromSnapshot, Ragdoll, snapshotRig } from "./ragdoll";
-import { animateNpc, animateProfe, buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, type NpcRig } from "./npc3d";
+import { animateNpc, animateProfe } from "./npc3d";
+import { buildNpc, loadNpcModel, npcReady } from "./npc-models";
 
 const STEP = 1 / 120;
 /** How close (px) to another player a tap must land to pick them. */
@@ -152,7 +153,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // Keep the palette colours as written: no colour-space conversions.
   THREE.ColorManagement.enabled = false;
   // The riders made in Blender: only who can skate right away; the rest come once the park's up (below).
-  await loadFirstRiders(pickedRider());
+  // (and Christian: he's at the entrance, the first one you see)
+  await Promise.all([loadFirstRiders(pickedRider()), loadNpcModel("christian")]);
   loadTimes.riders = Math.round(performance.now());
   // WebGL: as fast as it gets; if that's refused (an old phone, an in-app browser, no hardware
   // acceleration), the lightest it can be, and the game at its lowest graphics.
@@ -319,9 +321,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   quests.start();
   npc.start();
   // The park's regulars (lib/quests/npc.ts): Christian, the rat, the fly, the pigeon.
-  const BUILD: Record<NpcId, () => NpcRig & { prop?: THREE.Group }> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
-  const people = NPCS.map((def) => {
-    const rig = BUILD[def.id]();
+  const settle = (def: (typeof NPCS)[number]) => {
+    const rig = buildNpc(def.id);
     // Dozens of small pieces each, drawn three times a frame (picture, ink, shadow): one per moving part.
     mergeJoints(rig.root, [rig.body, rig.head, ...(rig.joints ?? [])]);
     if (rig.prop) mergeJoints(rig.prop, []);
@@ -335,7 +336,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       scene.add(rig.prop);
     }
     return { def, rig, facing: def.heading };
-  });
+  };
+  // (one whose model is on its way comes in with it, below)
+  const people = NPCS.filter((def) => npcReady(def.id)).map(settle);
   // The monthly podiums' Polaroids, on the fence by the entrance.
   // (nothing there until the first month closes)
   const podiumWall = buildPodiumWall();
@@ -858,10 +861,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // tall) or their body. Generous: small ones (the pigeon) are hard to hit otherwise.
     const near = npc.get().near;
     if (near && !npc.talking) {
-      const p = people.find((x) => x.def.id === near)!;
-      const ground = heightAt(p.def.x, p.def.y);
-      const head = project(p.def.x, p.def.y, ground + p.def.height);
-      const middle = project(p.def.x, p.def.y, ground + p.def.height * 0.5);
+      const def = NPCS.find((n) => n.id === near)!;
+      const ground = heightAt(def.x, def.y);
+      const head = project(def.x, def.y, ground + def.height);
+      const middle = project(def.x, def.y, ground + def.height * 0.5);
       const onBubble = head && Math.abs(at.x - head.x) < 120 && at.y > head.y - 56 && at.y < head.y + 8;
       const onBody = middle && Math.hypot(at.x - middle.x, at.y - middle.y) < Math.max(PICK_PX * 1.6, middle.scale * 9);
       if (onBubble || onBody) {
@@ -2030,6 +2033,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   raf = requestAnimationFrame(frame);
   // The park's up: the other riders now (your friends', the home's), each shown as its model comes in.
   void loadRiderModels();
+  for (const def of NPCS) {
+    if (npcReady(def.id)) continue;
+    void loadNpcModel(def.id).then(() => {
+      if (!disposed) people.push(settle(def));
+    });
+  }
 
   return {
     destroy() {
