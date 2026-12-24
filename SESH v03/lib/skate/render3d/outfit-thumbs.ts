@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { OutfitItem } from "../../outfit/catalog";
 import type { CharacterId } from "../prefs";
-import { applyOutfit } from "./outfit3d";
+import { applyOutfit, wearerFor } from "./outfit3d";
 import { loadRiderModel } from "./rider-models";
 import { buildSkater, poseSkater } from "./skater3d";
 import { ToonPost } from "./toon";
@@ -87,12 +87,9 @@ function draw(item: OutfitItem, kind: CharacterId): string {
   return url;
 }
 
-/** Who wears it for the cockroach, which wears nothing (outfit3d.ts applyOutfit). */
-const MODEL: CharacterId = "gato_negro";
-
 /** The piece's picture (a data URL), drawn on the rider it's for. */
 export function outfitThumb(item: OutfitItem, rider: CharacterId): Promise<string> {
-  const kind = rider === "cucaracha" ? MODEL : rider;
+  const kind = wearerFor(rider);
   const key = `${kind}:${item.id}`;
   let done = cache.get(key);
   if (!done) {

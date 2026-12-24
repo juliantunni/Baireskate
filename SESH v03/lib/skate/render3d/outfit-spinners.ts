@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { OutfitItem } from "../../outfit/catalog";
 import type { CharacterId } from "../prefs";
-import { applyOutfit } from "./outfit3d";
+import { applyOutfit, wearerFor } from "./outfit3d";
+import { loadRiderModel } from "./rider-models";
 import { buildSkater, poseSkater } from "./skater3d";
 import { ToonPost } from "./toon";
 
@@ -73,12 +74,25 @@ function frame(now: number) {
 }
 
 /** Shows `item` alone, turning, in `canvas` (its size is set here) until the returned function is called. */
-export function spinOutfit(canvas: HTMLCanvasElement, item: OutfitItem, kind: CharacterId): () => void {
+export function spinOutfit(canvas: HTMLCanvasElement, item: OutfitItem, rider: CharacterId): () => void {
+  const kind = wearerFor(rider);
+  let live = true;
+  // (cut to their model: once it's in)
+  void loadRiderModel(kind).then(() => {
+    if (live) start(canvas, item, kind);
+  });
+  return () => {
+    live = false;
+    drop(canvas);
+  };
+}
+
+function start(canvas: HTMLCanvasElement, item: OutfitItem, kind: CharacterId): void {
   const { scene, camera } = getStage();
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return () => {};
+  if (!ctx) return;
   drop(canvas);
   const rig = buildSkater(kind);
   poseSkater(rig, REST, 0, 1);
@@ -112,7 +126,6 @@ export function spinOutfit(canvas: HTMLCanvasElement, item: OutfitItem, kind: Ch
     dispose: () => applyOutfit(rig, kind, {}),
   });
   if (!raf) raf = requestAnimationFrame(frame);
-  return () => drop(canvas);
 }
 
 function drop(canvas: HTMLCanvasElement) {

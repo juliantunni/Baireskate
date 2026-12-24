@@ -285,6 +285,9 @@ function shoes(item: OutfitItem, fit: Fit, rig: SkaterRig, add: (parent: THREE.O
   }
 }
 
+/** Whose shape a piece is shown on in pictures: the cockroach (the guests') wears nothing, so a cat's. */
+export const wearerFor = (kind: CharacterId): CharacterId => (kind === "cucaracha" ? "gato_negro" : kind);
+
 /**
  * Dresses a rider: takes off whatever was on and puts on `outfit` (unknown ids are skipped).
  * Call it as often as the outfit changes: the player's rider, the others' and the shop's preview.
