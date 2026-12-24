@@ -656,13 +656,61 @@ function wearHair(rig: SkaterRig, w: WrapData, hat: boolean): void {
   });
 }
 
+/** A Santa hat's tip: a cone along a curve that falls over to a side; and where it ends. */
+function floppyTip(w: WrapData): { geometry: THREE.BufferGeometry; end: THREE.Vector3 } {
+  const { c, r, front, up, side } = w.skull;
+  // (up, to the front, to the side, how fat; in skull radii)
+  const path = [
+    [0.1, -0.05, 0, 0.84],
+    [0.5, -0.05, 0, 0.7],
+    [0.86, -0.06, 0.02, 0.54],
+    [1.16, -0.1, 0.1, 0.41],
+    [1.38, -0.15, 0.33, 0.31],
+    [1.4, -0.2, 0.64, 0.22],
+    [1.24, -0.24, 0.92, 0.15],
+    [1.03, -0.26, 1.1, 0.09],
+  ] as const;
+  const at = path.map(([u, f, s]) => c.clone().addScaledVector(up, u * r).addScaledVector(front, f * r).addScaledVector(side, s * r));
+  const curve = new THREE.CatmullRomCurve3(at);
+  const rows = 22;
+  const cols = 18;
+  const pos: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < rows; i++) {
+    const t = i / (rows - 1);
+    const p = curve.getPoint(t);
+    const along = curve.getTangent(t);
+    // (the curve stays in one plane, near enough: `front` is always across it)
+    const a = front.clone().addScaledVector(along, -front.dot(along)).normalize();
+    const b = V().crossVectors(along, a);
+    const k = Math.min(path.length - 2, Math.floor(t * (path.length - 1)));
+    const x = t * (path.length - 1) - k;
+    // A couple of soft folds where it bends.
+    const fat = r * (path[k]![3] + (path[k + 1]![3] - path[k]![3]) * x) * (1 + 0.05 * Math.sin(t * 26) * Math.min(1, t * 3));
+    for (let j = 0; j < cols; j++) {
+      const q = (j / cols) * Math.PI * 2;
+      const v = p.clone().addScaledVector(a, Math.cos(q) * fat).addScaledVector(b, Math.sin(q) * fat);
+      pos.push(v.x, v.y, v.z);
+      if (i < rows - 1) {
+        const n = (j + 1) % cols;
+        index.push(i * cols + j, i * cols + n, (i + 1) * cols + n, i * cols + j, (i + 1) * cols + n, (i + 1) * cols + j);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return { geometry, end: at[at.length - 1]!.clone().addScaledVector(up, -0.1 * r) };
+}
+
 function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
   const { c, r, front, up, side } = w.skull;
   const cast = hatCaster(w);
   const out: Piece[] = [];
   // The crown: as far down as the hat comes; the ears pass through (they're clamped out of it).
   // (lower at the back and the sides than over the big eyes in front)
-  const edge = item.style === "beanie" ? [0.5, 0.62] : item.style === "bucket" ? [0.47, 0.6] : [0.44, 0.58];
+  const edge = item.style === "beanie" || item.style === "santa" ? [0.5, 0.62] : item.style === "bucket" ? [0.47, 0.6] : [0.44, 0.58];
   const g = shell(cast, c, up, front, side, 0, (a) => Math.PI * (edge[0]! + (edge[1]! - edge[0]!) * (0.5 - 0.5 * Math.cos(a))), 12, 40, r * 3);
   // A smooth dome, not the ears: each ring no farther out than the head's own round there.
   for (let i = 0; i < g.rows; i++) {
@@ -677,7 +725,7 @@ function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
   // Below the ears' base there's nothing to keep out: a bucket hat's edge goes over the skull there, wider
   // at the sides than the dome above, and a beanie's a little (or a sliver of head shows by the ears). A
   // cap's edge hugs the dome: opened there it'd look like a bell.
-  const open = item.style === "bucket" ? 1.2 : item.style === "beanie" ? 1.04 : 0;
+  const open = item.style === "bucket" ? 1.2 : item.style === "beanie" || item.style === "santa" ? 1.04 : 0;
   for (let pass = 0; open && pass < 2; pass++) {
     const most = g.r.map((v) => (item.style === "bucket" ? r : v) * open);
     for (let k = 0; k < g.r.length; k++) {
@@ -690,6 +738,16 @@ function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
   out.push({ geometry: solid(g, 0.1, 0.24), color: "main" });
   const rim = (j: number) => g.from[(g.rows - 1) * g.cols + j]!.clone().addScaledVector(g.dir[(g.rows - 1) * g.cols + j]!, g.r[(g.rows - 1) * g.cols + j]! + 0.3);
   if (item.style === "beanie") out.push({ geometry: solid(g, 0.3, 0.32, { i0: g.rows - 3, i1: g.rows - 1 }), color: "accent" });
+  if (item.style === "santa") {
+    // The fur round it: fat, a little lumpy.
+    out.push({ geometry: solid(g, 0.26, 0.6, { i0: g.rows - 4, i1: g.rows - 1, extra: (i, j) => (i === g.rows - 4 || i === g.rows - 1 ? -0.16 : 0.06) + 0.05 * Math.sin((j / g.cols) * Math.PI * 30 + i * 2) }), color: "accent" });
+    // The long tip: up out of the crown between the ears, then folded over to a side, its pompom hanging over the ear.
+    const { geometry, end } = floppyTip(w);
+    out.push({ geometry, color: "main" });
+    const pom = new THREE.IcosahedronGeometry(r * 0.21, 2);
+    pom.translate(end.x, end.y, end.z);
+    out.push({ geometry: pom, color: "accent" });
+  }
   if (item.style === "cap" || item.style === "cap-back") {
     // The visor: a thick curved peak out from the crown's front edge (or the back).
     const at = item.style === "cap" ? 0 : Math.floor(g.cols / 2);

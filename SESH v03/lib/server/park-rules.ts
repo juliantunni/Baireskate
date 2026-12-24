@@ -1,7 +1,7 @@
 import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
 import { INVITE_CODE, INVITE_COINS, INVITE_TRICKS } from "@/lib/invite";
 import { cleanName } from "@/lib/profanity.mjs";
-import { onSale } from "@/lib/outfit/rotation";
+import { isYours, onSale } from "@/lib/outfit/rotation";
 import { OUTFIT_CATEGORIES, type Outfit } from "@/lib/outfit/types";
 import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
@@ -602,7 +602,9 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
         if (id === undefined || id === null || id === "") continue;
         const item = OUTFIT_ITEMS.find((o) => o.id === id);
         if (!item || item.category !== category) throw new Error("esa prenda no existe");
-        if (item.price > 0 && !profile.owned.includes(item.id)) throw new Error("todavía no tenés esa prenda");
+        if (!isYours(item, profile.owned)) throw new Error(item.price > 0 ? "todavía no tenés esa prenda" : "esa prenda ya no está");
+        // (a holiday's present: kept for good once worn)
+        if (item.season && !profile.owned.includes(item.id)) profile.owned = [...profile.owned, item.id];
         outfit[category] = item.id;
       }
       profile.outfit = outfit;

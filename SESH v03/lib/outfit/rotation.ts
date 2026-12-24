@@ -33,10 +33,20 @@ export function weeklyItems(now = Date.now()): readonly OutfitItem[] {
   return Array.from({ length: Math.min(PER_WEEK, n) }, (_, k) => WEEKLY_POOL[(start + k) % n]!);
 }
 
-/** On sale now: any piece that isn't a weekly one, or one of this week's. */
+/** A holiday's piece whose days are over (they end at midnight in Buenos Aires). */
+export function seasonOver(item: OutfitItem, now = Date.now()): boolean {
+  return !!item.season && now >= Date.parse(`${item.season.until}T00:00:00-03:00`) + 24 * 3600e3;
+}
+
+/** Yours: bought, or free (a holiday's free piece, after its days, only if you put it on then: it's in `owned`). */
+export function isYours(item: OutfitItem, owned: readonly string[], now = Date.now()): boolean {
+  return owned.includes(item.id) || (item.price === 0 && !seasonOver(item, now));
+}
+
+/** On sale now: any piece that isn't a weekly one, or one of this week's; a holiday's, in its days. */
 export function onSale(id: string, now = Date.now()): boolean {
   const item = OUTFIT_ITEMS.find((i) => i.id === id);
-  if (!item) return false;
+  if (!item || seasonOver(item, now)) return false;
   return !item.weekly || weeklyItems(now).some((i) => i.id === id);
 }
 

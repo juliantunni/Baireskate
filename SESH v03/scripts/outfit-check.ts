@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { OUTFIT_ITEMS } from "../lib/outfit/catalog";
 import { OUTFIT_CATEGORIES, OUTFIT_ID, decodeOutfit, encodeOutfit, type Outfit } from "../lib/outfit/types";
+import { isYours, onSale } from "../lib/outfit/rotation";
 import { applyProfileOp } from "../lib/server/park-rules";
 
 let failures = 0;
@@ -34,12 +35,12 @@ check("ids únicos con fit:, categorías válidas, precios enteros, una gratis p
     assert.ok(OUTFIT_CATEGORIES.includes(i.category), i.id);
     assert.ok(Number.isInteger(i.price) && i.price >= 0 && i.price <= 500, i.id);
   }
-  for (const c of OUTFIT_CATEGORIES) assert.ok(OUTFIT_ITEMS.some((i) => i.category === c && i.price === 0), `gratis en ${c}`);
+  for (const c of OUTFIT_CATEGORIES) assert.ok(OUTFIT_ITEMS.some((i) => i.category === c && i.price === 0 && !i.season), `gratis en ${c}`);
 });
 
 console.log("Comprar y ponerse");
 const paid = OUTFIT_ITEMS.find((i) => i.price > 0)!;
-const free = OUTFIT_ITEMS.find((i) => i.price === 0)!;
+const free = OUTFIT_ITEMS.find((i) => i.price === 0 && !i.season)!;
 check("comprar cobra el precio una vez", () => {
   const p = rich();
   const a = applyProfileOp(p, { op: "buy", player: P, item: paid.id }).profile;
@@ -67,6 +68,29 @@ check("ponerse: lo gratis siempre, lo pago solo si es tuyo, y en su categoría",
   // Taking everything off is fine, and what you wear survives other ops.
   assert.deepEqual(applyProfileOp(worn, { op: "outfit", player: P, outfit: {} }).profile.outfit, {});
   assert.equal(applyProfileOp(worn, { op: "profile", player: P }).profile.outfit?.[paid.category], paid.id);
+});
+
+console.log("Regalo de las fiestas");
+check("gratis hasta el último día incluido; después queda solo para quien se lo puso", () => {
+  const hat = OUTFIT_ITEMS.find((i) => i.season)!;
+  const last = Date.parse(`${hat.season!.until}T23:59:00-03:00`);
+  const after = last + 2 * 60e3;
+  assert.ok(onSale(hat.id, last) && isYours(hat, [], last));
+  assert.ok(!onSale(hat.id, after) && !isYours(hat, [], after) && isYours(hat, [hat.id], after));
+  const clock = Date.now;
+  try {
+    Date.now = () => last;
+    const worn = applyProfileOp(rich(), { op: "outfit", player: P, outfit: { gorra: hat.id } }).profile;
+    assert.ok(worn.owned.includes(hat.id));
+    assert.equal(worn.coins, 500);
+    Date.now = () => after;
+    const again = applyProfileOp(applyProfileOp(worn, { op: "outfit", player: P, outfit: {} }).profile, { op: "outfit", player: P, outfit: { gorra: hat.id } }).profile;
+    assert.equal(again.outfit?.gorra, hat.id);
+    assert.equal(again.owned.filter((i) => i === hat.id).length, 1);
+    assert.throws(() => applyProfileOp(rich(), { op: "outfit", player: P, outfit: { gorra: hat.id } }), /ya no está/);
+  } finally {
+    Date.now = clock;
+  }
 });
 
 console.log("Online");
