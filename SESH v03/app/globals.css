@@ -178,6 +178,27 @@
 
 /* The REC dot while a clip is recording (clip-ui.tsx). */
 /* The race's nitro bar while it burns. */
+/* The holidays' present in its notice (gift-notice.tsx): a wiggle every so often. */
+@media (prefers-reduced-motion: no-preference) {
+  .gift-wiggle {
+    animation: gift-wiggle 2.4s ease-in-out infinite;
+  }
+}
+@keyframes gift-wiggle {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0deg) scale(1.08);
+  }
+  70%,
+  90% {
+    transform: rotate(-6deg) scale(1.14);
+  }
+  80% {
+    transform: rotate(6deg) scale(1.14);
+  }
+}
+
 @keyframes nitro-blink {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }

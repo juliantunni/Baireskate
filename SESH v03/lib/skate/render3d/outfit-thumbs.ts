@@ -62,9 +62,17 @@ function draw(item: OutfitItem, kind: CharacterId): string {
   });
   const centre = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
-  const radius = Math.max(0.5, Math.max(size.x, size.y, size.z) * 0.8);
+  let radius = Math.max(0.5, Math.max(size.x, size.y, size.z) * 0.8);
   // Front three-quarters, a little from above (the chest faces +z, the nose +x).
   const dir = new THREE.Vector3(0.75, 0.42, 1).normalize();
+  // A hat on a model rider: the face looking at us, eyes and all under it.
+  const face = (rig.root.userData.fitFrames as { head?: THREE.Object3D } | undefined)?.head;
+  if (item.category === "gorra" && face) {
+    const q = face.getWorldQuaternion(new THREE.Quaternion());
+    dir.set(1, 0.06, 0.3).applyQuaternion(q).normalize();
+    centre.y -= size.y * 0.16;
+    radius = Math.max(size.x, size.y, size.z) * 0.68;
+  }
   const distance = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   camera.position.copy(centre).addScaledVector(dir, distance);
   camera.near = 0.5;
