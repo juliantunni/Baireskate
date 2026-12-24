@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { CoinIcon } from "./coin-icon";
+import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_PRICE, MAX_BOARDS } from "@/lib/legacy/types";
 import { OUTFIT_BY_ID, OUTFIT_ITEMS, SHOP_CATEGORIES, type OutfitItem } from "@/lib/outfit/catalog";
@@ -37,6 +38,7 @@ export function ShopPanel() {
   const { character } = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const boards = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   // "Tablas": the collection (tiles turning), or the editor for the one picked (the pencil).
+  useSyncExternalStore(account.subscribe, account.get, account.get);
   const [editing, setEditing] = useState(false);
   const [boardMessage, setBoardMessage] = useState<string | null>(null);
   // In "Esta semana" (pieces of every kind): the last one picked, for the button below.
@@ -74,7 +76,10 @@ export function ShopPanel() {
       : category === "semana"
         ? week.find((i) => i.id === weekPick && view.trying[i.category] === i.id)
         : OUTFIT_BY_ID.get(view.trying[category] ?? "");
-  const coins = view.coins ?? 0;
+  // A guest's coins wait for an account: they count to see what they'd reach, but they're spent signed in.
+  const guest = account.guestEarns();
+  const coins = guest ? boards.pending : (view.coins ?? 0);
+  const reached = guest && (category === "tabla" ? !editing && boards.boards.length < MAX_BOARDS && coins >= BOARD_PRICE : !!picked && !owns(view.owned, picked) && coins >= picked.price);
 
   let action: { label: React.ReactNode; run: () => void; disabled?: boolean; tone: "primary" | "paper" } | null = null;
   if (picked) {
@@ -89,7 +94,7 @@ export function ShopPanel() {
           </>
         ),
         run: () => void shop.buy(picked.id),
-        disabled: short || view.busy,
+        disabled: short || guest || view.busy,
         tone: "primary",
       };
     }
@@ -122,7 +127,7 @@ export function ShopPanel() {
           <PanelTitle id="shop-title">Tus cosas</PanelTitle>
           <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
             <CoinIcon className="size-3.5" />
-            {view.coins === null ? "…" : formatPoints(coins)}
+            {view.coins === null && !guest ? "…" : formatPoints(coins)}
           </span>
           <CloseButton onClick={() => shop.close()} />
         </div>
@@ -201,7 +206,7 @@ export function ShopPanel() {
                       <button
                         type="button"
                         onClick={() => void legacy.buyBoard().then(setBoardMessage)}
-                        disabled={coins < BOARD_PRICE || view.busy}
+                        disabled={guest || coins < BOARD_PRICE || view.busy}
                         title={coins < BOARD_PRICE ? `Te faltan ${formatPoints(BOARD_PRICE - coins)} monedas` : undefined}
                         className="flex aspect-[3/4] h-full w-full flex-col items-center justify-center gap-1 rounded-lg border-[3px] border-dashed border-ink bg-card p-1.5 font-display text-[11px] uppercase leading-tight text-card-foreground disabled:opacity-50"
                       >
@@ -268,6 +273,14 @@ export function ShopPanel() {
           </div>
         </div>
 
+        {reached ? (
+          <p className="shrink-0 text-center text-[13px] font-semibold leading-tight">
+            <button type="button" onClick={() => account.signIn()} className="tap-area italic underline decoration-2 underline-offset-2">
+              Entrá con Google
+            </button>{" "}
+            para usar tus monedas
+          </p>
+        ) : null}
         {action && !owns(view.owned, picked!) ? (
           <PixelButton tone={action.tone} onClick={action.run} disabled={action.disabled} className="w-full shrink-0">
             {action.label}
