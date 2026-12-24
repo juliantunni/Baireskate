@@ -15,6 +15,7 @@ export type OutfitStyle =
   | "beanie"
   | "bucket"
   | "headphones"
+  | "santa"
   // remera
   | "tee"
   | "longsleeve"
@@ -41,6 +42,9 @@ export interface OutfitItem extends OutfitItemBase {
   accent: number;
   /** Sold only in the week it rotates in (rotation.ts); yours for good once bought. */
   weekly?: true;
+  /** A holiday's piece: in the shop up to that day (Buenos Aires, included; rotation.ts). Free: it's yours
+   * for good if you put it on while it's there. `label`: until when, as the shop says it. */
+  season?: { until: string; label: string };
   /** Made by hand in Blender: public/models/ropa/<model>.glb (or <model>_gato_negro.glb… per cat),
    * worn instead of the moulded one (render3d/outfit-models.ts says how to make it). */
   model?: string;
@@ -79,6 +83,9 @@ export const OUTFIT_ITEMS: readonly OutfitItem[] = [
   { id: "fit:franjas-negro", category: "pantalon", name: "Deportivo con franjas", price: 350, style: "track", color: INK, accent: PAPER, weekly: true },
   { id: "fit:franjas-rojo", category: "pantalon", name: "Deportivo rojo", price: 350, style: "track", color: 0xb02a2a, accent: PAPER, weekly: true },
   { id: "fit:zapas-doradas", category: "zapas", name: "Doradas", price: 500, style: "chunky", color: 0xd8a62c, accent: INK, weekly: true },
+
+  // The holidays' present.
+  { id: "fit:gorro-navidad", category: "gorra", name: "Gorrito navideño", price: 0, style: "santa", color: 0xc8322e, accent: PAPER, season: { until: "2027-01-06", label: "Hasta Reyes" } },
 ];
 
 export const OUTFIT_BY_ID: ReadonlyMap<string, OutfitItem> = new Map(OUTFIT_ITEMS.map((item) => [item.id, item]));

@@ -1,4 +1,4 @@
-import { onSale } from "./rotation";
+import { isYours, onSale } from "./rotation";
 import { diagEnabled } from "../skate/diag";
 import { questAction } from "../quests/action-event";
 import { account } from "../account";
@@ -81,7 +81,7 @@ class Shop {
   /** Free, or bought. */
   owns = (id: string): boolean => {
     const item = ITEM.get(id);
-    return !!item && (item.price === 0 || this.view.owned.includes(id));
+    return !!item && isYours(item, this.view.owned);
   }
 
   /** The hanger: pause the game and open. */
@@ -90,7 +90,9 @@ class Shop {
     this.watch();
     session.pause();
     this.tried = {};
-    this.refresh({ open: true, error: null, busy: false });
+    // (a holiday's present you don't have yet: straight to where it is)
+    const present = OUTFIT_ITEMS.find((i) => i.season && onSale(i.id) && !this.view.owned.includes(i.id) && this.view.worn[i.category] !== i.id);
+    this.refresh({ open: true, error: null, busy: false, ...(present ? { category: present.category, boards: false } : {}) });
     track("shop_open");
     questAction("shop");
   }

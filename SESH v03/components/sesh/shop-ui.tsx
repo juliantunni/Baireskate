@@ -7,7 +7,7 @@ import { legacy } from "@/lib/legacy/client";
 import { BOARD_PRICE, MAX_BOARDS } from "@/lib/legacy/types";
 import { OUTFIT_BY_ID, OUTFIT_ITEMS, SHOP_CATEGORIES, type OutfitItem } from "@/lib/outfit/catalog";
 import { shop } from "@/lib/outfit/shop";
-import { timeLeft, weeklyItems } from "@/lib/outfit/rotation";
+import { isYours, onSale, timeLeft, weeklyItems } from "@/lib/outfit/rotation";
 import type { OutfitCategory } from "@/lib/outfit/types";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
@@ -23,12 +23,7 @@ import { formatPoints } from "./use-hud";
 
 export { HangerIcon };
 
-/** Yours: bought, or free. */
-function owns(owned: Iterable<string>, item: OutfitItem): boolean {
-  if (item.price === 0) return true;
-  for (const id of owned) if (id === item.id) return true;
-  return false;
-}
+const owns = (owned: readonly string[], item: OutfitItem) => isYours(item, owned);
 
 /**
  * The clothes shop (the hanger in the menu round your skater), drawn like the board editor: the
@@ -70,7 +65,9 @@ export function ShopPanel() {
       ? []
       : category === "semana"
         ? week
-        : OUTFIT_ITEMS.filter((i) => i.category === category && (!i.weekly || owns(view.owned, i) || week.includes(i)));
+        : OUTFIT_ITEMS.filter((i) => i.category === category && (owns(view.owned, i) || onSale(i.id))).sort((a, b) => Number(!!b.season && onSale(b.id)) - Number(!!a.season && onSale(a.id)));
+  // A holiday's present here (first in the grid): said over it.
+  const present = category === "semana" ? undefined : pieces.find((i) => i.season && onSale(i.id));
   const picked =
     category === "tabla"
       ? undefined
@@ -226,6 +223,12 @@ export function ShopPanel() {
                   <span className="rounded-md border-2 border-ink bg-primary px-1.5 py-0.5 tabular-nums text-ink">Se va en {timeLeft()}</span>
                 </p>
               ) : null}
+              {present ? (
+                <p className="flex items-center justify-between gap-2 font-display text-[11px] uppercase leading-tight">
+                  <span>Regalo de las fiestas</span>
+                  <span className="rounded-md border-2 border-ink bg-primary px-1.5 py-0.5 text-ink">{present.season!.label}</span>
+                </p>
+              ) : null}
               <ul className="grid grid-cols-3 gap-2 short:grid-cols-4" aria-label={SHOP_CATEGORIES.find((c) => c.id === category)?.label}>
                 {pieces.map((item) => {
                   const on = picked?.id === item.id;
@@ -247,7 +250,7 @@ export function ShopPanel() {
                         </span>
                         <span className="line-clamp-2 min-h-[2lh] text-center text-xs font-semibold leading-tight">{item.name}</span>
                         <span className="flex h-4 items-center gap-0.5 font-display text-[11px] leading-none tabular-nums">
-                          {mine ? null : (
+                          {item === present ? "Gratis" : mine ? null : (
                             <>
                               <CoinIcon className="size-3" /> {item.price}
                             </>

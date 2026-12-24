@@ -13,9 +13,9 @@ export interface WeeklyNews {
 }
 
 export const WEEKLY: WeeklyNews = {
-  id: "2026-12-21-b",
+  id: "2026-12-24",
   title: "Novedades",
-  text: ["5 gatos nuevos para elegir.", "Caídas con física, y modo foto con filtro Reflex.", "Armá tu crew con solo 15 trucos."],
+  text: ["Gorrito navideño de regalo: ponételo hasta Reyes (en Tus cosas) y te queda.", "5 gatos nuevos para elegir.", "Caídas con física, y modo foto con filtro Reflex."],
 };
 
 /**

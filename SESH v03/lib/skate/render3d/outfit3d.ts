@@ -146,6 +146,15 @@ function headwear(item: OutfitItem, fit: Fit): THREE.Group {
       pad.position.set(-r * 0.05, 0, side * (r * 1.06 + 0.38));
       g.add(pad);
     }
+  } else if (item.style === "santa") {
+    g.add(band(r * 1.08, 0, 0.5, item.color));
+    g.add(ring(r * 0.08, r * 1.16, r * 0.36, item.accent));
+    const peak = mesh(new THREE.ConeGeometry(r * 0.7, r * 1.1, 16), item.color);
+    peak.position.y = r * 1.3;
+    g.add(peak);
+    const pom = mesh(new THREE.SphereGeometry(r * 0.22, 12, 10), item.accent);
+    pom.position.y = r * 1.85;
+    g.add(pom);
   } else if (item.style === "bucket") {
     g.add(band(r * 1.06, 0, 0.44, item.color));
     // The brim all round, sloping down.

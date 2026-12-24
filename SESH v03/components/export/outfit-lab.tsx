@@ -10,7 +10,7 @@ const RIDERS: CharacterId[] = ["gato_negro", "gato_gris", "gato_blanco", "gato_b
 /** Outfits to look at: one of each category's pieces at a time, worn together (row k = the k-th of each). */
 function rows(): Outfit[] {
   const out: Outfit[] = [{}];
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 8; k++) {
     const o: Outfit = {};
     for (const cat of ["gorra", "remera", "pantalon", "zapas"] as const) o[cat] = OUTFIT_ITEMS.filter((i) => i.category === cat)[k]?.id;
     out.push(o);
