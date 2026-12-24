@@ -5,6 +5,7 @@ import type { OutfitItem } from "@/lib/outfit/catalog";
 import { seasonPresent } from "@/lib/outfit/rotation";
 import { shop } from "@/lib/outfit/shop";
 import { news } from "@/lib/news";
+import { npc } from "@/lib/quests/npc";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import { useCompeting } from "./quest-ui";
 import { CloseButton } from "./ui/close-button";
@@ -30,11 +31,13 @@ export function usePresent(): OutfitItem | null {
 export function GiftNotice() {
   const { phase } = useHud();
   const competing = useCompeting();
+  // (on a phone on its side it'd be under what they're telling you)
+  const talking = useSyncExternalStore(npc.subscribe, () => npc.talking, () => false);
   const present = usePresent();
   // (read already, it stays till it has slid out)
   const [leaving, setLeaving] = useState<OutfitItem | null>(null);
   const item = present ?? leaving;
-  if (phase !== "playing" || competing || !item) return null;
+  if (phase !== "playing" || competing || talking || !item) return null;
   return (
     <SwipeAway
       onClose={() => {

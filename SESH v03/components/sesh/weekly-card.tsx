@@ -6,6 +6,7 @@ import { ChevronDown, Trophy } from "lucide-react";
 import type { WeeklyTop } from "@/lib/legacy/types";
 import { legacy } from "@/lib/legacy/client";
 import { news } from "@/lib/news";
+import { npc } from "@/lib/quests/npc";
 import { learned } from "@/lib/progress/learned";
 import { cn } from "@/lib/utils";
 import { WEEKLY } from "@/lib/weekly";
@@ -24,11 +25,12 @@ import { formatPoints, useHud } from "./use-hud";
 export function WeeklyNotice() {
   const { phase } = useHud();
   const competing = useCompeting();
+  const talking = useSyncExternalStore(npc.subscribe, () => npc.talking, () => false);
   // Someone new has enough on the screen (where to go, how to push off): after their first trick.
   const tricks = useSyncExternalStore(learned.subscribe, learned.get, learned.get);
   const { bestCombo } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const started = tricks.length > 0 || bestCombo > 0;
-  return phase === "playing" && !competing && started ? <Notice /> : null;
+  return phase === "playing" && !competing && !talking && started ? <Notice /> : null;
 }
 function Notice() {
   useSyncExternalStore(news.subscribe, news.get, () => 0);

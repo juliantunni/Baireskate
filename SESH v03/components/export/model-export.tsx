@@ -6,7 +6,7 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { DEFAULT_BOARD } from "@/lib/legacy/types";
 import { buildBoardModel } from "@/lib/skate/render3d/board-model";
-import { buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc } from "@/lib/skate/render3d/npc3d";
+import { buildNpc, loadNpcModel } from "@/lib/skate/render3d/npc-models";
 import { buildBars, buildGround, buildObstacles, buildScenery, setCeilingVisible } from "@/lib/skate/render3d/scenery";
 import { buildSkater, poseSkater } from "@/lib/skate/render3d/skater3d";
 
@@ -80,10 +80,10 @@ const MODELS: readonly Model[] = [
     name: "Tabla",
     build: () => buildBoardModel(DEFAULT_BOARD).group,
   },
-  { id: "npc-christian", name: "Christian (NPC)", build: () => buildProfe().root },
-  { id: "npc-rata", name: "Rata del graffiti (NPC)", build: () => buildRataNpc().root },
-  { id: "npc-mosca", name: "Mosca (NPC)", build: () => buildMoscaNpc().root },
-  { id: "npc-paloma", name: "Paloma (NPC)", build: () => buildPalomaNpc().root },
+  { id: "npc-christian", name: "Christian (NPC)", build: () => buildNpc("christian").root },
+  { id: "npc-rata", name: "Rata del graffiti (NPC)", build: () => buildNpc("rata").root },
+  { id: "npc-mosca", name: "Mosca (NPC)", build: () => buildNpc("mosca").root },
+  { id: "npc-paloma", name: "Paloma (NPC)", build: () => buildNpc("paloma").root },
 ];
 
 /** Many copies of one shape (fence posts, beams…) as one ordinary mesh, which every program opens. */
@@ -152,6 +152,8 @@ async function exportGlb(model: Model): Promise<Blob> {
   const holder = new THREE.Group();
   holder.name = model.name;
   holder.scale.setScalar(1 / UNITS_PER_METER);
+  // (the regulars that come from a file)
+  await Promise.all([loadNpcModel("christian"), loadNpcModel("mosca")]);
   const object = model.build();
   object.name = object.name || model.id;
   holder.add(object);

@@ -39,13 +39,14 @@ function capsule(r: number, length: number, color: number, x: number, y: number,
  */
 
 /** The fly's backpack: dropped on the floor by its feet, lying on its back, a bit askew. */
-function moscaBackpack(): THREE.Group {
+export function moscaBackpack(): THREE.Group {
   const prop = new THREE.Group();
   const BAG = 0xc2452f;
   const DARK = 0x7a2a1f;
   const pack = new THREE.Group();
-  pack.position.set(1.2, 0, 4.2);
-  pack.rotation.y = 0.5;
+  // (lengthwise along the column beside them, clear of it)
+  pack.position.set(2.2, 0, 3.6);
+  pack.rotation.y = 1.4;
   pack.scale.setScalar(1.15);
   // Body: a soft box lying flat (its back on the floor), the front pocket and the flap on top of it.
   const soft = (w: number, h: number, d: number, r: number, color: number, x: number, y: number, z: number, tilt = 0) => {
@@ -223,6 +224,8 @@ export function buildProfe(): NpcRig {
 
 /** Idle: breathing, and his head and body turning toward the player when they're near. */
 export function animateProfe(rig: NpcRig, time: number, look: number, lookAmount: number): void {
+  // (his model made in Blender has its own idle: npc-models.ts)
+  if (rig.tick) return animateNpc(rig, time, look);
   rig.body.scale.y = 1 + Math.sin(time * 1.6) * 0.012;
   rig.head.rotation.y = look * lookAmount;
   rig.head.rotation.z = Math.sin(time * 0.7) * 0.04;
@@ -230,7 +233,7 @@ export function animateProfe(rig: NpcRig, time: number, look: number, lookAmount
 
 const INK = 0x1c1a22;
 
-function finishNpc(root: THREE.Group): void {
+export function finishNpc(root: THREE.Group): void {
   root.traverse((child: THREE.Object3D) => {
     child.castShadow = true;
     child.receiveShadow = true;
@@ -363,10 +366,6 @@ export function buildMoscaNpc(): NpcRig & { prop: THREE.Group } {
   ember.rotation.z = Math.PI / 2;
   ember.position.x = 1.37;
   cig.add(ember);
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xff5a2a, transparent: true, opacity: 0.55, depthWrite: false }));
-  glow.scale.setScalar(0.55);
-  glow.position.x = 1.45;
-  cig.add(glow);
   head.add(cig);
   body.add(head);
   // Wings: two thin see-through leaves on the back.
@@ -380,30 +379,37 @@ export function buildMoscaNpc(): NpcRig & { prop: THREE.Group } {
     body.add(w);
     wings.push(w);
   }
-  // Smoke: soft round puffs (sprites) leaving the tip, swelling, drifting and fading, one after another.
+  finishNpc(root);
+  const smoke = lightUp(root, ember);
+  return { prop: moscaBackpack(), root, body, head, tick: smoke };
+}
+
+/**
+ * A lit cigarette: a soft red glow on its `ember` and smoke, round puffs (sprites) leaving the tip, swelling,
+ * drifting and fading, one after another. Call what it returns every frame.
+ */
+export function lightUp(root: THREE.Group, ember: THREE.Object3D): (time: number) => void {
   const PUFFS = 7;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xff5a2a, transparent: true, opacity: 0.55, depthWrite: false }));
+  glow.scale.setScalar(0.66);
+  root.add(glow);
   const puffs = Array.from({ length: PUFFS }, () => {
     const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xe9e9ee, transparent: true, opacity: 0, depthWrite: false }));
     root.add(p);
     return p;
   });
   const tipAt = new THREE.Vector3();
-  finishNpc(root);
   // (no ink round the smoke and the glow: they're soft)
   for (const p of [...puffs, glow]) {
     p.castShadow = false;
     p.layers.set(NO_INK_LAYER);
   }
-  return {
-    prop: moscaBackpack(),
-    root,
-    body,
-    head,
-    tick: (t) => {
+  return (t) => {
       (glow.material as THREE.SpriteMaterial).opacity = 0.4 + Math.sin(t * 3) * 0.2;
       root.updateMatrixWorld();
       ember.getWorldPosition(tipAt);
       root.worldToLocal(tipAt);
+      glow.position.copy(tipAt);
       puffs.forEach((p, i) => {
         const k = (t * 0.32 + i / PUFFS) % 1;
         // Up and a little back, curling side to side as it goes.
@@ -412,7 +418,6 @@ export function buildMoscaNpc(): NpcRig & { prop: THREE.Group } {
         (p.material as THREE.SpriteMaterial).opacity = 0.55 * Math.min(1, k * 6) * (1 - k) ** 1.4;
         (p.material as THREE.SpriteMaterial).rotation = i + k * 1.5;
       });
-    },
   };
 }
 
