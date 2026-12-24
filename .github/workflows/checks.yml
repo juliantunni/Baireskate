@@ -86,7 +86,7 @@ jobs:
         run: npx tsx scripts/tube-check.ts
       - name: ghost-check (fantasmas, tanda y retos a la vista)
         run: npx tsx scripts/ghost-check.mts
-      - name: invite-check (invitaciones: quién cuenta, pago y tope)
+      - name: "invite-check (invitaciones: quién cuenta, pago y tope)"
         run: npx tsx scripts/invite-check.mts
       - name: switch-check (otra cuenta en el mismo dispositivo)
         run: npx tsx scripts/switch-check.mts
