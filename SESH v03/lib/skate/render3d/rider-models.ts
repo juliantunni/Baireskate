@@ -43,6 +43,9 @@ export function onRiderModel(listener: (kind: CharacterId) => void): () => void 
   return () => listeners.delete(listener);
 }
 
+/** This one's model in (or failed), once. */
+export const loadRiderModel = (kind: CharacterId): Promise<void> => load(kind);
+
 function load(kind: CharacterId): Promise<void> {
   const url = FILES[kind];
   if (!url) return Promise.resolve();
