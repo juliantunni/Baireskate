@@ -437,6 +437,8 @@ export class SkaterSim {
   readonly s: Skater = createSkater();
   /** Nitro (races): seconds left of it, and the extra top speed it leaves behind (fades away after). */
   nitro = 0;
+  /** The push top speed and the top speed times this ("modo chill": PHYS.chillSpeed). */
+  topScale = 1;
   private nitroCap = 0;
   /** A landed combo's kick (comboBoost): seconds left, how fast it can take you, how hard it pushes. */
   private kick = { t: 0, top: 0, accel: 0 };
@@ -832,7 +834,7 @@ export class SkaterSim {
       s.kickLeft -= dt;
       if (!s.manual && !s.braking) {
         const forward = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
-        const gain = Math.min((s.kickBoost / PHYS.kickSeconds) * dt, Math.max(0, PHYS.pushTopSpeed - Math.max(0, forward)));
+        const gain = Math.min((s.kickBoost / PHYS.kickSeconds) * dt, Math.max(0, PHYS.pushTopSpeed * this.topScale - Math.max(0, forward)));
         s.vx += Math.cos(s.heading) * gain;
         s.vy += Math.sin(s.heading) * gain;
         s.pushing = true;
@@ -898,7 +900,7 @@ export class SkaterSim {
       this.nitroCap = Math.max(0, this.nitroCap - ((PHYS.nitroTopSpeed - PHYS.maxSpeed) / PHYS.nitroFade) * dt);
     }
     speed = Math.hypot(s.vx, s.vy);
-    const cap = PHYS.maxSpeed + this.nitroCap;
+    const cap = PHYS.maxSpeed * this.topScale + this.nitroCap;
     if (speed > cap) {
       s.vx *= cap / speed;
       s.vy *= cap / speed;
@@ -2467,7 +2469,7 @@ export class SkaterSim {
       if (acceptInput && !s.manual && controls.takeKick()) {
         const quick = this.time - s.lastKickAt < PHYS.kickCadence;
         s.lastKickAt = this.time;
-        const gain = Math.min(quick ? PHYS.kickGainFast : PHYS.kickGain, Math.max(0, PHYS.pushTopSpeed - speed));
+        const gain = Math.min(quick ? PHYS.kickGainFast : PHYS.kickGain, Math.max(0, PHYS.pushTopSpeed * this.topScale - speed));
         const k = speed > 1 ? gain / speed : 0;
         s.vx += s.vx * k;
         s.vy += s.vy * k;
@@ -2524,7 +2526,7 @@ export class SkaterSim {
       if (acceptInput) controls.takeKick();
     }
     s.vz -= PHYS.shellGravity * dt;
-    const top = PHYS.maxSpeed * 1.1;
+    const top = PHYS.maxSpeed * 1.1 * this.topScale;
     const now = Math.hypot(s.vx, s.vy, s.vz);
     if (now > top) {
       s.vx *= top / now;

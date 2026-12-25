@@ -44,6 +44,8 @@ export const PHYS = {
   kickSeconds: 0.28,
   /** Kicking can't take you past this; ramps and transitions can. */
   pushTopSpeed: 115,
+  /** "Modo chill" (pause menu): the push top speed and the top speed times this (no nitro either). */
+  chillSpeed: 0.85,
   /** Absolute speed cap, so the mouse stays controllable. */
   maxSpeed: 135,
   /** Nitro (races): seconds it lasts, how fast it can take you and how hard it pushes; after it, the extra speed fades over nitroFade s. */

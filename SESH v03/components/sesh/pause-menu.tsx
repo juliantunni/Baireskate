@@ -262,7 +262,7 @@ export function PauseMenu() {
             <button type="button" role="switch" aria-checked={chilling} onClick={() => chill.set(!chilling)} className="col-span-2 flex min-h-11 items-center justify-between gap-2 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 text-left">
               <span className="flex flex-col">
                 <span className="font-display text-[12px] uppercase">Modo chill</span>
-                <span className="text-[11px] text-muted-foreground">Sin nitro: líneas más controladas.</span>
+                <span className="text-[11px] text-muted-foreground">Sin nitro y un poco más lento: líneas más controladas.</span>
               </span>
               <span className={cn("rounded-md border-2 border-ink px-2 py-1 font-display text-[11px] uppercase leading-none", chilling ? "bg-primary" : "bg-card")}>{chilling ? "Sí" : "No"}</span>
             </button>

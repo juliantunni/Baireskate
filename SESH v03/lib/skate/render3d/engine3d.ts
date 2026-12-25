@@ -1533,6 +1533,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   if (diagFlag("nopaint")) painter.group.visible = false;
   if (diagFlag("noshadow")) renderer.shadowMap.enabled = false;
   const frame = (now: number) => {
+    // ("modo chill": a bit slower at the top, and no nitro)
+    sim.topScale = chill.on() ? PHYS.chillSpeed : 1;
     raf = requestAnimationFrame(frame);
     // (the first frame's timestamp can be a little before `last`: a negative step broke the camera for good)
     const dtMs = Math.max(0, Math.min(100, now - last));
