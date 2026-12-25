@@ -60,6 +60,7 @@ import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
 import { LINES_PER_SPOT } from "../../home-lines";
 import { ghostRun } from "../ghost-run";
+import { chill } from "../chill";
 import { haptics } from "../haptics";
 import { homeBots } from "../home-bots";
 import { startPoint } from "../start-point";
@@ -1036,7 +1037,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
     // sparks under the board; the bigger the combo, the stronger the shake and the burst.
     // (only after a nitro got going: 3 tricks within 5 s, rolling, not in a S.K.A.T.E)
-    if (sim.s.mode === "bail" || banked.points <= 0 || !nitroOn) return;
+    if (sim.s.mode === "bail" || banked.points <= 0 || !nitroOn || chill.on()) return;
     nitroOn = false;
     if (comp.skating || Math.hypot(sim.s.vx, sim.s.vy) < NITRO_MIN_SPEED) return;
     // (barely anything for a small one; only a combo of 180.000 or more takes you all the way to 200)
@@ -1063,7 +1064,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (n > comboTricks && sim.s.mode !== "bail") {
       trickTimes = [...trickTimes.filter((t) => elapsed - t <= NITRO_WINDOW_S), elapsed];
       const moving = Math.hypot(sim.s.vx, sim.s.vy) >= NITRO_MIN_SPEED;
-      if (trickTimes.length >= NITRO_TRICKS && moving && !comp.skating) {
+      // (not in "modo chill": no nitro at all)
+      if (trickTimes.length >= NITRO_TRICKS && moving && !comp.skating && !chill.on()) {
         nitroOn = true;
         sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
       }

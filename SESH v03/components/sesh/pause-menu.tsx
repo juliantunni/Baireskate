@@ -9,6 +9,7 @@ import { GRAPHICS, graphics, graphicsChoices } from "@/lib/skate/graphics";
 import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
 import { haptics } from "@/lib/skate/haptics";
+import { chill } from "@/lib/skate/chill";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { GamepadSettings } from "./gamepad-ui";
 import { HowToPlay } from "./how-to-play";
@@ -68,6 +69,7 @@ export function PauseMenu() {
   const sfxLevel = useSyncExternalStore(sfx.subscribe, sfx.sfxVolume, () => 1);
   const musicLevel = useSyncExternalStore(sfx.subscribe, sfx.musicVolume, () => 1);
   const buzz = useSyncExternalStore(haptics.subscribe, haptics.on, () => true);
+  const chilling = useSyncExternalStore(chill.subscribe, chill.on, () => false);
   const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
 
   const main = !wipe && !confirm && !cleaning && !gfx;
@@ -256,6 +258,14 @@ export function PauseMenu() {
                 </div>
               </div>
             ) : null}
+            {/* "Modo chill": no combo nitro (kept on this device). */}
+            <button type="button" role="switch" aria-checked={chilling} onClick={() => chill.set(!chilling)} className="col-span-2 flex min-h-11 items-center justify-between gap-2 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 text-left">
+              <span className="flex flex-col">
+                <span className="font-display text-[12px] uppercase">Modo chill</span>
+                <span className="text-[11px] text-muted-foreground">Sin nitro: líneas más controladas.</span>
+              </span>
+              <span className={cn("rounded-md border-2 border-ink px-2 py-1 font-display text-[11px] uppercase leading-none", chilling ? "bg-primary" : "bg-card")}>{chilling ? "Sí" : "No"}</span>
+            </button>
             {/* Volumes, kept on this device (the speaker button up top mutes it all). */}
             <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label="Volumen">
               <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
