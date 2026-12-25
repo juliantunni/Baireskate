@@ -9,6 +9,7 @@ import { buildBoardModel } from "@/lib/skate/render3d/board-model";
 import { buildNpc, loadNpcModel } from "@/lib/skate/render3d/npc-models";
 import { buildBars, buildGround, buildObstacles, buildScenery, setCeilingVisible } from "@/lib/skate/render3d/scenery";
 import { buildSkater, poseSkater } from "@/lib/skate/render3d/skater3d";
+import { blenderScene } from "./blender-scene";
 
 /**
  * The game's characters as .glb files (Blender: File → Import → glTF 2.0; Nomad:
@@ -198,6 +199,21 @@ export function ModelExport() {
     }
   };
 
+  const [step, setStep] = useState("");
+  /** Park, riders with their clothes, postures: the file tools/blender/sesh_blender.py builds the .blend from. */
+  const scene = async () => {
+    setBusy("escena");
+    setError(null);
+    try {
+      save(await blenderScene(setStep), "sesh-escena.sesh");
+    } catch (e) {
+      setError(`No se pudo exportar la escena: ${(e as Error).message}`);
+    } finally {
+      setBusy(null);
+      setStep("");
+    }
+  };
+
   const all = async () => {
     for (const m of MODELS) {
       if (m.id !== "park") await one(m);
@@ -216,6 +232,20 @@ export function ModelExport() {
           separar o riggear. Los colores van como materiales simples: el sombreado y la línea de tinta del juego se dibujan en pantalla, no están en el modelo.
         </p>
       </header>
+      <section className="flex flex-col gap-2">
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => void scene()}
+          data-model="escena"
+          className="rounded-lg border-[3px] border-ink bg-primary px-4 py-3 font-display text-sm uppercase shadow-[3px_3px_0_0_var(--ink)] disabled:opacity-60"
+        >
+          {busy === "escena" ? step || "…" : "Escena completa para Blender"}
+        </button>
+        <p className="text-sm leading-snug">
+          El park como está ahora en producción (graffitis y marcas del piso), los personajes con toda la ropa y las posturas. Baja sesh-escena.sesh: tools/blender/sesh_blender.py lo convierte en un .blend con el look del juego.
+        </p>
+      </section>
       <button
         type="button"
         disabled={busy !== null}
