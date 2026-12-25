@@ -57,7 +57,7 @@ function geosOf(rig: SkaterRig, part: Part): Geo[] {
   const out: Geo[] = [];
   const walk = (n: THREE.Object3D) => {
     if (others.has(n) || n.name === "fit") return;
-    if (n instanceof THREE.Mesh) out.push({ geometry: n.geometry as THREE.BufferGeometry, matrix: new THREE.Matrix4().multiplyMatrices(inv, n.matrixWorld) });
+    if (n instanceof THREE.Mesh && !n.userData.antenna) out.push({ geometry: n.geometry as THREE.BufferGeometry, matrix: new THREE.Matrix4().multiplyMatrices(inv, n.matrixWorld) });
     n.children.forEach(walk);
   };
   o.children.forEach(walk);
@@ -82,6 +82,8 @@ export function collectWrap(rig: SkaterRig, skull: { frame: THREE.Object3D; r: n
     const pts = pointsOf(geos[limb]);
     const c = pts.reduce((a, p) => a.add(p), V()).divideScalar(Math.max(1, pts.length));
     const down = c.lengthSq() > 1e-6 ? c.clone().normalize() : V(0, -1, 0);
+    // (feet too big for the leg to lean by: straight down)
+    if (rig.root.userData.flatFeet && limb.endsWith("Leg")) down.set(0, -1, 0).applyQuaternion(rig[limb].getWorldQuaternion(new THREE.Quaternion()).invert());
     const len = Math.max(0.5, ...pts.map((p) => p.dot(down)));
     const end = pts.filter((p) => p.dot(down) > len * 0.8);
     const toe = end.reduce((a, p) => a.add(p.clone().addScaledVector(down, -p.dot(down))), V());

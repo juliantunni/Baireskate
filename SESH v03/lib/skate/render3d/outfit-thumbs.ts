@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { OutfitItem } from "../../outfit/catalog";
 import type { CharacterId } from "../prefs";
-import { applyOutfit } from "./outfit3d";
+import { applyOutfit, wearerFor } from "./outfit3d";
+import { loadRiderModel } from "./rider-models";
 import { buildSkater, poseSkater } from "./skater3d";
 import { ToonPost } from "./toon";
 
@@ -87,12 +88,14 @@ function draw(item: OutfitItem, kind: CharacterId): string {
 }
 
 /** The piece's picture (a data URL), drawn on the rider it's for. */
-export function outfitThumb(item: OutfitItem, kind: CharacterId): Promise<string> {
+export function outfitThumb(item: OutfitItem, rider: CharacterId): Promise<string> {
+  const kind = wearerFor(rider);
   const key = `${kind}:${item.id}`;
   let done = cache.get(key);
   if (!done) {
     // One at a time, a frame apart, so opening the shop doesn't stall the game.
-    done = queue.then(
+    // (once their model is in: the picture is kept)
+    done = Promise.all([queue, loadRiderModel(kind)]).then(
       () =>
         new Promise<string>((resolve) =>
           requestAnimationFrame(() => {

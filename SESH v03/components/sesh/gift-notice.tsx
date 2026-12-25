@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { account } from "@/lib/account";
 import type { OutfitItem } from "@/lib/outfit/catalog";
 import { seasonPresent } from "@/lib/outfit/rotation";
 import { shop } from "@/lib/outfit/shop";
@@ -16,14 +17,18 @@ import { useHud } from "./use-hud";
 /** On screen this long, it's been seen: it goes on its own and doesn't come back. */
 const SEEN_MS = 20_000;
 
-const readId = (item: OutfitItem) => `regalo-${item.id.replace("fit:", "")}`;
+/** The cockroach (the guests') wears nothing: they're told once, and again when they come in with a cat. */
+const useCanWear = () => useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS).character !== "cucaracha";
+
+const readId = (item: OutfitItem, canWear: boolean) => `regalo-${item.id.replace("fit:", "")}${canWear ? "" : "-invitado"}`;
 
 /** The holidays' present (catalog.ts `season`), while it's there, you haven't got it and haven't been told. */
 export function usePresent(): OutfitItem | null {
   useSyncExternalStore(news.subscribe, news.get, () => 0);
   const { owned, worn } = useSyncExternalStore(shop.subscribe, shop.get, shop.get);
+  const canWear = useCanWear();
   const item = seasonPresent();
-  if (!item || owned.includes(item.id) || worn[item.category] === item.id || news.isRead(readId(item))) return null;
+  if (!item || (canWear && (owned.includes(item.id) || worn[item.category] === item.id)) || news.isRead(readId(item, canWear))) return null;
   return item;
 }
 
@@ -34,6 +39,7 @@ export function GiftNotice() {
   // (on a phone on its side it'd be under what they're telling you)
   const talking = useSyncExternalStore(npc.subscribe, () => npc.talking, () => false);
   const present = usePresent();
+  const canWear = useCanWear();
   // (read already, it stays till it has slid out)
   const [leaving, setLeaving] = useState<OutfitItem | null>(null);
   const item = present ?? leaving;
@@ -42,16 +48,16 @@ export function GiftNotice() {
     <SwipeAway
       onClose={() => {
         setLeaving(item);
-        news.readUpdate(readId(item));
+        news.readUpdate(readId(item, canWear));
       }}
       onGone={() => setLeaving(null)}
     >
-      {(close) => <GiftCard item={item} close={close} />}
+      {(close) => <GiftCard item={item} canWear={canWear} close={close} />}
     </SwipeAway>
   );
 }
 
-function GiftCard({ item, close }: { item: OutfitItem; close: () => void }) {
+function GiftCard({ item, canWear, close }: { item: OutfitItem; canWear: boolean; close: () => void }) {
   const { character } = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const [picture, setPicture] = useState("");
   const latest = useRef(close);
@@ -87,11 +93,12 @@ function GiftCard({ item, close }: { item: OutfitItem; close: () => void }) {
           onClick={(e) => {
             // (in the park the space bar is the ollie, not this button again)
             e.currentTarget.blur();
-            void shop.wear(item.id);
+            if (canWear) void shop.wear(item.id);
+            else account.signIn();
             close();
           }}
         >
-          Ponérmelo
+          {canWear ? "Ponérmelo" : "Entrar con Google"}
         </PixelButton>
       </div>
     </section>

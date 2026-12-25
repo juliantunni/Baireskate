@@ -19,6 +19,7 @@ import { BoardTuner } from "./board-tuner";
 import { BoardSpinner } from "./board-spinner";
 import { RiderPreview } from "./rider-preview";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
+import { SignInPopup } from "./google-button";
 import { formatPoints } from "./use-hud";
 
 export { HangerIcon };
@@ -37,6 +38,8 @@ export function ShopPanel() {
   const { character } = useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS);
   const boards = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   // "Tablas": the collection (tiles turning), or the editor for the one picked (the pencil).
+  // A guest going to buy: the way in with Google.
+  const [signIn, setSignIn] = useState(false);
   const [editing, setEditing] = useState(false);
   const [boardMessage, setBoardMessage] = useState<string | null>(null);
   // In "Esta semana" (pieces of every kind): the last one picked, for the button below.
@@ -47,14 +50,17 @@ export function ShopPanel() {
     if (!view.open) return;
     const onKey = (event: KeyboardEvent) => {
       // (the colour wheel, when open over the board editor, closes first)
-      if (event.key !== "Escape" || document.querySelector("[data-color-wheel]")) return;
+      if (event.key !== "Escape" || document.querySelector("[data-color-wheel], [data-sign-in]")) return;
       event.stopPropagation();
       close.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [view.open]);
-  if (!view.open) return null;
+  if (!view.open) {
+    if (signIn) setSignIn(false);
+    return null;
+  }
 
   const category = view.category;
   if (category !== "tabla" && editing) setEditing(false);
@@ -74,10 +80,24 @@ export function ShopPanel() {
       : category === "semana"
         ? week.find((i) => i.id === weekPick && view.trying[i.category] === i.id)
         : OUTFIT_BY_ID.get(view.trying[category] ?? "");
-  const coins = view.coins ?? 0;
+  // A guest's coins wait for an account: they show here, but they're spent signed in.
+  const guest = view.guest;
+  const coins = guest ? boards.pending : (view.coins ?? 0);
 
   let action: { label: React.ReactNode; run: () => void; disabled?: boolean; tone: "primary" | "paper" } | null = null;
-  if (picked) {
+  if (picked && guest) {
+    action = {
+      label: picked.price === 0 ? (
+        "Ponérmelo"
+      ) : (
+        <>
+          Comprar <CoinIcon className="size-3.5" /> {picked.price}
+        </>
+      ),
+      run: () => setSignIn(true),
+      tone: "primary",
+    };
+  } else if (picked) {
     if (!owns(view.owned, picked)) {
       const short = coins < picked.price;
       action = {
@@ -98,7 +118,8 @@ export function ShopPanel() {
   // One that isn't: picking it tries it on the big rider, and the button below buys it.
   const pick = (item: OutfitItem) => {
     setWeekPick(item.id);
-    if (!owns(view.owned, item)) return shop.tryOn(item.id);
+    // (a guest only tries things on: nothing's theirs till they come in)
+    if (guest || !owns(view.owned, item)) return shop.tryOn(item.id);
     const c = item.category as OutfitCategory;
     if (view.worn[c] === item.id) void shop.takeOff(c);
     else void shop.wear(item.id);
@@ -122,7 +143,7 @@ export function ShopPanel() {
           <PanelTitle id="shop-title">Tus cosas</PanelTitle>
           <span className="flex items-center gap-1 font-display text-[13px] tabular-nums">
             <CoinIcon className="size-3.5" />
-            {view.coins === null ? "…" : formatPoints(coins)}
+            {view.coins === null && !guest ? "…" : formatPoints(coins)}
           </span>
           <CloseButton onClick={() => shop.close()} />
         </div>
@@ -200,9 +221,9 @@ export function ShopPanel() {
                     <li key={`new-${i}`}>
                       <button
                         type="button"
-                        onClick={() => void legacy.buyBoard().then(setBoardMessage)}
-                        disabled={coins < BOARD_PRICE || view.busy}
-                        title={coins < BOARD_PRICE ? `Te faltan ${formatPoints(BOARD_PRICE - coins)} monedas` : undefined}
+                        onClick={() => (guest ? setSignIn(true) : void legacy.buyBoard().then(setBoardMessage))}
+                        disabled={!guest && (coins < BOARD_PRICE || view.busy)}
+                        title={!guest && coins < BOARD_PRICE ? `Te faltan ${formatPoints(BOARD_PRICE - coins)} monedas` : undefined}
                         className="flex aspect-[3/4] h-full w-full flex-col items-center justify-center gap-1 rounded-lg border-[3px] border-dashed border-ink bg-card p-1.5 font-display text-[11px] uppercase leading-tight text-card-foreground disabled:opacity-50"
                       >
                         <Plus className="size-5" aria-hidden="true" />
@@ -268,7 +289,7 @@ export function ShopPanel() {
           </div>
         </div>
 
-        {action && !owns(view.owned, picked!) ? (
+        {action ? (
           <PixelButton tone={action.tone} onClick={action.run} disabled={action.disabled} className="w-full shrink-0">
             {action.label}
           </PixelButton>
@@ -278,6 +299,7 @@ export function ShopPanel() {
           </PixelButton>
         )}
       </GbcPanel>
+      {signIn ? <SignInPopup onClose={() => setSignIn(false)} /> : null}
     </div>
   );
 }

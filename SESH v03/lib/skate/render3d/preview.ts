@@ -160,7 +160,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     if (rig) rig.root.parent?.remove(rig.root);
     // (a Blender rider still loading: nobody yet, not the old code-built one)
     rig = kind && (riderModelsReady() || !hasRiderModel(kind)) ? buildSkater(kind) : null;
-    if (rig && kind) applyOutfit(rig, kind, outfit);
+    if (rig && kind) applyOutfit(rig, kind, outfit, options.alone);
     if (rig) {
       scene.add(rig.root);
       poseSkater(rig, { ...REST, heading: -Math.PI / 2 }, 0, 1);
@@ -276,7 +276,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     },
     setOutfit(next: Outfit) {
       outfit = next;
-      if (rig && kind) applyOutfit(rig, kind, outfit);
+      if (rig && kind) applyOutfit(rig, kind, outfit, options.alone);
     },
     /** (alone) Turn it by hand: the gamepad's stick. */
     turn(by: number) {
