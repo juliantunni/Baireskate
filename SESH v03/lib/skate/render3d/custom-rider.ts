@@ -109,7 +109,7 @@ export function colorOf(m: THREE.Material): number {
   return base.getHex();
 }
 
-export async function parseRider(data: ArrayBuffer, opts: { springyTail?: boolean } = {}): Promise<CustomRider> {
+export async function parseRider(data: ArrayBuffer, opts: { springyTail?: boolean; insect?: boolean } = {}): Promise<CustomRider> {
   // Colours as the game reads them (no colour management).
   THREE.ColorManagement.enabled = false;
   const gltf = await new GLTFLoader().parseAsync(data, "");
@@ -217,6 +217,7 @@ export async function parseRider(data: ArrayBuffer, opts: { springyTail?: boolea
     }
     // (a springy tail, tail-physics.ts; not the cockroach's: its "tail" is the wing cases)
     if (opts.springyTail ?? true) setupTail(rig);
+    if (opts.insect) markInsect(rig);
     fitClothes(rig);
     return rig;
   };
@@ -278,7 +279,7 @@ function pointsOf(rig: SkaterRig, piece: keyof SkaterRig): THREE.Vector3[] {
   const out: THREE.Vector3[] = [];
   const walk = (n: THREE.Object3D) => {
     if (others.has(n)) return;
-    if (n instanceof THREE.Mesh) {
+    if (n instanceof THREE.Mesh && !n.userData.antenna) {
       const pos = (n.geometry as THREE.BufferGeometry).attributes.position!;
       const m = new THREE.Matrix4().multiplyMatrices(inv, n.matrixWorld);
       for (let i = 0; i < pos.count; i++) out.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m));
@@ -287,6 +288,20 @@ function pointsOf(rig: SkaterRig, piece: keyof SkaterRig): THREE.Vector3[] {
   };
   o.children.forEach(walk);
   return out;
+}
+
+/** The cockroach, for its clothes: the antennae aren't skull, and its big feet stand flat under short legs. */
+function markInsect(rig: SkaterRig): void {
+  rig.root.updateMatrixWorld(true);
+  const boxes: { mesh: THREE.Mesh; box: THREE.Box3 }[] = [];
+  rig.head.traverse((o) => {
+    if (o instanceof THREE.Mesh) boxes.push({ mesh: o, box: new THREE.Box3().setFromObject(o) });
+  });
+  // The skull: the piece that comes down lowest. The antennae start in its upper half and go well over it.
+  const skull = boxes.reduce((a, b) => (b.box.min.y < a.box.min.y ? b : a), boxes[0]!).box;
+  const middle = (skull.min.y + skull.max.y) / 2;
+  for (const { mesh, box } of boxes) if (box.min.y > middle && box.max.y > skull.max.y + (skull.max.y - middle)) mesh.userData.antenna = true;
+  rig.root.userData.flatFeet = true;
 }
 
 /** A direction in the rig's space, in a piece's frame (the rig standing as built). */
@@ -346,7 +361,7 @@ function headFrame(rig: SkaterRig): { frame: THREE.Group; r: number } {
   const width = Math.min(box.max.z - box.min.z, (box.max.x - box.min.x) * SKULL_WIDTH);
   const r = (width / 2) * 0.82;
   // (a touch up and back: the hats sit on the crown, over the big eyes)
-  const at = new THREE.Vector3((box.min.x + box.max.x) / 2 - r * 0.12, box.min.y + r * 1.32, (box.min.z + box.max.z) / 2);
+  const at = new THREE.Vector3((box.min.x + box.max.x) / 2 - r * 0.12, box.min.y + r * (rig.root.userData.flatFeet ? 1.5 : 1.32), (box.min.z + box.max.z) / 2);
   const frame = new THREE.Group();
   frame.name = "fit";
   frame.matrix.makeBasis(front, up, side).setPosition(front.clone().multiplyScalar(at.x).addScaledVector(up, at.y).addScaledVector(side, at.z));

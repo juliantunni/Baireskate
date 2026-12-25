@@ -55,7 +55,7 @@ function load(kind: CharacterId): Promise<void> {
       try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(String(res.status));
-        const rider = await parseRider(await res.arrayBuffer(), { springyTail: kind !== "cucaracha" });
+        const rider = await parseRider(await res.arrayBuffer(), { springyTail: kind !== "cucaracha", insect: kind === "cucaracha" });
         if (!rider.report.error) registerModelRider(kind, rider.build);
       } catch {
         // That one stays the code-built cat.

@@ -292,9 +292,9 @@ export const wearerFor = (kind: CharacterId): CharacterId => (kind === "cucarach
  * Dresses a rider: takes off whatever was on and puts on `outfit` (unknown ids are skipped).
  * Call it as often as the outfit changes: the player's rider, the others' and the shop's preview.
  */
-export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit): void {
-  // The cockroach (the guests') wears nothing.
-  if (kind === "cucaracha") outfit = {};
+export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit, tryOn = false): void {
+  // The cockroach (the guests') wears nothing, but for trying it on in the shop.
+  if (kind === "cucaracha" && !tryOn) outfit = {};
   const worn = (rig.root.userData.outfit as Worn | undefined) ?? { added: [], hidden: [] };
   for (const o of worn.added) {
     o.removeFromParent();

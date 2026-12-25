@@ -13,8 +13,9 @@ import { track } from "@/lib/metrics";
 import { DEFAULT_PREFS, PLAYER_CATS, isPlayerCat, NAME_MAX, STANCES, START_AREAS, prefs } from "@/lib/skate/prefs";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
+import { GoogleButton } from "./google-button";
 import { HowToPlay } from "./how-to-play";
-import { Loading, ParkLoading, Wheel } from "./park-loading";
+import { Loading, ParkLoading } from "./park-loading";
 import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
@@ -61,7 +62,6 @@ const KEPT_NAME = "sesh-name-kept";
 
 function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean; configured: boolean; failed: boolean; onNoLogin: () => void }) {
   const [help, setHelp] = useState(false);
-  const { leaving } = useSyncExternalStore(account.subscribe, account.get, account.get);
   useEffect(() => menuView.setStage("park"), []);
 
   // Straight to the park: nothing to fill in.
@@ -107,13 +107,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
         <div className="flex w-full flex-col gap-3 short:my-auto short:w-1/2">
           <GhostInvite />
           <InviteWelcome />
-          <PixelButton tone="paper" disabled={loading || leaving || !configured} aria-busy={loading || leaving} onClick={() => account.signIn()} className="flex-col gap-1 py-3">
-            <span className="flex items-center gap-2 text-[15px] leading-none">
-              {loading || leaving ? <Wheel className="size-4" /> : <GoogleMark />}
-              {leaving ? "Abriendo Google…" : "Entrar con Google"}
-            </span>
-            <span className="text-[11px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
-          </PixelButton>
+          <GoogleButton />
           <PixelButton autoFocus data-early onClick={() => skateAsGuest()} className="py-4 text-[15px]">
             Patinar ya!
           </PixelButton>
@@ -197,18 +191,6 @@ function LegalNote() {
       </a>
       . Menores de {MIN_AGE} años, solo con permiso de un adulto.
     </p>
-  );
-}
-
-/** Google's "G", in its colours. */
-function GoogleMark() {
-  return (
-    <svg viewBox="0 0 48 48" className="size-4 shrink-0" aria-hidden="true">
-      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
-      <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.4 5.7c4.3-4 6.9-9.9 6.9-17.2z" />
-      <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z" />
-      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z" />
-    </svg>
   );
 }
 
