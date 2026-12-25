@@ -228,6 +228,31 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                   </tbody>
                 </table>
               )}
+              <h3 className="mb-1 mt-4 font-display text-[13px] uppercase">Origen (nuevos, últimos 14)</h3>
+              {(data.origins ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">Todavía no hay jugadores nuevos.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      <th className={th} title="El ?src= del link por el que llegaron la primera vez (directo: sin)">Origen</th>
+                      <th className={th}>Visitantes</th>
+                      <th className={th}>Patinaron</th>
+                      <th className={th} title="Volvieron al día siguiente (de los que ya pasó un día)">Día 1</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.origins.map((o) => (
+                      <tr key={o.src}>
+                        <td className={td}>{o.src}</td>
+                        <td className={td}>{o.players}</td>
+                        <td className={td}>{o.skaters}</td>
+                        <td className={td}>{o.d1Of ? pct(o.d1, o.d1Of) : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
               <h3 className="mb-1 mt-4 font-display text-[13px] uppercase">Combos y caídas (últimos 14)</h3>
               <table className="w-full text-sm">
                 <thead>
