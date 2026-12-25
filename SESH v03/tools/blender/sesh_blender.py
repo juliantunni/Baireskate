@@ -588,7 +588,7 @@ def material_pintura(d, look, tool, img):
     return m
 
 
-def malla(name, piezas):
+def malla(name, piezas, enderezar=False):
     """piezas: [(pos, normales, indices, uv | None, color | None, ranura)] en una sola malla."""
     P = np.concatenate([p[0] for p in piezas])
     N = np.concatenate([p[1] for p in piezas])
@@ -602,7 +602,13 @@ def malla(name, piezas):
     # (triángulos sin superficie: afuera)
     t = I.reshape(-1, 3)
     ok = (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])
-    I, M = t[ok].ravel(), M[ok]
+    t, M = t[ok], M[ok]
+    if enderezar:
+        # (la cinta de un trazo se dobla en las curvas cerradas: todas las caras, mirando hacia afuera)
+        cara = np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]])
+        al_reves = (cara * N[t].sum(1)).sum(1) < 0
+        t[al_reves] = t[al_reves][:, ::-1]
+    I = t.ravel()
     me = bpy.data.meshes.new(name)
     me.vertices.add(len(P))
     me.vertices.foreach_set("co", P.astype(np.float32).ravel())
@@ -669,7 +675,7 @@ def armar_park(d, look, mats, root):
         p = d.h["paint"].get(tool)
         if not p:
             continue
-        me = malla(nm, [leer(d, p["mesh"])])
+        me = malla(nm, [leer(d, p["mesh"])], enderezar=True)
         me.materials.append(material_pintura(d, look, tool, d.imgs[p["image"]]))
         ob = bpy.data.objects.new(nm, me)
         ob.visible_shadow = False
