@@ -678,7 +678,8 @@ def armar_park(d, look, mats, root):
         me = malla(nm, [leer(d, p["mesh"])], enderezar=True)
         me.materials.append(material_pintura(d, look, tool, d.imgs[p["image"]]))
         ob = bpy.data.objects.new(nm, me)
-        ob.visible_shadow = False
+        # (las capas van a milímetros una de otra: que no se hagan sombra ni se tapen los rebotes)
+        ob.visible_shadow = ob.visible_diffuse = ob.visible_glossy = False
         c.objects.link(ob)
     return cols
 
