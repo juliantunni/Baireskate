@@ -2526,7 +2526,7 @@ export class SkaterSim {
       if (acceptInput) controls.takeKick();
     }
     s.vz -= PHYS.shellGravity * dt;
-    const top = PHYS.maxSpeed * 1.1 * this.topScale;
+    const top = PHYS.shellTopSpeed * this.topScale;
     const now = Math.hypot(s.vx, s.vy, s.vz);
     if (now > top) {
       s.vx *= top / now;
