@@ -6,7 +6,8 @@
  * What they skate are the lines recorded by hand for the home screen (the game's /api/home-lines, from
  * every spot): real riding, tricks and all. Between lines they're gone for a moment (like someone going
  * back to the start) and show up at the next one. Some landings go wrong (a fall made here, along the
- * line's own path); at times they stand still, or stop to take a photo (the others see its flash).
+ * line's own path); at times they stand around (lines recorded standing). No photos and no frozen stops:
+ * standing frozen in place looked wrong (Julián, 25-dic).
  *
  * No connection and no account: the live server shows them like anyone online (server.mjs), and they
  * don't skate for points, duels or competitions.
@@ -26,13 +27,9 @@ const RIDERS = [
 
 /** Of the landings after a trick, how many end in a fall. */
 const FALL_CHANCE = 0.09;
-/** After a line that ends stopped: stay there a while (and of those, take a photo). */
-const HOLD_CHANCE = 0.4;
-const PHOTO_CHANCE = 0.45;
 /** Next thing after a line: another line, or a still one (recorded standing). */
 const STILL_CHANCE = 0.25;
 const GONE_MS = [1200, 2600];
-const HOLD_MS = [4000, 11000];
 const STILL_MS = [6000, 14000];
 /** A fall: sliding to a stop, on the floor, then up. */
 const SLIDE_S = 0.5;
@@ -218,8 +215,7 @@ export function createBots(io, { now: clock = Date.now, random = Math.random, co
     const from = clip.still ? clip.t[frameAt(clip, random() * Math.max(0, clip.t.at(-1) - STILL_MS[1]))] : 0;
     const until = clip.still ? from + between(random, STILL_MS) : clip.t.at(-1);
     bot.on.mode = "line";
-    Object.assign(bot.on, { clip, at: at - from, fall, until, photoAt: 0 });
-    if (clip.still && random() < PHOTO_CHANCE) bot.on.photoAt = at + 1500 + random() * 2500;
+    Object.assign(bot.on, { clip, at: at - from, fall, until });
   }
 
   function gone(bot, at) {
@@ -228,17 +224,9 @@ export function createBots(io, { now: clock = Date.now, random = Math.random, co
     if (bot.p) setState(bot, Object.assign(bot.p.slice(), { [S.flags]: 0 }));
   }
 
-  function hold(bot, at) {
-    bot.on.mode = "hold";
-    bot.on.until = at + between(random, HOLD_MS);
-    bot.on.photoAt = random() < PHOTO_CHANCE ? at + 1200 + random() * 2000 : 0;
-    setState(bot, standing(bot.p));
-  }
-
   /** Done with what they were doing: leave if their time's up, otherwise the next thing. */
-  function next(bot, at, after) {
+  function next(bot, at) {
     if (!due(bot.i, at)) return leave(bot);
-    if (after === "stopped" && random() < HOLD_CHANCE) return hold(bot, at);
     if (bot.on.mode !== "gone") return gone(bot, at);
     ride(bot, at);
   }
@@ -278,19 +266,15 @@ export function createBots(io, { now: clock = Date.now, random = Math.random, co
 
   function step(bot, at) {
     const on = bot.on;
-    if (on.mode === "gone" || on.mode === "hold") {
-      if (on.photoAt && at >= on.photoAt) {
-        on.photoAt = 0;
-        io.photo(bot);
-      }
-      if (at >= on.until) next(bot, at, "");
+    if (on.mode === "gone") {
+      if (at >= on.until) next(bot, at);
       return;
     }
     const ms = at - on.at;
     if (on.mode === "fall") {
       const s = (at - on.from) / 1000;
       setState(bot, fallState(on.clip, on.fall, s));
-      if (s >= DOWN_S + UP_S) next(bot, at, "");
+      if (s >= DOWN_S + UP_S) next(bot, at);
       return;
     }
     // A line.
@@ -301,11 +285,7 @@ export function createBots(io, { now: clock = Date.now, random = Math.random, co
       return;
     }
     setState(bot, on.clip.states[k]);
-    if (on.photoAt && at >= on.photoAt) {
-      on.photoAt = 0;
-      io.photo(bot);
-    }
-    if (ms >= on.until) next(bot, at, on.clip.endsStopped || on.clip.still ? "stopped" : "");
+    if (ms >= on.until) next(bot, at);
   }
 
   return {
