@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { WEEKLY } from "@/lib/weekly";
 import { fetchTop, resetsIn } from "./weekly-top";
 import { usePresent } from "./gift-notice";
+import { useNoticeTurn } from "./goals-ui";
 import { useCompeting } from "./quest-ui";
 import { CloseButton } from "./ui/close-button";
 import { SwipeAway } from "./ui/swipe-away";
@@ -30,7 +31,8 @@ export function WeeklyNotice() {
   const tricks = useSyncExternalStore(learned.subscribe, learned.get, learned.get);
   const { bestCombo } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const started = tricks.length > 0 || bestCombo > 0;
-  return phase === "playing" && !competing && !talking && started ? <Notice /> : null;
+  const turn = useNoticeTurn();
+  return phase === "playing" && turn && !competing && !talking && started ? <Notice /> : null;
 }
 function Notice() {
   useSyncExternalStore(news.subscribe, news.get, () => 0);

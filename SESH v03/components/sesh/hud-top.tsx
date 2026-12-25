@@ -20,6 +20,7 @@ import { CompButton } from "./comp-ui";
 import { VoiceToggle } from "./online-players";
 import { NewsDot } from "./news-dot";
 import { CrewButton } from "./crew-ui";
+import { GoalsButton } from "./goals-ui";
 
 import { legacy } from "@/lib/legacy/client";
 import { net } from "@/lib/multiplayer/net";
@@ -42,9 +43,8 @@ const SQUARE_BUTTON =
 const ROUND_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-full border-[3px] border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-40";
 
-/** Top left: your coins (spent on graffiti), and below them this session's best combo. Bare text over the game, no boxes. */
+/** Top left: your coins (a guest's are saved from the pause: GuestCoins). Bare text over the game, no boxes. */
 export function HudClock() {
-  const { bestLine } = useHud();
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   useSyncExternalStore(account.subscribe, account.get, account.get);
   const guest = account.guestEarns();
@@ -72,18 +72,26 @@ export function HudClock() {
           </span>
         ) : null}
       </div>
-      {guest && view.pending > 0 ? (
-        <button type="button" onClick={() => account.signIn()} className="pointer-events-auto hud-ink text-left font-display text-[11px] leading-tight text-card underline decoration-2 underline-offset-2">
-          ${formatPoints(view.pending)} sin guardar · Entrá con Google
-        </button>
-      ) : null}
-      {stage.combo ? (
-        <div className="flex flex-col gap-1">
-          <span className="hud-ink font-display text-[11px] uppercase leading-none text-secondary">Mejor combo</span>
-          <span className="hud-ink font-display text-lg leading-none tabular-nums text-primary">{formatPoints(bestLine)}</span>
-        </div>
-      ) : null}
     </div>
+  );
+}
+
+/** In the pause: a guest's coins, which aren't theirs until they come in with Google. */
+export function GuestCoins() {
+  const { pending } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  useSyncExternalStore(account.subscribe, account.get, account.get);
+  if (!account.guestEarns() || pending <= 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => account.signIn()}
+      className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border-[3px] border-ink bg-card px-2.5 py-1.5 text-left text-card-foreground shadow-[3px_3px_0_0_var(--ink)] focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+    >
+      <CoinIcon className="size-5 shrink-0" />
+      <span className="text-sm font-semibold leading-tight">
+        Tenés ${formatPoints(pending)} sin guardar. <span className="underline underline-offset-2">Entrá con Google</span>
+      </span>
+    </button>
   );
 }
 
@@ -147,7 +155,7 @@ export function SystemButtons() {
 
 /**
  * Top right, from the top down: pause (the three lines, always there; sound and full screen are in it),
- * the camera and photo mode. The rest (graffiti,
+ * the camera, photo mode and what there is to do (the target). The rest (graffiti,
  * chat, voice, competitions) is in the menu round your skater (tap them).
  */
 export function HudButtons() {
@@ -191,6 +199,7 @@ export function HudButtons() {
           </button>
         </>
       ) : null}
+      <GoalsButton className={SQUARE_BUTTON} />
       <ClipRecording />
     </div>
   );

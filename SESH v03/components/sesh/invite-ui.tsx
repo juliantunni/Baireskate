@@ -25,20 +25,19 @@ export const askedToInvite = (): boolean => {
   asked = false;
   return was;
 };
-export function InviteLine() {
+/** On the meet-ups' board: to the pause's invitations. */
+export function InviteButton() {
   useSyncExternalStore(account.subscribe, account.get, account.get);
   if (!account.earns()) return null;
   return (
-    <button
-      type="button"
+    <PixelButton
       onClick={() => {
         asked = true;
         session.pause();
       }}
-      className="tap-area hud-ink pointer-events-auto relative text-left text-sm font-semibold leading-tight text-card underline underline-offset-2"
     >
-      Estás solo: invitá a alguien (+${INVITE_COINS})
-    </button>
+      Invitar a alguien (+${INVITE_COINS})
+    </PixelButton>
   );
 }
 
@@ -111,19 +110,6 @@ export function InviteWelcome() {
       </p>
       {inApp() ? <CopyLink /> : null}
     </div>
-  );
-}
-
-/** In the park, came with one: how many tricks are left until it pays. */
-export function InviteProgress() {
-  const { inviteTricks } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
-  const { phase } = useHud();
-  const competing = useCompeting();
-  if (inviteTricks === null || phase !== "playing" || competing) return null;
-  return (
-    <p className="hud-ink text-sm font-semibold leading-tight text-card">
-      Invitación: {Math.min(inviteTricks, INVITE_TRICKS)} de {INVITE_TRICKS} trucos distintos para los ${INVITE_COINS}
-    </p>
   );
 }
 

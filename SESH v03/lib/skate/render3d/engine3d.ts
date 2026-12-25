@@ -29,6 +29,10 @@ import { Camera } from "../render/camera";
 import { look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
+import { buildSeshBoard } from "./sesh-board";
+import { SESH_BOARD, SESH_BOARD_RANGE, SESH_BOARD_SEEN, seshBoard } from "../../sesh-board";
+import { SESH_TIMES, nextSesh } from "../../weekly";
+import { glossary } from "../../glossary/store";
 import { PodiumStudio } from "./podium-studio";
 import { markerFont } from "./podium-photo";
 import { podiums } from "../../legacy/podiums";
@@ -56,6 +60,7 @@ import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
 import { LINES_PER_SPOT } from "../../home-lines";
 import { ghostRun } from "../ghost-run";
+import { chill } from "../chill";
 import { haptics } from "../haptics";
 import { homeBots } from "../home-bots";
 import { startPoint } from "../start-point";
@@ -345,6 +350,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   podiumWall.visible = false;
   scene.add(podiumWall);
   podiums.start();
+  // The fixed meet-ups' board, by the entrance.
+  const seshSign = SESH_TIMES.length ? buildSeshBoard(getComputedStyle(document.documentElement).getPropertyValue("--font-rubik").trim() || fontFamily) : null;
+  if (seshSign) scene.add(seshSign);
+  let seshNow = false;
+  let seshNowAt = -Infinity;
   // The race course (shown while you race).
   const race = buildRace(scene);
   let racePrev = { x: 0, y: 0 };
@@ -742,6 +752,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const phase = hud.getSnapshot().phase;
     // Looking at Christian's boards: that panel has the keys.
     if (npc.get().shop || podiums.get().open) return;
+    // Reading the meet-ups' board: Esc, E or Space put it away.
+    if (seshBoard.get().open && phase === "playing") {
+      if (event.code === "KeyE" || event.code === "Space" || event.code === "Escape") seshBoard.close();
+      event.preventDefault();
+      return;
+    }
     // Talking to someone: E (or Space) goes on, Esc walks away; the board waits.
     if (npc.talking && phase === "playing") {
       if (event.code === "KeyE" || event.code === "Space") npc.interact();
@@ -755,6 +771,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (event.code === "KeyE" && !event.repeat && phase === "playing" && podiums.get().near) {
       podiums.open();
+      return;
+    }
+    if (event.code === "KeyE" && !event.repeat && phase === "playing" && seshBoard.get().near) {
+      seshBoard.open();
       return;
     }
     if (event.code === "KeyR" && phase === "playing") {
@@ -883,6 +903,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         return true;
       }
     }
+    // The meet-ups' board, or the bubble over it.
+    if (seshBoard.get().near && !npc.talking) {
+      const ground = heightAt(SESH_BOARD.x, SESH_BOARD.y);
+      const top = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.height);
+      const middle = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.height * 0.5);
+      const onBubble = top && Math.abs(at.x - top.x) < 120 && at.y > top.y - 56 && at.y < top.y + 8;
+      const onBoard = middle && Math.hypot(at.x - middle.x, at.y - middle.y) < Math.max(PICK_PX, middle.scale * 8);
+      if (onBubble || onBoard) {
+        seshBoard.open();
+        return true;
+      }
+    }
     let best: { id: string; name: string; d: number } | null = null;
     for (const tag of lastTags) {
       // Anywhere from their feet to their head.
@@ -1005,7 +1037,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
     // sparks under the board; the bigger the combo, the stronger the shake and the burst.
     // (only after a nitro got going: 3 tricks within 5 s, rolling, not in a S.K.A.T.E)
-    if (sim.s.mode === "bail" || banked.points <= 0 || !nitroOn) return;
+    if (sim.s.mode === "bail" || banked.points <= 0 || !nitroOn || chill.on()) return;
     nitroOn = false;
     if (comp.skating || Math.hypot(sim.s.vx, sim.s.vy) < NITRO_MIN_SPEED) return;
     // (barely anything for a small one; only a combo of 180.000 or more takes you all the way to 200)
@@ -1032,7 +1064,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (n > comboTricks && sim.s.mode !== "bail") {
       trickTimes = [...trickTimes.filter((t) => elapsed - t <= NITRO_WINDOW_S), elapsed];
       const moving = Math.hypot(sim.s.vx, sim.s.vy) >= NITRO_MIN_SPEED;
-      if (trickTimes.length >= NITRO_TRICKS && moving && !comp.skating) {
+      // (not in "modo chill": no nitro at all)
+      if (trickTimes.length >= NITRO_TRICKS && moving && !comp.skating && !chill.on()) {
         nitroOn = true;
         sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
       }
@@ -1639,7 +1672,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       accumulator = Math.min(accumulator + dtMs / 1000, STEP * MAX_STEPS);
       while (accumulator >= STEP) {
         sim.comboManuals = combo.manuals;
-        sim.step(STEP, playing && !npc.talking && !podiums.get().open && !comp.frozen && !holding);
+        sim.step(STEP, playing && !npc.talking && !podiums.get().open && !seshBoard.get().open && !comp.frozen && !holding);
         // On the start line for the countdown: nobody moves.
         if (comp.frozen || holding) Object.assign(sim.s, { vx: 0, vy: 0 });
         // Carrera: through the next ring?
@@ -1894,6 +1927,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     podiumWall.visible = podiums.any;
     podiums.setNear(podiums.any && playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
     if (!playing) podiums.close();
+    const toBoard = Math.hypot(s.x - SESH_BOARD.x, s.y - SESH_BOARD.y);
+    seshBoard.setNear(!!seshSign && playing && !npc.get().near && !podiums.get().near && toBoard < SESH_BOARD_RANGE);
+    if (!playing) seshBoard.close();
+    if (elapsed - seshNowAt > 30) {
+      seshNowAt = elapsed;
+      seshNow = nextSesh() === "ahora";
+    }
     const npcView = npc.get();
     const npcTags = people.map((p) => {
       const near = npcView.near === p.def.id;
@@ -1930,6 +1970,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       };
     });
     if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: forDevice(TO_LOOK) });
+    if (seshSign && playing && !seshBoard.get().open && !comp.playing && toBoard < SESH_BOARD_SEEN) {
+      const chat = seshBoard.get().near ? forDevice(TO_LOOK) : seshNow ? "¡SESH AHORA!" : "!";
+      npcTags.push({ id: "npc:sesh", npc: true, x: SESH_BOARD.x, y: SESH_BOARD.y, h: heightAt(SESH_BOARD.x, SESH_BOARD.y) + SESH_BOARD.height, name: "", chat });
+    }
     showMarkers(elapsed);
     takePodiumPhoto();
     lights.follow(s.x, s.z, s.y);
@@ -2022,7 +2066,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         const ry = viewH / 2 - Math.max(70, viewH * 0.2);
         return { x: viewW / 2 + Math.sin(angle) * (viewW / 2 - 44), y: viewH / 2 - Math.cos(angle) * ry, angle, onScreen: false, dist };
       };
-      const target = shown ? quests.target() : null;
+      // (a place asked for in the dictionary goes first, till you're there)
+      const place = glossary.target();
+      if (place && Math.hypot(place.x - s.x, place.y - s.y) < 45) glossary.go(null);
+      const target = shown ? (glossary.target() ?? quests.target()) : null;
       questGuide.at = target ? guideTo(target.x, target.y, 10) : null;
       // The tutorial's, over who to talk to (not once you're next to them: their bubble says it).
       const tutor = shown && npcView.tutor && npcView.near !== npcView.tutor ? NPC_BY_ID.get(npcView.tutor) : undefined;

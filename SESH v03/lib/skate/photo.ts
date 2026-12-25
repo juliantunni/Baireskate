@@ -12,6 +12,7 @@
 import { drawFlare, reflexFilm, type Flare } from "./photo-film";
 import { questAction } from "../quests/action-event";
 import { diagEnabled } from "./diag";
+import { net } from "../multiplayer/net";
 
 /** "free": filming a crew mate, a camera flown anywhere (sticks to move and turn, the zoom as a field of view). */
 export type PhotoView = "orbit" | "first" | "free";
@@ -172,6 +173,8 @@ class Photo {
       this.set({ kind: "result", image, polaroid, reflex, at: Date.now() });
       questAction("photoShot");
     };
+    // (the others in the park see the flash over your head)
+    net.photo();
   }
   get wantsShot(): boolean {
     return this.shot !== null;

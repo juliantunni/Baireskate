@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
+import { createBots, loadLines } from "./bots.mjs";
 import { createComps } from "./comp.mjs";
 import { createDuels } from "./duel.mjs";
 import { censor, cleanName } from "./profanity.mjs";
@@ -106,10 +107,11 @@ function every(to, from) {
 }
 function flushStates() {
   tick += 1;
+  bots.tick();
   for (const to of players.values()) {
     if (!to.bin || to.ws.readyState !== to.ws.OPEN) continue;
     const out = [];
-    for (const from of players.values()) {
+    for (const from of everyone()) {
       if (from.id === to.id || !from.p) continue;
       const sent = to.sent.get(from.id);
       if (sent && sent.seq === from.seq && tick - sent.tick < KEEP) continue;
@@ -121,6 +123,41 @@ function flushStates() {
   }
 }
 setInterval(flushStates, TICK_MS);
+
+/**
+ * The bots (bots.mjs): a few riders who come and go like players, skating lines recorded for the home
+ * screen. On in Render (or with BOTS=1); BOTS=0 turns them off. The lines come from GAME_URL. BOTS_ALWAYS=1:
+ * all of them on all the time (to try them out).
+ */
+const BOTS_ON = process.env.BOTS === "1" || (process.env.BOTS !== "0" && Boolean(process.env.RENDER));
+const GAME_URL = process.env.GAME_URL ?? "https://seshplay.com";
+const bots = createBots({
+  newId: () => nextId++,
+  join: (bot) => broadcast({ t: "join", ...publicPlayer(bot) }),
+  leave: (bot) => {
+    for (const p of players.values()) p.sent.delete(bot.id);
+    broadcast({ t: "leave", id: bot.id });
+  },
+  state: (bot) => {
+    let legacy = null;
+    for (const p of players.values()) if (!p.bin) send(p.ws, (legacy ??= JSON.stringify({ t: "s", id: bot.id, p: bot.p })));
+  },
+  photo: (bot) => broadcast({ t: "photo", id: bot.id }),
+}, { always: process.env.BOTS_ALWAYS === "1" });
+/** Players and bots: who the others see. */
+function* everyone() {
+  yield* players.values();
+  yield* bots.online.values();
+}
+if (BOTS_ON) {
+  const load = async () => {
+    const lines = await loadLines(GAME_URL);
+    if (lines.length) bots.setClips(lines);
+    console.log(`bots: ${lines.length} lines from ${GAME_URL}`);
+  };
+  void load();
+  setInterval(load, 6 * 60 * 60_000);
+}
 
 /**
  * Crews (the game's server keeps who's in them): members online share a key, which only members are
@@ -187,13 +224,13 @@ const leader = () => {
 
 // (DUEL_MS / DUEL_COUNTDOWN_MS only shorten a duel for testing)
 const duels = createDuels(
-  { players, send, broadcast, otherBusy: (id) => comps.isBusy(id) },
+  { players, send, broadcast, otherBusy: (id) => comps.isBusy(id), botName: (id) => bots.online.get(id)?.name },
   { durationMs: Number(process.env.DUEL_MS) || undefined, countdownMs: Number(process.env.DUEL_COUNTDOWN_MS) || undefined },
 );
 // (COMP_* only shorten competitions for testing)
 const env = (name) => Number(process.env[name]) || undefined;
 const comps = createComps(
-  { players, send, broadcast, otherBusy: (id) => duels.isBusy(id) },
+  { players, send, broadcast, otherBusy: (id) => duels.isBusy(id), botName: (id) => bots.online.get(id)?.name },
   { lobbyMs: env("COMP_LOBBY_MS"), countdownMs: env("COMP_COUNTDOWN_MS"), raceMs: env("COMP_RACE_MS"), zombieMs: env("COMP_ZOMBIE_MS"), comboMs: env("COMP_COMBO_MS"), skateMs: env("COMP_SKATE_MS"), skateTurnMs: env("COMP_SKATE_TURN_MS"), tailMs: env("COMP_TAIL_MS") },
 );
 
@@ -259,7 +296,7 @@ function dmLeave(me) {
 const http = createServer((req, res) => {
   if (req.url === "/" || req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    res.end(JSON.stringify({ ok: true, players: players.size }));
+    res.end(JSON.stringify({ ok: true, players: players.size + bots.online.size }));
     return;
   }
   // A finished competition's winners (public tags), for the game's server to check a prestige claim.
@@ -330,7 +367,7 @@ wss.on("connection", (ws) => {
         rtcBudget: RTC_BUDGET,
       };
       // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
-      send(ws, { t: "welcome", id: me.id, players: [...players.values()].map((p) => ({ ...publicPlayer(p), voice: voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin", "wave"] });
+      send(ws, { t: "welcome", id: me.id, players: [...everyone()].map((p) => ({ ...publicPlayer(p), voice: p.bot ? false : voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin", "wave"] });
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);
@@ -410,10 +447,23 @@ wss.on("connection", (ws) => {
       case "cup":
         crewMessage(me, msg);
         return;
+      case "photo": {
+        // They took a photo: the others see the flash.
+        const now = Date.now();
+        if (now - (me.photoAt ?? 0) < 3000) return;
+        me.photoAt = now;
+        broadcast({ t: "photo", id: me.id }, me.id);
+        return;
+      }
       case "wave": {
         // A hello to one player (a tap on them).
         const to = players.get(String(msg.to ?? ""));
         const now = Date.now();
+        if (bots.isBot(String(msg.to ?? "")) && now - me.waveAt >= 2000) {
+          me.waveAt = now;
+          bots.waved(String(msg.to), (bot) => send(me.ws, { t: "wave", from: bot.id }));
+          return;
+        }
         if (!to || to.id === me.id || now - me.waveAt < 2000) return;
         me.waveAt = now;
         send(to.ws, { t: "wave", from: me.id });

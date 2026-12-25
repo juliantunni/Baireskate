@@ -68,7 +68,7 @@ export const npcName = (id: NpcId) => NPC_BY_ID.get(id)?.name ?? id;
 const TALK_RANGE = 26;
 
 export interface DialogOption {
-  id: "accept" | "how" | "later" | "close" | "learn" | "shop" | "tips" | "nope" | "daily";
+  id: "accept" | "how" | "later" | "close" | "learn" | "shop" | "tips" | "nope";
   label: string;
 }
 
@@ -79,6 +79,9 @@ export interface DialogLine {
   /** Who said it first (a quote): shown under it. */
   by?: string;
 }
+
+/** Where the challenges and the missions are. */
+const GOALS_BUTTON = by("en el botón de la diana, arriba a la derecha", "en el botón de la diana, arriba a la derecha (o con la O)", "en la pausa");
 
 const say = (text: string): DialogLine => ({ text });
 /** What they say to explain each objective (the ones with a tip). */
@@ -247,16 +250,9 @@ class Npcs {
           ),
         );
       } else if (firstToday) lines.push(say("Si entraras con Google te daría unas monedas por venir. Pero bueno, la riqueza es no desear."));
-      const offer = quests.dailyOffer();
       const status = quests.dailyStatus();
-      if (offer.length) {
-        lines.push(say(offer.length === status.length ? "¿Te aburrís? Tengo tres retos para hoy:" : "Te quedan estos retos de hoy:"));
-        for (const q of offer) lines.push(say(`• ${q.objectives[0]?.label ?? q.name} (${q.rewardText})`));
-        this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "daily", label: "¡De una!" }, { id: "close", label: "Mmm…" }], offer: null } });
-        return;
-      }
       if (status.length && status.every((d) => d.status === "completed")) lines.push(say("Los retos de hoy ya los hiciste. Mañana, otros. Y yo, en otro lado."));
-      else if (status.some((d) => d.status === "active")) lines.push(say("Tus retos de hoy los ves arriba a la izquierda. La flecha te lleva."));
+      else lines.push(say(`¿Te aburrís? Los retos de hoy están ${GOALS_BUTTON}.`));
       this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Mmm…" }], offer: null } });
       return;
     }
@@ -304,13 +300,13 @@ class Npcs {
     }
     // Theirs in progress (followed or paused): how it's going, and it's the one followed now.
     const theirs = quests.get().ongoing.find((o) => QUEST_BY_ID.get(o.id)?.giver === id);
-    for (let i = 0; theirs && quests.get().active?.def.id !== theirs.id && i < quests.get().ongoing.length; i++) quests.select(1);
+    if (theirs) quests.follow(theirs.id);
     const active = quests.get().active;
     if (active && active.def.giver === id) {
       const left = (o: string) => (active.progress[o] ?? 0) < (active.def.objectives.find((x) => x.id === o)?.goal ?? 1);
       lines.push(say(`Seguís con "${active.def.name}". Te cuento lo que te falta.`));
       lines.push(...tips(active.def, left));
-      lines.push(say("Lo que te falta lo ves arriba a la izquierda, con el dibujito de cómo se hace."));
+      lines.push(say("Lo que sigue lo ves arriba a la izquierda, con el dibujito de cómo se hace."));
       this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
       return;
     }
@@ -321,7 +317,7 @@ class Npcs {
       // (theirs left over once the tutorial's further on: Christian's Combos)
       const further = this.tutorialAt();
       if (further && further !== id && TUTOR_NAME[id]) lines.push(say(`Esta es opcional: si preferís seguir, ${TUTOR_NAME[further]} te espera.`));
-      if (active) lines.push(say(`("${active.def.name}" sigue en curso: cambiás de misión con las flechitas, arriba a la izquierda.)`));
+      if (active) lines.push(say(`("${active.def.name}" sigue en curso: cambiás de misión ${GOALS_BUTTON}.)`));
       this.offer(id, lines, next.id, true);
       return;
     }
@@ -393,8 +389,6 @@ class Npcs {
       }
     }
     if (option === "accept" && d.offer) quests.accept(d.offer);
-    // Diógenes' challenges: all taken, the first one followed.
-    if (option === "daily") for (const q of quests.dailyOffer().reverse()) quests.accept(q.id);
     this.set({ dialog: null });
   }
 

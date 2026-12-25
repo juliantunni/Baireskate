@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "glosario", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -181,6 +181,17 @@ export interface MetricsCohort {
   skD7: number | null;
 }
 
+/** Where new players came from (the link's ?src=, from their first visit with one; "directo" without). */
+export interface MetricsOrigin {
+  src: string;
+  /** New players in those days, the ones who went into the park, and who came back the next day. */
+  players: number;
+  skaters: number;
+  /** Of the ones it's already been a day for: how many, and how many came back. */
+  d1Of: number;
+  d1: number;
+}
+
 export interface MetricsSummary {
   env: string;
   days: MetricsDay[];
@@ -189,6 +200,7 @@ export interface MetricsSummary {
   play: MetricsPlayDay[];
   /** The weekly shop's pieces bought in those days (most first). */
   weeklyItems: { id: string; buys: number; coins: number }[];
+  origins: MetricsOrigin[];
   totals: { players: number; skaters: number; quests: number; clips: number; shares: number; photoShares: number };
 }
 
@@ -303,6 +315,21 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       where env = ${env} and day > ${today} - ${days}::int and kind = 'buy' and data->>'weekly' = '1'
       group by data->>'id' order by count(*) desc limit 20`),
   );
+  const origins = rows<Record<string, unknown>>(
+    await db.execute(sql`
+      with firsts as (
+        select player, min(day) as first_day,
+          (array_agg(data->>'src' order by id) filter (where kind = 'visit' and data->>'src' ~ '^[a-z0-9_]{1,20}$'))[1] as src
+        from metrics_events where env = ${env} group by player
+      )
+      select coalesce(f.src, 'directo') as src, count(*) as players,
+        count(*) filter (where exists (select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.kind = 'skate')) as skaters,
+        count(*) filter (where f.first_day + 1 <= ${today}) as d1_of,
+        count(*) filter (where f.first_day + 1 <= ${today} and exists (
+          select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 1)) as d1
+      from firsts f where f.first_day > ${today} - ${days}::int
+      group by 1 order by count(*) desc limit 20`),
+  );
   const tot = rows<Record<string, unknown>>(
     await db.execute(sql`
       select count(distinct player) as players,
@@ -362,6 +389,7 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       };
     }),
     weeklyItems: items.map((r) => ({ id: String(r.id ?? "?"), buys: n(r.buys), coins: n(r.coins) })),
+    origins: origins.map((r) => ({ src: String(r.src ?? "directo"), players: n(r.players), skaters: n(r.skaters), d1Of: n(r.d1_of), d1: n(r.d1) })),
     totals: { players: n(tot.players), skaters: n(tot.skaters), quests: n(tot.quests), clips: n(tot.clips), shares: n(tot.shares), photoShares: n(tot.photo_shares) },
   };
 }

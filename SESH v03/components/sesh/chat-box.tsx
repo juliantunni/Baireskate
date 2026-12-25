@@ -94,12 +94,6 @@ function ChannelPicker({ ch, unread, onPick }: { ch: ChatChannel; unread: number
 /** How long a line stays in the log on screen. */
 const LOG_MS = 12_000;
 
-/** Who's online (and the voice toggle), right under your combo. */
-export function OnlineBar() {
-  const view = useSyncExternalStore(net.subscribe, net.get, net.get);
-  return view.status === "off" ? null : <OnlinePlayers />;
-}
-
 /** Reports a chat line, after asking. */
 function ReportLine({ line, onDone }: { line: ChatLine; onDone: () => void }) {
   const [state, setState] = useState<"ask" | "sending" | string>("ask");
@@ -165,17 +159,15 @@ function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
   );
 }
 
-/** The chat tab is open (the history) or minimized; remembered on this device. */
-const TAB_KEY = "sesh-chat-tab";
 /** The last park line read: kept between the HUD's log and photo mode's. */
 let lastSeen = 0;
 
 /**
- * The park's chat, under who's online. Minimized: a tab, and the newest lines
- * for a few seconds. Open: the whole conversation (scroll back to follow it),
+ * The park's chat, next to who's online (`online`). Minimized, as every visit starts: its button, and the
+ * newest lines for a few seconds. Open: the whole conversation (scroll back to follow it),
  * where a line can be reported. Your private conversations show up as chips.
  */
-export function ChatLog({ minimized = false }: { /** Start as a tab, whatever was remembered. */ minimized?: boolean }) {
+export function ChatLog({ online = false }: { online?: boolean }) {
   const view = useSyncExternalStore(net.subscribe, net.get, net.get);
   const dms = useSyncExternalStore(dm.subscribe, dm.get, dm.get);
   const cv = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
@@ -200,23 +192,10 @@ export function ChatLog({ minimized = false }: { /** Start as a tab, whatever wa
     crew.reading = false;
   }, []);
 
-  useEffect(() => {
-    if (minimized) return;
-    try {
-      setOpen(localStorage.getItem(TAB_KEY) === "open");
-    } catch {
-      // (no storage: minimized)
-    }
-  }, [minimized]);
   const toggle = () => {
     const next = !open;
     setOpen(next);
     if (!next) setSeen(newest?.key ?? 0);
-    try {
-      localStorage.setItem(TAB_KEY, next ? "open" : "min");
-    } catch {
-      // (no storage)
-    }
   };
 
   useEffect(() => {
@@ -239,14 +218,16 @@ export function ChatLog({ minimized = false }: { /** Start as a tab, whatever wa
   return (
     <div className="flex max-w-[min(18rem,60vw,100%)] flex-col items-start gap-1.5">
       <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+        {online ? <OnlinePlayers /> : null}
         <button
           type="button"
           onClick={toggle}
           aria-expanded={open}
+          aria-label="Chat"
+          title="Chat"
           className="tap-area flex h-6 items-center gap-1 rounded-lg border-2 border-ink bg-card/90 px-1.5 font-display text-[11px] uppercase leading-none text-card-foreground"
         >
           <MessagesSquare className="size-3.5" aria-hidden="true" />
-          Chat
           {unseen > 0 ? <span className="rounded bg-accent px-1 tabular-nums text-accent-foreground">{unseen}</span> : null}
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
