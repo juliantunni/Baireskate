@@ -483,6 +483,7 @@ export function createComps(io, timing = {}) {
       if (busy(me.id)) return tell(me.id, { op: "error", text: "Ya estás en una competencia." });
       if (io.otherBusy?.(me.id)) return tell(me.id, { op: "error", text: "Terminá el duelo primero." });
       if (to !== null) {
+        if (io.botName?.(to)) return tell(me.id, { op: "error", text: `${io.botName(to)} ahora no puede, está en otra.` });
         if (to === me.id || !io.players.has(to)) return tell(me.id, { op: "error", text: "Ese jugador ya no está." });
         if (busy(to) || io.otherBusy?.(to)) return tell(me.id, { op: "error", text: `${nameOf(to)} está en otra competencia.` });
       } else {

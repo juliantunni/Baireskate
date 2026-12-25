@@ -114,6 +114,8 @@ export function createDuels(io, timing = {}) {
     invite(me, msg) {
       const to = String(msg.to ?? "");
       const target = io.players.get(to);
+      const bot = io.botName?.(to);
+      if (bot) return tell(me.id, { op: "error", text: `${bot} ahora no puede, está en otra.` });
       if (!target || to === me.id) return tell(me.id, { op: "error", text: "Ese jugador ya no está." });
       if (busy.has(me.id)) return tell(me.id, { op: "error", text: "Ya estás en un duelo." });
       if (busy.has(to)) return tell(me.id, { op: "error", text: `${target.name} ya está en un duelo.` });

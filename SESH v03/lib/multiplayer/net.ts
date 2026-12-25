@@ -107,6 +107,8 @@ export interface NetView {
 
 /** How long a chat line stays over someone's head. */
 export const CHAT_BUBBLE_MS = 8000;
+/** How long a photo's flash (📸) stays over someone's head. */
+const PHOTO_BUBBLE_MS = 2500;
 const SEND_MS = 80;
 const MAX_SAMPLES = 30;
 /** Wait before fetching someone's board drawings (see loadDrawings). */
@@ -310,6 +312,11 @@ class Net {
     if (this.ws?.readyState === WebSocket.OPEN && this.selfId) this.ws.send(JSON.stringify(msg));
   }
 
+  /** Took a photo: the others see its flash over your head. */
+  photo(): void {
+    this.send({ t: "photo" });
+  }
+
   /** Says hi to someone: they're told, and see it over your head. */
   wave(id: string): void {
     this.ownChat = { text: "¡Ey!", until: Date.now() + CHAT_BUBBLE_MS };
@@ -503,6 +510,13 @@ class Net {
         if (!player || blocked.has(player.tag)) return;
         player.chat = { text: "¡Ey!", until: Date.now() + CHAT_BUBBLE_MS };
         presence.waved(player);
+        return;
+      }
+      case "photo": {
+        // Someone took a photo (a bot too): its flash over their head.
+        const player = this.players.get(String(msg.id ?? ""));
+        if (!player || blocked.has(player.tag)) return;
+        player.chat = { text: "📸", until: Date.now() + PHOTO_BUBBLE_MS };
         return;
       }
       case "cinvite":

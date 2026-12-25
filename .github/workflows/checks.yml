@@ -123,6 +123,8 @@ jobs:
       - run: node duel-check.mjs
       - run: node dm-check.mjs
       - run: node crew-check.mjs
+      - name: "bots-check (bots: horario, líneas, caídas, fotos y server)"
+        run: node bots-check.mjs
       - name: budget-check (ancho de banda con 32 jugadores)
         run: node budget-check.mjs
       - name: profanity-check (filtro de insultos, igual en los dos servers)
