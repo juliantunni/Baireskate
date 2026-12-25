@@ -9,6 +9,7 @@ import { LOGIN_EVENT_KEY } from "./account";
  * never bothers the player.
  */
 export type MetricKind =
+  /** Opened the game (`src`: where they first came from, the link's ?src=). */
   | "visit"
   | "skate"
   | "quest"
@@ -67,13 +68,30 @@ export function track(kind: MetricKind, data?: Record<string, string | number>):
   }
 }
 
+/** Where they first came from: the link's `?src=` (ig, tiktok, yt, sticker…), kept from their first visit with one. */
+const SRC_KEY = "sesh-src";
+const SRC = /^[a-z0-9_]{1,20}$/;
+function firstSource(): string | null {
+  try {
+    const kept = localStorage.getItem(SRC_KEY);
+    if (kept && SRC.test(kept)) return kept;
+    const src = new URLSearchParams(location.search).get("src")?.trim().toLowerCase() ?? "";
+    if (!SRC.test(src)) return null;
+    localStorage.setItem(SRC_KEY, src);
+    return src;
+  } catch {
+    return null;
+  }
+}
+
 let started = false;
 
 /** Once per page: the visit, and the first time they go into the park. */
 export function startMetrics(): void {
   if (started || typeof window === "undefined") return;
   started = true;
-  track("visit");
+  const src = firstSource();
+  track("visit", src ? { src } : undefined);
   // A sign-in just now (account.ts left it): counted as the account's player.
   try {
     const login = localStorage.getItem(LOGIN_EVENT_KEY);
