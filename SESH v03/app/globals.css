@@ -180,8 +180,23 @@
 /* The race's nitro bar while it burns. */
 /* The holidays' present in its notice (gift-notice.tsx): a wiggle every so often. */
 @media (prefers-reduced-motion: no-preference) {
+  .goals-hop {
+    animation: goals-hop 0.7s ease-out 2;
+  }
   .gift-wiggle {
     animation: gift-wiggle 2.4s ease-in-out infinite;
+  }
+}
+@keyframes goals-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-5px) scale(1.18);
+  }
+  60% {
+    transform: translateY(0) scale(0.95);
   }
 }
 @keyframes gift-wiggle {
@@ -352,21 +367,12 @@
 .task-out {
   animation: logro-out 0.35s ease-in 1.9s 1 forwards;
 }
-.task-done {
-  animation: task-done 0.4s ease-in 1.2s both;
-}
 @keyframes task-strike {
   from {
     transform: scaleX(0);
   }
   to {
     transform: scaleX(1);
-  }
-}
-@keyframes task-done {
-  to {
-    opacity: 0;
-    transform: translateX(-0.4em);
   }
 }
 @media (prefers-reduced-motion: reduce) {

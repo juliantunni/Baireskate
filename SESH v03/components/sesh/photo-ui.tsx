@@ -58,7 +58,7 @@ function PhotoChat({ framing }: { framing: boolean }) {
     >
       <ChatInput />
       {/* (over the finished photo it starts as a tab, so it isn't covered) */}
-      {stage.people ? <ChatLog key={framing ? "framing" : "result"} minimized={!framing} /> : null}
+      {stage.people ? <ChatLog key={framing ? "framing" : "result"} /> : null}
       <DmWindow />
     </div>
   );

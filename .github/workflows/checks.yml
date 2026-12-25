@@ -60,6 +60,8 @@ jobs:
         run: npx tsx scripts/tap-check.mts
       - name: feel-check (timing perdonado, caída, aterrizaje limpio y largada)
         run: npx tsx scripts/feel-check.ts
+      - name: glossary-check (diccionario y retos del día)
+        run: npx tsx scripts/glossary-check.ts
       - name: pad-check
         run: npx tsx scripts/pad-check.mts
       - name: sim-check (que no se rompa)

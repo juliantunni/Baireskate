@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "glosario", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */

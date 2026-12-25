@@ -8,6 +8,7 @@ import { shop } from "@/lib/outfit/shop";
 import { news } from "@/lib/news";
 import { npc } from "@/lib/quests/npc";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
+import { useNoticeTurn } from "./goals-ui";
 import { useCompeting } from "./quest-ui";
 import { CloseButton } from "./ui/close-button";
 import { PixelButton } from "./ui/pixel";
@@ -38,12 +39,13 @@ export function GiftNotice() {
   const competing = useCompeting();
   // (on a phone on its side it'd be under what they're telling you)
   const talking = useSyncExternalStore(npc.subscribe, () => npc.talking, () => false);
+  const turn = useNoticeTurn();
   const present = usePresent();
   const canWear = useCanWear();
   // (read already, it stays till it has slid out)
   const [leaving, setLeaving] = useState<OutfitItem | null>(null);
   const item = present ?? leaving;
-  if (phase !== "playing" || competing || talking || !item) return null;
+  if (phase !== "playing" || !turn || competing || talking || !item) return null;
   return (
     <SwipeAway
       onClose={() => {

@@ -19,8 +19,8 @@ export const WEEKLY: WeeklyNews = {
 };
 
 /**
- * The park's fixed meet-ups, Buenos Aires time (weekday 0 = Sunday, 24 h clock): whoever's alone in the
- * park is told when the next one is. Empty: nothing is said.
+ * The park's fixed meet-ups, Buenos Aires time (weekday 0 = Sunday, 24 h clock): on the board by the
+ * entrance (lib/sesh-board.ts) and in the list of who's online. Empty: there's no board.
  */
 export const SESH_TIMES: readonly { weekday: number; hour: number; minute?: number }[] = [
   { weekday: 3, hour: 19 },
@@ -32,6 +32,15 @@ const DAY_MS = 86_400_000;
 /** A meet-up counts as going on for this long. */
 const LASTS_MS = 2 * 3_600_000;
 const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+const hourOf = (t: { hour: number; minute?: number }) => `${t.hour}${t.minute ? `:${String(t.minute).padStart(2, "0")}` : ""} h`;
+/** A meet-up in short, for the board: "mié 19 h". */
+export const seshDay = (t: (typeof SESH_TIMES)[number]): string => `${DAYS[t.weekday]!.slice(0, 3)} ${hourOf(t)}`;
+/** All of them, in words: "miércoles 19 h y sábado 12 h". */
+export function seshDays(times = SESH_TIMES): string {
+  const all = times.map((t) => `${DAYS[t.weekday]} ${hourOf(t)}`);
+  return all.length > 1 ? `${all.slice(0, -1).join(", ")} y ${all.at(-1)}` : (all[0] ?? "");
+}
 
 /** The next meet-up, said for the player ("hoy 21:00", "el viernes 21:00", "ahora"), or null when there's none. */
 export function nextSesh(now = Date.now(), times = SESH_TIMES): string | null {

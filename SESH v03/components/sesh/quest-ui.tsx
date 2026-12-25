@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, MessageCircle } from "lucide-react";
+import { glossary } from "@/lib/glossary/store";
+import { Terms } from "./glossary-ui";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { TUTOR_NAME } from "@/lib/quests/tutorial";
@@ -24,7 +25,7 @@ import { by } from "@/lib/skate/device-words";
 import { forDevice, useDevice } from "@/lib/skate/input-device";
 
 const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false };
-const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], daily: null, finished: null };
+const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
 
 /** In a competition (or skating a ghost): the quests and the tutorial step aside till it's over. */
 export const useCompeting = () => {
@@ -53,7 +54,7 @@ export function NpcDialog() {
     <GbcPanel className="pointer-events-auto relative flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${name} te habla`}>
       <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{name}</p>
       <p className="text-pretty text-base font-medium leading-snug" aria-live="polite">
-        {forDevice(d.lines[d.index]?.text ?? "", device)}
+        <Terms>{forDevice(d.lines[d.index]?.text ?? "", device)}</Terms>
       </p>
       {d.lines[d.index]?.by ? <p className="-mt-1 text-sm italic leading-snug text-muted-foreground">— {d.lines[d.index]!.by}</p> : null}
       {d.lines[d.index]?.tip ? <StickTip tip={d.lines[d.index]!.tip!} /> : null}
@@ -76,109 +77,49 @@ export function NpcDialog() {
 }
 
 /**
- * The quest you're on: just what's left, as bare lines over the game (the one
- * to do now bright, the rest faded). Its "?" opens how to do it, drawn; and a
- * notice when a quest is done.
+ * The quest you're following: its step to do now, one bare line over the game (the rest is in the goals
+ * panel, goals-ui.tsx). Its "?" opens how to do it, drawn.
  */
-const ARROW =
-  "relative before:absolute before:-inset-2.5 before:content-[''] flex size-6 shrink-0 items-center justify-center rounded-md border-2 border-ink bg-card text-card-foreground shadow-[2px_2px_0_0_var(--ink)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none";
-
 export function QuestTracker() {
-  const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
+  const { active } = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
   const competing = useCompeting();
   const device = useDevice();
   const [howFor, setHowFor] = useState<string | null>(null);
-  // Tasks just done: they stay a moment, struck out by a line drawn across, then fade away.
-  const [struck, setStruck] = useState<{ key: string; label: string }[]>([]);
-  useEffect(() => {
-    const timers = new Set<ReturnType<typeof setTimeout>>();
-    const strike = (label: string) => {
-      const key = `${label}-${Math.random()}`;
-      setStruck((list) => [...list, { key, label }]);
-      const t = setTimeout(() => {
-        timers.delete(t);
-        setStruck((list) => list.filter((s) => s.key !== key));
-      }, 1600);
-      timers.add(t);
-    };
-    const onDone = (event: Event) => strike((event as CustomEvent<ObjectiveDoneEvent>).detail.label);
-    window.addEventListener(OBJECTIVE_DONE, onDone);
-    // Preview (?diag&mision, local and preview only): a task struck out every 8 s.
-    // (as an event, so the big one in the middle shows it too; then "Misión cumplida" follows, every 8 s)
-    const fake = () => window.dispatchEvent(new CustomEvent<ObjectiveDoneEvent>(OBJECTIVE_DONE, { detail: { quest: "demo", objective: "ollie", label: "Hacé un ollie" } }));
-    let demo: ReturnType<typeof setInterval> | null = null;
-    const start = diagFlag("mision") ? setTimeout(() => { fake(); demo = setInterval(fake, 8000); }, 700) : null;
-    return () => {
-      window.removeEventListener(OBJECTIVE_DONE, onDone);
-      for (const t of timers) clearTimeout(t);
-      if (start) clearTimeout(start);
-      if (demo) clearInterval(demo);
-    };
-  }, []);
-  if (phase !== "playing" || competing) return null;
-  const active = view.active;
-  const left = active ? active.def.objectives.filter((o) => (active.progress[o.id] ?? 0) < o.goal) : [];
-  const current = left[0];
+  const progress = (id: string) => active?.progress[id] ?? 0;
+  const current = active?.def.objectives.find((o) => progress(o.id) < o.goal);
+  if (phase !== "playing" || competing || !active || !current) return null;
   // The "how" popup belongs to the objective it was opened for: it closes by itself once that one is done.
-  const showing = current?.tip && howFor === current.id ? current.tip : null;
+  const showing = current.tip && howFor === current.id ? current.tip : null;
+  const label = forDevice(current.label, device);
+  const p = progress(current.id);
+  const count = current.format ? current.format(p) : current.goal > 1 ? `${Math.floor(p)}/${current.goal}` : null;
   return (
-    <>
-      {(active && left.length) || struck.length ? (
-        <div className="flex max-w-[min(15rem,60vw)] flex-col items-start gap-1.5">
-          {active && view.ongoing.length > 1 ? (
-            // Several in progress: the arrows pick the one to follow (only it moves forward).
-            <div className="pointer-events-auto flex items-center gap-1">
-              <button type="button" onClick={() => quests.select(-1)} className={ARROW} aria-label="Misión anterior">
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </button>
-              <span className="hud-ink min-w-0 truncate font-display text-[11px] uppercase leading-none text-secondary">
-                {active.def.name} <span className="tabular-nums">({view.ongoing.findIndex((o) => o.id === active.def.id) + 1}/{view.ongoing.length})</span>
-              </span>
-              <button type="button" onClick={() => quests.select(1)} className={ARROW} aria-label="Misión siguiente">
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </button>
-            </div>
-          ) : null}
-          <ul className="flex flex-col gap-0.5" aria-label={active ? `Misión: ${active.def.name}` : "Misión"}>
-            {struck.map((s) => (
-              <li key={s.key} className="task-done hud-ink text-base font-semibold leading-tight text-card">
-                <span className="task-strike">{forDevice(s.label, device)}</span>
-              </li>
-            ))}
-            {left.map((o, i) => {
-              const p = active?.progress[o.id] ?? 0;
-              const count = o.format ? o.format(p) : o.goal > 1 ? `${Math.floor(p)}/${o.goal}` : null;
-              return (
-                <li key={o.id} className={cn("hud-ink flex items-center gap-1.5 text-base font-semibold leading-tight text-card", (i > 0 || struck.length > 0) && "opacity-55")}>
-                  <span>
-                    {forDevice(o.label, device)}
-                    {count && i === 0 ? <span className="tabular-nums text-secondary"> ({count})</span> : null}
-                  </span>
-                  {i === 0 && o.tip ? (
-                    <button
-                      type="button"
-                      onClick={() => setHowFor((id) => (id === o.id ? null : o.id))}
-                      className="pointer-events-auto relative before:absolute before:-inset-2.5 before:content-[''] flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] [-webkit-text-stroke:0] focus-visible:outline-2 focus-visible:outline-trim"
-                      aria-expanded={showing !== null}
-                      aria-label={`Cómo se hace: ${forDevice(o.label, device)}`}
-                    >
-                      ?
-                    </button>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          {showing ? (
-            <GbcPanel className="pointer-events-auto relative w-[min(18rem,80vw)] p-2 pr-10" role="dialog" aria-label="Cómo se hace">
-              <CloseButton onClick={() => setHowFor(null)} className="absolute right-1 top-1 size-7" />
-              <StickTip tip={showing} text />
-            </GbcPanel>
-          ) : null}
-        </div>
+    <div className="flex max-w-[min(15rem,60vw)] flex-col items-start gap-1.5">
+      <p aria-label={`${active.def.name}: ${label}`} className="hud-ink flex items-center gap-1.5 text-base font-semibold leading-tight text-card">
+        <span>
+          <Terms>{label}</Terms>
+          {count ? <span className="tabular-nums text-secondary"> ({count})</span> : null}
+        </span>
+        {current.tip ? (
+          <button
+            type="button"
+            onClick={() => setHowFor((id) => (id === current.id ? null : current.id))}
+            className="pointer-events-auto relative before:absolute before:-inset-2.5 before:content-[''] flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] [-webkit-text-stroke:0] focus-visible:outline-2 focus-visible:outline-trim"
+            aria-expanded={showing !== null}
+            aria-label={`Cómo se hace: ${label}`}
+          >
+            ?
+          </button>
+        ) : null}
+      </p>
+      {showing ? (
+        <GbcPanel className="pointer-events-auto relative w-[min(18rem,80vw)] p-2 pr-10" role="dialog" aria-label="Cómo se hace">
+          <CloseButton onClick={() => setHowFor(null)} className="absolute right-1 top-1 size-7" />
+          <StickTip tip={showing} text />
+        </GbcPanel>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -251,7 +192,13 @@ export function TaskNotice() {
     const onQuest = () => setNotice(null);
     window.addEventListener(OBJECTIVE_DONE, onDone);
     window.addEventListener(QUEST_DONE, onQuest);
+    // Preview (?diag&mision, local and preview only): a task struck out every 8 s, then "Misión cumplida".
+    const fake = () => window.dispatchEvent(new CustomEvent<ObjectiveDoneEvent>(OBJECTIVE_DONE, { detail: { quest: "demo", objective: "ollie", label: "Hacé un ollie" } }));
+    let demo: ReturnType<typeof setInterval> | undefined;
+    const start = diagFlag("mision") ? setTimeout(() => { fake(); demo = setInterval(fake, 8000); }, 700) : undefined;
     return () => {
+      clearTimeout(start);
+      clearInterval(demo);
       window.removeEventListener(OBJECTIVE_DONE, onDone);
       window.removeEventListener(QUEST_DONE, onQuest);
     };
@@ -369,11 +316,12 @@ const GESTURE_EACH_S = 3.6;
 
 /**
  * Where to go for the quest step you're on, when it's done somewhere in particular (only the quest being
- * followed: the HUD's arrows choose it); and, in light blue, who to talk to next in the tutorial.
+ * followed: the goals panel chooses it), or to the place asked for in the dictionary; and, in light blue, who to talk to next in the tutorial.
  */
 export function QuestGuide() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { tutor } = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
+  const { going } = useSyncExternalStore(glossary.subscribe, glossary.get, glossary.get);
   const { phase } = useHud();
   void view;
   // (the menu round the skater goes in the same place)
@@ -384,20 +332,23 @@ export function QuestGuide() {
   if (phase !== "playing" || competing || timed || menu) return null;
   return (
     <>
-      {quests.target() ? <Guide guide={questGuide} color="var(--accent)" /> : null}
-      {tutor ? <Guide key={tutor} guide={tutorGuide} color={TUTORIAL_COLOR} label={`Hablar con ${TUTOR_NAME[tutor]}`} /> : null}
+      {going ? <Guide key={going.name} guide={questGuide} color="var(--accent)" label={going.name} edge={going.name} /> : quests.target() ? <Guide guide={questGuide} color="var(--accent)" /> : null}
+      {/* (one arrow at a time: what you chose goes first) */}
+      {tutor && !going && !quests.target() ? <Guide key={tutor} guide={tutorGuide} color={TUTORIAL_COLOR} label={`Hablar con ${TUTOR_NAME[tutor]}`} edge={TUTOR_NAME[tutor]} /> : null}
     </>
   );
 }
 
 /**
  * A spot in the park: a pin with the distance over it while it's in view, an arrow at the screen's edge
- * pointing to it when it isn't. Re-placed every frame; React only mounts it.
+ * pointing to it when it isn't (`edge`: what's written under that one, short). Re-placed every frame; React only mounts it.
  */
-function Guide({ guide, color, label }: { guide: typeof questGuide; color: string; label?: string }) {
+function Guide({ guide, color, label, edge }: { guide: typeof questGuide; color: string; label?: string; edge?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const arrow = useRef<HTMLDivElement>(null);
   const pin = useRef<HTMLDivElement>(null);
+  const under = useRef<HTMLSpanElement>(null);
+  const words = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const place = () => {
@@ -409,7 +360,11 @@ function Guide({ guide, color, label }: { guide: typeof questGuide; color: strin
       el.style.transform = `translate(${g.x}px, ${g.y}px)`;
       arrow.current.style.display = g.onScreen ? "none" : "block";
       arrow.current.style.transform = `translate(-50%, -50%) rotate(${g.angle}rad)`;
+      if (under.current) under.current.style.display = g.onScreen ? "none" : "block";
       pin.current.style.display = g.onScreen ? "flex" : "none";
+      // (the words never go off the side of the screen)
+      const half = (words.current?.offsetWidth ?? 0) / 2 + 8;
+      if (words.current) words.current.style.transform = `translateX(${Math.max(half, Math.min(window.innerWidth - half, g.x)) - g.x}px)`;
       text.current.textContent = g.dist < 1 ? "acá" : `${Math.round(g.dist)} m`;
     };
     place();
@@ -422,8 +377,13 @@ function Guide({ guide, color, label }: { guide: typeof questGuide; color: strin
           <path d="M17 2 L31 28 L17 21 L3 28 Z" fill="currentColor" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
         </svg>
       </div>
+      {edge ? (
+        <span ref={under} className="hud-ink absolute left-0 top-5 -translate-x-1/2 whitespace-nowrap font-display text-[11px] uppercase leading-none">
+          {edge}
+        </span>
+      ) : null}
       <div ref={pin} className="absolute left-0 top-0 -translate-x-1/2 -translate-y-full flex-col items-center gap-0.5">
-        {label ? <span className="hud-ink whitespace-nowrap font-display text-[11px] uppercase leading-none">{label}</span> : null}
+        {label ? <span ref={words} className="hud-ink whitespace-nowrap font-display text-[11px] uppercase leading-none">{label}</span> : null}
         <span ref={text} className="hud-ink whitespace-nowrap font-display text-[11px] leading-none" />
         <svg width="22" height="24" viewBox="0 0 22 24" className="quest-bob">
           <path d="M3 3 L19 3 L11 21 Z" fill="currentColor" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round" />
@@ -435,17 +395,3 @@ function Guide({ guide, color, label }: { guide: typeof questGuide; color: strin
 
 /** The tutorial's light blue (the quests' own marks are yellow). */
 const TUTORIAL_COLOR = "#7fd8ff";
-
-/** Who to talk to next in the tutorial, in the HUD's left column with the quest's steps. */
-export function TutorialStep() {
-  const { tutor, dialog } = useSyncExternalStore(npc.subscribe, npc.get, () => NPC_IDLE);
-  const { phase } = useHud();
-  const competing = useCompeting();
-  if (phase !== "playing" || !tutor || dialog || competing) return null;
-  return (
-    <p className="hud-ink flex max-w-[min(15rem,60vw)] items-center gap-1.5 text-base font-semibold leading-tight" style={{ color: TUTORIAL_COLOR }} role="status">
-      <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
-      Hablar con {TUTOR_NAME[tutor]}
-    </p>
-  );
-}

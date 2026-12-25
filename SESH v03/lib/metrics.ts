@@ -24,6 +24,8 @@ export type MetricKind =
   | "daily"
   /** A challenge of the day done (`id`, `tier` 1-3). */
   | "reto"
+  /** A word of the dictionary looked up from a text (`id`): what people don't understand. */
+  | "glosario"
   /** Signed in with Google from the game (`moved`: coins earned as a guest that went to the account). */
   | "guest_login"
   /** The game ready to play, once per page (`ms` since the page opened, `ok` 1 or 0, `why` when not: webgl, other; `models` riders that didn't load). */

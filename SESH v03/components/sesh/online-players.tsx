@@ -11,6 +11,7 @@ import { playerMenu } from "@/lib/multiplayer/player-menu";
 import { voice } from "@/lib/multiplayer/voice";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import { cn } from "@/lib/utils";
+import { nextSesh } from "@/lib/weekly";
 import { formatPoints, useHud } from "./use-hud";
 
 interface Row {
@@ -93,6 +94,7 @@ export function OnlinePlayers() {
     );
   }
 
+  const when = open ? nextSesh() : null;
   const champTag = monthly?.champion?.tag ?? "";
   const rows: Row[] = [
     { id: net.id || "self", tag: legacy.myTag, name: me.name.trim() || "Skater", best: bestLine, voice: talk.on, self: true, lvl: levelOf(profile.prestige) },
@@ -192,6 +194,9 @@ export function OnlinePlayers() {
               );
             })}
           </ol>
+          {when ? (
+            <p className="border-t-2 border-ink/25 px-2 py-2 text-sm font-semibold leading-tight">{when === "ahora" ? "Hay sesh ahora: quedate, ya caen." : `Próxima sesh: ${when}`}</p>
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -18,10 +18,11 @@ import { TricksPanel } from "./tricks-ui";
 import { InvitePanel, askedToInvite } from "./invite-ui";
 import { INVITE_COINS } from "@/lib/invite";
 import { PauseChat } from "./chat-box";
-import { SystemButtons } from "./hud-top";
+import { GuestCoins, SystemButtons } from "./hud-top";
 import { NewsDot } from "./news-dot";
 import { tanda } from "@/lib/skate/tanda";
-import { DailyCard } from "./daily-ui";
+import { DailyCard } from "./goals-ui";
+import { glossary } from "@/lib/glossary/store";
 import { WeeklyCard } from "./weekly-card";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -96,6 +97,7 @@ export function PauseMenu() {
             <CloseButton onClick={() => session.resume()} disabled={wiping} label="Cerrar la pausa y seguir" className="size-11 disabled:opacity-50" />
           </div>
         </div>
+        {main ? <GuestCoins /> : null}
         {main ? <WeeklyCard /> : null}
         {main ? <DailyCard /> : null}
         {wipe === 1 ? (
@@ -220,7 +222,10 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => setHelp(true)}>
               Cómo jugar
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setCleaning(true)}>
+            <PixelButton tone="paper" onClick={() => glossary.openList()}>
+              Diccionario
+            </PixelButton>
+            <PixelButton tone="paper" onClick={() => setCleaning(true)} className="col-span-2 short:col-span-1">
               {shared ? "Borrar mis graffitis" : "Limpiar el parque"}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setPad(true)}>

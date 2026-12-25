@@ -296,6 +296,8 @@ const CRADLE_C = (() => {
   const out = 78.9 * S - CRADLE_RIM;
   return { x: c.x + CRADLE_DIR.x * out, y: c.y + CRADLE_DIR.y * out };
 })();
+/** Where it is, for the dictionary's arrow. */
+export const CRADLE_SPOT: Pt = { x: CRADLE_C.x, y: CRADLE_C.y };
 /** A half ball: its hood reaches the deck 90 degrees either side of facing, its round mouth upright (like the real one, seen side on). */
 const CRADLE_SPREAD = Math.PI / 2;
 const CRADLE_TILT = 0;

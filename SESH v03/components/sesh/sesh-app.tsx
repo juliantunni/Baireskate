@@ -3,12 +3,12 @@
 import dynamic from "next/dynamic";
 import { useEffect, useSyncExternalStore } from "react";
 import { startMetrics } from "@/lib/metrics";
-import { ChatInput, ChatLog, OnlineBar } from "./chat-box";
+import { ChatInput, ChatLog } from "./chat-box";
 import { ComboDisplay } from "./combo-display";
 import { CompPanel } from "./comp-ui";
 import { DmWindow } from "./dm-window";
 import { DuelPanel } from "./duel-ui";
-import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestGesture, QuestTracker, TutorialStep, QuestGuide, SkaterHint } from "./quest-ui";
+import { MissionNotice, TaskNotice, NpcDialog, NpcShop, QuestGesture, QuestTracker, QuestGuide, SkaterHint } from "./quest-ui";
 import { ClipEditor } from "./clip-ui";
 import { PhotoUI } from "./photo-ui";
 import { GameCanvas } from "./game-canvas";
@@ -24,14 +24,15 @@ import { shop } from "@/lib/outfit/shop";
 import { AchievementNotice } from "./achievements-ui";
 import { ChusmearPanel, PlayerMenuPanel } from "./player-menu";
 import { CrewPanel, SkaterNewsBubble } from "./crew-ui";
-import { DailyNotice } from "./daily-ui";
+import { GoalsPanel } from "./goals-ui";
+import { GlossaryPanels } from "./glossary-ui";
 import { GhostPanel, TandaClock } from "./ghost-ui";
-import { InviteNotice, InviteProgress } from "./invite-ui";
+import { InviteNotice } from "./invite-ui";
 import { ResultsScreen } from "./results-screen";
 import { StartScreen } from "./start-screen";
 import { CrtOverlay } from "./ui/crt-overlay";
 import { useHudStage } from "./hud-stage";
-import { NextSesh, PresenceNotice } from "./presence-ui";
+import { PresenceNotice, SeshPanel } from "./presence-ui";
 import { useHud } from "./use-hud";
 import { homeBots } from "@/lib/skate/home-bots";
 import { ParkLoading } from "./park-loading";
@@ -46,8 +47,8 @@ const BotPreview = dynamic(() => import("./bot-recorder").then((m) => m.BotPrevi
 const noChange = () => () => undefined;
 
 /**
- * Full-screen game: the 3D park underneath, the HUD on top. Clock and score
- * top left, buttons top right, the combo line top centre (never over the
+ * Full-screen game: the 3D park underneath, the HUD on top. Coins, who's here
+ * and the mission's step top left, buttons top right, the combo line top centre (never over the
  * skater, never pushing the sticks), the two big sticks low and a little in
  * from the edges, and the kick button with the board (feet position) above the
  * right stick.
@@ -80,23 +81,18 @@ export function SeshApp() {
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
           <HudClock />
           {botTool ? <BotRecorder /> : null}
-          {stage.people ? <OnlineBar /> : null}
-          <TutorialStep />
           <QuestTracker />
-          <InviteNotice />
-          <DailyNotice />
-          <GiftNotice />
-          <WeeklyNotice />
-          <PresenceNotice />
-          <InviteProgress />
           {/* (photo mode shows them itself, over its own controls) */}
           {photoing ? null : (
             <>
-              {stage.people ? <ChatLog /> : null}
+              {stage.people ? <ChatLog online /> : null}
               <DmWindow />
-              <NextSesh />
             </>
           )}
+          <InviteNotice />
+          <GiftNotice />
+          <WeeklyNotice />
+          <PresenceNotice />
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
         <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+6.25rem)] z-20 flex flex-col items-center gap-4">
@@ -117,8 +113,11 @@ export function SeshApp() {
           <GhostPanel />
           <PlayerMenuPanel />
           <NpcDialog />
+          <SeshPanel />
           {photoing ? null : <ChatInput />}
         </div>
+
+        <GoalsPanel />
 
         {/* (with a joystick too: the same moves, as a reference) */}
         {watching ? null : <QuestGesture />}
@@ -154,6 +153,7 @@ export function SeshApp() {
       {painting || photoing ? null : <QuestGuide />}
       <NpcShop />
       <PodiumGallery />
+      <GlossaryPanels />
       <GamepadBadge />
       <CrtOverlay />
     </main>
