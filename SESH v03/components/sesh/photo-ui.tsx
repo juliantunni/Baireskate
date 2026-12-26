@@ -8,6 +8,7 @@ import { drawFlare } from "@/lib/skate/photo-film";
 import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
+import { legacy } from "@/lib/legacy/client";
 import { cn } from "@/lib/utils";
 import { ChatInput, ChatLog } from "./chat-box";
 import { DmWindow } from "./dm-window";
@@ -504,6 +505,11 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
 
   const exportBlob = async (): Promise<Blob | null> => {
     const logo = await loadLogo();
+    // (a moderator, signed in at /admin: just the card, straight, no concrete and no logo, for the game's own posts)
+    if (polaroid && legacy.get().admin) {
+      const card = polaroidCard(img, strokes.current);
+      return new Promise((resolve) => card.toBlob(resolve, "image/png"));
+    }
     const canvas = polaroid ? await composePolaroid(img, strokes.current, TILT) : plainWithMark(img);
     if (logo) stampLogo(canvas.getContext("2d")!, logo, canvas.width, canvas.height);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -667,6 +673,23 @@ async function composePolaroid(img: HTMLCanvasElement, strokes: Stroke[], TILT: 
   ctx.translate(-cardW / 2, -cardH / 2);
   drawStrokes(ctx, strokes, cardW, cardH);
   ctx.restore();
+  return c;
+}
+
+/** Just the Polaroid card (with the marker), straight, nothing around it: a moderator's download. */
+function polaroidCard(img: HTMLCanvasElement, strokes: Stroke[]): HTMLCanvasElement {
+  const side = Math.max(img.width, 1080);
+  const cardW = Math.round(side * (1 + 2 * BORDER));
+  const cardH = Math.round(side * (1 + BORDER + BOTTOM));
+  const c = document.createElement("canvas");
+  c.width = cardW;
+  c.height = cardH;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#fbf7ef";
+  ctx.fillRect(0, 0, cardW, cardH);
+  const b = side * BORDER;
+  ctx.drawImage(img, b, b, side, side);
+  drawStrokes(ctx, strokes, cardW, cardH);
   return c;
 }
 
