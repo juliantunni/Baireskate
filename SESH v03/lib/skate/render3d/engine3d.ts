@@ -350,9 +350,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   podiumWall.visible = false;
   scene.add(podiumWall);
   podiums.start();
-  // The fixed meet-ups' board, by the entrance.
-  const seshSign = SESH_TIMES.length ? buildSeshBoard(getComputedStyle(document.documentElement).getPropertyValue("--font-rubik").trim() || fontFamily) : null;
-  if (seshSign) scene.add(seshSign);
+  // The next meet-up's sign, on the railing of the entrepiso's stairs.
+  const seshSign = SESH_TIMES.length ? buildSeshBoard(markerFont()) : null;
+  if (seshSign) scene.add(seshSign.group);
   let seshNow = false;
   let seshNowAt = -Infinity;
   // The race course (shown while you race).
@@ -907,7 +907,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (seshBoard.get().near && !npc.talking) {
       const ground = heightAt(SESH_BOARD.x, SESH_BOARD.y);
       const top = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.height);
-      const middle = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.height * 0.5);
+      const middle = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.middle);
       const onBubble = top && Math.abs(at.x - top.x) < 120 && at.y > top.y - 56 && at.y < top.y + 8;
       const onBoard = middle && Math.hypot(at.x - middle.x, at.y - middle.y) < Math.max(PICK_PX, middle.scale * 8);
       if (onBubble || onBoard) {
@@ -1932,11 +1932,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     podiums.setNear(podiums.any && playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
     if (!playing) podiums.close();
     const toBoard = Math.hypot(s.x - SESH_BOARD.x, s.y - SESH_BOARD.y);
-    seshBoard.setNear(!!seshSign && playing && !npc.get().near && !podiums.get().near && toBoard < SESH_BOARD_RANGE);
+    seshBoard.setNear(!!seshSign && playing && !npc.get().near && !podiums.get().near && s.x > SESH_BOARD.x && toBoard < SESH_BOARD_RANGE);
     if (!playing) seshBoard.close();
     if (elapsed - seshNowAt > 30) {
       seshNowAt = elapsed;
       seshNow = nextSesh() === "ahora";
+      seshSign?.refresh();
     }
     const npcView = npc.get();
     const npcTags = people.map((p) => {
