@@ -2,7 +2,8 @@
  * Photo mode: from the menu round the skater the park stands still (like graffiti mode) and the
  * camera is yours: orbit round your skater and zoom, or look through their eyes (first person: the
  * skater hidden, the camera turning on itself). Two sliders: the focus (how far is sharp) and the
- * fisheye. The Polaroid filter (one use, paid) frames it and gives it an old analogue look.
+ * fisheye. The Polaroid filter (one use, paid) frames it and gives it an old analogue look. A moderator
+ * (signed in at /admin) also has "Diccionario": the frame and the exact size of the glossary's pictures.
  *
  * The shutter asks the engine for the next frame as it's drawn (`take`); the result is then
  * developed here (cropped to the frame, the filter) and shown on the concrete, to draw on with a
@@ -22,7 +23,7 @@ export type PhotoState =
   /** Framing the shot (the park still, the camera yours). */
   | { kind: "framing" }
   /** The shot, developed: `image` the picture as it goes in the frame (filter on, if Polaroid). */
-  | { kind: "result"; image: HTMLCanvasElement; polaroid: boolean; reflex: boolean; at: number };
+  | { kind: "result"; image: HTMLCanvasElement; polaroid: boolean; reflex: boolean; dictionary: boolean; at: number };
 
 /** The camera's settings while framing (read by the engine every frame; not React state). */
 export interface PhotoCamera {
@@ -103,9 +104,13 @@ class Photo {
   polaroidPaid = false;
   /** The reflex camera's film for the developed photo (free; not with the Polaroid). */
   reflex = false;
+  /** The glossary's picture (moderators only): framed 5:3, developed at exactly DICTIONARY's size, no logo. */
+  dictionary = false;
+  /** The glossary word the picture is for (its id names the file); kept from one photo to the next. */
+  word = "";
   /** The sun's lens flare right now (the engine, each frame while framing), or none. */
   flare: Flare | null = null;
-  /** The frame's window on the screen (0..1 of the view), while the Polaroid is on: what the photo keeps. */
+  /** The frame's window on the screen (0..1 of the view), while the Polaroid or the dictionary is on: what the photo keeps. */
   frame: { x: number; y: number; w: number; h: number } | null = null;
   private shot: ((canvas: HTMLCanvasElement) => void) | null = null;
   /**
@@ -133,6 +138,7 @@ class Photo {
     this.polaroid = false;
     this.polaroidPaid = false;
     this.reflex = false;
+    this.dictionary = false;
     this.flare = null;
     this.set({ kind: "framing" });
   }
@@ -147,13 +153,25 @@ class Photo {
   }
   setPolaroid(on: boolean): void {
     this.polaroid = on;
-    if (on) this.reflex = false;
+    if (on) this.reflex = this.dictionary = false;
     this.changed();
   }
   setReflex(on: boolean): void {
     this.reflex = on;
-    if (on) this.polaroid = false;
+    if (on) this.polaroid = this.dictionary = false;
     this.changed();
+  }
+  setDictionary(on: boolean): void {
+    this.dictionary = on;
+    if (on) this.polaroid = this.reflex = false;
+    this.changed();
+  }
+  /**
+   * The pixels per CSS px the shot needs so the dictionary's window has its full size (a phone's window
+   * is smaller than the picture), for the engine to draw that one frame at; null = as the screen.
+   */
+  shotRatio(viewW: number): number | null {
+    return this.shot && this.dictionary && this.frame ? DICTIONARY.w / (this.frame.w * viewW) : null;
   }
   paidPolaroid(): void {
     this.polaroidPaid = true;
@@ -165,12 +183,13 @@ class Photo {
     if (this.state.kind !== "framing" || this.shot || this.film) return;
     const polaroid = this.polaroid;
     const reflex = this.reflex;
+    const dictionary = this.dictionary;
     const frame = this.frame;
     this.shot = (canvas) => {
       this.shot = null;
       // (the flare as it is at the shutter, into the photo)
-      const image = develop(canvas, polaroid ? frame : null, polaroid, reflex, this.flare);
-      this.set({ kind: "result", image, polaroid, reflex, at: Date.now() });
+      const image = develop(canvas, polaroid || dictionary ? frame : null, polaroid, reflex, this.flare, dictionary ? DICTIONARY : null);
+      this.set({ kind: "result", image, polaroid, reflex, dictionary, at: Date.now() });
       questAction("photoShot");
     };
     // (the others in the park see the flash over your head)
@@ -185,27 +204,31 @@ class Photo {
   }
 }
 
+/** The glossary's pictures (px, 5:3), and the margin to leave clear round what's shown. */
+export const DICTIONARY = { w: 1200, h: 720, margin: 60 };
+
 /** Longest side of a photo (px). */
 const MAX_SIDE = 2048;
 
 /**
  * The frame as a picture: the whole view, or (Polaroid) the window's square cropped out and given
  * the instant-film look: lifted blacks, cooled shadows and warm highlights, a little washed out,
- * soft, darker in the corners, and grain.
+ * soft, darker in the corners, and grain. `size`: developed at exactly this size.
  */
-function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: number; h: number } | null, polaroid: boolean, reflex: boolean, flare: Flare | null): HTMLCanvasElement {
+function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: number; h: number } | null, polaroid: boolean, reflex: boolean, flare: Flare | null, size: { w: number; h: number } | null = null): HTMLCanvasElement {
   const sx = frame ? frame.x * view.width : 0;
   const sy = frame ? frame.y * view.height : 0;
   const sw = frame ? frame.w * view.width : view.width;
   const sh = frame ? frame.h * view.height : view.height;
   const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
-  const w = Math.max(2, Math.round(sw * scale));
-  const h = Math.max(2, Math.round(sh * scale));
+  const w = size?.w ?? Math.max(2, Math.round(sw * scale));
+  const h = size?.h ?? Math.max(2, Math.round(sh * scale));
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
   const ctx = c.getContext("2d");
   if (!ctx) return c;
+  ctx.imageSmoothingQuality = "high";
   if (polaroid) ctx.filter = "blur(0.6px)";
   ctx.drawImage(view, sx, sy, sw, sh, 0, 0, w, h);
   ctx.filter = "none";

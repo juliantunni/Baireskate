@@ -429,6 +429,9 @@ export class ToonPost {
   private readonly fxaaMaterial: THREE.ShaderMaterial | null;
   private readonly fxaaScene = new THREE.Scene();
   /** Ink line width multiplier (supersampled "ultra": the drawn pixels per screen pixel). */
+  get inkScale(): number {
+    return Number(this.material.uniforms.uInkScale?.value ?? 1);
+  }
   set inkScale(v: number) {
     if (this.material.uniforms.uInkScale) this.material.uniforms.uInkScale.value = v;
   }

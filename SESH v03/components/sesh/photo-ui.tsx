@@ -3,12 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserFocus, UserSquare, VideoCamera } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
-import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
+import { DICTIONARY, FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
 import { drawFlare } from "@/lib/skate/photo-film";
 import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
 import { legacy } from "@/lib/legacy/client";
+import { GLOSSARY } from "@/lib/glossary/entries";
 import { cn } from "@/lib/utils";
 import { ChatInput, ChatLog } from "./chat-box";
 import { DmWindow } from "./dm-window";
@@ -21,7 +22,7 @@ import { PixelButton } from "./ui/pixel";
 const IDLE: PhotoState = { kind: "idle" };
 const usePhoto = () => useSyncExternalStore(photo.subscribe, photo.get, () => IDLE);
 /** Re-render on any change of the store (the filter, the camera's view). */
-const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
+const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.dictionary}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
 const IDLE_CLIP: ClipState = { kind: "idle" };
 
 /** The Polaroid's proportions, of the photo's side: the border round it and the wide bottom. */
@@ -80,6 +81,18 @@ function polaroidRect(w: number, h: number) {
   return { x, y, cardW, cardH, side, border: side * BORDER, win: { x: x + side * BORDER, y: y + side * BORDER, w: side, h: side } };
 }
 
+/** Where the dictionary's 5:3 window sits on the screen (CSS px): as big as fits between the controls and the shutter. */
+function dictionaryRect(w: number, h: number) {
+  const short = h <= 520;
+  const top = short ? 112 : 170;
+  const bottom = short ? 16 : 130;
+  const room = Math.max(120, h - top - bottom);
+  // (lying down, clear of the shutter at the right)
+  const width = Math.min(short ? w - 250 : w * 0.94, (room * DICTIONARY.w) / DICTIONARY.h);
+  const height = (width * DICTIONARY.h) / DICTIONARY.w;
+  return { x: (w - width) / 2, y: top + (room - height) / 2, w: width, h: height };
+}
+
 function useViewport() {
   const [size, setSize] = useState({ w: 1, h: 1 });
   useLayoutEffect(() => {
@@ -104,17 +117,21 @@ function Framing() {
   const pinch = useRef<number | null>(null);
   const preview = photo.polaroid;
   const rect = polaroidRect(w, h);
+  const admin = useSyncExternalStore(legacy.subscribe, () => legacy.get().admin, () => false);
+  const dictionary = photo.dictionary;
+  const page = dictionaryRect(w, h);
+  const win = preview ? rect.win : dictionary ? page : null;
   const guard = useDiscardGuard(photo.polaroidPaid, "la Polaroid", () => session.closePhoto());
 
   // The slider starts where the engine put the focus (on the skater) once it placed the camera.
   useEffect(() => setFocus(photo.camera.focus), [cam.placed]);
   // The frame's window, for the shot to crop; the film look over the live view while previewing.
   useEffect(() => {
-    photo.frame = preview ? { x: rect.win.x / w, y: rect.win.y / h, w: rect.win.w / w, h: rect.win.h / h } : null;
+    photo.frame = win ? { x: win.x / w, y: win.y / h, w: win.w / w, h: win.h / h } : null;
     if (preview) document.documentElement.setAttribute("data-photo-vintage", "");
     else document.documentElement.removeAttribute("data-photo-vintage");
     return () => document.documentElement.removeAttribute("data-photo-vintage");
-  }, [preview, rect.win.x, rect.win.y, rect.win.w, rect.win.h, w, h]);
+  }, [preview, win?.x, win?.y, win?.w, win?.h, w, h]);
 
   const zoom = (factor: number) => {
     if (cam.view === "orbit") cam.dist = Math.min(ORBIT_DIST.max, Math.max(ORBIT_DIST.min, cam.dist * factor));
@@ -202,17 +219,24 @@ function Framing() {
         />
       ) : null}
 
+      {dictionary ? (
+        <div className="pointer-events-none absolute border-2 border-white" style={{ left: page.x, top: page.y, width: page.w, height: page.h, boxShadow: "0 0 0 200vmax rgba(12,11,16,0.62)" }} aria-hidden="true">
+          {/* (the margin to leave clear round what's shown; it isn't in the picture) */}
+          <div className="absolute border border-dashed border-white/60" style={{ inset: `${(DICTIONARY.margin / DICTIONARY.h) * 100}% ${(DICTIONARY.margin / DICTIONARY.w) * 100}%` }} />
+        </div>
+      ) : null}
+
       {/* (lying down: the chat to its left, the shutter to its right) */}
       <div className={cn("absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] short:pl-[calc(max(0.75rem,env(safe-area-inset-left))+11.5rem)]", !film && "short:pr-[calc(max(1.5rem,env(safe-area-inset-right))+6rem)]")}>
-        <div className="flex w-full max-w-md items-center gap-2">
+        <div className={cn("flex w-full items-center gap-2", admin ? "max-w-xl" : "max-w-md")}>
           <CloseButton onClick={guard.ask} label="Salir del modo foto" />
           {film ? (
             <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="status">
               {film.lost ? `${film.name} no está a la vista` : recording ? `Grabando a ${film.name} · ${Math.floor(clip.elapsed)}/${CLIP_MAX_S}s` : `Filmando a ${film.name}`}
             </p>
           ) : (
-          <div className="flex flex-1 items-center justify-center gap-1.5" role="radiogroup" aria-label="Filtro">
-            <Chip on={!preview && !photo.reflex} onClick={() => { photo.setPolaroid(false); photo.setReflex(false); }}>
+          <div className="flex flex-1 items-center justify-center gap-1.5 max-[480px]:flex-wrap" role="radiogroup" aria-label="Filtro">
+            <Chip on={!preview && !photo.reflex && !dictionary} onClick={() => { photo.setPolaroid(false); photo.setReflex(false); photo.setDictionary(false); }}>
               Normal
             </Chip>
             <Chip on={photo.reflex} onClick={() => photo.setReflex(true)}>
@@ -222,6 +246,11 @@ function Framing() {
               <UserSquare className="size-4 max-[480px]:hidden short:hidden" weight="bold" aria-hidden="true" />
               Polaroid
             </Chip>
+            {admin ? (
+              <Chip on={dictionary} onClick={() => photo.setDictionary(true)}>
+                Diccionario
+              </Chip>
+            ) : null}
             {preview && !photo.polaroidPaid ? <FilterBuy item="filter:polaroid" nudge={nudge} onPaid={() => photo.paidPolaroid()} /> : null}
           </div>
           )}
@@ -434,7 +463,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   const guard = useDiscardGuard(photo.polaroidPaid, "la Polaroid", () => session.closePhoto());
 
   // The card's size on screen: as big as fits above the buttons.
-  const room = { w: w * 0.86, h: h - 240 };
+  const room = { w: w * 0.86, h: h - (!state.dictionary ? 240 : h <= 520 ? 120 : 290) };
   const aspect = polaroid ? (1 + BORDER + BOTTOM) / (1 + 2 * BORDER) : img.height / img.width;
   const cardW = Math.min(room.w, room.h / aspect, polaroid ? 560 : 1100);
   const cardH = cardW * aspect;
@@ -504,6 +533,8 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   };
 
   const exportBlob = async (): Promise<Blob | null> => {
+    // (the glossary's picture: as it is, at its exact size, no logo)
+    if (state.dictionary) return new Promise((resolve) => img.toBlob(resolve, "image/png"));
     const logo = await loadLogo();
     // (a moderator, signed in at /admin: just the card, straight, no concrete and no logo, for the game's own posts)
     if (polaroid && legacy.get().admin) {
@@ -514,7 +545,8 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     if (logo) stampLogo(canvas.getContext("2d")!, logo, canvas.width, canvas.height);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   };
-  const name = () => `sesh-foto-${new Date(state.at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
+  const [word, setWord] = useState(photo.word);
+  const name = () => state.dictionary && word ? `${word}.png` : `${state.dictionary ? "diccionario" : "sesh-foto"}-${new Date(state.at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
   const download = async () => {
     const blob = await exportBlob();
     if (!blob) return;
@@ -524,7 +556,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     a.download = name();
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    track("clip_download", { kind: "photo", id: state.at });
+    if (!state.dictionary) track("clip_download", { kind: "photo", id: state.at });
   };
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
   const share = async () => {
@@ -535,7 +567,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     try {
       if (!navigator.canShare({ files: [file] })) throw new Error("no");
       await navigator.share({ files: [file], title: "SESH", text: "Mi foto en SESH" });
-      track("clip_share", { kind: "photo", id: state.at });
+      if (!state.dictionary) track("clip_share", { kind: "photo", id: state.at });
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajala y compartila desde tu galería.");
     }
@@ -575,7 +607,26 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
           </button>
         ) : null}
       </div>
-      <div className="grid w-full max-w-md shrink-0 grid-cols-2 gap-2 pt-4">
+      {/* (the dictionary's, lying down: all in one row, so the picture has the height) */}
+      <div className={cn("grid w-full max-w-md shrink-0 grid-cols-2 gap-2 pt-4", state.dictionary && "short:flex short:max-w-3xl short:[&>button]:px-2 short:[&>button]:text-xs short:[&>span]:hidden")}>
+        {state.dictionary ? (
+          <label className="col-span-2 flex min-w-0 flex-1 items-center gap-2 font-display text-sm uppercase text-white">
+            Palabra
+            <select
+              value={word}
+              onChange={(e) => {
+                photo.word = e.target.value;
+                setWord(e.target.value);
+              }}
+              className="h-10 min-w-0 flex-1 rounded-md border-[3px] border-ink bg-[#f6f4ea] px-2 text-base normal-case text-ink"
+            >
+              <option value="">Sin elegir</option>
+              {GLOSSARY.map((g) => (
+                <option key={g.id} value={g.id}>{`${g.name} (${g.id}.png)`}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <PixelButton onClick={() => void download()} className="flex-row gap-2">
           <Download className="size-4" aria-hidden="true" />
           Descargar

@@ -143,6 +143,8 @@ const LAND_S = 0.4;
 
 /** How much the world outside the park is blurred while you play (1 = as much as the pause). */
 const OUTSIDE_BLUR = 0.75;
+/** The longest side (px) a dictionary shot may be drawn at (photo.shotRatio): phones cope with this. */
+const SHOT_MAX_SIDE = 4096;
 /** Seconds the haze takes to clear when you're back in the park from its limit. */
 const BACK_IN_S = 0.7;
 
@@ -654,9 +656,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       camera3.position.y = Math.max(camera3.position.y, heightAt(camera3.position.x, camera3.position.z) + 1.5);
       camera3.lookAt(photoPivot);
       camera3.fov = camera.fovYDegrees;
-      // The Polaroid's window isn't the middle of the screen: the picture is shifted so the skater sits
+      // The Polaroid's (or the dictionary's) window isn't the middle of the screen: the picture is shifted so the skater sits
       // in the middle of the window, not low in it (Julián, 26-dic).
-      const f = photo.polaroid ? photo.frame : null;
+      const f = photo.polaroid || photo.dictionary ? photo.frame : null;
       if (f) {
         camera3.setViewOffset(viewW, viewH, viewW / 2 - (f.x + f.w / 2) * viewW, viewH / 2 - (f.y + f.h / 2) * viewH, viewW, viewH);
         photoShifted = true;
@@ -2034,6 +2036,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Photo mode: the lens flare (photo-film.ts), eased toward where the light was last seen.
     if (photoing && photo.get().kind === "framing") updateFlare();
     else if (photo.flare) photo.flare = null;
+    // The dictionary's shot: this one frame drawn bigger, so its window has the picture's full size.
+    const shotRatio = Math.min(photo.shotRatio(viewW) ?? 0, SHOT_MAX_SIDE / Math.max(viewW, viewH));
+    const sharpShot = shotRatio > pixelRatio;
+    if (sharpShot) {
+      renderer.setPixelRatio(shotRatio);
+      post.resize(viewW, viewH, shotRatio);
+      // (the ink as thick against the picture as on the screen)
+      post.inkScale *= shotRatio / pixelRatio;
+    }
     if (diagNoPost) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera3);
@@ -2069,6 +2080,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Photo mode's flare: where the light is on this frame (as drawn), then the shutter.
     if (photoing && photo.get().kind === "framing") probeFlare();
     if (photo.wantsShot) photo.take(canvas);
+    if (sharpShot) {
+      renderer.setPixelRatio(pixelRatio);
+      post.resize(viewW, viewH, pixelRatio);
+    }
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {
       anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55) : null);
