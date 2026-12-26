@@ -129,5 +129,107 @@ for (let x = deck.x1 - 30; x <= 1250; x += 8) {
 check(bad === 0, `${n} runs at it from all round: never inside it (${bad})`);
 check(stuck === 0, `nor stuck (${stuck})`);
 
+// The mini ramp at the far end.
+const [ma, mb] = e.ramps!;
+const mx = mid(ma!.x0, ma!.x1);
+const my = mid(ma!.y1, mb!.y0);
+const lip = ma!.h;
+{
+  // Dropped in from one coping: over to the other side and back again, up on the wood all along.
+  put(mx, mb!.y1 - mb!.deck - 3, lip, -Math.PI / 2, 60);
+  s.z = floorAt(s.x, s.y, lip + 2);
+  let sides = 0;
+  let last = 1;
+  let lowest = Infinity;
+  let highest = 0;
+  run(6, () => {
+    lowest = Math.min(lowest, s.z);
+    highest = Math.max(highest, s.z);
+    const side = s.y < ma!.y1 - 4 ? -1 : s.y > mb!.y0 + 4 ? 1 : last;
+    if (side !== last) sides += 1;
+    last = side;
+  });
+  check(sides >= 2 && lowest > deck.h0 - 0.1 && mode() !== "bail", `goes back and forth (${sides} sides, z ${lowest.toFixed(1)} to ${highest.toFixed(1)}, ${mode()})`);
+}
+for (const speed of [80, 115, 154, 162]) {
+  // Straight at it: an air off the coping, back into the ramp, under the highway's beams.
+  put(mx, my, deck.h0, Math.PI / 2, speed);
+  let top = 0;
+  let aired = false;
+  run(2.5, () => {
+    top = Math.max(top, s.z);
+    aired ||= mode() === "air";
+  });
+  check(s.z > deck.h0 - 0.1 && top < 107 - 15 && (speed < 100 || aired), `at ${speed}: up to ${(top - lip).toFixed(1)} over the coping, back in (${mode()})`);
+}
+{
+  // Its coping: square to it with the grind held, a stall; at an angle, a grind along it.
+  for (const [heading, what] of [[Math.PI / 2, "stall"], [Math.PI / 2 - 0.45, "grind"]] as const) {
+    put(ma!.x0 + 8, my + 10, deck.h0, heading, 115);
+    controls.keyDown("PadGrind");
+    let got = "";
+    let z = 0;
+    run(1.2, () => {
+      if (!got && s.grind) {
+        got = `${s.grind.line.id} ${s.grind.style}`;
+        z = s.z;
+      }
+    });
+    controls.keyUp("PadGrind");
+    check(got.startsWith("mini-ramp-b-coping") && got.endsWith("stall") === (what === "stall") && Math.abs(z - lip) < 1, `a ${what} on its coping (${got || "nothing"})`);
+  }
+  // Stick forward at the lip: out onto the platform.
+  put(mx, my, deck.h0, Math.PI / 2, 90);
+  controls.setStick(0, -1);
+  let platform = false;
+  run(1.5, () => (platform ||= mode() === "ride" && Math.abs(s.z - lip) < 0.1 && s.y > mb!.y1 - mb!.deck));
+  check(platform, "flies out onto its platform");
+}
+{
+  // On foot or on the board, its side is a wall from the deck; its flat is a way in.
+  put(ma!.x1 + 15, ma!.y0 + 10, deck.h0, Math.PI, 60);
+  run(1);
+  check(s.x > ma!.x1 && s.z < deck.h0 + 0.1, "its side holds you out");
+  put(ma!.x1 + 15, my, deck.h0, Math.PI, 60);
+  run(0.6);
+  check(s.x < ma!.x1 && Math.abs(s.z - deck.h0) < 0.1, "you roll in along its flat");
+}
+{
+  // Under it the ground is as it was.
+  let same = true;
+  for (let x = ma!.x0; x < ma!.x1; x += 4) for (let y = ma!.y0; y < mb!.y1; y += 4) if (floorAt(x, y, heightAt(x, y)) !== heightAt(x, y) || (heightAt(x, y) > 1 && heightAt(x, y) < 30)) same = false;
+  check(same, "nothing of it on the ground underneath");
+  put(mx, deck.y0 - 15, heightAt(mx, deck.y0 - 15), Math.PI / 2, 98);
+  let top = -Infinity;
+  run(1, () => (top = Math.max(top, s.z)));
+  check(top < 5 && s.y > deck.y0 + 15, `riding by under it (y ${s.y.toFixed(0)}, z ${top.toFixed(1)})`);
+}
+{
+  let off = 0;
+  let through = 0;
+  let n2 = 0;
+  let where = "";
+  for (let x = deck.x0 + 6; x < deck.x1 - 6; x += 12) {
+    for (const y of [my, my - 18, my + 18]) {
+      for (let a = 0; a < 12; a++) {
+        n2 += 1;
+        put(x, y, deck.h0, (a * Math.PI) / 6 + 0.1, 115);
+        let under = false;
+        run(2, () => {
+          if (s.z < floorAt(s.x, s.y, s.z) - 0.6) through += 1;
+          const on = s.x > deck.x0 && s.x < deck.x1 && s.y > deck.y0 && s.y < deck.y1;
+          if (on && s.z < deck.h0 - 1) under = true;
+          if (!on && !(s.x >= deck.x1 && s.y < steps.y1 + 1)) under = true;
+        });
+        if (under) {
+          off += 1;
+          where = `x${x} y${y.toFixed(0)} a${a} -> ${s.x.toFixed(0)},${s.y.toFixed(0)},${s.z.toFixed(0)}`;
+        }
+      }
+    }
+  }
+  check(off === 0 && through === 0, `${n2} runs all over the deck: nobody falls off or through it (${off}, ${through}) ${where}`);
+}
+
 console.log(failed ? `${failed} failed` : "entrepiso-check: all passed");
 process.exit(failed ? 1 : 0);

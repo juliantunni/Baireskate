@@ -433,6 +433,11 @@ const STEPS_W = 14;
 const FLIGHT_X = ENTREPISO.x1 + 45;
 const STEPS_X = FLIGHT_X - 15;
 const LANDING = { x0: FLIGHT_X, y0: ENTREPISO.y0, x1: FLIGHT_X + 28, y1: ENTREPISO.y0 + FLIGHT_W + STEPS_W };
+/** The mini ramp at the far end from the stairs: two wooden quarters face to face across the deck, 1 m high. */
+const MINI_H = m(1);
+const MINI_RUN = 22;
+const MINI_PLATFORM = 10;
+const MINI_W = 54;
 const ENTREPISO_DEF: Entrepiso = (() => {
   const e = ENTREPISO;
   const l = LANDING;
@@ -450,7 +455,8 @@ const ENTREPISO_DEF: Entrepiso = (() => {
     rails: [
       truss(e.y0),
       truss(e.y1),
-      railing(e.x0, e.y0, Z, e.x0, e.y1, Z),
+      // (this end as tall as the trusses: the mini ramp backs onto it)
+      { ...railing(e.x0, e.y0, Z, e.x0, e.y1, Z), h: TRUSS_H },
       // (the flight comes up at this end's corner)
       railing(e.x1, mid, Z, e.x1, e.y1, Z),
       railing(e.x1, e.y0, Z, FLIGHT_X, e.y0, H),
@@ -460,6 +466,12 @@ const ENTREPISO_DEF: Entrepiso = (() => {
       railing(l.x1, l.y0, H, l.x1, l.y1, H),
       railing(l.x1, l.y1, H, l.x0, l.y1, H),
     ],
+    ramps: (() => {
+      const x0 = e.x0 + 1.5;
+      const depth = MINI_RUN + MINI_PLATFORM;
+      const quarter = (id: string, y0: number, dir: RampDir) => ramp(id, x0, y0, x0 + MINI_W, y0 + depth, Z + MINI_H, dir, "quarter", MINI_PLATFORM, "wood", Z);
+      return [quarter("mini-ramp-a", e.y0 + 1.5, "n"), quarter("mini-ramp-b", e.y1 - 1.5 - depth, "s")];
+    })(),
   };
 })();
 /** Point inside a polygon (game coordinates). */

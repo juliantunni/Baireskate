@@ -22,6 +22,8 @@ export interface GrindLine {
   dy: number;
   /** For coping: the uphill direction of the ramp it caps, so you can drop back in. */
   rampDir?: RampDir;
+  /** Up on the entrepiso: someone passing under it isn't at this lip. */
+  onDeck?: boolean;
   /** Lines that continue this one at b (next) and at a (prev): round rims are chains of segments. */
   next?: string;
   prev?: string;
@@ -110,6 +112,8 @@ export const SHELLS = ACTIVE_MAP.shells ?? [];
 export const ENTREPISOS = ACTIVE_MAP.entrepisos ?? [];
 /** Every floor up in the air, and the railings round them. */
 const DECKS: readonly Deck[] = ENTREPISOS.flatMap((e) => [e.floor, ...e.stairs]);
+/** The ramps standing up there (left out of OBSTACLES: the ground under them is still the ground). */
+const DECK_RAMPS: readonly RampObstacle[] = ENTREPISOS.flatMap((e) => e.ramps ?? []);
 const DECK_RAILS: readonly DeckRail[] = ENTREPISOS.flatMap((e) => e.rails);
 /** Round all of them, with room to spare: nothing to look at anywhere else. */
 const DECK_BOUNDS = [...DECKS.flatMap((d) => [[d.x0, d.y0], [d.x1, d.y1]] as const), ...DECK_RAILS.flatMap((r) => [[r.ax, r.ay], [r.bx, r.by]] as const)].reduce(
@@ -122,6 +126,8 @@ export const DECK_THICK = 2;
 const HEADROOM = 15;
 /** How far below a deck's top you still count as on it. */
 const DECK_REACH = 2.5;
+/** The same for a ramp up there: near its coping it climbs faster than you move in a step. */
+const DECK_RAMP_REACH = 5;
 
 /** Distance from a point to a segment. */
 function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
@@ -191,6 +197,16 @@ export function rampHeight(r: RampObstacle, x: number, y: number): number {
   const u = clamp(s / slopeLength, 0, 1);
   const base = r.onFloor ? terrainAt(x, y) : r.base;
   return base + (r.h - base) * (r.curve === "quarter" ? u * u : u);
+}
+
+/** A ramp's slope (dh/dx, dh/dy): none on its platform. */
+function rampSlope(r: RampObstacle, x: number, y: number): Vec2 {
+  const { s, depth } = rampAxis(r, x, y);
+  const run = depth - r.deck;
+  if (s < 0 || s >= run) return { x: 0, y: 0 };
+  const k = ((r.h - r.base) / run) * (r.curve === "quarter" ? (2 * s) / run : 1);
+  const up = rampUphill(r.dir);
+  return { x: up.x * k, y: up.y * k };
 }
 
 export function bowlHeight(b: BowlObstacle, x: number, y: number): number {
@@ -958,6 +974,14 @@ function flushSide(o: { x0: number; y0: number; x1: number; y1: number; h: numbe
   return heightAt(px + ((x - px) / d) * 0.6, py + ((y - py) / d) * 0.6) >= o.h - 1.5;
 }
 
+/** A ramp's side or back in the way (coming at it from outside: see isBlocked). */
+function rampBlocks(o: RampObstacle, fx: number, fy: number, x: number, y: number, z: number, radius: number): boolean {
+  // A ramp sitting on something can't be climbed into from below its base.
+  if (z < (o.onFloor ? terrainAt(x, y) : o.base) - 3) return true;
+  if (enteredFromLowEdge(o, fx, fy, radius)) return false;
+  return z < rampHeight(o, clamp(x, o.x0, o.x1 - 0.01), clamp(y, o.y0, o.y1 - 0.01)) - 3;
+}
+
 export function isBlocked(fx: number, fy: number, x: number, y: number, z: number, radius = 3): boolean {
   if (pastEdge(x, y) || deckBlocks(fx, fy, x, y, z)) return true;
   for (const o of obstaclesNear(x, y)) {
@@ -977,11 +1001,7 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
       if (to >= 0 && flushSide(o, x, y)) continue;
       return true;
     }
-    // A ramp sitting on something can't be climbed into from below its base.
-    if (z < (o.onFloor ? terrainAt(x, y) : o.base) - 3) return true;
-    if (enteredFromLowEdge(o, fx, fy, radius)) continue;
-    const surface = rampHeight(o, clamp(x, o.x0, o.x1 - 0.01), clamp(y, o.y0, o.y1 - 0.01));
-    if (z < surface - 3) return true;
+    if (rampBlocks(o, fx, fy, x, y, z, radius)) return true;
   }
   for (const rail of RAILS) {
     if (rail.material === "concrete") continue;
@@ -1322,6 +1342,7 @@ function buildGrindLines(): GrindLine[] {
       lines.push(...poolCoping(o));
     }
   }
+  for (const r of DECK_RAMPS) if (r.curve === "quarter") lines.push({ ...copingLine(r), out: rampUphill(r.dir), onDeck: true });
   // Steel and wooden rails: one bar down the middle. Concrete hubbas: a ledge along each top edge (you
   // grind and slide their corners, like a box's), half their width out either side.
   const railLines = RAILS.flatMap((rail) => {
@@ -1366,13 +1387,18 @@ const deckTop = (d: Deck, x: number): number => d.h0 + (d.h1 - d.h0) * clamp((x 
 const nearDecks = (x: number, y: number): boolean => x > DECK_BOUNDS.x0 && x < DECK_BOUNDS.x1 && y > DECK_BOUNDS.y0 && y < DECK_BOUNDS.y1;
 
 /** The deck someone at height z is on (or over): the highest one there, null if none or the ground is higher. */
-export function deckAt(x: number, y: number, z: number): { top: number; slope: number } | null {
+export function deckAt(x: number, y: number, z: number): { top: number; slope: Vec2 } | null {
   if (!nearDecks(x, y)) return null;
-  let best: { top: number; slope: number } | null = null;
+  let best: { top: number; slope: Vec2 } | null = null;
   for (const d of DECKS) {
     if (x < d.x0 || x > d.x1 || y < d.y0 || y > d.y1) continue;
     const top = deckTop(d, x);
-    if (z >= top - DECK_REACH && (!best || top > best.top)) best = { top, slope: (d.h1 - d.h0) / (d.x1 - d.x0 || 1) };
+    if (z >= top - DECK_REACH && (!best || top > best.top)) best = { top, slope: { x: (d.h1 - d.h0) / (d.x1 - d.x0 || 1), y: 0 } };
+  }
+  for (const r of DECK_RAMPS) {
+    if (!inside(r, x, y)) continue;
+    const top = rampHeight(r, x, y);
+    if (z >= top - DECK_RAMP_REACH && (!best || top > best.top)) best = { top, slope: rampSlope(r, x, y) };
   }
   return best && best.top >= heightAt(x, y) ? best : null;
 }
@@ -1405,6 +1431,13 @@ function deckBlocks(fx: number, fy: number, x: number, y: number, z: number): bo
     const before = deckOver(fx, fy, z, DECK_PAD);
     if (before >= z + HEADROOM || under < before) return true;
   }
+  for (const r of DECK_RAMPS) {
+    // (from below the deck it isn't there)
+    if (z < r.base - 3) continue;
+    const to = rectDistance(r, x, y);
+    const from = rectDistance(r, fx, fy);
+    if (to < 3 && from >= 0 && to < from - 1e-6 && rampBlocks(r, fx, fy, x, y, z, 3)) return true;
+  }
   for (const r of DECK_RAILS) {
     const after = segmentDistance(x, y, r.ax, r.ay, r.bx, r.by);
     if (after >= DECK_PAD || after >= segmentDistance(fx, fy, r.ax, r.ay, r.bx, r.by)) continue;
@@ -1419,7 +1452,12 @@ function deckBlocks(fx: number, fy: number, x: number, y: number, z: number): bo
 /** The slope under someone at height z: a deck's, or the ground's. */
 export function floorSlope(x: number, y: number, z: number): Vec2 {
   const deck = deckAt(x, y, z);
-  return deck ? { x: deck.slope, y: 0 } : slopeAt(x, y);
+  return deck ? deck.slope : slopeAt(x, y);
+}
+
+/** On a curved transition at height z: a ramp's up on the entrepiso, or the ground's (onTransition). */
+export function transitionAt(x: number, y: number, z: number): boolean {
+  return deckAt(x, y, z) ? DECK_RAMPS.some((r) => r.curve === "quarter" && inside(r, x, y)) : onTransition(x, y);
 }
 
 /** How far above a shell's outside a rider still counts as on it (it's 3 thick: never reached from inside). */

@@ -336,6 +336,8 @@ export interface Entrepiso {
   floor: Deck;
   stairs: readonly Deck[];
   rails: readonly DeckRail[];
+  /** Quarters standing on its floor (their `base` is its height): a mini ramp, the flat between two of them the floor's. */
+  ramps?: readonly RampObstacle[];
 }
 
 /** Perimeter walls: too tall to ollie. */

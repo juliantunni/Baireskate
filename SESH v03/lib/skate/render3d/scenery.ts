@@ -2370,12 +2370,99 @@ function underpassWalls(): THREE.Group {
   return g;
 }
 
+/** The entrepiso's floor. */
+const DECK_FLOOR = 0x4b4e54;
+/** The mini ramp's plywood, its frame's sides, and the joints between sheets. */
+const PLY = 0xc6a57c;
+const PLY_SIDE = 0x9f7f5a;
+const PLY_JOINT = 0x86694a;
+
+/** The quarters standing on a deck (their curve, their platform, their closed sides and back) and the wooden flat between them. */
+function buildDeckRamps(ramps: NonNullable<(typeof ENTREPISOS)[number]["ramps"]>): THREE.Group {
+  const g = new THREE.Group();
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const tint = new THREE.Color();
+  /** Four corners (x, y, height) round, each with its normal. */
+  const quad = (c: readonly (readonly [number, number, number])[], n: readonly (readonly [number, number, number])[], color: number) => {
+    const base = pos.length / 3;
+    tint.setHex(color);
+    c.forEach(([x, y, h], k) => {
+      pos.push(x, h, y);
+      nor.push(n[k]![0], n[k]![2], n[k]![1]);
+      col.push(tint.r, tint.g, tint.b);
+    });
+    // Wound to face its normal.
+    const [a, b, d] = [c[0]!, c[1]!, c[2]!].map(([x, y, h]) => new THREE.Vector3(x, h, y)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    const face = b.clone().sub(a).cross(d.sub(a));
+    const out = face.dot(new THREE.Vector3(n[0]![0], n[0]![2], n[0]![1])) >= 0;
+    idx.push(...(out ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((k) => base + k));
+  };
+  const joints: Piece[] = [];
+  const STEPS = 14;
+  const SHEET = 18;
+  for (const r of ramps) {
+    // (they face each other across y)
+    const up = r.dir === "s" ? 1 : -1;
+    const foot = up > 0 ? r.y0 : r.y1;
+    const run = r.y1 - r.y0 - r.deck;
+    const y = (s: number) => foot + up * s;
+    const h = (s: number) => obstacleHeight(r, r.x0, clamp(y(s), r.y0, r.y1));
+    const normal = (s: number): readonly [number, number, number] => {
+      const k = s >= run ? 0 : ((r.h - r.base) * 2 * s) / (run * run);
+      const l = Math.hypot(k, 1);
+      return [0, (-up * k) / l, 1 / l];
+    };
+    const back = run + r.deck;
+    const at = [...Array.from({ length: STEPS + 1 }, (_, i) => (run * i) / STEPS), back];
+    for (let i = 0; i < at.length - 1; i++) {
+      const [a, b] = [at[i]!, at[i + 1]!];
+      const flat = a >= run;
+      const na = flat ? ([0, 0, 1] as const) : normal(a);
+      const nb = flat ? na : normal(b - 1e-6);
+      quad([[r.x0, y(a), h(a)], [r.x1, y(a), h(a)], [r.x1, y(b), h(b)], [r.x0, y(b), h(b)]], [na, na, nb, nb], PLY);
+      for (const [x, nx] of [[r.x0, -1], [r.x1, 1]] as const) {
+        const n = [nx, 0, 0] as const;
+        quad([[x, y(a), r.base], [x, y(b), r.base], [x, y(b), h(b)], [x, y(a), h(a)]], [n, n, n, n], PLY_SIDE);
+      }
+      // The joints between sheets, down the curve.
+      if (!flat) {
+        for (let x = r.x0 + SHEET; x < r.x1 - 1; x += SHEET) {
+          joints.push({ cx: x, cy: (y(a) + y(b)) / 2, cz: (h(a) + h(b)) / 2, sx: Math.hypot(b - a, h(b) - h(a)) + 0.05, sy: 0.25, sz: 0.12, yaw: (up * Math.PI) / 2, tilt: Math.atan2(h(b) - h(a), b - a) });
+        }
+      }
+    }
+    const n = [0, up, 0] as const;
+    quad([[r.x0, y(back), r.base], [r.x1, y(back), r.base], [r.x1, y(back), r.h], [r.x0, y(back), r.h]], [n, n, n, n], PLY_SIDE);
+  }
+  // The flat, a sheet's thickness over the floor.
+  const [a, b] = ramps;
+  if (a && b) {
+    const [y0, y1] = [Math.min(a.y1, b.y1), Math.max(a.y0, b.y0)];
+    const h = a.base + 0.15;
+    const n = [0, 0, 1] as const;
+    quad([[a.x0, y0, h], [a.x1, y0, h], [a.x1, y1, h], [a.x0, y1, h]], [n, n, n, n], PLY);
+    for (let x = a.x0 + SHEET; x < a.x1 - 1; x += SHEET) joints.push({ cx: x, cy: (y0 + y1) / 2, cz: h, sx: 0.25, sy: y1 - y0, sz: 0.12 });
+    joints.push({ cx: (a.x0 + a.x1) / 2, cy: (y0 + y1) / 2, cz: h, sx: a.x1 - a.x0, sy: 0.25, sz: 0.12 });
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  g.add(fadeable(new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide }))));
+  g.add(noInk(pieces(joints, toonMaterial(PLY_JOINT))));
+  return g;
+}
+
 /** Between two balusters of a railing, and between two uprights of a truss (about). */
 const BALUSTER = 2.6;
 const TRUSS_PANEL = 17;
 
 /**
- * A mezzanine like Villa Luro's: a see-through steel grating deck between two trusses (uprights, and
+ * A mezzanine like Villa Luro's: a steel deck with a smooth floor between two trusses (uprights, and
  * diagonals leaning in to the middle from both ends), railings of thin bars across its ends and down its
  * stairs, open steel steps between two sloped beams, and the steel edge of the block they land on.
  */
@@ -2444,13 +2531,13 @@ function buildEntrepiso(e: (typeof ENTREPISOS)[number]): THREE.Group {
   // (the thin bars without ink: outlined, a row of them was one dark blot from afar)
   g.add(noInk(pieces(bars, toonMaterial(0x5a6068))));
   g.add(pieces(treads, toonMaterial(0x8d939b)));
-  // The grating deck: see-through, so the pool under it stays visible from above.
-  const deck = noInk(block(f.x0, f.y0, f.x1, f.y1, z0 - 0.4, z0 + 0.1, toonMaterial(0x9aa3ad, { transparent: true, opacity: 0.55, side: THREE.DoubleSide })));
-  g.add(deck);
+  // Its floor: smooth dark grey. It goes see-through while it's between the camera and you, riding under it.
+  g.add(fadeable(block(f.x0, f.y0, f.x1, f.y1, z0 - 0.7, z0, toonMaterial(DECK_FLOOR))));
+  if (e.ramps?.length) g.add(buildDeckRamps(e.ramps));
   g.traverse((o: THREE.Object3D) => {
     o.castShadow = true;
+    o.receiveShadow = true;
   });
-  deck.castShadow = false;
   return g;
 }
 

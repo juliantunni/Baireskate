@@ -21,7 +21,7 @@ import {
   isBlocked,
   wallAt, wallSlide,
   isSlow,
-  onTransition,
+  transitionAt,
   onBank,
   floorSlope,
   floorAt,
@@ -852,7 +852,7 @@ export class SkaterSim {
     let lateral = -s.vx * hy + s.vy * hx;
     const brake = s.braking ? (s.powerslide ? PHYS.powerslideDecel * (sliding ? POWERSLIDE_TURN_DECEL : 1) : PHYS.footBrakeDecel) : 0;
     // Smooth transitions barely scrub speed, so a bowl keeps flowing like in THPS / Skate.
-    const transition = !this.onDeck() && onTransition(s.x, s.y);
+    const transition = transitionAt(s.x, s.y, s.z);
     const roll = isSlow(s.x, s.y) ? PHYS.grassFriction : transition ? PHYS.rollFriction * 0.25 : PHYS.rollFriction;
     // (in a manual, only as much as manualFriction says: by default none, it doesn't slow you)
     const friction = (roll + (transition ? 0 : PHYS.drag * forward * forward)) * (s.manual ? PHYS.manualFriction : 1) + brake;
@@ -948,7 +948,7 @@ export class SkaterSim {
     // Roll-on: pressing grind right as you reach a coping or an edge at your height locks onto it.
     if (acceptInput && controls.grindPressedWithin(PHYS.grindPressWindow) && this.tryRollOn()) return;
     const ground = this.floor();
-    if (!this.onDeck() && this.transitionLip(prevX, prevY, acceptInput)) return;
+    if (this.transitionLip(prevX, prevY, acceptInput)) return;
     const predicted = s.z + s.groundVz * dt;
     // Up against a wall the ground stops rising because you stopped, not because you passed a lip.
     if (impact > 0) s.groundVz = Math.min(s.groundVz, 0);
@@ -993,8 +993,9 @@ export class SkaterSim {
    */
   private transitionLip(prevX: number, prevY: number, acceptInput: boolean): boolean {
     const s = this.s;
+    const aloft = this.onDeck();
     for (const line of GRIND_LINES) {
-      if (line.kind !== "coping" || !line.rampDir || !line.out) continue;
+      if (line.kind !== "coping" || !line.rampDir || !line.out || !!line.onDeck !== aloft) continue;
       const up = line.out;
       const along = (x: number, y: number) => (x - line.ax) * up.x + (y - line.ay) * up.y;
       const before = along(prevX, prevY);
@@ -1010,6 +1011,8 @@ export class SkaterSim {
       if (uphill < 30 && !(acceptInput && controls.lipLockHeld())) return this.peakAtLip(up);
       return this.atLip(line, up, uphill, null, acceptInput);
     }
+    // (the ground's bowls and pools aren't yours up there)
+    if (aloft) return false;
     const bowl = bowlAt(prevX, prevY);
     if (bowl) {
       const dx = s.x - bowl.cx;
@@ -1526,7 +1529,7 @@ export class SkaterSim {
     // (Not up a bank: off a sloped bank you fly on forward, the way you were going.)
     const slope = floorSlope(s.x, s.y, s.z);
     const steep = Math.hypot(slope.x, slope.y);
-    const climbing = !late && steep > 0.45 && !this.onDeck() && onTransition(s.x, s.y) && !onBank(s.x, s.y) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
+    const climbing = !late && steep > 0.45 && transitionAt(s.x, s.y, s.z) && (this.onDeck() || !onBank(s.x, s.y)) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
     const groundVz = s.groundVz;
     // How high: as far as the flick has gone yet (input popPower), growing for a moment as it goes on (air).
     const full = def.nose ? PHYS.nollieSpeed : PHYS.ollieSpeed;
