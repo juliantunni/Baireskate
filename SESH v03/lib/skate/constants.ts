@@ -43,19 +43,23 @@ export const PHYS = {
   /** Each kick's speed is added over this long (also the kick animation). */
   kickSeconds: 0.28,
   /** Kicking can't take you past this; ramps and transitions can. */
-  pushTopSpeed: 115,
+  pushTopSpeed: 98,
+  /** "Modo chill" (pause menu): the push top speed and the top speed times this (no nitro either). */
+  chillSpeed: 0.85,
   /** Absolute speed cap, so the mouse stays controllable. */
-  maxSpeed: 135,
+  maxSpeed: 115,
+  /** Top speed in the tube and the cradle (gravity takes you there): kept as before the lower speeds of 25-dic, so the tube can still be looped. */
+  shellTopSpeed: 148,
   /** Nitro (races): seconds it lasts, how fast it can take you and how hard it pushes; after it, the extra speed fades over nitroFade s. */
   nitroSeconds: 3,
   // (40% less of a push than it used to be: 215 and 220)
-  nitroTopSpeed: 190,
+  nitroTopSpeed: 162,
   nitroAccel: 132,
   nitroFade: 1.2,
   /** Combo nitro (engine3d): each trick added to a combo this much faster (up to maxSpeed); landing it a
    * last boost, all the way to comboTopSpeed only for a combo of comboFull points or more. */
   comboTrickBoost: 0.3,
-  comboTopSpeed: 181,
+  comboTopSpeed: 154,
   comboFull: 180_000,
   /** On nitro (any), hitting a wall square on at least this fast is a fall. */
   nitroBailImpact: 90,

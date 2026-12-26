@@ -1,6 +1,6 @@
 /**
  * Bot checks (bots.mjs): `node bots-check.mjs`. The schedule (5 of every 15 minutes, all together at times,
- * or two, or one), the lines they skate, falls, standing still and photos, and a live server showing them
+ * or two, or one), the lines they skate, falls and standing around, and a live server showing them
  * to a player (with the lines served from a stand-in for the game's server).
  */
 import assert from "node:assert/strict";
@@ -80,7 +80,7 @@ await check("a fall: slides to a stop along the line, on the floor (bail), the b
   assert.equal(up[20], 0);
 });
 
-await check("over a long time: lines (never two on the same one), falls, standing still, photos, and they leave", () => {
+await check("over a long time: lines (never two on the same one), falls, no photos, and they leave", () => {
   let clock = 1_800_000_000_000;
   let id = 1;
   const events = { join: 0, leave: 0, photo: 0, falls: 0, recordedLine: 0 };
@@ -110,7 +110,7 @@ await check("over a long time: lines (never two on the same one), falls, standin
   assert.ok(events.join >= 15, `joins ${events.join}`);
   assert.ok(events.leave >= events.join - 3);
   assert.ok(events.falls > 0, "no falls");
-  assert.ok(events.photo > 0, "no photos");
+  assert.equal(events.photo, 0, "a bot took a photo");
   assert.ok(hidden > 0, "never between lines");
   assert.ok(max <= 3);
   for (const b of bots.online.values()) assert.equal(b.char, "cucaracha");

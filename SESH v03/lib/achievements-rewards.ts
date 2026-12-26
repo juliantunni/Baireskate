@@ -26,7 +26,7 @@ export const ACHIEVEMENTS: readonly AchievementInfo[] = [
   { id: "compe", name: "Ganador", text: "Ganá una competencia.", coins: 15 },
   { id: "skate", name: "S.K.A.T.E", text: "Ganá un S.K.A.T.E.", coins: 20 },
   { id: "diogenes-30", name: "Discípulo", text: "Hablá con Diógenes 30 días seguidos.", coins: 20 },
-  { id: "tunel", name: "Lavarropas", text: "Dá 3 vueltas completas en el túnel (sin caerte en el medio).", coins: 15 },
+  { id: "tunel", name: "Lavarropas", text: "Dá 3 vueltas completas en el túnel (sin caerte en el medio). Entrá con nitro.", coins: 15 },
   { id: "manual-20", name: "Equilibrista", text: "Un manual de 20 metros.", coins: 15 },
   { id: "misiones", name: "Misión cumplida", text: "Completá todas las misiones del park.", coins: 20 },
   // Hidden ones.

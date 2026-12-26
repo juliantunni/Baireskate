@@ -106,7 +106,7 @@ const CHRISTIAN_TIPS = [
   `Cuanto más alto llevás ${finger} en el ollie, más alto saltás. Medilo.`,
   "Llegá distinto a un coping y vas a ver stalls que ni conocías.",
   "¿Te salió algo zarpado? Tenés el play en tu menú: grabalo y compartilo.",
-  "El túnel se puede dar vuelta entera. Con velocidad, eh.",
+  "El túnel se puede dar vuelta entera. Entrá con un combo cargado, que el nitro te sube.",
   `Si ${other}, lo podés desafiar o chusmear qué tal anda.`,
   "Los domingos a la tarde se llena. Andá temprano si querés el bowl para vos.",
   "El top del mes da placas. Los del podio quedan para siempre.",

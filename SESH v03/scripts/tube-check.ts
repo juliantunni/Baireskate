@@ -1,4 +1,5 @@
 /** The tube's leaning mouths: where its roof and its inside end, by height, and rides through and over it. */
+import { PHYS } from "../lib/skate/constants";
 import assert from "node:assert/strict";
 import { controls } from "../lib/skate/input";
 import { SkaterSim } from "../lib/skate/physics";
@@ -37,6 +38,8 @@ for (const from of [-1, 1]) {
       const start = at(from < 0 ? 2 : L - 2);
       const heading = Math.atan2(-uy * from, -ux * from) + angle;
       Object.assign(sim.s, { ...start, heading, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed, z: heightAt(start.x, start.y) });
+      // (going in on a combo's nitro: since 25-dic the top speed alone doesn't take you round the top)
+      sim.comboBoost(2, PHYS.comboTopSpeed - PHYS.pushTopSpeed, 400, PHYS.comboTopSpeed);
       let left = false;
       for (let t = 0; t < 4; t += 1 / 120) {
         sim.step(1 / 120, true);

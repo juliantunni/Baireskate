@@ -1,5 +1,5 @@
 /**
- * "Modo chill" (pause menu, Julián 25-dic): no combo nitro, for more controlled lines. Off unless turned
+ * "Modo chill" (pause menu, Julián 25-dic): no combo nitro and a lower top speed (PHYS.chillSpeed), for more controlled lines. Off unless turned
  * on (kept on this device).
  */
 const KEY = "sesh:chill";
