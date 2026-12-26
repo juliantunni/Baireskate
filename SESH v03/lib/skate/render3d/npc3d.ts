@@ -113,6 +113,8 @@ export interface NpcRig {
   tick?: (time: number) => void;
   /** What moves on its own besides the body and the head (the game bakes the rest together: mergeJoints). */
   joints?: readonly THREE.Object3D[];
+  /** Sitting down (Christian): they stay as they are and only the head turns to you (watchFrom). */
+  seated?: boolean;
 }
 
 export function buildProfe(): NpcRig {
@@ -498,9 +500,26 @@ export function buildPalomaNpc(): NpcRig {
 
 /** Idle for any of them: breathing, their own motion, the head toward the player when they're near. */
 export function animateNpc(rig: NpcRig, time: number, look: number): void {
-  rig.body.scale.y = 1 + Math.sin(time * 1.6) * 0.012;
   rig.tick?.(time);
-  void look;
+  // (sitting, the chair's one with the body: no breathing, or it'd stretch)
+  if (rig.seated) rig.head.rotation.y = look;
+  else rig.body.scale.y = 1 + Math.sin(time * 1.6) * 0.012;
+}
+
+/** How far a head turns on its neck, at most (a person's: some 70° each way without the shoulders). */
+const NECK = THREE.MathUtils.degToRad(68);
+/** Past this, you're behind them: they don't strain after you, they look ahead again. */
+const LOST = THREE.MathUtils.degToRad(115);
+/** From how far they notice you (game units: 6 m). */
+const NOTICE = 90;
+
+/** Where the head of someone sitting goes: after you when you're near (dx, dy from them to you), else ahead. */
+export function watchFrom(dx: number, dy: number, heading: number): number {
+  if (Math.hypot(dx, dy) > NOTICE) return 0;
+  const to = Math.atan2(dy, dx) - heading;
+  const off = Math.atan2(Math.sin(to), Math.cos(to));
+  if (Math.abs(off) > LOST) return 0;
+  return -THREE.MathUtils.clamp(off, -NECK, NECK);
 }
 
 /**

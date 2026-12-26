@@ -1,5 +1,5 @@
 /**
- * Bot checks (bots.mjs): `node bots-check.mjs`. The schedule (5 of every 15 minutes, all together at times,
+ * Bot checks (bots.mjs): `node bots-check.mjs`. The schedule (10 minutes of every hour, all together at times,
  * or two, or one), the lines they skate, falls and standing around, and a live server showing them
  * to a player (with the lines served from a stand-in for the game's server).
  */
@@ -38,14 +38,14 @@ function line(id, x0, { still = false } = {}) {
 }
 const LINES = [line("a", 100), line("b", 400), line("c", 700), line("d", 1000), line("e", 300, { still: true }), line("f", 900, { still: true })];
 
-await check("each bot is on 5 minutes of every 15, and they come together, in twos, alone or none", () => {
+await check("each bot is on 10 minutes of every hour, and they come together, in twos, alone or none", () => {
   const seen = [0, 0, 0, 0];
-  for (let w = 0; w < 400; w++) {
+  for (let w = 0; w < 600; w++) {
     const start = 1_800_000_000_000 + w * WINDOW_MS;
     const on = [0, 0, 0];
-    for (let m = 0; m < WINDOW_MS; m += 10_000) {
+    for (let m = 0; m < WINDOW_MS; m += 20_000) {
       let n = 0;
-      for (let i = 0; i < 3; i++) if (scheduled(i, start + m)) (on[i] += 10_000), n++;
+      for (let i = 0; i < 3; i++) if (scheduled(i, start + m)) (on[i] += 20_000), n++;
       seen[n]++;
     }
     for (let i = 0; i < 3; i++) assert.equal(on[i], SESSION_MS, `bot ${i} in window ${w}: ${on[i]} ms`);

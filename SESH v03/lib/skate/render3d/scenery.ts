@@ -1801,29 +1801,9 @@ function refreshRayTargets(): void {
   shellMeshes.forEach((m, i) => slotOf.set(m, i + 1));
 }
 
-/** The slot of paint on something that isn't there any more: always hidden. */
-const GONE_SLOT = FADE_SLOTS - 1;
-fadedData[GONE_SLOT] = 1;
-
-/** On a pipe as it was before its ends leaned in: what's past them now would hang in the air. */
-function pastPipeEnd(x: number, h: number, y: number): boolean {
-  for (const sh of SHELLS) {
-    if (sh.kind !== "pipe" || !sh.lean || h < 1) continue;
-    const len = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1;
-    const ux = (sh.bx - sh.ax) / len;
-    const uy = (sh.by - sh.ay) / len;
-    const t = (x - sh.ax) * ux + (y - sh.ay) * uy;
-    const off = Math.hypot((x - sh.ax) * uy - (y - sh.ay) * ux, h - sh.cz);
-    const inset = pipeInset(sh, h);
-    if (off > sh.r - 1.5 && off < sh.r + 4.5 && t > -1 && t < len + 1 && (t < inset - 0.3 || t > len - inset + 0.3)) return true;
-  }
-  return false;
-}
-
 /** Slot of the fadeable piece whose surface is at p (normal n, three space), or 0 if none. */
 export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: number, nz: number): number {
   if (shellMeshes.length === 0) return 0;
-  if (pastPipeEnd(px, py, pz)) return GONE_SLOT;
   refreshRayTargets();
   if (!hostReady) {
     let root: THREE.Object3D = shellMeshes[0]!;
@@ -1841,7 +1821,7 @@ export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: 
   if (!hit) return 0;
   const mesh = ownerOf.get(hit.object) ?? (hit.object as THREE.Mesh);
   const slot = slotOf.get(mesh) ?? 0;
-  return slot < GONE_SLOT ? slot : 0;
+  return slot < FADE_SLOTS ? slot : 0;
 }
 
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
@@ -1872,7 +1852,7 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
     mesh.material = fade ? (glassOf.get(mesh) ?? SHELL_GLASS) : shellOwn.get(mesh)!;
     mesh.layers.set(fade ? 1 : 0);
     const slot = slotOf.get(mesh) ?? 0;
-    if (slot > 0 && slot < GONE_SLOT) {
+    if (slot > 0 && slot < FADE_SLOTS) {
       fadedData[slot] = fade ? 1 : 0;
       fadeVersion += 1;
     }
@@ -2130,6 +2110,86 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
   return g;
 }
 
+/** How far in from its end a pipe's foot may stand out over a bowl's wall. */
+const FOOT_RUN = 24;
+/** The foot stops going down where the bowl's wall is this near under it, and drops onto it there (it met it at a grazing angle, in teeth). */
+const FOOT_GAP = 1.2;
+
+/**
+ * The end of a pipe's foot where a bowl's wall falls away beneath it: the same ring and the same leaning
+ * end, from the deck down onto the wall. `inward` runs along the pipe from this end, `out` across it.
+ * Null where the deck holds it all.
+ */
+function footSkirt(sh: Extract<(typeof SHELLS)[number], { kind: "pipe" }>, x: number, y: number, inward: THREE.Vector3, out: THREE.Vector3, thick: number): THREE.BufferGeometry | null {
+  // (a hair in front of the channel's own concrete, which is the same surface)
+  const HAIR = 0.15;
+  const ROWS = 6;
+  const lean = sh.lean ?? 0;
+  const offAt = (radius: number, h: number) => Math.sqrt(Math.max(0, radius * radius - (h - sh.cz) * (h - sh.cz)));
+  const groundAt = (t: number, off: number) => terrainAt(x + inward.x * t + out.x * off, y + inward.z * t + out.z * off);
+  // How far down it goes, a column a unit along the foot.
+  const depths: number[] = [];
+  for (let t = 0; t <= FOOT_RUN; t++) {
+    let d = 0;
+    while (d < sh.r - sh.cz && -d - groundAt(t, offAt(sh.r, -d)) > FOOT_GAP) d += 0.1;
+    depths.push(d);
+  }
+  if (depths[0]! <= 0) return null;
+  // The first column with nothing under it ends the skirt, at the deck.
+  const last = depths.findIndex((d) => d <= 0);
+  const cols = last < 0 ? depths.length : last + 1;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const idx: number[] = [];
+  const point = (radius: number, h: number, t: number, drop = h): [THREE.Vector3, THREE.Vector3] => {
+    const off = offAt(radius, h);
+    return [new THREE.Vector3(x + inward.x * t + out.x * off, drop, y + inward.z * t + out.z * off), new THREE.Vector3(-out.x * off, sh.cz - h, -out.z * off).normalize()];
+  };
+  const at3 = (from: number[], i: number) => new THREE.Vector3(from[i * 3]!, from[i * 3 + 1]!, from[i * 3 + 2]!);
+  const grid = (us: number, vs: number, at: (u: number, v: number) => [THREE.Vector3, THREE.Vector3]) => {
+    const base = pos.length / 3;
+    for (let u = 0; u < us; u++) {
+      for (let v = 0; v < vs; v++) {
+        const [p, n] = at(u, v);
+        pos.push(p.x, p.y, p.z);
+        nor.push(n.x, n.y, n.z);
+      }
+    }
+    for (let u = 0; u < us - 1; u++) {
+      for (let v = 0; v < vs - 1; v++) {
+        const k = base + u * vs + v;
+        for (const [i, j, l] of [[k, k + 1, k + vs], [k + 1, k + vs + 1, k + vs]] as const) {
+          // Wound to face its normal (the two sides are lit, and inked, by it).
+          const [e, f, n] = [at3(pos, j).sub(at3(pos, i)), at3(pos, l).sub(at3(pos, i)), at3(nor, i)];
+          if (e.cross(f).dot(n) < 0) idx.push(i, l, j);
+          else idx.push(i, j, l);
+        }
+      }
+    }
+  };
+  // The end carries on leaning out below the deck.
+  const along = (u: number, h: number) => (u === 0 ? lean * h : u);
+  const inner = (u: number, v: number) => {
+    const h = (-depths[u]! * Math.min(v, ROWS)) / ROWS;
+    const t = along(u, h);
+    if (v <= ROWS) return point(sh.r - (v > 0 ? HAIR : 0), h, t);
+    return point(sh.r - HAIR, h, t, Math.min(h, groundAt(t, offAt(sh.r - HAIR, h)) - 0.4));
+  };
+  const outer = (u: number, v: number) => {
+    const h = (-(depths[u]! + FOOT_GAP * 2) * v) / (ROWS + 1);
+    return point(sh.r + thick, h, along(u, h));
+  };
+  grid(cols, ROWS + 2, inner);
+  grid(cols, ROWS + 2, outer);
+  const face = inward.clone().negate();
+  grid(2, ROWS + 2, (u, v) => [(u === 0 ? inner(0, v) : outer(0, v))[0], face]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
 /** Full pipes (the part above the floor; the ground draws the bottom) and cradle hoods, inside and out. */
 function buildShells(): THREE.Group {
   const g = new THREE.Group();
@@ -2170,6 +2230,20 @@ function buildShells(): THREE.Group {
         shell.receiveShadow = true;
         g.add(shell);
         shellMeshes.push(shell);
+      }
+      // Where a foot stands out over a bowl's wall, its concrete carries on down into it.
+      for (const [x, y, inward] of [
+        [sh.ax, sh.ay, 1],
+        [sh.bx, sh.by, -1],
+      ] as const) {
+        for (const hand of [-1, 1]) {
+          const skirt = footSkirt(sh, x, y, axis.clone().multiplyScalar(inward), side.clone().multiplyScalar(hand), THICK);
+          if (!skirt) continue;
+          const foot = new THREE.Mesh(skirt, SHELL_SOLID);
+          foot.receiveShadow = true;
+          g.add(foot);
+          shellMeshes.push(foot);
+        }
       }
       // Lips at both mouths.
       for (const [x, y, inward] of [
@@ -2296,99 +2370,174 @@ function underpassWalls(): THREE.Group {
   return g;
 }
 
+/** The entrepiso's floor. */
+const DECK_FLOOR = 0x4b4e54;
+/** The mini ramp's plywood, its frame's sides, and the joints between sheets. */
+const PLY = 0xc6a57c;
+const PLY_SIDE = 0x9f7f5a;
+const PLY_JOINT = 0x86694a;
+
+/** The quarters standing on a deck (their curve, their platform, their closed sides and back) and the wooden flat between them. */
+function buildDeckRamps(ramps: NonNullable<(typeof ENTREPISOS)[number]["ramps"]>): THREE.Group {
+  const g = new THREE.Group();
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const tint = new THREE.Color();
+  /** Four corners (x, y, height) round, each with its normal. */
+  const quad = (c: readonly (readonly [number, number, number])[], n: readonly (readonly [number, number, number])[], color: number) => {
+    const base = pos.length / 3;
+    tint.setHex(color);
+    c.forEach(([x, y, h], k) => {
+      pos.push(x, h, y);
+      nor.push(n[k]![0], n[k]![2], n[k]![1]);
+      col.push(tint.r, tint.g, tint.b);
+    });
+    // Wound to face its normal.
+    const [a, b, d] = [c[0]!, c[1]!, c[2]!].map(([x, y, h]) => new THREE.Vector3(x, h, y)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    const face = b.clone().sub(a).cross(d.sub(a));
+    const out = face.dot(new THREE.Vector3(n[0]![0], n[0]![2], n[0]![1])) >= 0;
+    idx.push(...(out ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((k) => base + k));
+  };
+  const joints: Piece[] = [];
+  const STEPS = 14;
+  const SHEET = 18;
+  for (const r of ramps) {
+    // (they face each other across y)
+    const up = r.dir === "s" ? 1 : -1;
+    const foot = up > 0 ? r.y0 : r.y1;
+    const run = r.y1 - r.y0 - r.deck;
+    const y = (s: number) => foot + up * s;
+    const h = (s: number) => obstacleHeight(r, r.x0, clamp(y(s), r.y0, r.y1));
+    const normal = (s: number): readonly [number, number, number] => {
+      const k = s >= run ? 0 : ((r.h - r.base) * 2 * s) / (run * run);
+      const l = Math.hypot(k, 1);
+      return [0, (-up * k) / l, 1 / l];
+    };
+    const back = run + r.deck;
+    const at = [...Array.from({ length: STEPS + 1 }, (_, i) => (run * i) / STEPS), back];
+    for (let i = 0; i < at.length - 1; i++) {
+      const [a, b] = [at[i]!, at[i + 1]!];
+      const flat = a >= run;
+      const na = flat ? ([0, 0, 1] as const) : normal(a);
+      const nb = flat ? na : normal(b - 1e-6);
+      quad([[r.x0, y(a), h(a)], [r.x1, y(a), h(a)], [r.x1, y(b), h(b)], [r.x0, y(b), h(b)]], [na, na, nb, nb], PLY);
+      for (const [x, nx] of [[r.x0, -1], [r.x1, 1]] as const) {
+        const n = [nx, 0, 0] as const;
+        quad([[x, y(a), r.base], [x, y(b), r.base], [x, y(b), h(b)], [x, y(a), h(a)]], [n, n, n, n], PLY_SIDE);
+      }
+      // The joints between sheets, down the curve.
+      if (!flat) {
+        for (let x = r.x0 + SHEET; x < r.x1 - 1; x += SHEET) {
+          joints.push({ cx: x, cy: (y(a) + y(b)) / 2, cz: (h(a) + h(b)) / 2, sx: Math.hypot(b - a, h(b) - h(a)) + 0.05, sy: 0.25, sz: 0.12, yaw: (up * Math.PI) / 2, tilt: Math.atan2(h(b) - h(a), b - a) });
+        }
+      }
+    }
+    const n = [0, up, 0] as const;
+    quad([[r.x0, y(back), r.base], [r.x1, y(back), r.base], [r.x1, y(back), r.h], [r.x0, y(back), r.h]], [n, n, n, n], PLY_SIDE);
+  }
+  // The flat, a sheet's thickness over the floor.
+  const [a, b] = ramps;
+  if (a && b) {
+    const [y0, y1] = [Math.min(a.y1, b.y1), Math.max(a.y0, b.y0)];
+    const h = a.base + 0.15;
+    const n = [0, 0, 1] as const;
+    quad([[a.x0, y0, h], [a.x1, y0, h], [a.x1, y1, h], [a.x0, y1, h]], [n, n, n, n], PLY);
+    for (let x = a.x0 + SHEET; x < a.x1 - 1; x += SHEET) joints.push({ cx: x, cy: (y0 + y1) / 2, cz: h, sx: 0.25, sy: y1 - y0, sz: 0.12 });
+    joints.push({ cx: (a.x0 + a.x1) / 2, cy: (y0 + y1) / 2, cz: h, sx: a.x1 - a.x0, sy: 0.25, sz: 0.12 });
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  g.add(fadeable(new THREE.Mesh(geo, toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide }))));
+  g.add(noInk(pieces(joints, toonMaterial(PLY_JOINT))));
+  return g;
+}
+
+/** Between two balusters of a railing, and between two uprights of a truss (about). */
+const BALUSTER = 2.6;
+const TRUSS_PANEL = 17;
+
 /**
- * A mezzanine like Villa Luro's: a see-through steel grating deck, Warren
- * through-trusses along its four edges (grey steel), cross beams under it, and
- * switchback stairs with railings.
+ * A mezzanine like Villa Luro's: a steel deck with a smooth floor between two trusses (uprights, and
+ * diagonals leaning in to the middle from both ends), railings of thin bars across its ends and down its
+ * stairs, open steel steps between two sloped beams, and the steel edge of the block they land on.
  */
 function buildEntrepiso(e: (typeof ENTREPISOS)[number]): THREE.Group {
   const g = new THREE.Group();
-  const truss: Piece[] = [];
-  const chord: Piece[] = [];
-  const grey: Piece[] = [];
-  const DEPTH = 18;
-  const PANEL = 13;
-  /** A straight member from (ax, ay, az) to (bx, by, bz), `t` thick. */
-  const member = (list: Piece[], ax: number, ay: number, az: number, bx: number, by: number, bz: number, t: number) => {
+  const frame: Piece[] = [];
+  const bars: Piece[] = [];
+  const treads: Piece[] = [];
+  /** A straight member from (ax, ay, az) to (bx, by, bz), `t` thick (and `tall`). */
+  const member = (list: Piece[], ax: number, ay: number, az: number, bx: number, by: number, bz: number, t: number, tall = t) => {
     const flat = Math.hypot(bx - ax, by - ay);
-    list.push({ cx: (ax + bx) / 2, cy: (ay + by) / 2, cz: (az + bz) / 2, sx: Math.hypot(flat, bz - az), sy: t, sz: t, yaw: Math.atan2(by - ay, bx - ax), tilt: Math.atan2(bz - az, flat) });
+    list.push({ cx: (ax + bx) / 2, cy: (ay + by) / 2, cz: (az + bz) / 2, sx: Math.hypot(flat, bz - az), sy: t, sz: tall, yaw: Math.atan2(by - ay, bx - ax), tilt: Math.atan2(bz - az, flat) });
   };
-  const z0 = e.z;
-  const z1 = e.z + DEPTH;
-  const corners = [
-    [e.x0, e.y0],
-    [e.x1, e.y0],
-    [e.x1, e.y1],
-    [e.x0, e.y1],
-  ] as const;
-  corners.forEach(([ax, ay], i) => {
-    const [bx, by] = corners[(i + 1) % 4]!;
-    const len = Math.hypot(bx - ax, by - ay);
-    const panels = Math.max(1, Math.round(len / PANEL));
-    member(chord, ax, ay, z0, bx, by, z0, 2.2);
-    member(chord, ax, ay, z1, bx, by, z1, 2.2);
-    for (let k = 0; k <= panels; k++) {
-      const t0 = k / panels;
-      const x0 = ax + (bx - ax) * t0;
-      const y0 = ay + (by - ay) * t0;
-      member(truss, x0, y0, z0, x0, y0, z1, 1.4);
-      if (k === panels) break;
-      const t1 = (k + 1) / panels;
-      const x1 = ax + (bx - ax) * t1;
-      const y1 = ay + (by - ay) * t1;
-      // Warren diagonals, alternating.
-      if (k % 2 === 0) member(truss, x0, y0, z0, x1, y1, z1, 1.2);
-      else member(truss, x0, y0, z1, x1, y1, z0, 1.2);
+  for (const r of e.rails) {
+    const len = Math.hypot(r.bx - r.ax, r.by - r.ay);
+    const at = (t: number) => [r.ax + (r.bx - r.ax) * t, r.ay + (r.by - r.ay) * t, r.za + (r.zb - r.za) * t] as const;
+    if (r.kind === "truss") {
+      member(frame, r.ax, r.ay, r.za, r.bx, r.by, r.zb, 2.4);
+      member(frame, r.ax, r.ay, r.za + r.h, r.bx, r.by, r.zb + r.h, 2.4);
+      const panels = Math.max(2, Math.round(len / TRUSS_PANEL / 2) * 2);
+      for (let k = 0; k <= panels; k++) {
+        const [x, y, z] = at(k / panels);
+        const end = k === 0 || k === panels;
+        frame.push({ cx: x, cy: y, cz: z + r.h / 2, sx: end ? 2.6 : 1.4, sy: end ? 2.6 : 1.4, sz: r.h });
+        if (k === panels) break;
+        const [x1, y1, z1] = at((k + 1) / panels);
+        if (k < panels / 2) member(frame, x, y, z + r.h, x1, y1, z1, 1.4);
+        else member(frame, x, y, z, x1, y1, z1 + r.h, 1.4);
+      }
+      continue;
     }
-  });
-  // Cross beams under the deck.
-  for (let x = e.x0; x <= e.x1 + 0.1; x += PANEL) member(grey, x, e.y0, z0 - 1.5, x, e.y1, z0 - 1.5, 1.8);
-  // Stairs: steps, stringers and handrails; a landing between flights.
-  for (const f of e.stairs ?? []) {
-    const len = Math.hypot(f.bx - f.ax, f.by - f.ay);
-    const ux = (f.bx - f.ax) / len;
-    const uy = (f.by - f.ay) / len;
-    const nx = -uy * (f.width / 2);
-    const ny = ux * (f.width / 2);
-    const steps = Math.max(4, Math.round((f.zb - f.za) / 1.8));
+    // The handrail, the bar along the foot, a post at each end and the thin bars between.
+    const FOOT = 1.2;
+    member(frame, r.ax, r.ay, r.za + r.h, r.bx, r.by, r.zb + r.h, 1.1);
+    member(bars, r.ax, r.ay, r.za + FOOT, r.bx, r.by, r.zb + FOOT, 0.7);
+    // (round the block the stairs land on, its steel edge too)
+    if (r.za === r.zb && r.za < e.floor.h0) member(frame, r.ax, r.ay, r.za - 0.9, r.bx, r.by, r.zb - 0.9, 1.2, 2);
+    const n = Math.max(1, Math.round(len / BALUSTER));
+    for (let k = 0; k <= n; k++) {
+      const [x, y, z] = at(k / n);
+      const post = k === 0 || k === n;
+      (post ? frame : bars).push({ cx: x, cy: y, cz: z + r.h / 2, sx: post ? 1.1 : 0.45, sy: post ? 1.1 : 0.45, sz: r.h });
+    }
+  }
+  const f = e.floor;
+  const z0 = f.h0;
+  // The deck's edge across its ends, and the beams under it.
+  for (const x of [f.x0, f.x1]) member(frame, x, f.y0, z0 - 0.6, x, f.y1, z0 - 0.6, 2, 2.8);
+  const beams = Math.max(1, Math.round((f.x1 - f.x0) / 13));
+  for (let k = 1; k < beams; k++) {
+    const x = f.x0 + ((f.x1 - f.x0) * k) / beams;
+    member(treads, x, f.y0, z0 - 1.5, x, f.y1, z0 - 1.5, 1.6);
+  }
+  // Stairs: open steps between two sloped beams.
+  for (const d of e.stairs) {
+    const steps = Math.max(3, Math.round(Math.abs(d.h1 - d.h0) / 2.6));
+    const run = (d.x1 - d.x0) / steps;
     for (let k = 0; k < steps; k++) {
       const t = (k + 0.5) / steps;
-      grey.push({ cx: f.ax + (f.bx - f.ax) * t, cy: f.ay + (f.by - f.ay) * t, cz: f.za + ((f.zb - f.za) * (k + 1)) / steps - 0.4, sx: len / steps, sy: f.width, sz: 0.8, yaw: Math.atan2(uy, ux) });
+      treads.push({ cx: d.x0 + (d.x1 - d.x0) * t, cy: (d.y0 + d.y1) / 2, cz: d.h0 + (d.h1 - d.h0) * t - 0.3, sx: run * 0.92, sy: d.y1 - d.y0, sz: 0.6 });
     }
-    for (const side of [-1, 1]) {
-      member(truss, f.ax + nx * side, f.ay + ny * side, f.za, f.bx + nx * side, f.by + ny * side, f.zb, 1.2);
-      member(chord, f.ax + nx * side, f.ay + ny * side, f.za + 7, f.bx + nx * side, f.by + ny * side, f.zb + 7, 0.8);
-      // Posts holding the flight up.
-      for (const t of [0.15, 0.55, 0.95]) {
-        const x = f.ax + (f.bx - f.ax) * t + nx * side;
-        const y = f.ay + (f.by - f.ay) * t + ny * side;
-        const top = f.za + (f.zb - f.za) * t;
-        if (top > 1) truss.push({ cx: x, cy: y, cz: top / 2, sx: 1.2, sy: 1.2, sz: top });
-      }
-    }
-  }
-  // Landings where one flight ends and the next begins.
-  const flights = e.stairs ?? [];
-  for (let i = 1; i < flights.length; i++) {
-    const a = flights[i - 1]!;
-    const b = flights[i]!;
-    const x0 = Math.min(a.bx, b.ax) - 5;
-    const x1 = Math.max(a.bx, b.ax) + 5;
-    const y0 = Math.min(a.by, b.ay) - b.width / 2;
-    const y1 = Math.max(a.by, b.ay) + b.width / 2;
-    grey.push({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: b.za - 0.4, sx: x1 - x0, sy: y1 - y0, sz: 0.8 });
+    for (const y of [d.y0, d.y1]) member(frame, d.x0, y, d.h0 - 1.4, d.x1, y, d.h1 - 1.4, 1.2, 3.4);
   }
   // Grey steel, like the fence's posts.
-  g.add(pieces(truss, toonMaterial(0x8e959f)));
-  g.add(pieces(chord, toonMaterial(0x7c838c)));
-  g.add(pieces(grey, toonMaterial(0x8d939b)));
-  // The grating deck: see-through, so the pool under it stays visible from above.
-  const deck = noInk(block(e.x0, e.y0, e.x1, e.y1, z0 - 0.4, z0 + 0.4, toonMaterial(0x9aa3ad, { transparent: true, opacity: 0.42, side: THREE.DoubleSide })));
-  g.add(deck);
+  g.add(pieces(frame, toonMaterial(0x7c838c)));
+  // (the thin bars without ink: outlined, a row of them was one dark blot from afar)
+  g.add(noInk(pieces(bars, toonMaterial(0x5a6068))));
+  g.add(pieces(treads, toonMaterial(0x8d939b)));
+  // Its floor: smooth dark grey. It goes see-through while it's between the camera and you, riding under it.
+  g.add(fadeable(block(f.x0, f.y0, f.x1, f.y1, z0 - 0.7, z0, toonMaterial(DECK_FLOOR))));
+  if (e.ramps?.length) g.add(buildDeckRamps(e.ramps));
   g.traverse((o: THREE.Object3D) => {
     o.castShadow = true;
+    o.receiveShadow = true;
   });
-  deck.castShadow = false;
   return g;
 }
 

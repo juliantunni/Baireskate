@@ -24,7 +24,7 @@ import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo
 import { by } from "../device-words";
 import { forDevice } from "../input-device";
 import { WALL_H } from "../maps/types";
-import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
+import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, deckAt, floorAt, floorSlope, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -75,7 +75,7 @@ import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
 import { ComicImpacts } from "./comic-impact";
 import { blendFromSnapshot, Ragdoll, snapshotRig } from "./ragdoll";
-import { animateNpc, animateProfe } from "./npc3d";
+import { animateNpc, animateProfe, watchFrom } from "./npc3d";
 import { buildNpc, loadNpcModel, npcReady } from "./npc-models";
 
 const STEP = 1 / 120;
@@ -143,6 +143,8 @@ const LAND_S = 0.4;
 
 /** How much the world outside the park is blurred while you play (1 = as much as the pause). */
 const OUTSIDE_BLUR = 0.75;
+/** The longest side (px) a dictionary shot may be drawn at (photo.shotRatio): phones cope with this. */
+const SHOT_MAX_SIDE = 4096;
 /** Seconds the haze takes to clear when you're back in the park from its limit. */
 const BACK_IN_S = 0.7;
 
@@ -340,7 +342,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       rig.prop.scale.setScalar(NPC_SCALE);
       scene.add(rig.prop);
     }
-    return { def, rig, facing: def.heading };
+    return { def, rig, facing: def.heading, look: 0 };
   };
   // (one whose model is on its way comes in with it, below)
   const people = NPCS.filter((def) => npcReady(def.id)).map(settle);
@@ -350,9 +352,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   podiumWall.visible = false;
   scene.add(podiumWall);
   podiums.start();
-  // The fixed meet-ups' board, by the entrance.
-  const seshSign = SESH_TIMES.length ? buildSeshBoard(getComputedStyle(document.documentElement).getPropertyValue("--font-rubik").trim() || fontFamily) : null;
-  if (seshSign) scene.add(seshSign);
+  // The next meet-up's sign, on the railing of the entrepiso's stairs.
+  const seshSign = SESH_TIMES.length ? buildSeshBoard(markerFont()) : null;
+  if (seshSign) scene.add(seshSign.group);
   let seshNow = false;
   let seshNowAt = -Infinity;
   // The race course (shown while you race).
@@ -597,6 +599,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
 
   const photoPivot = new THREE.Vector3();
+  /** The picture shifted for the Polaroid's window (cleared when it isn't). */
+  let photoShifted = false;
   let freeAt = 0;
   const placePhotoCamera = () => {
     const pc = photo.camera;
@@ -652,6 +656,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       camera3.position.y = Math.max(camera3.position.y, heightAt(camera3.position.x, camera3.position.z) + 1.5);
       camera3.lookAt(photoPivot);
       camera3.fov = camera.fovYDegrees;
+      // The Polaroid's (or the dictionary's) window isn't the middle of the screen: the picture is shifted so the skater sits
+      // in the middle of the window, not low in it (Julián, 26-dic).
+      const f = photo.polaroid || photo.dictionary ? photo.frame : null;
+      if (f) {
+        camera3.setViewOffset(viewW, viewH, viewW / 2 - (f.x + f.w / 2) * viewW, viewH / 2 - (f.y + f.h / 2) * viewH, viewW, viewH);
+        photoShifted = true;
+      }
     } else {
       // Through the skater's eyes: the camera turns on itself.
       camera3.position.set(s.x, s.z + tall * 0.92, s.y);
@@ -907,7 +918,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (seshBoard.get().near && !npc.talking) {
       const ground = heightAt(SESH_BOARD.x, SESH_BOARD.y);
       const top = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.height);
-      const middle = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.height * 0.5);
+      const middle = project(SESH_BOARD.x, SESH_BOARD.y, ground + SESH_BOARD.middle);
       const onBubble = top && Math.abs(at.x - top.x) < 120 && at.y > top.y - 56 && at.y < top.y + 8;
       const onBoard = middle && Math.hypot(at.x - middle.x, at.y - middle.y) < Math.max(PICK_PX, middle.scale * 8);
       if (onBubble || onBoard) {
@@ -1024,6 +1035,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const g = slopeAt(x, y);
     return Math.hypot(g.x, g.y) < 0.05 && !inVertBowl(x, y);
   };
+  /** Not up on the entrepiso: the marks are the ground's. */
+  const onGround = () => deckAt(sim.s.x, sim.s.y, sim.s.z) === null;
   // A big combo banked: the crew cheers.
   let lastBank = hud.getSnapshot().banked?.id ?? -1;
   const unsubscribeCheer = hud.subscribe(() => {
@@ -1115,7 +1128,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         showNames();
         if (event.hard) {
           camera.shake();
-          wear.scrape(s.x, s.y, s.vx, s.vy, 0.6);
+          if (onGround()) wear.scrape(s.x, s.y, s.vx, s.vy, 0.6);
         }
         break;
       case "stance":
@@ -1153,7 +1166,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         // Not done: nothing to show.
         pendingNames = [];
         lastFlickLabel = -1;
-        wear.scrape(s.x, s.y, s.vx, s.vy, 1);
+        if (onGround()) wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         endAir();
         hit("bail");
         hit("bodyHit");
@@ -1351,7 +1364,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     // On a slope: tilt rider and board about where the wheels touch, so they stand square to it.
     if (s.mode === "ride" && !bailing && !s.frame && !s.onFoot) {
-      const g = slopeAt(s.x, s.y);
+      const g = floorSlope(s.x, s.y, s.z);
       surfaceUp.set(-g.x, 1, -g.y).normalize();
       tiltTarget.setFromUnitVectors(UP, surfaceUp);
     } else if (s.mode === "grind" && s.grind && s.grind.style !== "stall" && !bailing && s.grind.line.hb !== s.grind.line.h) {
@@ -1869,6 +1882,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       // Up under the highway the ceiling stays; flying above it, it goes.
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
     }
+    if (photoShifted) {
+      photoShifted = false;
+      camera3.clearViewOffset();
+    }
     if (photoing) {
       placePhotoCamera();
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
@@ -1930,16 +1947,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     podiums.setNear(podiums.any && playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
     if (!playing) podiums.close();
     const toBoard = Math.hypot(s.x - SESH_BOARD.x, s.y - SESH_BOARD.y);
-    seshBoard.setNear(!!seshSign && playing && !npc.get().near && !podiums.get().near && toBoard < SESH_BOARD_RANGE);
+    seshBoard.setNear(!!seshSign && playing && !npc.get().near && !podiums.get().near && s.x > SESH_BOARD.x && toBoard < SESH_BOARD_RANGE);
     if (!playing) seshBoard.close();
     if (elapsed - seshNowAt > 30) {
       seshNowAt = elapsed;
       seshNow = nextSesh() === "ahora";
+      seshSign?.refresh();
     }
     const npcView = npc.get();
     const npcTags = people.map((p) => {
       const near = npcView.near === p.def.id;
-      const want = near ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
+      const want = near && !p.rig.seated ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
       p.facing += Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing)) * Math.min(1, (dtMs / 1000) * 3);
       p.rig.root.rotation.y = -p.facing;
       // (Diógenes moves every day: his spot comes from the date)
@@ -1955,7 +1973,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         p.rig.prop.position.set(bx, heightAt(bx, by), by);
         p.rig.prop.rotation.y = -p.def.heading + Math.PI / 2;
       }
-      if (p.def.id === "christian") animateProfe(p.rig, elapsed, 0, 0);
+      if (p.rig.seated) p.look += (watchFrom(s.x - p.def.x, s.y - p.def.y, p.def.heading) - p.look) * (1 - Math.exp((-dtMs / 1000) * 5));
+      if (p.def.id === "christian") animateProfe(p.rig, elapsed, p.look, 0);
       else animateNpc(p.rig, elapsed, 0);
       const talkingHere = npcView.dialog?.npc === p.def.id || (npcView.shop && p.def.id === "christian");
       return {
@@ -2017,6 +2036,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Photo mode: the lens flare (photo-film.ts), eased toward where the light was last seen.
     if (photoing && photo.get().kind === "framing") updateFlare();
     else if (photo.flare) photo.flare = null;
+    // The dictionary's shot: this one frame drawn bigger, so its window has the picture's full size.
+    const shotRatio = Math.min(photo.shotRatio(viewW) ?? 0, SHOT_MAX_SIDE / Math.max(viewW, viewH));
+    const sharpShot = shotRatio > pixelRatio;
+    if (sharpShot) {
+      renderer.setPixelRatio(shotRatio);
+      post.resize(viewW, viewH, shotRatio);
+      // (the ink as thick against the picture as on the screen)
+      post.inkScale *= shotRatio / pixelRatio;
+    }
     if (diagNoPost) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera3);
@@ -2052,6 +2080,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Photo mode's flare: where the light is on this frame (as drawn), then the shutter.
     if (photoing && photo.get().kind === "framing") probeFlare();
     if (photo.wantsShot) photo.take(canvas);
+    if (sharpShot) {
+      renderer.setPixelRatio(pixelRatio);
+      post.resize(viewW, viewH, pixelRatio);
+    }
     // For HTML that follows the skater (the menu round them).
     if (anchors.watched) {
       anchors.set("skater", shown ? project(s.x, s.y, s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55) : null);

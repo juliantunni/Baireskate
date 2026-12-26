@@ -1,5 +1,8 @@
+import { ENTREPISOS, OBSTACLES } from "./skate/world";
+
 /**
- * The board by the entrance with the park's fixed meet-ups (lib/weekly.ts): whether you're next to it and
+ * The cardboard sign with the park's next meet-up, tied to the railing where the entrepiso's stairs land, seen from the
+ * entrance (lib/weekly.ts): whether you're next to it and
  * whether you're reading it.
  */
 export interface SeshBoardView {
@@ -7,8 +10,26 @@ export interface SeshBoardView {
   open: boolean;
 }
 
-/** Where it stands and which way it faces (the entrance, where everybody starts), and its height. */
-export const SESH_BOARD = { x: 1190, y: 178, heading: 0.49, height: 14 } as const;
+/** Where it hangs: the outer side of the block the stairs land on, over its edge (it moves with the block). */
+function place() {
+  const block = OBSTACLES.find((o) => o.id === "entrepiso-landing");
+  const { x1, y0, y1, h } = block?.kind === "box" ? block : { x1: 1230, y0: 238, y1: 268, h: 12 };
+  const handrail = ENTREPISOS[0]?.rails.find((r) => r.kind === "railing" && r.ax === x1 && r.bx === x1);
+  const middle = h + 0.6;
+  return {
+    x: x1 + 0.95,
+    y: (y0 + y1) / 2,
+    heading: 0,
+    width: 16,
+    tall: 10,
+    /** Its middle over the floor, and the handrail it's tied to over its middle. */
+    middle,
+    rail: h + (handrail?.h ?? 15.75) - middle,
+    /** Where its bubble floats: over the railing, clear of the label of whoever sits beside the block. */
+    height: middle + 13,
+  };
+}
+export const SESH_BOARD = place();
 /** Close enough to read it, and how far its "!" shows. */
 export const SESH_BOARD_RANGE = 24;
 export const SESH_BOARD_SEEN = 220;

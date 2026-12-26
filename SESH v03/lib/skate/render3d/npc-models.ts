@@ -68,6 +68,9 @@ export function buildNpc(id: NpcId): Built {
     o.geometry = o.geometry.clone();
     o.material = Array.isArray(o.material) ? o.material.map(look) : look(o.material);
   });
+  // (on the floor, whatever height the file was left at)
+  model.updateMatrixWorld(true);
+  model.position.y = -new THREE.Box3().setFromObject(model).min.y;
   const root = new THREE.Group();
   root.add(model);
   finishNpc(root);
@@ -76,11 +79,15 @@ export function buildNpc(id: NpcId): Built {
   const ember = id === "mosca" ? (model.getObjectByName("brasa_mosca") as THREE.Mesh | undefined) : undefined;
   // (lit: always bright, and left on its own, for the smoke to come out of)
   if (ember) ember.material = new THREE.MeshBasicMaterial({ color: 0xe8261e });
+  // (the turn first, then the nod)
+  head.rotation.order = "YXZ";
   const smoke = ember ? lightUp(root, ember) : undefined;
   return {
     root,
     body,
     head,
+    // Christian, in his folding chair: chair and body are one piece, the head apart.
+    seated: id === "christian",
     ...(id === "mosca" ? { prop: moscaBackpack() } : {}),
     // A slow nod, as they breathe (animateNpc).
     tick: (t) => {

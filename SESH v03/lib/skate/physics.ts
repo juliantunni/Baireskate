@@ -21,9 +21,12 @@ import {
   isBlocked,
   wallAt, wallSlide,
   isSlow,
-  onTransition,
+  transitionAt,
   onBank,
-  slopeAt,
+  floorSlope,
+  floorAt,
+  deckAt,
+  ceilingAt,
   type GrindLine,
   hubbaEscape,
   pipeInset,
@@ -483,7 +486,7 @@ export class SkaterSim {
         const a = (i / 16) * TAU;
         const x = s.x + Math.cos(a) * r;
         const y = s.y + Math.sin(a) * r;
-        const h = heightAt(x, y);
+        const h = floorAt(x, y, s.z);
         if (Math.abs(h - s.z) > 2.5) continue;
         // (somewhere you can roll on from: a small step from there, any way, is free)
         const free = [0, 1, 2, 3].some((k) => !isBlocked(x, y, x + Math.cos((k * TAU) / 4) * 0.2, y + Math.sin((k * TAU) / 4) * 0.2, h));
@@ -514,7 +517,7 @@ export class SkaterSim {
   private slowOnFlat(): boolean {
     const s = this.s;
     if (s.mode !== "ride" || s.shell || Math.hypot(s.vx, s.vy) >= SLOW_SPEED) return false;
-    const g = slopeAt(s.x, s.y);
+    const g = floorSlope(s.x, s.y, s.z);
     return Math.hypot(g.x, g.y) < 0.05;
   }
 
@@ -656,7 +659,7 @@ export class SkaterSim {
     const ny = s.y + s.vy * dt;
     const run = Math.hypot(nx - s.x, ny - s.y);
     if (run > 1e-4 && s.z <= ground0 + 0.5) {
-      const g = slopeAt(nx, ny);
+      const g = floorSlope(nx, ny, s.z);
       const climb = (g.x * (nx - s.x) + g.y * (ny - s.y)) / run;
       if (climb > WALK_MAX_SLOPE) {
         s.vx = 0;
@@ -672,6 +675,7 @@ export class SkaterSim {
     if (airborne) {
       s.vz -= PHYS.airGravity * dt;
       s.z += s.vz * dt;
+      this.bumpHead();
       if (s.z <= ground) {
         s.z = ground;
         s.vz = 0;
@@ -768,7 +772,7 @@ export class SkaterSim {
     // In a bowl (on its walls and floor, rolling at speed) you carve the way you do in the cradle:
     // the whole velocity turns about the surface's normal, at one steady rate, keeping its speed
     // along the surface. Up a wall that means turning up or down it, not just round in plan.
-    const surf = slopeAt(s.x, s.y);
+    const surf = floorSlope(s.x, s.y, s.z);
     // On a wall at any speed (like the cradle); on a bowl's flat floor only rolling, so tic-tacs still work there.
     const onWall = Math.hypot(surf.x, surf.y) > 0.15;
     const inBowl = onWall ? speed > 5 : this.floor() < -0.5 && speed >= TIC_TAC_MAX_SPEED;
@@ -848,7 +852,7 @@ export class SkaterSim {
     let lateral = -s.vx * hy + s.vy * hx;
     const brake = s.braking ? (s.powerslide ? PHYS.powerslideDecel * (sliding ? POWERSLIDE_TURN_DECEL : 1) : PHYS.footBrakeDecel) : 0;
     // Smooth transitions barely scrub speed, so a bowl keeps flowing like in THPS / Skate.
-    const transition = onTransition(s.x, s.y);
+    const transition = transitionAt(s.x, s.y, s.z);
     const roll = isSlow(s.x, s.y) ? PHYS.grassFriction : transition ? PHYS.rollFriction * 0.25 : PHYS.rollFriction;
     // (in a manual, only as much as manualFriction says: by default none, it doesn't slow you)
     const friction = (roll + (transition ? 0 : PHYS.drag * forward * forward)) * (s.manual ? PHYS.manualFriction : 1) + brake;
@@ -865,7 +869,7 @@ export class SkaterSim {
     s.vy = nhy * forward + nhx * lateral;
 
     // Gravity along the surface; riding down a quarter pipe or bowl wall pumps extra speed.
-    const slope = slopeAt(s.x, s.y);
+    const slope = floorSlope(s.x, s.y, s.z);
     const k = 1 / (1 + slope.x * slope.x + slope.y * slope.y);
     const along = s.vx * slope.x + s.vy * slope.y;
     const downhill = along < 0;
@@ -965,10 +969,10 @@ export class SkaterSim {
       // Walk the path just travelled in short hops: a step shows up as a jump between two of
       // them, steeper than any ramp or transition gets (those top out around 3-4).
       const n = 8;
-      let prev = heightAt(prevX, prevY);
+      let prev = floorAt(prevX, prevY, s.z);
       const hop = Math.hypot(s.x - prevX, s.y - prevY) / n;
       for (let i = 1; i <= n && hop > 0.01; i++) {
-        const h = heightAt(prevX + ((s.x - prevX) * i) / n, prevY + ((s.y - prevY) * i) / n);
+        const h = floorAt(prevX + ((s.x - prevX) * i) / n, prevY + ((s.y - prevY) * i) / n, s.z);
         if (h - prev > Math.max(0.6, hop * 6)) {
           stepUp = true;
           break;
@@ -989,8 +993,9 @@ export class SkaterSim {
    */
   private transitionLip(prevX: number, prevY: number, acceptInput: boolean): boolean {
     const s = this.s;
+    const aloft = this.onDeck();
     for (const line of GRIND_LINES) {
-      if (line.kind !== "coping" || !line.rampDir || !line.out) continue;
+      if (line.kind !== "coping" || !line.rampDir || !line.out || !!line.onDeck !== aloft) continue;
       const up = line.out;
       const along = (x: number, y: number) => (x - line.ax) * up.x + (y - line.ay) * up.y;
       const before = along(prevX, prevY);
@@ -1006,6 +1011,8 @@ export class SkaterSim {
       if (uphill < 30 && !(acceptInput && controls.lipLockHeld())) return this.peakAtLip(up);
       return this.atLip(line, up, uphill, null, acceptInput);
     }
+    // (the ground's bowls and pools aren't yours up there)
+    if (aloft) return false;
     const bowl = bowlAt(prevX, prevY);
     if (bowl) {
       const dx = s.x - bowl.cx;
@@ -1520,9 +1527,9 @@ export class SkaterSim {
     const def = this.stanced(base);
     // Popping while riding up a quarter pipe or bowl wall: go straight up it and come back down onto it.
     // (Not up a bank: off a sloped bank you fly on forward, the way you were going.)
-    const slope = slopeAt(s.x, s.y);
+    const slope = floorSlope(s.x, s.y, s.z);
     const steep = Math.hypot(slope.x, slope.y);
-    const climbing = !late && steep > 0.45 && onTransition(s.x, s.y) && !onBank(s.x, s.y) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
+    const climbing = !late && steep > 0.45 && transitionAt(s.x, s.y, s.z) && (this.onDeck() || !onBank(s.x, s.y)) ? (s.vx * slope.x + s.vy * slope.y) / steep : 0;
     const groundVz = s.groundVz;
     // How high: as far as the flick has gone yet (input popPower), growing for a moment as it goes on (air).
     const full = def.nose ? PHYS.nollieSpeed : PHYS.ollieSpeed;
@@ -1620,7 +1627,7 @@ export class SkaterSim {
     const s = this.s;
     for (let t = 0; t <= within; t += 1 / 60) {
       const z = s.z + s.vz * t - (PHYS.airGravity * t * t) / 2;
-      if (z <= heightAt(s.x + s.vx * t, s.y + s.vy * t)) return t;
+      if (z <= floorAt(s.x + s.vx * t, s.y + s.vy * t, z)) return t;
     }
     return Infinity;
   }
@@ -1694,6 +1701,7 @@ export class SkaterSim {
     }
     this.applyVertLock();
     s.z += s.vz * dt;
+    this.bumpHead();
     if (this.enterShell(s.x - s.vx * dt, s.y - s.vy * dt)) return;
 
     if (s.vz <= 40 && acceptInput && controls.grindPressedWithin(PHYS.grindPressWindow) && (this.trySnapGrind() || this.trySnapStall())) return;
@@ -1745,7 +1753,7 @@ export class SkaterSim {
     // as in THPS / Skate. The board turns to run down the wall and a big drop is absorbed by it.
     let intoTransition = false;
     if (!s.vert) {
-      const slope = slopeAt(s.x, s.y);
+      const slope = floorSlope(s.x, s.y, s.z);
       const steep = Math.hypot(slope.x, slope.y);
       if (steep > 0.25) {
         const down = Math.atan2(-slope.y, -slope.x);
@@ -1776,7 +1784,7 @@ export class SkaterSim {
     if (s.vert) {
       // Transition air: you come back down the wall facing down it, keeping your sideways carve,
       // and the drop turns into speed down the transition.
-      const slope = slopeAt(s.x, s.y);
+      const slope = floorSlope(s.x, s.y, s.z);
       const steep = Math.hypot(slope.x, slope.y);
       const lock = s.vertLock;
       let down = { x: -Math.cos(s.heading), y: -Math.sin(s.heading) };
@@ -1818,7 +1826,7 @@ export class SkaterSim {
     // Keep the speed you carried in, but on the board's line.
     if (!s.vert) {
       // Landing on a bank or into a transition, facing down it: the fall turns into speed (Skate 3 style).
-      const slope = slopeAt(s.x, s.y);
+      const slope = floorSlope(s.x, s.y, s.z);
       const steep = Math.hypot(slope.x, slope.y);
       if (steep > 0.12) {
         const downX = -slope.x / steep;
@@ -2260,7 +2268,7 @@ export class SkaterSim {
       s.bailTime -= dt;
       // Sliding on your body: friction slows you at a steady rate (fast, you slide a way; slow, you
       // stop where you fell), and a slope pulls you down it, never up.
-      const g = slopeAt(s.x, s.y);
+      const g = floorSlope(s.x, s.y, s.z);
       const gx = clamp(g.x, -1.5, 1.5);
       const gy = clamp(g.y, -1.5, 1.5);
       const k = 1 / (1 + gx * gx + gy * gy);
@@ -2340,6 +2348,21 @@ export class SkaterSim {
     const s = this.s;
     const h = heightAt(s.x, s.y);
     return s.shell ? h : Math.max(h, roofAt(s.x, s.y, s.z));
+  }
+
+  /** Up on the entrepiso or its stairs: whatever the ground does underneath isn't yours. */
+  private onDeck(): boolean {
+    return deckAt(this.s.x, this.s.y, this.s.z) !== null;
+  }
+
+  /** Jumping under a deck: your head stops against it. */
+  private bumpHead(): void {
+    const s = this.s;
+    const top = ceilingAt(s.x, s.y, s.z);
+    if (s.z <= top || s.vz <= 0) return;
+    s.z = Math.max(this.floor(), top);
+    s.vz = 0;
+    this.popGrow = null;
   }
 
   /** Rolling (or flying) into a shell: from here on it carries you, upside down if you're fast enough. */

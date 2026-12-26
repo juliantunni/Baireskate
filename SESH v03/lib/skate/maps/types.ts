@@ -302,15 +302,42 @@ export interface MapDef {
   /** Rideable shells (full pipes, cradles): physics and drawing. */
   shells?: readonly Shell[];
   /** Overhead slabs (mezzanines): drawn only, at height z. */
-  entrepisos?: readonly {
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-    z: number;
-    /** Steel stair flights up to it: from (ax, ay) at height za up to (bx, by) at zb, `width` across. */
-    stairs?: readonly { ax: number; ay: number; bx: number; by: number; za: number; zb: number; width: number }[];
-  }[];
+  entrepisos?: readonly Entrepiso[];
+}
+
+/**
+ * A floor up in the air (the entrepiso's deck, a flight of its stairs): you ride or walk on it, and under
+ * it where there's room. Level, or sloping along x: `h0` high at x0, `h1` at x1.
+ */
+export interface Deck {
+  id: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  h0: number;
+  h1: number;
+}
+
+/** A railing or a truss along a deck's edge, from (ax, ay) standing on height `za` to (bx, by) on `zb`, `h` tall: solid. */
+export interface DeckRail {
+  ax: number;
+  ay: number;
+  za: number;
+  bx: number;
+  by: number;
+  zb: number;
+  h: number;
+  kind: "railing" | "truss";
+}
+
+/** A steel mezzanine: its floor, the flights up to it, the block they land on (an obstacle of its own) and what's round their edges. */
+export interface Entrepiso {
+  floor: Deck;
+  stairs: readonly Deck[];
+  rails: readonly DeckRail[];
+  /** Quarters standing on its floor (their `base` is its height): a mini ramp, the flat between two of them the floor's. */
+  ramps?: readonly RampObstacle[];
 }
 
 /** Perimeter walls: too tall to ollie. */

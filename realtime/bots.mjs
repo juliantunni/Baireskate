@@ -13,16 +13,17 @@
  * don't skate for points, duels or competitions.
  */
 
-export const WINDOW_MS = 15 * 60_000;
-export const SESSION_MS = 5 * 60_000;
+/** Each one comes once an hour, for 10 minutes (Julián, 26-dic). */
+export const WINDOW_MS = 60 * 60_000;
+export const SESSION_MS = 10 * 60_000;
 /** The spots of the home screen (MENU_SPOTS, lib/skate/menu-view.ts): the lines come from all of them. */
 export const SPOTS = ["entrepiso", "cradle", "piramide", "crail", "honda", "tubo"];
 
-/** Names they go by (a player's, made up), their boards and level. */
+/** All called Cucaracha, with no level shown (level 1 isn't shown; Julián, 26-dic); their boards. */
 const RIDERS = [
-  { name: "Pochi", lvl: 7, board: { deck: "#2f7d4f", grip: "#1d1b22", wheels: "#f3e6b8", trucks: "#b8bec8" } },
-  { name: "Tano VL", lvl: 12, board: { deck: "#c8342a", grip: "#24212b", wheels: "#ffffff", trucks: "#8d95a3" } },
-  { name: "mosca", lvl: 4, board: { deck: "#e2b13c", grip: "#2b2830", wheels: "#f8f0d0", trucks: "#a8b0c8" } },
+  { name: "Cucaracha", lvl: 1, board: { deck: "#2f7d4f", grip: "#1d1b22", wheels: "#f3e6b8", trucks: "#b8bec8" } },
+  { name: "Cucaracha", lvl: 1, board: { deck: "#c8342a", grip: "#24212b", wheels: "#ffffff", trucks: "#8d95a3" } },
+  { name: "Cucaracha", lvl: 1, board: { deck: "#e2b13c", grip: "#2b2830", wheels: "#f8f0d0", trucks: "#a8b0c8" } },
 ];
 
 /** Of the landings after a trick, how many end in a fall. */

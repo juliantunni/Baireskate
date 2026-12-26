@@ -453,7 +453,23 @@ export interface ProfileResult {
 }
 
 /** Applies a profile operation to the saved profile (or a new one); throws a reason when refused. */
-export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
+/** What a moderator's purse shows: they spend nothing (Julián, 26-dic: "dinero infinito en admin"). */
+export const ADMIN_COINS = 999_999;
+
+/**
+ * One change to a player's profile. `rich` (set only by the route, for a moderator signed in at /admin):
+ * everything is free. They're shown ADMIN_COINS and can buy anything, but what's kept is their real coins
+ * plus whatever they earned (nothing is taken away, nothing made up is saved).
+ */
+export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: ProfileOp & { rich?: boolean }): ProfileResult {
+  if (op.rich !== true) return applyProfileOpAs(saved, op);
+  const real = saved?.coins ?? 0;
+  const result = applyProfileOpAs({ ...saved, coins: ADMIN_COINS }, op);
+  result.profile.coins = real + Math.max(0, result.profile.coins - ADMIN_COINS);
+  return { ...result, reply: { ...result.reply, profile: { ...result.reply.profile, coins: ADMIN_COINS } } };
+}
+
+function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
   if (!ID.test(op.player)) throw new Error("jugador inválido");
   const boards = saved?.boards?.length ? saved.boards : [{ ...DEFAULT_BOARD }];
   const profile: PlayerProfile = {

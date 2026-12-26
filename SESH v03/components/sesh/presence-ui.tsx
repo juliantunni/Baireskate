@@ -44,7 +44,7 @@ export function PresenceNotice() {
   );
 }
 
-/** The board by the entrance, read: when the next meet-up is (lib/weekly.ts), and inviting someone to it. */
+/** The sign on the stairs' railing, read: when the next meet-up is (lib/weekly.ts), and inviting someone to it. */
 export function SeshPanel() {
   const { open } = useSyncExternalStore(seshBoard.subscribe, seshBoard.get, seshBoard.get);
   const { phase } = useHud();
