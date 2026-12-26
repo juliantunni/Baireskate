@@ -24,7 +24,7 @@ import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo
 import { by } from "../device-words";
 import { forDevice } from "../input-device";
 import { WALL_H } from "../maps/types";
-import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, floorAt, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
+import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, deckAt, floorAt, floorSlope, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -1024,6 +1024,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const g = slopeAt(x, y);
     return Math.hypot(g.x, g.y) < 0.05 && !inVertBowl(x, y);
   };
+  /** Not up on the entrepiso: the marks are the ground's. */
+  const onGround = () => deckAt(sim.s.x, sim.s.y, sim.s.z) === null;
   // A big combo banked: the crew cheers.
   let lastBank = hud.getSnapshot().banked?.id ?? -1;
   const unsubscribeCheer = hud.subscribe(() => {
@@ -1115,7 +1117,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         showNames();
         if (event.hard) {
           camera.shake();
-          wear.scrape(s.x, s.y, s.vx, s.vy, 0.6);
+          if (onGround()) wear.scrape(s.x, s.y, s.vx, s.vy, 0.6);
         }
         break;
       case "stance":
@@ -1153,7 +1155,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         // Not done: nothing to show.
         pendingNames = [];
         lastFlickLabel = -1;
-        wear.scrape(s.x, s.y, s.vx, s.vy, 1);
+        if (onGround()) wear.scrape(s.x, s.y, s.vx, s.vy, 1);
         endAir();
         hit("bail");
         hit("bodyHit");
@@ -1351,7 +1353,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     // On a slope: tilt rider and board about where the wheels touch, so they stand square to it.
     if (s.mode === "ride" && !bailing && !s.frame && !s.onFoot) {
-      const g = slopeAt(s.x, s.y);
+      const g = floorSlope(s.x, s.y, s.z);
       surfaceUp.set(-g.x, 1, -g.y).normalize();
       tiltTarget.setFromUnitVectors(UP, surfaceUp);
     } else if (s.mode === "grind" && s.grind && s.grind.style !== "stall" && !bailing && s.grind.line.hb !== s.grind.line.h) {

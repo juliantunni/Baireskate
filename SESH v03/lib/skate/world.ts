@@ -1,6 +1,6 @@
 import { clamp, type Vec2 } from "./math";
 import { ACTIVE_MAP } from "./maps";
-import { WALL_H, type BoxObstacle, type BowlObstacle, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
+import { WALL_H, type BoxObstacle, type BowlObstacle, type Deck, type DeckRail, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
 
 export type { BoxObstacle, BowlObstacle, Lobe, Material, MapDef, Obstacle, PoolObstacle, Rail, RampDir, RampObstacle } from "./maps/types";
 
@@ -108,6 +108,20 @@ export const AREAS = ACTIVE_MAP.areas ?? [{ id: "spawn", name: "Inicio", ...ACTI
 export const TUBES = ACTIVE_MAP.tubes ?? [];
 export const SHELLS = ACTIVE_MAP.shells ?? [];
 export const ENTREPISOS = ACTIVE_MAP.entrepisos ?? [];
+/** Every floor up in the air, and the railings round them. */
+const DECKS: readonly Deck[] = ENTREPISOS.flatMap((e) => [e.floor, ...e.stairs]);
+const DECK_RAILS: readonly DeckRail[] = ENTREPISOS.flatMap((e) => e.rails);
+/** Round all of them, with room to spare: nothing to look at anywhere else. */
+const DECK_BOUNDS = [...DECKS.flatMap((d) => [[d.x0, d.y0], [d.x1, d.y1]] as const), ...DECK_RAILS.flatMap((r) => [[r.ax, r.ay], [r.bx, r.by]] as const)].reduce(
+  (b, [x, y]) => ({ x0: Math.min(b.x0, x - 8), y0: Math.min(b.y0, y - 8), x1: Math.max(b.x1, x + 8), y1: Math.max(b.y1, y + 8) }),
+  { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity },
+);
+/** A deck's steel, from its top down. */
+export const DECK_THICK = 2;
+/** The room you take, from the floor up: less than this under a deck and you don't fit. */
+const HEADROOM = 15;
+/** How far below a deck's top you still count as on it. */
+const DECK_REACH = 2.5;
 
 /** Distance from a point to a segment. */
 function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
@@ -945,7 +959,7 @@ function flushSide(o: { x0: number; y0: number; x1: number; y1: number; h: numbe
 }
 
 export function isBlocked(fx: number, fy: number, x: number, y: number, z: number, radius = 3): boolean {
-  if (pastEdge(x, y)) return true;
+  if (pastEdge(x, y) || deckBlocks(fx, fy, x, y, z)) return true;
   for (const o of obstaclesNear(x, y)) {
     // Bowls and pools are smooth all the way round: you just roll over them.
     if (o.kind === "bowl" || o.kind === "pool") continue;
@@ -1348,16 +1362,76 @@ export function pipeInset(sh: { lean?: number }, z: number): number {
   return (sh.lean ?? 0) * Math.max(0, z);
 }
 
+const deckTop = (d: Deck, x: number): number => d.h0 + (d.h1 - d.h0) * clamp((x - d.x0) / (d.x1 - d.x0 || 1), 0, 1);
+const nearDecks = (x: number, y: number): boolean => x > DECK_BOUNDS.x0 && x < DECK_BOUNDS.x1 && y > DECK_BOUNDS.y0 && y < DECK_BOUNDS.y1;
+
+/** The deck someone at height z is on (or over): the highest one there, null if none or the ground is higher. */
+export function deckAt(x: number, y: number, z: number): { top: number; slope: number } | null {
+  if (!nearDecks(x, y)) return null;
+  let best: { top: number; slope: number } | null = null;
+  for (const d of DECKS) {
+    if (x < d.x0 || x > d.x1 || y < d.y0 || y > d.y1) continue;
+    const top = deckTop(d, x);
+    if (z >= top - DECK_REACH && (!best || top > best.top)) best = { top, slope: (d.h1 - d.h0) / (d.x1 - d.x0 || 1) };
+  }
+  return best && best.top >= heightAt(x, y) ? best : null;
+}
+
+/** The underside of the lowest deck over someone at height z (Infinity: open air). */
+function deckOver(x: number, y: number, z: number, pad = 0): number {
+  let under = Infinity;
+  for (const d of DECKS) {
+    if (x < d.x0 - pad || x > d.x1 + pad || y < d.y0 - pad || y > d.y1 + pad) continue;
+    const top = deckTop(d, x);
+    if (z < top - DECK_REACH) under = Math.min(under, top - DECK_THICK);
+  }
+  return under;
+}
+
+/** How high someone at height z can go before their head meets a deck. */
+export function ceilingAt(x: number, y: number, z: number): number {
+  return nearDecks(x, y) ? deckOver(x, y, z) - HEADROOM : Infinity;
+}
+
+/** How far out from a deck's edge, or from a railing, it stops you. */
+const DECK_PAD = 2;
+
+/** In the way of someone at height z: a railing round the level they're on, or a deck with no room for them under it. */
+function deckBlocks(fx: number, fy: number, x: number, y: number, z: number): boolean {
+  if (!nearDecks(x, y)) return false;
+  const under = deckOver(x, y, z, DECK_PAD);
+  if (under < z + HEADROOM) {
+    // (somehow in there already: the way out, where there's more room, is free)
+    const before = deckOver(fx, fy, z, DECK_PAD);
+    if (before >= z + HEADROOM || under < before) return true;
+  }
+  for (const r of DECK_RAILS) {
+    const after = segmentDistance(x, y, r.ax, r.ay, r.bx, r.by);
+    if (after >= DECK_PAD || after >= segmentDistance(fx, fy, r.ax, r.ay, r.bx, r.by)) continue;
+    const len2 = (r.bx - r.ax) ** 2 + (r.by - r.ay) ** 2 || 1;
+    const t = clamp(((x - r.ax) * (r.bx - r.ax) + (y - r.ay) * (r.by - r.ay)) / len2, 0, 1);
+    const base = r.za + (r.zb - r.za) * t;
+    if (z >= base - 3 && z < base + r.h - 3) return true;
+  }
+  return false;
+}
+
+/** The slope under someone at height z: a deck's, or the ground's. */
+export function floorSlope(x: number, y: number, z: number): Vec2 {
+  const deck = deckAt(x, y, z);
+  return deck ? { x: deck.slope, y: 0 } : slopeAt(x, y);
+}
+
 /** How far above a shell's outside a rider still counts as on it (it's 3 thick: never reached from inside). */
 const ROOF_REACH = 2.5;
 
 /**
  * The tops of the shells seen from outside (the tube, the crail's arch, the cradle's hood): solid to
  * land and ride on. The heightfield under them is the floor inside, so these only count for someone
- * at or above them (z): the highest one there, or -Infinity.
+ * at or above them (z): the highest one there, or -Infinity. The entrepiso's deck and stairs, the same.
  */
 export function roofAt(x: number, y: number, z: number): number {
-  let best = -Infinity;
+  let best = deckAt(x, y, z)?.top ?? -Infinity;
   for (const sh of SHELLS) {
     let top = -Infinity;
     if (sh.kind === "pipe") {

@@ -1,4 +1,4 @@
-import { box, lobe, orientedBox, polyLobe, pool, ramp, type BoxObstacle, type Lobe, type MapDef, type Obstacle, type Rail, type RampDir, type Shell } from "./types";
+import { box, lobe, orientedBox, polyLobe, pool, ramp, type BoxObstacle, type DeckRail, type Entrepiso, type Lobe, type MapDef, type Obstacle, type Rail, type RampDir, type Shell } from "./types";
 import * as PLAN from "./villa-luro-shapes";
 import type { Pt } from "./villa-luro-shapes";
 
@@ -417,20 +417,51 @@ const STAIRS: readonly (readonly (readonly [number, number])[])[] = [
 
 // --- Entrepiso -------------------------------------------------------------------
 /**
- * The mezzanine over the beginner end: a steel deck on through-trusses (pink
- * and teal, like the park's), on steel posts, about 4 m up, with a switchback
- * stair beside it. Plan x 730 to 898, plan y 1568 to 1800; the stairs at plan
- * x 863 to 898, plan y 1801 to 1874.
+ * The mezzanine over the beginner end, as in the park (Julián's photos and sketch, 26-dic): a steel deck
+ * on posts hung between two trusses along its long sides, railings across its ends. A single straight
+ * flight comes down from its corner to a concrete block with a railing round it, and a few steps beside
+ * the flight go from the block down to the floor. Plan x 730 to 898, plan y 1568 to 1800.
  */
-const ENTREPISO_Z = m(4);
-const ENTREPISO = { x0: gx(1568.5), y0: gy(898.2), x1: gx(1800.2), y1: gy(730.4), z: ENTREPISO_Z };
-const STAIR_LANDING = 1872;
-const ENTREPISO_STAIRS = [
-  // Up the first flight away from the deck, to the landing...
-  { ax: gx(1808), ay: gy(871.5), bx: gx(STAIR_LANDING - 10), by: gy(871.5), za: 0, zb: ENTREPISO_Z / 2, width: 16 * S },
-  // ...then back up the second one to the deck.
-  { ax: gx(STAIR_LANDING - 10), ay: gy(889.5), bx: gx(1800.2), by: gy(889.5), za: ENTREPISO_Z / 2, zb: ENTREPISO_Z, width: 16 * S },
-];
+const ENTREPISO_Z = m(2.7);
+const ENTREPISO = { x0: gx(1568.5), y0: gy(898.2), x1: gx(1800.2), y1: gy(730.4) };
+const TRUSS_H = m(1.9);
+const RAILING_H = m(1.05);
+/** The block the stairs land on. */
+const LANDING_H = m(0.8);
+const FLIGHT_W = 16;
+const STEPS_W = 14;
+const FLIGHT_X = ENTREPISO.x1 + 45;
+const STEPS_X = FLIGHT_X - 15;
+const LANDING = { x0: FLIGHT_X, y0: ENTREPISO.y0, x1: FLIGHT_X + 28, y1: ENTREPISO.y0 + FLIGHT_W + STEPS_W };
+const ENTREPISO_DEF: Entrepiso = (() => {
+  const e = ENTREPISO;
+  const l = LANDING;
+  const Z = ENTREPISO_Z;
+  const H = LANDING_H;
+  const mid = e.y0 + FLIGHT_W;
+  const railing = (ax: number, ay: number, za: number, bx: number, by: number, zb: number): DeckRail => ({ ax, ay, za, bx, by, zb, h: RAILING_H, kind: "railing" });
+  const truss = (y: number): DeckRail => ({ ax: e.x0, ay: y, za: Z, bx: e.x1, by: y, zb: Z, h: TRUSS_H, kind: "truss" });
+  return {
+    floor: { id: "entrepiso", ...e, h0: Z, h1: Z },
+    stairs: [
+      { id: "flight", x0: e.x1, y0: e.y0, x1: FLIGHT_X, y1: mid, h0: Z, h1: H },
+      { id: "steps", x0: STEPS_X, y0: mid, x1: FLIGHT_X, y1: l.y1, h0: 0, h1: H },
+    ],
+    rails: [
+      truss(e.y0),
+      truss(e.y1),
+      railing(e.x0, e.y0, Z, e.x0, e.y1, Z),
+      // (the flight comes up at this end's corner)
+      railing(e.x1, mid, Z, e.x1, e.y1, Z),
+      railing(e.x1, e.y0, Z, FLIGHT_X, e.y0, H),
+      railing(e.x1, mid, Z, FLIGHT_X, mid, H),
+      railing(STEPS_X, l.y1, 0, FLIGHT_X, l.y1, H),
+      railing(l.x0, l.y0, H, l.x1, l.y0, H),
+      railing(l.x1, l.y0, H, l.x1, l.y1, H),
+      railing(l.x1, l.y1, H, l.x0, l.y1, H),
+    ],
+  };
+})();
 /** Point inside a polygon (game coordinates). */
 function inPoly(poly: readonly { x: number; y: number }[], x: number, y: number): boolean {
   let inside = false;
@@ -447,7 +478,7 @@ function entrepisoPosts(): BoxObstacle[] {
   const out: BoxObstacle[] = [];
   const at = (x: number, y: number, k: string) => {
     if (inPoly(PILETON_BAJO, x, y)) return;
-    out.push(box(`entrepiso-post-${k}`, x - 1.4, y - 1.4, x + 1.4, y + 1.4, e.z, "steel", "steel", false));
+    out.push(box(`entrepiso-post-${k}`, x - 1.4, y - 1.4, x + 1.4, y + 1.4, ENTREPISO_Z, "steel", "steel", false));
   };
   const nx = Math.max(1, Math.round((e.x1 - e.x0) / 50));
   for (let i = 0; i <= nx; i++) {
@@ -455,8 +486,8 @@ function entrepisoPosts(): BoxObstacle[] {
     at(x, e.y0 + 1.5, `s${i}`);
     at(x, e.y1 - 1.5, `n${i}`);
   }
-  // The stair's posts and its footprint (you can't ride into it).
-  out.push({ ...box("entrepiso-stairs", gx(1801), gy(898.2), gx(1876), gy(862.6), 30, "steel", "steel", false), hidden: true });
+  // The block the stairs land on.
+  out.push(box("entrepiso-landing", LANDING.x0, LANDING.y0, LANDING.x1, LANDING.y1, LANDING_H, "concrete", "concrete", false));
   return out;
 }
 
@@ -491,7 +522,7 @@ function entrepisoFences(): BoxObstacle[] {
       const t0 = start / n;
       const t1 = end / n;
       if ((t1 - t0) * len >= 6) {
-        out.push(orientedBox(`entrepiso-fence-${i}-${start}`, ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1, 2, e.z - 3, "fence", "fence", false));
+        out.push(orientedBox(`entrepiso-fence-${i}-${start}`, ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1, 2, ENTREPISO_Z - 3, "fence", "fence", false));
       }
       start = null;
     };
@@ -691,5 +722,5 @@ export const VILLA_LURO: MapDef = {
     { id: "pro", name: "Profesional", x: 330 + ORIGIN, y: 265 + ORIGIN, heading: 1.1 },
   ],
   shells: [TUBE, CRADLE, CRAIL],
-  entrepisos: [{ ...ENTREPISO, stairs: ENTREPISO_STAIRS }],
+  entrepisos: [ENTREPISO_DEF],
 };
