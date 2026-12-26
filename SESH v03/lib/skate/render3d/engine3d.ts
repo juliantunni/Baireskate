@@ -75,7 +75,7 @@ import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
 import { ComicImpacts } from "./comic-impact";
 import { blendFromSnapshot, Ragdoll, snapshotRig } from "./ragdoll";
-import { animateNpc, animateProfe } from "./npc3d";
+import { animateNpc, animateProfe, watchFrom } from "./npc3d";
 import { buildNpc, loadNpcModel, npcReady } from "./npc-models";
 
 const STEP = 1 / 120;
@@ -340,7 +340,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       rig.prop.scale.setScalar(NPC_SCALE);
       scene.add(rig.prop);
     }
-    return { def, rig, facing: def.heading };
+    return { def, rig, facing: def.heading, look: 0 };
   };
   // (one whose model is on its way comes in with it, below)
   const people = NPCS.filter((def) => npcReady(def.id)).map(settle);
@@ -1939,7 +1939,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const npcView = npc.get();
     const npcTags = people.map((p) => {
       const near = npcView.near === p.def.id;
-      const want = near ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
+      const want = near && !p.rig.seated ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
       p.facing += Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing)) * Math.min(1, (dtMs / 1000) * 3);
       p.rig.root.rotation.y = -p.facing;
       // (Diógenes moves every day: his spot comes from the date)
@@ -1955,7 +1955,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         p.rig.prop.position.set(bx, heightAt(bx, by), by);
         p.rig.prop.rotation.y = -p.def.heading + Math.PI / 2;
       }
-      if (p.def.id === "christian") animateProfe(p.rig, elapsed, 0, 0);
+      if (p.rig.seated) p.look += (watchFrom(s.x - p.def.x, s.y - p.def.y, p.def.heading) - p.look) * (1 - Math.exp((-dtMs / 1000) * 5));
+      if (p.def.id === "christian") animateProfe(p.rig, elapsed, p.look, 0);
       else animateNpc(p.rig, elapsed, 0);
       const talkingHere = npcView.dialog?.npc === p.def.id || (npcView.shop && p.def.id === "christian");
       return {
