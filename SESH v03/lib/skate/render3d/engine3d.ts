@@ -597,6 +597,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
 
   const photoPivot = new THREE.Vector3();
+  /** The picture shifted for the Polaroid's window (cleared when it isn't). */
+  let photoShifted = false;
   let freeAt = 0;
   const placePhotoCamera = () => {
     const pc = photo.camera;
@@ -652,6 +654,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       camera3.position.y = Math.max(camera3.position.y, heightAt(camera3.position.x, camera3.position.z) + 1.5);
       camera3.lookAt(photoPivot);
       camera3.fov = camera.fovYDegrees;
+      // The Polaroid's window isn't the middle of the screen: the picture is shifted so the skater sits
+      // in the middle of the window, not low in it (Julián, 26-dic).
+      const f = photo.polaroid ? photo.frame : null;
+      if (f) {
+        camera3.setViewOffset(viewW, viewH, viewW / 2 - (f.x + f.w / 2) * viewW, viewH / 2 - (f.y + f.h / 2) * viewH, viewW, viewH);
+        photoShifted = true;
+      }
     } else {
       // Through the skater's eyes: the camera turns on itself.
       camera3.position.set(s.x, s.z + tall * 0.92, s.y);
@@ -1870,6 +1879,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       painter.updateCamera();
       // Up under the highway the ceiling stays; flying above it, it goes.
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
+    }
+    if (photoShifted) {
+      photoShifted = false;
+      camera3.clearViewOffset();
     }
     if (photoing) {
       placePhotoCamera();
