@@ -321,6 +321,8 @@ const BARE_RIMS = [
 const TUBE_RIM_A = [1035.2, 676.0] as const;
 const TUBE_RIM_B = [1080.8, 767.8] as const;
 const TUBE_R = 45 * S;
+/** The shell's concrete, as drawn (scenery.ts buildShells) and ridden over (world.ts roofAt). */
+const SHELL_THICK = 3;
 /** Level all the way, at the intermediate bowl's depth (the pro bowl's floor rises to meet it there). */
 const TUBE_FLOOR = m(1.5);
 /** The intermediate bowls (1.5 m): the tube runs level into them. */
@@ -331,9 +333,14 @@ const TUBE_DIR = (() => {
   const len = Math.hypot(dx, dy);
   return { x: dx / len, y: dy / len };
 })();
-/** Its ends lean in as they rise, about 16° (as the real one's: the roof is shorter than the foot). */
+/** Its ends lean in as they rise, about 16° (as the real one's). */
 const TUBE_LEAN = Math.tan((16 * Math.PI) / 180);
-const TUBE: Shell = { kind: "pipe", ax: gx(TUBE_RIM_A[1]), ay: gy(TUBE_RIM_A[0]), bx: gx(TUBE_RIM_B[1]), by: gy(TUBE_RIM_B[0]), cz: -TUBE_FLOOR + TUBE_R, r: TUBE_R, lean: TUBE_LEAN };
+const TUBE_CZ = -TUBE_FLOOR + TUBE_R;
+/** The roof runs from rim to rim; the foot carries on past them this far (what the ends lean over the shell's full height). */
+const TUBE_FOOT = (TUBE_LEAN * (TUBE_CZ + TUBE_R + SHELL_THICK)) / S;
+const TUBE_FOOT_A = [TUBE_RIM_A[0] - TUBE_DIR.x * TUBE_FOOT, TUBE_RIM_A[1] - TUBE_DIR.y * TUBE_FOOT] as const;
+const TUBE_FOOT_B = [TUBE_RIM_B[0] + TUBE_DIR.x * TUBE_FOOT, TUBE_RIM_B[1] + TUBE_DIR.y * TUBE_FOOT] as const;
+const TUBE: Shell = { kind: "pipe", ax: gx(TUBE_FOOT_A[1]), ay: gy(TUBE_FOOT_A[0]), bx: gx(TUBE_FOOT_B[1]), by: gy(TUBE_FOOT_B[0]), cz: TUBE_CZ, r: TUBE_R, lean: TUBE_LEAN };
 /** Its channel: the bottom of the ring, running on a little into both bowls (their walls take over there). */
 function tubeChannel(): Lobe {
   const a = P(TUBE_RIM_A[0] - TUBE_DIR.x * 45, TUBE_RIM_A[1] - TUBE_DIR.y * 45);
@@ -351,8 +358,8 @@ function tubeSides(): BoxObstacle[] {
     const top = TUBE.cz + 10;
     for (const [id, h, from] of [["", top, top / 2], ["-foot", top / 2, 0]] as const) {
       const inset = (from * TUBE_LEAN) / S;
-      const a = [TUBE_RIM_A[0] + nx + TUBE_DIR.x * inset, TUBE_RIM_A[1] + ny + TUBE_DIR.y * inset] as const;
-      const b = [TUBE_RIM_B[0] + nx - TUBE_DIR.x * inset, TUBE_RIM_B[1] + ny - TUBE_DIR.y * inset] as const;
+      const a = [TUBE_FOOT_A[0] + nx + TUBE_DIR.x * inset, TUBE_FOOT_A[1] + ny + TUBE_DIR.y * inset] as const;
+      const b = [TUBE_FOOT_B[0] + nx - TUBE_DIR.x * inset, TUBE_FOOT_B[1] + ny - TUBE_DIR.y * inset] as const;
       out.push(wallBox(`tube-side-${side}${id}`, a, b, 8, h, { hidden: true }));
     }
   }

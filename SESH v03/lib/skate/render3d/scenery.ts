@@ -1801,29 +1801,9 @@ function refreshRayTargets(): void {
   shellMeshes.forEach((m, i) => slotOf.set(m, i + 1));
 }
 
-/** The slot of paint on something that isn't there any more: always hidden. */
-const GONE_SLOT = FADE_SLOTS - 1;
-fadedData[GONE_SLOT] = 1;
-
-/** On a pipe as it was before its ends leaned in: what's past them now would hang in the air. */
-function pastPipeEnd(x: number, h: number, y: number): boolean {
-  for (const sh of SHELLS) {
-    if (sh.kind !== "pipe" || !sh.lean || h < 1) continue;
-    const len = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1;
-    const ux = (sh.bx - sh.ax) / len;
-    const uy = (sh.by - sh.ay) / len;
-    const t = (x - sh.ax) * ux + (y - sh.ay) * uy;
-    const off = Math.hypot((x - sh.ax) * uy - (y - sh.ay) * ux, h - sh.cz);
-    const inset = pipeInset(sh, h);
-    if (off > sh.r - 1.5 && off < sh.r + 4.5 && t > -1 && t < len + 1 && (t < inset - 0.3 || t > len - inset + 0.3)) return true;
-  }
-  return false;
-}
-
 /** Slot of the fadeable piece whose surface is at p (normal n, three space), or 0 if none. */
 export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: number, nz: number): number {
   if (shellMeshes.length === 0) return 0;
-  if (pastPipeEnd(px, py, pz)) return GONE_SLOT;
   refreshRayTargets();
   if (!hostReady) {
     let root: THREE.Object3D = shellMeshes[0]!;
@@ -1841,7 +1821,7 @@ export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: 
   if (!hit) return 0;
   const mesh = ownerOf.get(hit.object) ?? (hit.object as THREE.Mesh);
   const slot = slotOf.get(mesh) ?? 0;
-  return slot < GONE_SLOT ? slot : 0;
+  return slot < FADE_SLOTS ? slot : 0;
 }
 
 export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
@@ -1872,7 +1852,7 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
     mesh.material = fade ? (glassOf.get(mesh) ?? SHELL_GLASS) : shellOwn.get(mesh)!;
     mesh.layers.set(fade ? 1 : 0);
     const slot = slotOf.get(mesh) ?? 0;
-    if (slot > 0 && slot < GONE_SLOT) {
+    if (slot > 0 && slot < FADE_SLOTS) {
       fadedData[slot] = fade ? 1 : 0;
       fadeVersion += 1;
     }
@@ -2130,6 +2110,86 @@ function buildTiltedHood(sh: Extract<(typeof SHELLS)[number], { kind: "sphere" }
   return g;
 }
 
+/** How far in from its end a pipe's foot may stand out over a bowl's wall. */
+const FOOT_RUN = 24;
+/** The foot stops going down where the bowl's wall is this near under it, and drops onto it there (it met it at a grazing angle, in teeth). */
+const FOOT_GAP = 1.2;
+
+/**
+ * The end of a pipe's foot where a bowl's wall falls away beneath it: the same ring and the same leaning
+ * end, from the deck down onto the wall. `inward` runs along the pipe from this end, `out` across it.
+ * Null where the deck holds it all.
+ */
+function footSkirt(sh: Extract<(typeof SHELLS)[number], { kind: "pipe" }>, x: number, y: number, inward: THREE.Vector3, out: THREE.Vector3, thick: number): THREE.BufferGeometry | null {
+  // (a hair in front of the channel's own concrete, which is the same surface)
+  const HAIR = 0.15;
+  const ROWS = 6;
+  const lean = sh.lean ?? 0;
+  const offAt = (radius: number, h: number) => Math.sqrt(Math.max(0, radius * radius - (h - sh.cz) * (h - sh.cz)));
+  const groundAt = (t: number, off: number) => terrainAt(x + inward.x * t + out.x * off, y + inward.z * t + out.z * off);
+  // How far down it goes, a column a unit along the foot.
+  const depths: number[] = [];
+  for (let t = 0; t <= FOOT_RUN; t++) {
+    let d = 0;
+    while (d < sh.r - sh.cz && -d - groundAt(t, offAt(sh.r, -d)) > FOOT_GAP) d += 0.1;
+    depths.push(d);
+  }
+  if (depths[0]! <= 0) return null;
+  // The first column with nothing under it ends the skirt, at the deck.
+  const last = depths.findIndex((d) => d <= 0);
+  const cols = last < 0 ? depths.length : last + 1;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const idx: number[] = [];
+  const point = (radius: number, h: number, t: number, drop = h): [THREE.Vector3, THREE.Vector3] => {
+    const off = offAt(radius, h);
+    return [new THREE.Vector3(x + inward.x * t + out.x * off, drop, y + inward.z * t + out.z * off), new THREE.Vector3(-out.x * off, sh.cz - h, -out.z * off).normalize()];
+  };
+  const at3 = (from: number[], i: number) => new THREE.Vector3(from[i * 3]!, from[i * 3 + 1]!, from[i * 3 + 2]!);
+  const grid = (us: number, vs: number, at: (u: number, v: number) => [THREE.Vector3, THREE.Vector3]) => {
+    const base = pos.length / 3;
+    for (let u = 0; u < us; u++) {
+      for (let v = 0; v < vs; v++) {
+        const [p, n] = at(u, v);
+        pos.push(p.x, p.y, p.z);
+        nor.push(n.x, n.y, n.z);
+      }
+    }
+    for (let u = 0; u < us - 1; u++) {
+      for (let v = 0; v < vs - 1; v++) {
+        const k = base + u * vs + v;
+        for (const [i, j, l] of [[k, k + 1, k + vs], [k + 1, k + vs + 1, k + vs]] as const) {
+          // Wound to face its normal (the two sides are lit, and inked, by it).
+          const [e, f, n] = [at3(pos, j).sub(at3(pos, i)), at3(pos, l).sub(at3(pos, i)), at3(nor, i)];
+          if (e.cross(f).dot(n) < 0) idx.push(i, l, j);
+          else idx.push(i, j, l);
+        }
+      }
+    }
+  };
+  // The end carries on leaning out below the deck.
+  const along = (u: number, h: number) => (u === 0 ? lean * h : u);
+  const inner = (u: number, v: number) => {
+    const h = (-depths[u]! * Math.min(v, ROWS)) / ROWS;
+    const t = along(u, h);
+    if (v <= ROWS) return point(sh.r - (v > 0 ? HAIR : 0), h, t);
+    return point(sh.r - HAIR, h, t, Math.min(h, groundAt(t, offAt(sh.r - HAIR, h)) - 0.4));
+  };
+  const outer = (u: number, v: number) => {
+    const h = (-(depths[u]! + FOOT_GAP * 2) * v) / (ROWS + 1);
+    return point(sh.r + thick, h, along(u, h));
+  };
+  grid(cols, ROWS + 2, inner);
+  grid(cols, ROWS + 2, outer);
+  const face = inward.clone().negate();
+  grid(2, ROWS + 2, (u, v) => [(u === 0 ? inner(0, v) : outer(0, v))[0], face]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
 /** Full pipes (the part above the floor; the ground draws the bottom) and cradle hoods, inside and out. */
 function buildShells(): THREE.Group {
   const g = new THREE.Group();
@@ -2170,6 +2230,20 @@ function buildShells(): THREE.Group {
         shell.receiveShadow = true;
         g.add(shell);
         shellMeshes.push(shell);
+      }
+      // Where a foot stands out over a bowl's wall, its concrete carries on down into it.
+      for (const [x, y, inward] of [
+        [sh.ax, sh.ay, 1],
+        [sh.bx, sh.by, -1],
+      ] as const) {
+        for (const hand of [-1, 1]) {
+          const skirt = footSkirt(sh, x, y, axis.clone().multiplyScalar(inward), side.clone().multiplyScalar(hand), THICK);
+          if (!skirt) continue;
+          const foot = new THREE.Mesh(skirt, SHELL_SOLID);
+          foot.receiveShadow = true;
+          g.add(foot);
+          shellMeshes.push(foot);
+        }
       }
       // Lips at both mouths.
       for (const [x, y, inward] of [

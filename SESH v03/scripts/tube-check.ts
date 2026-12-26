@@ -20,6 +20,8 @@ for (const [t, solid] of [[inset - 1, false], [inset + 1, true], [L - inset - 1,
   const p = at(t);
   assert.equal(roofAt(p.x, p.y, crown) > -Infinity, solid, `roof at ${t.toFixed(1)}`);
 }
+// The roof is the old one, rim to rim (67.65); it's the foot that carries on past the rims.
+assert.ok(Math.abs(L - 2 * inset - 67.65) < 0.1, `roof ${(L - 2 * inset).toFixed(2)} long`);
 // Lower down the sides it reaches further out.
 const side = Math.sqrt((tube.r + 3) ** 2 - (12 - tube.cz) ** 2);
 for (const [t, solid] of [[pipeInset(tube, 12) - 1, false], [pipeInset(tube, 12) + 1, true]] as const) {
