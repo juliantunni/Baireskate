@@ -40,6 +40,7 @@ import { homeBots } from "@/lib/skate/home-bots";
 import { ParkLoading } from "./park-loading";
 import { PodiumGallery } from "./podium-ui";
 import { GiftNotice } from "./gift-notice";
+import { GraphicsNotice } from "./graphics-notice";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
@@ -93,6 +94,7 @@ export function SeshApp() {
           )}
           <InviteNotice />
           <GiftNotice />
+          <GraphicsNotice />
           <WeeklyNotice />
           <PresenceNotice />
         </div>
