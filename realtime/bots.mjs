@@ -19,12 +19,29 @@ export const SESSION_MS = 10 * 60_000;
 /** The spots of the home screen (MENU_SPOTS, lib/skate/menu-view.ts): the lines come from all of them. */
 export const SPOTS = ["entrepiso", "cradle", "piramide", "crail", "honda", "tubo"];
 
-/** All called Cucaracha, with no level shown (level 1 isn't shown; Julián, 26-dic); their boards. */
-const RIDERS = [
-  { name: "Cucaracha", lvl: 1, board: { deck: "#2f7d4f", grip: "#1d1b22", wheels: "#f3e6b8", trucks: "#b8bec8" } },
-  { name: "Cucaracha", lvl: 1, board: { deck: "#c8342a", grip: "#24212b", wheels: "#ffffff", trucks: "#8d95a3" } },
-  { name: "Cucaracha", lvl: 1, board: { deck: "#e2b13c", grip: "#2b2830", wheels: "#f8f0d0", trucks: "#a8b0c8" } },
+/**
+ * Who they are. The cockroaches (Julián, 26-dic): all called Cucaracha, with no level shown (level 1 isn't
+ * shown), each one 10 minutes at a random moment of every hour. The cats (Julián, 27-dic): nann, cofi and
+ * BLDX, taking turns, 10 minutes each of every 30 (always one of them on). To take a group out, delete its lines.
+ */
+export const RIDERS = [
+  { name: "Cucaracha", char: "cucaracha", lvl: 1, board: { deck: "#2f7d4f", grip: "#1d1b22", wheels: "#f3e6b8", trucks: "#b8bec8" } },
+  { name: "Cucaracha", char: "cucaracha", lvl: 1, board: { deck: "#c8342a", grip: "#24212b", wheels: "#ffffff", trucks: "#8d95a3" } },
+  { name: "Cucaracha", char: "cucaracha", lvl: 1, board: { deck: "#e2b13c", grip: "#2b2830", wheels: "#f8f0d0", trucks: "#a8b0c8" } },
+  { name: "nann", char: "gato_persia", lvl: 1, turn: 0, board: { deck: "#7a4fd1", grip: "#1d1b22", wheels: "#f8f0d0", trucks: "#b8bec8" } },
+  { name: "cofi", char: "gato_brunito", lvl: 1, turn: 1, board: { deck: "#2a8fc8", grip: "#24212b", wheels: "#ffffff", trucks: "#8d95a3" } },
+  { name: "BLDX", char: "gato_vaca", lvl: 1, turn: 2, board: { deck: "#1b1b1f", grip: "#2b2830", wheels: "#f36b2a", trucks: "#a8b0c8" } },
 ];
+/** The cats' turns: each one's 10 minutes, one after the other, in every half hour. */
+export const TURN_MS = 30 * 60_000;
+export const TURN_LEN_MS = 10 * 60_000;
+/** Is this rider (number `i` in RIDERS) on at `now`? */
+export function onNow(i, now) {
+  const turn = RIDERS[i]?.turn;
+  if (turn === undefined) return scheduled(i, now);
+  const into = ((now % TURN_MS) + TURN_MS) % TURN_MS;
+  return into >= turn * TURN_LEN_MS && into < (turn + 1) * TURN_LEN_MS;
+}
 
 /** Of the landings after a trick, how many end in a fall. */
 const FALL_CHANCE = 0.09;
@@ -183,7 +200,7 @@ const between = (random, [a, b]) => a + random() * (b - a);
  */
 export function createBots(io, { now: clock = Date.now, random = Math.random, count = RIDERS.length, always = false } = {}) {
   // (`always`: on all the time, for testing)
-  const due = (i, at) => always || scheduled(i, at);
+  const due = (i, at) => always || onNow(i, at);
   /** @type {ReturnType<typeof prepare>[]} */
   let clips = [];
   /** Who's on: id → bot. */
@@ -239,7 +256,7 @@ export function createBots(io, { now: clock = Date.now, random = Math.random, co
       num: id,
       tag: `bot${bot.i}`,
       name: bot.rider.name,
-      char: "cucaracha",
+      char: bot.rider.char,
       board: bot.rider.board,
       lvl: bot.rider.lvl,
       pub: false,
