@@ -13,6 +13,7 @@ import { alphaTexture, ribbonGeometry } from "@/lib/skate/render3d/graffiti-pain
 import { mergeJoints } from "@/lib/skate/render3d/merge-static";
 import { buildNpc, loadNpcModel } from "@/lib/skate/render3d/npc-models";
 import { applyOutfit } from "@/lib/skate/render3d/outfit3d";
+import { markerFont } from "@/lib/skate/render3d/podium-photo";
 import { Puddles } from "@/lib/skate/render3d/puddles";
 import { hasRiderModel, loadRiderModels } from "@/lib/skate/render3d/rider-models";
 import { RIDER_SIZE_DEFAULT } from "@/lib/skate/render3d/rider-size";
@@ -21,6 +22,7 @@ import { buildSeshBoard } from "@/lib/skate/render3d/sesh-board";
 import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater, type SkaterRig } from "@/lib/skate/render3d/skater3d";
 import { strokeMark } from "@/lib/skate/render3d/wear";
 import { GRIND_LINES, OUTSIDE, WORLD_H, WORLD_W, heightAt } from "@/lib/skate/world";
+import { SESH_TIMES } from "@/lib/weekly";
 import { boardBase, inputFor } from "../admin/pose-editor-panel";
 
 /**
@@ -159,22 +161,33 @@ const flips = (m: THREE.Material) => (m as THREE.MeshToonMaterial).map?.flipY ==
 /** One of the park's groups, mesh by mesh. */
 async function addPark(pack: Pack, group: string, root: THREE.Object3D, floor = false): Promise<void> {
   root.updateMatrixWorld(true);
-  const list: { mesh: THREE.Mesh; matrix: THREE.Matrix4 }[] = [];
+  const list: { mesh: THREE.Mesh; matrix: THREE.Matrix4; material: THREE.Material; geometry: THREE.BufferGeometry }[] = [];
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     // (hidden: the stand-ins the see-through check casts rays at)
     if (!mesh.isMesh || !mesh.visible || (mesh.material as THREE.ShaderMaterial).isShaderMaterial) return;
     const inst = mesh as THREE.InstancedMesh;
+    const add = (matrix: THREE.Matrix4) => {
+      if (!Array.isArray(mesh.material)) return void list.push({ mesh, matrix, material: mesh.material, geometry: mesh.geometry });
+      // (a material for each side: the cardboard sign)
+      for (const part of mesh.geometry.groups) {
+        const material = mesh.material[part.materialIndex ?? 0];
+        const index = mesh.geometry.index;
+        if (!material || !index) continue;
+        const geometry = mesh.geometry.clone();
+        geometry.setIndex(Array.from({ length: part.count }, (_, k) => index.getX(part.start + k)));
+        list.push({ mesh, matrix, material, geometry });
+      }
+    };
     if (inst.isInstancedMesh)
       for (let k = 0; k < inst.count; k++) {
         const m = new THREE.Matrix4();
         inst.getMatrixAt(k, m);
-        list.push({ mesh, matrix: m.premultiply(mesh.matrixWorld) });
+        add(m.premultiply(mesh.matrixWorld));
       }
-    else list.push({ mesh, matrix: mesh.matrixWorld });
+    else add(mesh.matrixWorld);
   });
-  for (const { mesh, matrix } of list) {
-    const material = mesh.material as THREE.Material;
+  for (const { mesh, matrix, material, geometry } of list) {
     pack.header.park.push({
       group,
       name: mesh.name || group,
@@ -183,7 +196,7 @@ async function addPark(pack: Pack, group: string, root: THREE.Object3D, floor = 
       cast: mesh.castShadow,
       ink: mesh.layers.mask === 1,
       material: await pack.material(material, floor, group),
-      mesh: pack.mesh(mesh.geometry, TO_METRES.clone().multiply(matrix), flips(material)),
+      mesh: pack.mesh(geometry, TO_METRES.clone().multiply(matrix), flips(material)),
     });
   }
 }
@@ -459,7 +472,13 @@ export async function blenderScene(progress: (text: string) => void): Promise<Bl
   await addPark(pack, "Bebederos y canio", buildFountains());
   await addPark(pack, "Bebederos y canio", buildDrainPipe());
   await addPark(pack, "Bebederos y canio", new Puddles().group);
-  await addPark(pack, "Cartel", buildSeshBoard(getComputedStyle(document.documentElement).getPropertyValue("--font-rubik").trim() || "sans-serif"));
+  if (SESH_TIMES.length) {
+    // (written once its font is in: until then the sign comes out in another hand)
+    await document.fonts.load(`40px ${markerFont()}`, "PRÓXIMA").catch(() => null);
+    const sign = buildSeshBoard(markerFont());
+    await new Promise((r) => setTimeout(r, 200));
+    await addPark(pack, "Cartel", sign.group);
+  }
   const lamps = buildParkLamps();
   lamps.visible = true;
   await addPark(pack, "Luces de noche", lamps);
@@ -468,8 +487,12 @@ export async function blenderScene(progress: (text: string) => void): Promise<Bl
     mergeJoints(npc.root, [npc.body, npc.head, ...(npc.joints ?? [])]);
     for (const o of [npc.root, npc.prop]) {
       if (!o) continue;
-      o.position.set(def.x, heightAt(def.x, def.y), def.y);
-      o.rotation.y = -def.heading;
+      // (Diógenes' barrel is behind him and to his left; the rest leave their things where they stand)
+      const aside = o === npc.prop && def.id === "diogenes";
+      const [c, k] = [Math.cos(def.heading), Math.sin(def.heading)];
+      const [x, y] = aside ? [def.x - c * 7 + k * 5, def.y - k * 7 - c * 5] : [def.x, def.y];
+      o.position.set(x, heightAt(x, y), y);
+      o.rotation.y = -def.heading + (aside ? Math.PI / 2 : 0);
       await addPark(pack, `NPC ${def.id}`, o);
     }
   }
