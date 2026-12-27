@@ -2,22 +2,24 @@
 
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
-import { GLOSSARY, GLOSSARY_BY_ID, splitTerms, type GlossaryEntry } from "@/lib/glossary/entries";
+import type { GlossaryEntry } from "@/lib/glossary/entries";
+import { useWords } from "./glossary-words";
 import { glossary } from "@/lib/glossary/store";
 import { track } from "@/lib/metrics";
 import { goalsPanel } from "@/lib/quests/goals-panel";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
-import { GlossaryArt } from "./glossary-art";
+import { WordPicture, WordPictures } from "./glossary-picture";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
 
 /** A text with the skater words in it to be tapped: each opens what it means. */
 export function Terms({ children }: { children: string }) {
+  const { split } = useWords();
   return (
     <>
-      {splitTerms(children).map((part, i): ReactNode =>
+      {split(children).map((part, i): ReactNode =>
         part.id ? (
           <button
             key={i}
@@ -41,7 +43,7 @@ export function Terms({ children }: { children: string }) {
   );
 }
 
-const KINDS: readonly { id: GlossaryEntry["kind"]; name: string }[] = [
+export const KINDS: readonly { id: GlossaryEntry["kind"]; name: string }[] = [
   { id: "park", name: "El park" },
   { id: "truco", name: "Los trucos" },
   { id: "jerga", name: "Cómo se habla" },
@@ -51,6 +53,7 @@ const KINDS: readonly { id: GlossaryEntry["kind"]; name: string }[] = [
 export function GlossaryPanels() {
   const { word, list } = useSyncExternalStore(glossary.subscribe, glossary.get, glossary.get);
   const { phase } = useHud();
+  const { byId } = useWords();
   const open = word !== null || list;
   useEffect(() => {
     if (!open) return;
@@ -64,12 +67,12 @@ export function GlossaryPanels() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
-  const entry = word ? GLOSSARY_BY_ID.get(word) : undefined;
+  const entry = word ? byId.get(word) : undefined;
   if (phase !== "playing" && phase !== "paused") return null;
   return (
     <>
       {list ? <Dictionary /> : null}
-      {entry ? <WordCard entry={entry} /> : null}
+      {entry ? <WordCard key={entry.id} entry={entry} /> : null}
     </>
   );
 }
@@ -87,7 +90,7 @@ function WordCard({ entry }: { entry: GlossaryEntry }) {
           <CloseButton onClick={close} />
         </div>
         <div className="flex flex-col gap-3 short:flex-row">
-          <GlossaryArt id={entry.id} className="w-full rounded-md border-2 border-ink short:w-44 short:shrink-0 short:self-start" />
+          <WordPictures entry={entry} className="short:w-52 short:shrink-0 short:self-start" />
           <p className="text-pretty text-base leading-snug">{entry.text}</p>
         </div>
         {where ? (
@@ -110,6 +113,7 @@ function WordCard({ entry }: { entry: GlossaryEntry }) {
 }
 
 function Dictionary() {
+  const { list } = useWords();
   return (
     <div data-pad-menu data-glossary className={cn(SHEET, "z-40")} onClick={(e) => e.target === e.currentTarget && glossary.closeList()}>
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="dictionary-title" className="flex max-h-full w-full max-w-md flex-col gap-3 p-4">
@@ -122,14 +126,14 @@ function Dictionary() {
             <section key={kind.id} aria-label={kind.name} className="flex flex-col gap-2">
               <h3 className="font-display text-[13px] uppercase leading-none">{kind.name}</h3>
               <ul className="grid grid-cols-[repeat(auto-fill,minmax(6.75rem,1fr))] gap-2">
-                {GLOSSARY.filter((e) => e.kind === kind.id).map((e) => (
+                {list.filter((e) => e.kind === kind.id).map((e) => (
                   <li key={e.id}>
                     <button
                       type="button"
                       onClick={() => glossary.look(e.id)}
                       className="flex w-full flex-col overflow-hidden rounded-lg border-2 border-ink bg-card text-left active:scale-[0.97] focus-visible:outline-4 focus-visible:outline-trim"
                     >
-                      <GlossaryArt id={e.id} className="w-full border-b-2 border-ink" />
+                      <WordPicture entry={e} className="w-full border-b-2 border-ink" />
                       <span className="px-1.5 py-1.5 text-sm font-bold leading-tight">{e.name}</span>
                     </button>
                   </li>

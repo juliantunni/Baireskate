@@ -26,6 +26,8 @@ import { ChusmearPanel, PlayerMenuPanel } from "./player-menu";
 import { CrewPanel, SkaterNewsBubble } from "./crew-ui";
 import { GoalsPanel } from "./goals-ui";
 import { GlossaryPanels } from "./glossary-ui";
+import { GlossaryEditor } from "./glossary-editor";
+import { GlossaryShoot } from "./glossary-shoot";
 import { GhostPanel, TandaClock } from "./ghost-ui";
 import { InviteNotice } from "./invite-ui";
 import { ResultsScreen } from "./results-screen";
@@ -38,6 +40,7 @@ import { homeBots } from "@/lib/skate/home-bots";
 import { ParkLoading } from "./park-loading";
 import { PodiumGallery } from "./podium-ui";
 import { GiftNotice } from "./gift-notice";
+import { GraphicsNotice } from "./graphics-notice";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
@@ -91,6 +94,7 @@ export function SeshApp() {
           )}
           <InviteNotice />
           <GiftNotice />
+          <GraphicsNotice />
           <WeeklyNotice />
           <PresenceNotice />
         </div>
@@ -104,6 +108,7 @@ export function SeshApp() {
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20">
           <HudButtons />
         </div>
+        <GlossaryShoot />
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex flex-col items-center gap-3">
           <ComboDisplay />
           <WatchPanel />
@@ -154,6 +159,7 @@ export function SeshApp() {
       <NpcShop />
       <PodiumGallery />
       <GlossaryPanels />
+      {phase === "paused" ? <GlossaryEditor /> : null}
       <GamepadBadge />
       <CrtOverlay />
     </main>

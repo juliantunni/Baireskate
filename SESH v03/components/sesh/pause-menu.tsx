@@ -24,6 +24,7 @@ import { NewsDot } from "./news-dot";
 import { tanda } from "@/lib/skate/tanda";
 import { DailyCard } from "./goals-ui";
 import { glossary } from "@/lib/glossary/store";
+import { glossaryEditor } from "@/lib/glossary/editor";
 import { WeeklyCard } from "./weekly-card";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -227,6 +228,12 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => glossary.openList()}>
               Diccionario
             </PixelButton>
+            {admin ? (
+              // Moderators: its words and pictures, in the park itself.
+              <PixelButton tone="paper" onClick={() => glossaryEditor.open()} className="col-span-2 short:col-span-1">
+                Editar diccionario
+              </PixelButton>
+            ) : null}
             <PixelButton tone="paper" onClick={() => setCleaning(true)} className="col-span-2 short:col-span-1">
               {shared ? "Borrar mis graffitis" : "Limpiar el parque"}
             </PixelButton>

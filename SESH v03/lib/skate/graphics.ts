@@ -1,6 +1,8 @@
 /**
- * Graphics quality (the pause menu's "Gráficos"), kept on the device. "Auto" picks by the device (a
- * phone starts at medium, a weak one at low) and steps down by itself if the game runs slow.
+ * Graphics quality (the pause menu's "Gráficos"), kept on the device. With nothing picked: "alta" on a
+ * phone, "ultra" on a computer (Julián, 26-dic); if the device looks weak or the game runs slow, the player
+ * is told they may need a lower one (`lower`, the park's notice). "Auto" picks by the device and steps down
+ * by itself.
  * What each level changes is in render3d/engine3d.ts (applyGraphics).
  */
 export type GraphicsChoice = "auto" | "ultra" | "alta" | "media" | "baja";
@@ -40,7 +42,15 @@ export const isPhone = () => typeof window !== "undefined" && (window.matchMedia
 export const graphicsChoices = () => GRAPHICS.filter((g) => g.id !== "ultra" || !isPhone());
 
 const KEY = "sesh-graphics";
+const RANK: Record<GraphicsLevel, number> = { baja: 0, media: 1, alta: 2, ultra: 3 };
+
+/** Nothing picked yet: the best a phone or a computer gets. */
+const defaultChoice = (): GraphicsChoice => (isPhone() ? "alta" : "ultra");
 let choice: GraphicsChoice = "auto";
+/** Already told this session that it ran slow. */
+let warned = false;
+/** This device looks weaker than its level, or ran slow at it this session: they're told once. */
+let lower = false;
 /** In auto: where it's at now (from the device, then lower if it ran slow this session). */
 let autoLevel: GraphicsLevel = "alta";
 const listeners = new Set<() => void>();
@@ -59,10 +69,15 @@ if (typeof window !== "undefined") {
   try {
     const saved = window.localStorage.getItem(KEY);
     if (GRAPHICS.some((g) => g.id === saved) && !(saved === "ultra" && isPhone())) choice = saved as GraphicsChoice;
+    else choice = defaultChoice();
   } catch {
-    // Nothing saved: auto.
+    choice = defaultChoice();
   }
   autoLevel = guess();
+  // (a weak one by its memory and cores, at a level above what it'd get on its own)
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const weak = (nav.deviceMemory ?? 8) <= 2 || (nav.hardwareConcurrency ?? 8) <= 4;
+  if (weak && choice !== "auto" && RANK[choice] > RANK[autoLevel]) lower = true;
 }
 
 const emit = () => {
@@ -75,6 +90,7 @@ export const graphics = {
   level: (): GraphicsLevel => (choice === "auto" ? autoLevel : choice),
   set(next: GraphicsChoice): void {
     choice = next;
+    lower = false;
     if (next === "auto") autoLevel = guess();
     try {
       window.localStorage.setItem(KEY, next);
@@ -88,9 +104,27 @@ export const graphics = {
     choice = "baja";
     emit();
   },
-  /** Auto only: the game ran slow for a while, one level down (for this session). */
+  /** They may need a lower level (the park tells them once; picking one in the menu clears it). */
+  lower: (): boolean => lower && graphics.level() !== "baja",
+  /** Told: not again this session. */
+  told(): void {
+    lower = false;
+    emit();
+  },
+  /**
+   * The game ran slow for a while. Auto: one level down (for this session). A level they're on (picked, or
+   * the default): they're told they may need a lower one.
+   */
   stepDown(): boolean {
-    if (choice !== "auto" || autoLevel === "baja") return false;
+    if (choice !== "auto") {
+      if (choice !== "baja" && !warned) {
+        warned = true;
+        lower = true;
+        emit();
+      }
+      return false;
+    }
+    if (autoLevel === "baja") return false;
     autoLevel = autoLevel === "ultra" || autoLevel === "alta" ? "media" : "baja";
     emit();
     return true;
