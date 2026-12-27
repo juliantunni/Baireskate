@@ -3,7 +3,7 @@
  * camera is yours: orbit round your skater and zoom, or look through their eyes (first person: the
  * skater hidden, the camera turning on itself). Two sliders: the focus (how far is sharp) and the
  * fisheye. The Polaroid filter (one use, paid) frames it and gives it an old analogue look. A moderator
- * (signed in at /admin) also has "Diccionario": the frame and the exact size of the glossary's pictures.
+ * also comes here from the dictionary's editor, for a word's picture: framed, at its exact size, and back there.
  *
  * The shutter asks the engine for the next frame as it's drawn (`take`); the result is then
  * developed here (cropped to the frame, the filter) and shown on the concrete, to draw on with a
@@ -15,7 +15,7 @@ import { questAction } from "../quests/action-event";
 import { diagEnabled } from "./diag";
 import { net } from "../multiplayer/net";
 
-/** "free": filming a crew mate, a camera flown anywhere (sticks to move and turn, the zoom as a field of view). */
+/** "free": filming a crew mate or a picture for the dictionary, a camera flown anywhere (sticks to move and turn, the zoom as a field of view). */
 export type PhotoView = "orbit" | "first" | "free";
 
 export type PhotoState =
@@ -23,7 +23,7 @@ export type PhotoState =
   /** Framing the shot (the park still, the camera yours). */
   | { kind: "framing" }
   /** The shot, developed: `image` the picture as it goes in the frame (filter on, if Polaroid). */
-  | { kind: "result"; image: HTMLCanvasElement; polaroid: boolean; reflex: boolean; dictionary: boolean; at: number };
+  | { kind: "result"; image: HTMLCanvasElement; polaroid: boolean; reflex: boolean; at: number };
 
 /** The camera's settings while framing (read by the engine every frame; not React state). */
 export interface PhotoCamera {
@@ -104,13 +104,11 @@ class Photo {
   polaroidPaid = false;
   /** The reflex camera's film for the developed photo (free; not with the Polaroid). */
   reflex = false;
-  /** The glossary's picture (moderators only): framed 5:3, developed at exactly DICTIONARY's size, no logo. */
-  dictionary = false;
-  /** The glossary word the picture is for (its id names the file); kept from one photo to the next. */
-  word = "";
+  /** Taking a picture for this word of the dictionary (its editor): framed 5:3, at exactly DICTIONARY's size, and handed back. */
+  dictionary: { word: string; shot: (image: HTMLCanvasElement) => void } | null = null;
   /** The sun's lens flare right now (the engine, each frame while framing), or none. */
   flare: Flare | null = null;
-  /** The frame's window on the screen (0..1 of the view), while the Polaroid or the dictionary is on: what the photo keeps. */
+  /** The frame's window on the screen (0..1 of the view), while the Polaroid is on or it's for the dictionary: what the photo keeps. */
   frame: { x: number; y: number; w: number; h: number } | null = null;
   private shot: ((canvas: HTMLCanvasElement) => void) | null = null;
   /**
@@ -132,19 +130,20 @@ class Photo {
     for (const l of this.listeners) l();
   }
 
-  open(film: { id: string; name: string } | null = null): void {
+  open(film: { id: string; name: string } | null = null, dictionary: Photo["dictionary"] = null): void {
     this.film = film ? { ...film, lost: false } : null;
     this.camera = freshCamera();
     this.polaroid = false;
     this.polaroidPaid = false;
     this.reflex = false;
-    this.dictionary = false;
+    this.dictionary = dictionary;
     this.flare = null;
     this.set({ kind: "framing" });
   }
   close(): void {
     this.shot = null;
     this.film = null;
+    this.dictionary = null;
     this.set({ kind: "idle" });
   }
   /** Back from the result to framing, the same camera and the filter as it was (still paid). */
@@ -153,17 +152,12 @@ class Photo {
   }
   setPolaroid(on: boolean): void {
     this.polaroid = on;
-    if (on) this.reflex = this.dictionary = false;
+    if (on) this.reflex = false;
     this.changed();
   }
   setReflex(on: boolean): void {
     this.reflex = on;
-    if (on) this.polaroid = this.dictionary = false;
-    this.changed();
-  }
-  setDictionary(on: boolean): void {
-    this.dictionary = on;
-    if (on) this.polaroid = this.reflex = false;
+    if (on) this.polaroid = false;
     this.changed();
   }
   /**
@@ -189,11 +183,16 @@ class Photo {
       this.shot = null;
       // (the flare as it is at the shutter, into the photo)
       const image = develop(canvas, polaroid || dictionary ? frame : null, polaroid, reflex, this.flare, dictionary ? DICTIONARY : null);
-      this.set({ kind: "result", image, polaroid, reflex, dictionary, at: Date.now() });
+      if (dictionary) {
+        // (out of the engine's frame first)
+        setTimeout(() => dictionary.shot(image));
+        return;
+      }
+      this.set({ kind: "result", image, polaroid, reflex, at: Date.now() });
       questAction("photoShot");
     };
     // (the others in the park see the flash over your head)
-    net.photo();
+    if (!dictionary) net.photo();
   }
   get wantsShot(): boolean {
     return this.shot !== null;

@@ -26,6 +26,7 @@ import { ChusmearPanel, PlayerMenuPanel } from "./player-menu";
 import { CrewPanel, SkaterNewsBubble } from "./crew-ui";
 import { GoalsPanel } from "./goals-ui";
 import { GlossaryPanels } from "./glossary-ui";
+import { GlossaryEditor } from "./glossary-editor";
 import { GhostPanel, TandaClock } from "./ghost-ui";
 import { InviteNotice } from "./invite-ui";
 import { ResultsScreen } from "./results-screen";
@@ -154,6 +155,7 @@ export function SeshApp() {
       <NpcShop />
       <PodiumGallery />
       <GlossaryPanels />
+      {phase === "paused" ? <GlossaryEditor /> : null}
       <GamepadBadge />
       <CrtOverlay />
     </main>

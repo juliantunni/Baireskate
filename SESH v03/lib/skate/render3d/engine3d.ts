@@ -625,12 +625,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       pc.pitch = Math.min(1.45, Math.max(-0.15, Math.asin(Math.min(1, Math.max(-1, off.y / (off.length() || 1))))));
       pc.lookYaw = pc.yaw + Math.PI;
       pc.lookPitch = -0.05;
-      pc.focus = focusSlider(pc.dist);
+      // (for the dictionary, all sharp: what's shown is the park)
+      pc.focus = photo.dictionary ? 0 : focusSlider(pc.dist);
       pc.placed = true;
       photo.changed();
     }
     if (pc.view === "free") {
-      // Filming, the free camera: it starts where the view was, looking the same way.
+      // Filming (or for the dictionary), the free camera: it starts where the view was, looking the same way.
       if (!pc.at) {
         const dir = new THREE.Vector3();
         camera3.getWorldDirection(dir);
@@ -1947,6 +1948,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     podiums.setNear(podiums.any && playing && !npc.get().near && Math.hypot(s.x - PODIUM_WALL.x, s.y - PODIUM_WALL.y) < PODIUM_RANGE);
     if (!playing) podiums.close();
     const toBoard = Math.hypot(s.x - SESH_BOARD.x, s.y - SESH_BOARD.y);
+    if (playing) Object.assign(glossary.here, { x: s.x, y: s.y });
     seshBoard.setNear(!!seshSign && playing && !npc.get().near && !podiums.get().near && s.x > SESH_BOARD.x && toBoard < SESH_BOARD_RANGE);
     if (!playing) seshBoard.close();
     if (elapsed - seshNowAt > 30) {

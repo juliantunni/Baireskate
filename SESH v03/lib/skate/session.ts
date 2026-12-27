@@ -65,6 +65,13 @@ export const session = {
     photo.open();
     hud.update({ phase: "photo" });
   },
+  /** A picture for a word of the dictionary, from its editor (over the pause): `shot` gets it; leaving goes back there. */
+  dictionaryPhoto(word: string, shot: (image: HTMLCanvasElement) => void): void {
+    if (hud.getSnapshot().phase !== "paused") return;
+    sfx.setPauseMusic(false);
+    photo.open(null, { word, shot });
+    hud.update({ phase: "photo" });
+  },
   /** Filming a crew mate: photo mode's camera round them, recording a clip. */
   film(target: { id: string; name: string }): void {
     if (hud.getSnapshot().phase !== "playing") return;
@@ -76,9 +83,11 @@ export const session = {
   closePhoto(): void {
     if (hud.getSnapshot().phase !== "photo") return;
     if (clips.recording) clips.stop();
+    const back = photo.dictionary !== null;
     photo.close();
     sfx.unlock();
-    hud.update({ phase: "playing" });
+    if (back) sfx.setPauseMusic(true);
+    hud.update({ phase: back ? "paused" : "playing" });
   },
   closeGraffiti(): void {
     if (hud.getSnapshot().phase !== "graffiti") return;

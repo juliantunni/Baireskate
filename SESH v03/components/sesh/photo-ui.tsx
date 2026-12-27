@@ -9,7 +9,6 @@ import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
 import { legacy } from "@/lib/legacy/client";
-import { GLOSSARY } from "@/lib/glossary/entries";
 import { cn } from "@/lib/utils";
 import { ChatInput, ChatLog } from "./chat-box";
 import { DmWindow } from "./dm-window";
@@ -22,7 +21,7 @@ import { PixelButton } from "./ui/pixel";
 const IDLE: PhotoState = { kind: "idle" };
 const usePhoto = () => useSyncExternalStore(photo.subscribe, photo.get, () => IDLE);
 /** Re-render on any change of the store (the filter, the camera's view). */
-const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.dictionary}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
+const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
 const IDLE_CLIP: ClipState = { kind: "idle" };
 
 /** The Polaroid's proportions, of the photo's side: the border round it and the wide bottom. */
@@ -84,7 +83,7 @@ function polaroidRect(w: number, h: number) {
 /** Where the dictionary's 5:3 window sits on the screen (CSS px): as big as fits between the controls and the shutter. */
 function dictionaryRect(w: number, h: number) {
   const short = h <= 520;
-  const top = short ? 112 : 170;
+  const top = short ? 112 : 150;
   const bottom = short ? 16 : 130;
   const room = Math.max(120, h - top - bottom);
   // (lying down, clear of the shutter at the right)
@@ -117,7 +116,6 @@ function Framing() {
   const pinch = useRef<number | null>(null);
   const preview = photo.polaroid;
   const rect = polaroidRect(w, h);
-  const admin = useSyncExternalStore(legacy.subscribe, () => legacy.get().admin, () => false);
   const dictionary = photo.dictionary;
   const page = dictionaryRect(w, h);
   const win = preview ? rect.win : dictionary ? page : null;
@@ -170,6 +168,31 @@ function Framing() {
     pinch.current = null;
   };
 
+  // The free camera with the keys (for the dictionary): WASD or the arrows; the mouse turns it.
+  const flying = !!dictionary && cam.view === "free";
+  useEffect(() => {
+    if (!flying) return;
+    const held = new Set<string>();
+    const on = (e: KeyboardEvent) => {
+      if (!FLY_KEYS[e.code]) return;
+      e.preventDefault();
+      if (e.type === "keydown") held.add(e.code);
+      else held.delete(e.code);
+      const m = { x: 0, y: 0 };
+      for (const k of held) {
+        m.x += FLY_KEYS[k]![0];
+        m.y += FLY_KEYS[k]![1];
+      }
+      photo.camera.move = { x: Math.sign(m.x), y: Math.sign(m.y) };
+    };
+    window.addEventListener("keydown", on);
+    window.addEventListener("keyup", on);
+    return () => {
+      window.removeEventListener("keydown", on);
+      window.removeEventListener("keyup", on);
+    };
+  }, [flying]);
+
   const shoot = () => {
     // Filming: the button records (and stops) a clip.
     if (film) {
@@ -187,7 +210,7 @@ function Framing() {
   // (the clip just filmed: its editor, over the park; back here after)
   if (film && clip.kind !== "idle" && clip.kind !== "recording" && clip.kind !== "error") return null;
   const recording = clip.kind === "recording";
-  const free = !!film && cam.view === "free";
+  const free = cam.view === "free";
   return (
     <div data-pad-menu role="dialog" aria-label={film ? `Filmando a ${film.name}` : "Modo foto"} className="pointer-events-auto fixed inset-0 z-40 select-none text-white">
       {/* The view: drag to turn, pinch or the wheel to zoom. */}
@@ -228,15 +251,17 @@ function Framing() {
 
       {/* (lying down: the chat to its left, the shutter to its right) */}
       <div className={cn("absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] short:pl-[calc(max(0.75rem,env(safe-area-inset-left))+11.5rem)]", !film && "short:pr-[calc(max(1.5rem,env(safe-area-inset-right))+6rem)]")}>
-        <div className={cn("flex w-full items-center gap-2", admin ? "max-w-xl" : "max-w-md")}>
-          <CloseButton onClick={guard.ask} label="Salir del modo foto" />
+        <div className="flex w-full max-w-md items-center gap-2">
+          <CloseButton onClick={guard.ask} label={dictionary ? "Volver al diccionario" : "Salir del modo foto"} />
           {film ? (
             <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="status">
               {film.lost ? `${film.name} no está a la vista` : recording ? `Grabando a ${film.name} · ${Math.floor(clip.elapsed)}/${CLIP_MAX_S}s` : `Filmando a ${film.name}`}
             </p>
+          ) : dictionary ? (
+            <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">Foto: {dictionary.word}</p>
           ) : (
-          <div className="flex flex-1 items-center justify-center gap-1.5 max-[480px]:flex-wrap" role="radiogroup" aria-label="Filtro">
-            <Chip on={!preview && !photo.reflex && !dictionary} onClick={() => { photo.setPolaroid(false); photo.setReflex(false); photo.setDictionary(false); }}>
+          <div className="flex flex-1 items-center justify-center gap-1.5" role="radiogroup" aria-label="Filtro">
+            <Chip on={!preview && !photo.reflex} onClick={() => { photo.setPolaroid(false); photo.setReflex(false); }}>
               Normal
             </Chip>
             <Chip on={photo.reflex} onClick={() => photo.setReflex(true)}>
@@ -246,11 +271,6 @@ function Framing() {
               <UserSquare className="size-4 max-[480px]:hidden short:hidden" weight="bold" aria-hidden="true" />
               Polaroid
             </Chip>
-            {admin ? (
-              <Chip on={dictionary} onClick={() => photo.setDictionary(true)}>
-                Diccionario
-              </Chip>
-            ) : null}
             {preview && !photo.polaroidPaid ? <FilterBuy item="filter:polaroid" nudge={nudge} onPaid={() => photo.paidPolaroid()} /> : null}
           </div>
           )}
@@ -259,7 +279,7 @@ function Framing() {
         <Slider icon={<Fish className="size-5" weight="bold" aria-hidden="true" />} label="Ojo de pez" value={fisheye} onChange={(v) => { setFisheye(v); cam.fisheye = v; }} />
       </div>
 
-      <div className={cn("absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]", !film && "short:left-auto short:right-[max(1.5rem,env(safe-area-inset-right))] short:top-0 short:flex-col short:gap-5 short:pb-0")}>
+      <div className={cn("absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]", !film && "short:left-auto short:right-[max(1.5rem,env(safe-area-inset-right))] short:top-0 short:flex-col short:gap-5 short:pb-0", !film && free && "short:justify-start short:gap-3 short:pt-[max(0.75rem,env(safe-area-inset-top))]")}>
         {film ? (
           // (the same label as the shutter: the joystick's A presses it)
           <button type="button" onClick={shoot} className="flex size-[72px] items-center justify-center rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" title={recording ? "Terminar el clip" : "Grabar"}>
@@ -289,13 +309,21 @@ function Framing() {
         <button
           type="button"
           onClick={() => {
-            cam.view = cam.view === "orbit" ? "first" : "orbit";
-            if (cam.view === "first") cam.lookYaw = cam.yaw + Math.PI;
+            // (for the dictionary: round you or flying anywhere, to get to what the word names)
+            if (dictionary) {
+              cam.view = free ? "orbit" : "free";
+              cam.at = null;
+              cam.move = { x: 0, y: 0 };
+              cam.turn = { x: 0, y: 0 };
+            } else {
+              cam.view = cam.view === "orbit" ? "first" : "orbit";
+              if (cam.view === "first") cam.lookYaw = cam.yaw + Math.PI;
+            }
             photo.changed();
           }}
-          aria-pressed={cam.view === "first"}
-          className="absolute right-[max(1.5rem,12vw)] flex size-12 short:static items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
-          aria-label={cam.view === "first" ? "Cámara alrededor del personaje" : "Cámara en primera persona"}
+          aria-pressed={cam.view !== "orbit"}
+          className={cn("absolute flex size-12 items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] short:static", free ? "bottom-[calc(max(1.5rem,env(safe-area-inset-bottom))+9rem)] right-[max(1.5rem,env(safe-area-inset-right))]" : "right-[max(1.5rem,12vw)]")}
+          aria-label={cam.view !== "orbit" ? "Cámara alrededor del personaje" : dictionary ? "Cámara libre" : "Cámara en primera persona"}
         >
           <CameraRotate className="size-9" weight="bold" aria-hidden="true" />
         </button>
@@ -354,6 +382,9 @@ function Viewfinder() {
     </svg>
   );
 }
+
+/** The free camera's keys: sideways, and forward (-1) or back. */
+const FLY_KEYS: Readonly<Record<string, readonly [number, number]>> = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
 /** Knob travel of the free camera's sticks (CSS px). */
 const FLY_TRAVEL = 44;
@@ -463,7 +494,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   const guard = useDiscardGuard(photo.polaroidPaid, "la Polaroid", () => session.closePhoto());
 
   // The card's size on screen: as big as fits above the buttons.
-  const room = { w: w * 0.86, h: h - (!state.dictionary ? 240 : h <= 520 ? 120 : 290) };
+  const room = { w: w * 0.86, h: h - 240 };
   const aspect = polaroid ? (1 + BORDER + BOTTOM) / (1 + 2 * BORDER) : img.height / img.width;
   const cardW = Math.min(room.w, room.h / aspect, polaroid ? 560 : 1100);
   const cardH = cardW * aspect;
@@ -533,8 +564,6 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
   };
 
   const exportBlob = async (): Promise<Blob | null> => {
-    // (the glossary's picture: as it is, at its exact size, no logo)
-    if (state.dictionary) return new Promise((resolve) => img.toBlob(resolve, "image/png"));
     const logo = await loadLogo();
     // (a moderator, signed in at /admin: just the card, straight, no concrete and no logo, for the game's own posts)
     if (polaroid && legacy.get().admin) {
@@ -545,8 +574,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     if (logo) stampLogo(canvas.getContext("2d")!, logo, canvas.width, canvas.height);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   };
-  const [word, setWord] = useState(photo.word);
-  const name = () => state.dictionary && word ? `${word}.png` : `${state.dictionary ? "diccionario" : "sesh-foto"}-${new Date(state.at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
+  const name = () => `sesh-foto-${new Date(state.at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`;
   const download = async () => {
     const blob = await exportBlob();
     if (!blob) return;
@@ -556,7 +584,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     a.download = name();
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    if (!state.dictionary) track("clip_download", { kind: "photo", id: state.at });
+    track("clip_download", { kind: "photo", id: state.at });
   };
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
   const share = async () => {
@@ -567,7 +595,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     try {
       if (!navigator.canShare({ files: [file] })) throw new Error("no");
       await navigator.share({ files: [file], title: "SESH", text: "Mi foto en SESH" });
-      if (!state.dictionary) track("clip_share", { kind: "photo", id: state.at });
+      track("clip_share", { kind: "photo", id: state.at });
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajala y compartila desde tu galería.");
     }
@@ -607,26 +635,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
           </button>
         ) : null}
       </div>
-      {/* (the dictionary's, lying down: all in one row, so the picture has the height) */}
-      <div className={cn("grid w-full max-w-md shrink-0 grid-cols-2 gap-2 pt-4", state.dictionary && "short:flex short:max-w-3xl short:[&>button]:px-2 short:[&>button]:text-xs short:[&>span]:hidden")}>
-        {state.dictionary ? (
-          <label className="col-span-2 flex min-w-0 flex-1 items-center gap-2 font-display text-sm uppercase text-white">
-            Palabra
-            <select
-              value={word}
-              onChange={(e) => {
-                photo.word = e.target.value;
-                setWord(e.target.value);
-              }}
-              className="h-10 min-w-0 flex-1 rounded-md border-[3px] border-ink bg-[#f6f4ea] px-2 text-base normal-case text-ink"
-            >
-              <option value="">Sin elegir</option>
-              {GLOSSARY.map((g) => (
-                <option key={g.id} value={g.id}>{`${g.name} (${g.id}.png)`}</option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+      <div className="grid w-full max-w-md shrink-0 grid-cols-2 gap-2 pt-4">
         <PixelButton onClick={() => void download()} className="flex-row gap-2">
           <Download className="size-4" aria-hidden="true" />
           Descargar

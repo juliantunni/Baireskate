@@ -3,7 +3,8 @@
  * people read, and the day's challenges and missions don't use a word of the park that isn't in it.
  */
 import assert from "node:assert/strict";
-import { GLOSSARY, GLOSSARY_BY_ID, splitTerms } from "../lib/glossary/entries";
+import { GLOSSARY, GLOSSARY_IDS, mergeWords, termSplitter, type GlossaryRow } from "../lib/glossary/entries";
+import { cleanEntry, newWordId } from "../lib/glossary/clean";
 import { GLOSSARY_ART } from "../components/sesh/glossary-art";
 import { CHALLENGE_IDS, dailyQuests } from "../lib/quests/daily";
 import { QUESTS } from "../lib/quests/quests";
@@ -11,9 +12,10 @@ import { quests } from "../lib/quests/tracker";
 import { WORLD_H, WORLD_W } from "../lib/skate/world";
 import type { QuestSample } from "../lib/quests/types";
 
+const splitTerms = termSplitter(GLOSSARY);
 const ids = (text: string) => splitTerms(text).flatMap((p) => (p.id ? [p.id] : []));
 
-assert.equal(GLOSSARY_BY_ID.size, GLOSSARY.length, "a repeated id");
+assert.equal(GLOSSARY_IDS.size, GLOSSARY.length, "a repeated id");
 for (const e of GLOSSARY) {
   assert.ok(GLOSSARY_ART[e.id], `${e.id}: no drawing`);
   assert.ok(e.text.length <= 130, `${e.id}: too long`);
@@ -27,6 +29,26 @@ assert.deepEqual(ids("Kickflip arriba del cajón, y caé parado"), ["flip", "caj
 assert.deepEqual(ids("Caé 3 ollies; otro ollie"), ["ollie"], "each word once");
 assert.deepEqual(ids("flipante, barrabrava, combinación"), [], "only whole words");
 for (const q of QUESTS) for (const o of q.objectives) assert.equal(splitTerms(o.label).map((p) => p.text).join(""), o.label, "nothing lost");
+
+// A moderator's changes: over the game's words, new ones after, the ones taken out gone (and there to bring back).
+{
+  const changed = cleanEntry({ ...GLOSSARY[0], text: "Otra cosa.", said: ["bowl"], photos: [{ id: "i_0123456789abcdef", marks: [{ t: "flecha", c: "#e87818", p: [10, 20, 300.4, 9000] }, { t: "nada", c: "x", p: [] }] }] });
+  assert.ok(changed);
+  assert.deepEqual(changed.photos, [{ id: "i_0123456789abcdef", marks: [{ t: "flecha", c: "#e87818", p: [10, 20, 300, 1000] }] }], "marks cleaned");
+  const fresh = cleanEntry({ id: newWordId("Plan B (¡ñandú!)", GLOSSARY_IDS), name: "  Plan   B ", kind: "jerga", said: ["plan b", "Plan B", "c++"], text: "x" });
+  assert.ok(fresh);
+  assert.deepEqual([fresh.id, fresh.name, fresh.said], ["plan-b-nandu", "Plan B", ["plan b", "c++"]]);
+  assert.equal(newWordId("Bowl", GLOSSARY_IDS), "bowl-2", "never another word's id");
+  const rows: GlossaryRow[] = [{ id: "bowl", data: changed, removed: false }, { id: "hubba", data: null, removed: true }, { id: fresh.id, data: fresh, removed: false }];
+  const words = mergeWords(rows);
+  assert.equal(words.length, GLOSSARY.length);
+  assert.equal(words[0]!.text, "Otra cosa.");
+  assert.equal(words.at(-1)!.id, "plan-b-nandu");
+  assert.deepEqual(mergeWords(rows, true).map((e) => e.id), ["hubba"]);
+  assert.deepEqual(termSplitter(words)("El hubba, un plan B y c++ en el bowl").flatMap((p) => p.id ?? []), ["plan-b-nandu", "bowl"], "a word out isn't linked");
+  assert.deepEqual(termSplitter([])("bowl"), [{ text: "bowl" }]);
+  for (const bad of [null, {}, { ...fresh, name: "" }, { ...fresh, kind: "otra" }, { ...fresh, id: "../x" }, { ...fresh, text: " " }]) assert.equal(cleanEntry(bad), null);
+}
 
 // What the challenges ask for, in every one there is: its place's word is in the dictionary.
 const NEED: Record<string, string> = { cuadrada: "barra", circular: "barra", volcan: "volcan", gradas: "gradas", hubba: "hubba", escalera: "pileton", "cajon-flip": "cajon", "stalls-paloma": "bowl", "aire-alto": "pileton", "pro-3000": "bowl", "tunel-1": "tubo", "manual-1": "manual", "manual-10": "manual", "tres-ollies": "ollie", "dos-distintos": "combo", "combo-8000": "combo" };
