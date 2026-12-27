@@ -170,7 +170,7 @@ const CHALLENGES: Readonly<Record<string, { name: string; objective: () => Objec
   "tunel-1": {
     name: "El tubo",
     objective: () =>
-      once("o", "Una vuelta completa en el tubo", TUBE ? { x: (TUBE.ax + TUBE.bx) / 2, y: (TUBE.ay + TUBE.by) / 2, r: 0 } : undefined, (input) => input.kind === "step" && !!input.s.shell?.tube && input.s.shell.upZ < -0.6),
+      once("o", "Una vuelta completa en el tubo (entrá con nitro)", TUBE ? { x: (TUBE.ax + TUBE.bx) / 2, y: (TUBE.ay + TUBE.by) / 2, r: 0 } : undefined, (input) => input.kind === "step" && !!input.s.shell?.tube && input.s.shell.upZ < -0.6),
   },
 };
 

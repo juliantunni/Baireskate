@@ -3,11 +3,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserFocus, UserSquare, VideoCamera } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
-import { FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
+import { DICTIONARY, FOV, ORBIT_DIST, photo, type PhotoCast, type PhotoState } from "@/lib/skate/photo";
 import { drawFlare } from "@/lib/skate/photo-film";
 import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
 import { track } from "@/lib/metrics";
+import { legacy } from "@/lib/legacy/client";
 import { cn } from "@/lib/utils";
 import { ChatInput, ChatLog } from "./chat-box";
 import { DmWindow } from "./dm-window";
@@ -20,7 +21,7 @@ import { PixelButton } from "./ui/pixel";
 const IDLE: PhotoState = { kind: "idle" };
 const usePhoto = () => useSyncExternalStore(photo.subscribe, photo.get, () => IDLE);
 /** Re-render on any change of the store (the filter, the camera's view). */
-const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
+const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.polaroidPaid}${photo.cast}${photo.graffiti}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
 const IDLE_CLIP: ClipState = { kind: "idle" };
 
 /** The Polaroid's proportions, of the photo's side: the border round it and the wide bottom. */
@@ -79,6 +80,18 @@ function polaroidRect(w: number, h: number) {
   return { x, y, cardW, cardH, side, border: side * BORDER, win: { x: x + side * BORDER, y: y + side * BORDER, w: side, h: side } };
 }
 
+/** Where the dictionary's 5:3 window sits on the screen (CSS px): as big as fits between the controls and the shutter. */
+function dictionaryRect(w: number, h: number) {
+  const short = h <= 520;
+  const top = short ? 112 : 150;
+  const bottom = short ? 16 : 130;
+  const room = Math.max(120, h - top - bottom);
+  // (lying down, clear of the shutter at the right)
+  const width = Math.min(short ? w - 250 : w * 0.94, (room * DICTIONARY.w) / DICTIONARY.h);
+  const height = (width * DICTIONARY.h) / DICTIONARY.w;
+  return { x: (w - width) / 2, y: top + (room - height) / 2, w: width, h: height };
+}
+
 function useViewport() {
   const [size, setSize] = useState({ w: 1, h: 1 });
   useLayoutEffect(() => {
@@ -103,17 +116,20 @@ function Framing() {
   const pinch = useRef<number | null>(null);
   const preview = photo.polaroid;
   const rect = polaroidRect(w, h);
+  const dictionary = photo.dictionary;
+  const page = dictionaryRect(w, h);
+  const win = preview ? rect.win : dictionary ? page : null;
   const guard = useDiscardGuard(photo.polaroidPaid, "la Polaroid", () => session.closePhoto());
 
   // The slider starts where the engine put the focus (on the skater) once it placed the camera.
   useEffect(() => setFocus(photo.camera.focus), [cam.placed]);
   // The frame's window, for the shot to crop; the film look over the live view while previewing.
   useEffect(() => {
-    photo.frame = preview ? { x: rect.win.x / w, y: rect.win.y / h, w: rect.win.w / w, h: rect.win.h / h } : null;
+    photo.frame = win ? { x: win.x / w, y: win.y / h, w: win.w / w, h: win.h / h } : null;
     if (preview) document.documentElement.setAttribute("data-photo-vintage", "");
     else document.documentElement.removeAttribute("data-photo-vintage");
     return () => document.documentElement.removeAttribute("data-photo-vintage");
-  }, [preview, rect.win.x, rect.win.y, rect.win.w, rect.win.h, w, h]);
+  }, [preview, win?.x, win?.y, win?.w, win?.h, w, h]);
 
   const zoom = (factor: number) => {
     if (cam.view === "orbit") cam.dist = Math.min(ORBIT_DIST.max, Math.max(ORBIT_DIST.min, cam.dist * factor));
@@ -152,6 +168,31 @@ function Framing() {
     pinch.current = null;
   };
 
+  // The free camera with the keys (for the dictionary): WASD or the arrows; the mouse turns it.
+  const flying = !!dictionary && cam.view === "free";
+  useEffect(() => {
+    if (!flying) return;
+    const held = new Set<string>();
+    const on = (e: KeyboardEvent) => {
+      if (!FLY_KEYS[e.code]) return;
+      e.preventDefault();
+      if (e.type === "keydown") held.add(e.code);
+      else held.delete(e.code);
+      const m = { x: 0, y: 0 };
+      for (const k of held) {
+        m.x += FLY_KEYS[k]![0];
+        m.y += FLY_KEYS[k]![1];
+      }
+      photo.camera.move = { x: Math.sign(m.x), y: Math.sign(m.y) };
+    };
+    window.addEventListener("keydown", on);
+    window.addEventListener("keyup", on);
+    return () => {
+      window.removeEventListener("keydown", on);
+      window.removeEventListener("keyup", on);
+    };
+  }, [flying]);
+
   const shoot = () => {
     // Filming: the button records (and stops) a clip.
     if (film) {
@@ -169,7 +210,7 @@ function Framing() {
   // (the clip just filmed: its editor, over the park; back here after)
   if (film && clip.kind !== "idle" && clip.kind !== "recording" && clip.kind !== "error") return null;
   const recording = clip.kind === "recording";
-  const free = !!film && cam.view === "free";
+  const free = cam.view === "free";
   return (
     <div data-pad-menu role="dialog" aria-label={film ? `Filmando a ${film.name}` : "Modo foto"} className="pointer-events-auto fixed inset-0 z-40 select-none text-white">
       {/* The view: drag to turn, pinch or the wheel to zoom. */}
@@ -201,14 +242,31 @@ function Framing() {
         />
       ) : null}
 
+      {dictionary ? (
+        <div className="pointer-events-none absolute border-2 border-white" style={{ left: page.x, top: page.y, width: page.w, height: page.h, boxShadow: "0 0 0 200vmax rgba(12,11,16,0.62)" }} aria-hidden="true">
+          {/* (the margin to leave clear round what's shown; it isn't in the picture) */}
+          <div className="absolute border border-dashed border-white/60" style={{ inset: `${(DICTIONARY.margin / DICTIONARY.h) * 100}% ${(DICTIONARY.margin / DICTIONARY.w) * 100}%` }} />
+        </div>
+      ) : null}
+
+      {dictionary ? (
+        // Under the window; lying down there's no room there: at its left.
+        <div className="pointer-events-none absolute z-10 flex justify-center gap-2 *:pointer-events-auto max-[480px]:gap-1.5 short:flex-col short:items-start" style={h <= 520 ? { left: "max(0.75rem, env(safe-area-inset-left))", top: 64, width: page.x - 20 } : { left: 0, right: 0, top: page.y + page.h + 6 }}>
+          <Toggle label="Personajes" value={CASTS[photo.cast].name} onClick={() => { photo.cast = CASTS[photo.cast].next; photo.changed(); }} />
+          <Toggle label="Graffitis" value={photo.graffiti ? "sí" : "no"} onClick={() => { photo.graffiti = !photo.graffiti; photo.changed(); }} />
+        </div>
+      ) : null}
+
       {/* (lying down: the chat to its left, the shutter to its right) */}
       <div className={cn("absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] short:pl-[calc(max(0.75rem,env(safe-area-inset-left))+11.5rem)]", !film && "short:pr-[calc(max(1.5rem,env(safe-area-inset-right))+6rem)]")}>
         <div className="flex w-full max-w-md items-center gap-2">
-          <CloseButton onClick={guard.ask} label="Salir del modo foto" />
+          <CloseButton onClick={guard.ask} label={dictionary ? "Seguir patinando" : "Salir del modo foto"} />
           {film ? (
             <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="status">
               {film.lost ? `${film.name} no está a la vista` : recording ? `Grabando a ${film.name} · ${Math.floor(clip.elapsed)}/${CLIP_MAX_S}s` : `Filmando a ${film.name}`}
             </p>
+          ) : dictionary ? (
+            <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">Foto: {dictionary.word}</p>
           ) : (
           <div className="flex flex-1 items-center justify-center gap-1.5" role="radiogroup" aria-label="Filtro">
             <Chip on={!preview && !photo.reflex} onClick={() => { photo.setPolaroid(false); photo.setReflex(false); }}>
@@ -229,7 +287,7 @@ function Framing() {
         <Slider icon={<Fish className="size-5" weight="bold" aria-hidden="true" />} label="Ojo de pez" value={fisheye} onChange={(v) => { setFisheye(v); cam.fisheye = v; }} />
       </div>
 
-      <div className={cn("absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]", !film && "short:left-auto short:right-[max(1.5rem,env(safe-area-inset-right))] short:top-0 short:flex-col short:gap-5 short:pb-0")}>
+      <div className={cn("absolute inset-x-0 bottom-0 flex items-center justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]", !film && "short:left-auto short:right-[max(1.5rem,env(safe-area-inset-right))] short:top-0 short:flex-col short:gap-5 short:pb-0", !film && free && "short:justify-start short:gap-3 short:pt-[max(0.75rem,env(safe-area-inset-top))]")}>
         {film ? (
           // (the same label as the shutter: the joystick's A presses it)
           <button type="button" onClick={shoot} className="flex size-[72px] items-center justify-center rounded-full border-[5px] border-white shadow-[0_0_6px_rgba(0,0,0,0.5)] active:scale-95" aria-label="Sacar la foto" title={recording ? "Terminar el clip" : "Grabar"}>
@@ -259,13 +317,21 @@ function Framing() {
         <button
           type="button"
           onClick={() => {
-            cam.view = cam.view === "orbit" ? "first" : "orbit";
-            if (cam.view === "first") cam.lookYaw = cam.yaw + Math.PI;
+            // (for the dictionary: round you or flying anywhere, to get to what the word names)
+            if (dictionary) {
+              cam.view = free ? "orbit" : "free";
+              cam.at = null;
+              cam.move = { x: 0, y: 0 };
+              cam.turn = { x: 0, y: 0 };
+            } else {
+              cam.view = cam.view === "orbit" ? "first" : "orbit";
+              if (cam.view === "first") cam.lookYaw = cam.yaw + Math.PI;
+            }
             photo.changed();
           }}
-          aria-pressed={cam.view === "first"}
-          className="absolute right-[max(1.5rem,12vw)] flex size-12 short:static items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
-          aria-label={cam.view === "first" ? "Cámara alrededor del personaje" : "Cámara en primera persona"}
+          aria-pressed={cam.view !== "orbit"}
+          className={cn("absolute flex size-12 items-center justify-center rounded-full drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] short:static", free ? "bottom-[calc(max(1.5rem,env(safe-area-inset-bottom))+9rem)] right-[max(1.5rem,env(safe-area-inset-right))]" : "right-[max(1.5rem,12vw)]")}
+          aria-label={cam.view !== "orbit" ? "Cámara alrededor del personaje" : dictionary ? "Cámara libre" : "Cámara en primera persona"}
         >
           <CameraRotate className="size-9" weight="bold" aria-hidden="true" />
         </button>
@@ -325,6 +391,9 @@ function Viewfinder() {
   );
 }
 
+/** The free camera's keys: sideways, and forward (-1) or back. */
+const FLY_KEYS: Readonly<Record<string, readonly [number, number]>> = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+
 /** Knob travel of the free camera's sticks (CSS px). */
 const FLY_TRAVEL = 44;
 
@@ -367,6 +436,17 @@ function FlyStick({ className, label, onMove }: { className: string; label: stri
     >
       <span aria-hidden="true" className="size-14 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
     </div>
+  );
+}
+
+/** Who's in the dictionary's picture, and what a tap changes it to. */
+const CASTS: Readonly<Record<PhotoCast, { name: string; next: PhotoCast }>> = { me: { name: "solo yo", next: "nobody" }, nobody: { name: "nadie", next: "all" }, all: { name: "todos", next: "me" } };
+
+function Toggle({ label, value, onClick }: { label: string; value: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="tap-area relative rounded-md border-[3px] border-ink bg-[#f6f4ea] px-2 py-1 text-left font-display text-xs uppercase leading-none text-ink active:scale-95">
+      {label}: <span className="text-[#b34d00]">{value}</span>
+    </button>
   );
 }
 
@@ -504,6 +584,11 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
 
   const exportBlob = async (): Promise<Blob | null> => {
     const logo = await loadLogo();
+    // (a moderator, signed in at /admin: just the card, straight, no concrete and no logo, for the game's own posts)
+    if (polaroid && legacy.get().admin) {
+      const card = polaroidCard(img, strokes.current);
+      return new Promise((resolve) => card.toBlob(resolve, "image/png"));
+    }
     const canvas = polaroid ? await composePolaroid(img, strokes.current, TILT) : plainWithMark(img);
     if (logo) stampLogo(canvas.getContext("2d")!, logo, canvas.width, canvas.height);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -667,6 +752,23 @@ async function composePolaroid(img: HTMLCanvasElement, strokes: Stroke[], TILT: 
   ctx.translate(-cardW / 2, -cardH / 2);
   drawStrokes(ctx, strokes, cardW, cardH);
   ctx.restore();
+  return c;
+}
+
+/** Just the Polaroid card (with the marker), straight, nothing around it: a moderator's download. */
+function polaroidCard(img: HTMLCanvasElement, strokes: Stroke[]): HTMLCanvasElement {
+  const side = Math.max(img.width, 1080);
+  const cardW = Math.round(side * (1 + 2 * BORDER));
+  const cardH = Math.round(side * (1 + BORDER + BOTTOM));
+  const c = document.createElement("canvas");
+  c.width = cardW;
+  c.height = cardH;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#fbf7ef";
+  ctx.fillRect(0, 0, cardW, cardH);
+  const b = side * BORDER;
+  ctx.drawImage(img, b, b, side, side);
+  drawStrokes(ctx, strokes, cardW, cardH);
   return c;
 }
 

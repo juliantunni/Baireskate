@@ -1,5 +1,5 @@
 import { parkStore } from "@/lib/server/park-db";
-import { ID, MONTH_ID, authorTag, cleanReport } from "@/lib/server/park-rules";
+import { ID, MONTH_ID, PROFILE_OPS, authorTag, cleanReport } from "@/lib/server/park-rules";
 import type { ParkOp } from "@/lib/legacy/types";
 import { verifyWin } from "@/lib/server/comp-verify";
 import { isAdmin } from "@/lib/server/admin";
@@ -94,6 +94,8 @@ export async function POST(request: Request): Promise<Response> {
     }
     // A stroke painted anywhere only for a logged-in moderator (the game never sets it).
     if (op.op === "stroke") op.free = isAdmin(request);
+    // A moderator signed in at /admin buys everything free (park-rules.ts applyProfileOp; the game never sets it).
+    if (PROFILE_OPS.has(op.op)) (op as { rich?: boolean }).rich = isAdmin(request);
     const result = await parkStore.apply(op);
     // Loading the profile also tells the game how others see it as an author.
     return Response.json(op.op === "profile" ? { ...result, tag: authorTag(op.player) } : result);

@@ -31,4 +31,6 @@ export const glossary = {
   closeList: () => set({ list: false, word: null }),
   go: (going: GlossaryPlace | null) => set({ going }),
   target: (): GlossaryPlace | null => view.going,
+  /** Where your skater is (the engine keeps it): the editor's "acá". */
+  here: { x: 0, y: 0 },
 };

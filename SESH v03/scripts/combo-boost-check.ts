@@ -61,4 +61,11 @@ sim.s.z = heightAt(sim.s.x, cy);
 sim.comboBoost(1.5, 1, 1);
 ride(1);
 assert.equal(sim.s.mode, "bail", `a wall square on at 130 on nitro: a fall (${sim.s.mode} at ${sim.s.x.toFixed(0)}, ${sim.s.y.toFixed(0)})`);
+// "Modo chill": a bit slower at the top (a fast one is brought down to it).
+const chillSim = new SkaterSim();
+chillSim.topScale = PHYS.chillSpeed;
+Object.assign(chillSim.s, { x: 1150, y: 32, z: 0, heading: Math.PI, vx: -PHYS.maxSpeed, vy: 0 });
+for (let t = 0; t < 0.5; t += 1 / 120) chillSim.step(1 / 120, true);
+const chillTop = Math.hypot(chillSim.s.vx, chillSim.s.vy);
+assert.ok(chillTop <= PHYS.maxSpeed * PHYS.chillSpeed + 0.5, `chill top speed: ${chillTop.toFixed(1)}`);
 console.log(`combo boost ok: ${PHYS.pushTopSpeed} → ${one.toFixed(0)} → ${two.toFixed(0)}, many ${many.toFixed(0)}, after ${speed().toFixed(0)}`);

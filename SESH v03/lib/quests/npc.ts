@@ -39,7 +39,7 @@ export interface NpcDef {
 }
 
 export const NPCS: readonly NpcDef[] = [
-  { id: "christian", name: "Christian", x: 1177, y: 227, heading: 0.35, height: 14 },
+  { id: "christian", name: "Christian", x: 1216, y: 234.9, heading: -Math.PI / 2, height: 14 }, // in his chair, its back to the block the entrepiso's stairs land on
   { id: "rata", name: "Rata", x: 248, y: 40, heading: 1.2, height: 13 },
   { id: "mosca", name: "Mosca", x: 874, y: 457, heading: -1.6, height: 12 },
   { id: "paloma", name: "Paloma", x: 583, y: 367, heading: 2.4, height: 9 }, // on the drinking fountain's rim
@@ -106,7 +106,7 @@ const CHRISTIAN_TIPS = [
   `Cuanto más alto llevás ${finger} en el ollie, más alto saltás. Medilo.`,
   "Llegá distinto a un coping y vas a ver stalls que ni conocías.",
   "¿Te salió algo zarpado? Tenés el play en tu menú: grabalo y compartilo.",
-  "El túnel se puede dar vuelta entera. Con velocidad, eh.",
+  "El túnel se puede dar vuelta entera. Entrá con un combo cargado, que el nitro te sube.",
   `Si ${other}, lo podés desafiar o chusmear qué tal anda.`,
   "Los domingos a la tarde se llena. Andá temprano si querés el bowl para vos.",
   "El top del mes da placas. Los del podio quedan para siempre.",

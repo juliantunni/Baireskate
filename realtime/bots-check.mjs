@@ -1,6 +1,6 @@
 /**
- * Bot checks (bots.mjs): `node bots-check.mjs`. The schedule (5 of every 15 minutes, all together at times,
- * or two, or one), the lines they skate, falls, standing still and photos, and a live server showing them
+ * Bot checks (bots.mjs): `node bots-check.mjs`. The schedule (10 minutes of every hour, all together at times,
+ * or two, or one), the lines they skate, falls and standing around, and a live server showing them
  * to a player (with the lines served from a stand-in for the game's server).
  */
 import assert from "node:assert/strict";
@@ -38,14 +38,14 @@ function line(id, x0, { still = false } = {}) {
 }
 const LINES = [line("a", 100), line("b", 400), line("c", 700), line("d", 1000), line("e", 300, { still: true }), line("f", 900, { still: true })];
 
-await check("each bot is on 5 minutes of every 15, and they come together, in twos, alone or none", () => {
+await check("each bot is on 10 minutes of every hour, and they come together, in twos, alone or none", () => {
   const seen = [0, 0, 0, 0];
-  for (let w = 0; w < 400; w++) {
+  for (let w = 0; w < 600; w++) {
     const start = 1_800_000_000_000 + w * WINDOW_MS;
     const on = [0, 0, 0];
-    for (let m = 0; m < WINDOW_MS; m += 10_000) {
+    for (let m = 0; m < WINDOW_MS; m += 20_000) {
       let n = 0;
-      for (let i = 0; i < 3; i++) if (scheduled(i, start + m)) (on[i] += 10_000), n++;
+      for (let i = 0; i < 3; i++) if (scheduled(i, start + m)) (on[i] += 20_000), n++;
       seen[n]++;
     }
     for (let i = 0; i < 3; i++) assert.equal(on[i], SESSION_MS, `bot ${i} in window ${w}: ${on[i]} ms`);
@@ -80,7 +80,7 @@ await check("a fall: slides to a stop along the line, on the floor (bail), the b
   assert.equal(up[20], 0);
 });
 
-await check("over a long time: lines (never two on the same one), falls, standing still, photos, and they leave", () => {
+await check("over a long time: lines (never two on the same one), falls, no photos, and they leave", () => {
   let clock = 1_800_000_000_000;
   let id = 1;
   const events = { join: 0, leave: 0, photo: 0, falls: 0, recordedLine: 0 };
@@ -110,7 +110,7 @@ await check("over a long time: lines (never two on the same one), falls, standin
   assert.ok(events.join >= 15, `joins ${events.join}`);
   assert.ok(events.leave >= events.join - 3);
   assert.ok(events.falls > 0, "no falls");
-  assert.ok(events.photo > 0, "no photos");
+  assert.equal(events.photo, 0, "a bot took a photo");
   assert.ok(hidden > 0, "never between lines");
   assert.ok(max <= 3);
   for (const b of bots.online.values()) assert.equal(b.char, "cucaracha");

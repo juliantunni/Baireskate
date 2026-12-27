@@ -20,7 +20,7 @@ export const WEEKLY: WeeklyNews = {
 
 /**
  * The park's fixed meet-ups, Buenos Aires time (weekday 0 = Sunday, 24 h clock): on the board by the
- * entrance (lib/sesh-board.ts) and in the list of who's online. Empty: there's no board.
+ * entrance, hanging from the stairs' railing (lib/sesh-board.ts) and in the list of who's online. Empty: there's no board.
  */
 export const SESH_TIMES: readonly { weekday: number; hour: number; minute?: number }[] = [
   { weekday: 3, hour: 19 },

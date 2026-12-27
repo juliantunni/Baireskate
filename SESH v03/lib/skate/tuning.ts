@@ -20,7 +20,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
     title: "Nitro de combos",
     items: [
       { key: "comboTrickBoost", label: "Velocidad por truco", min: 0, max: 10, step: 0.1 },
-      { key: "comboTopSpeed", label: "Tope al bajar el combo", min: 152, max: 260, step: 1 },
+      { key: "comboTopSpeed", label: "Tope al bajar el combo", min: 100, max: 260, step: 1 },
       { key: "comboFull", label: "Combo para el tope (pts)", min: 10000, max: 500000, step: 5000 },
       { key: "nitroBailImpact", label: "Choque que te tira (con nitro)", min: 30, max: 200, step: 5 },
     ],
@@ -28,7 +28,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
   {
     title: "Velocidad",
     items: [
-      { key: "maxSpeed", label: "Velocidad máxima", min: 120, max: 320, step: 5 },
+      { key: "maxSpeed", label: "Velocidad máxima", min: 60, max: 320, step: 5 },
       { key: "pushTopSpeed", label: "Tope del empuje", min: 60, max: 240, step: 5 },
       { key: "kickGain", label: "Fuerza de un empuje", min: 10, max: 100, step: 1 },
       { key: "kickGainFast", label: "Empujes seguidos", min: 10, max: 120, step: 1 },
@@ -73,7 +73,7 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
 ];
 
 // Bumped when the defaults change (old saved tweaks would otherwise override the new defaults).
-const STORAGE_KEY = "sesh-phys-4";
+const STORAGE_KEY = "sesh-phys-5";
 const DEFAULTS: Record<string, number> = { ...(PHYS as unknown as Record<string, number>) };
 const listeners = new Set<() => void>();
 let version = 0;

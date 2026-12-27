@@ -2,7 +2,8 @@
  * Photo mode: from the menu round the skater the park stands still (like graffiti mode) and the
  * camera is yours: orbit round your skater and zoom, or look through their eyes (first person: the
  * skater hidden, the camera turning on itself). Two sliders: the focus (how far is sharp) and the
- * fisheye. The Polaroid filter (one use, paid) frames it and gives it an old analogue look.
+ * fisheye. The Polaroid filter (one use, paid) frames it and gives it an old analogue look. A moderator
+ * also comes here from the dictionary's editor, for a word's picture: framed, at its exact size, and back there.
  *
  * The shutter asks the engine for the next frame as it's drawn (`take`); the result is then
  * developed here (cropped to the frame, the filter) and shown on the concrete, to draw on with a
@@ -14,8 +15,11 @@ import { questAction } from "../quests/action-event";
 import { diagEnabled } from "./diag";
 import { net } from "../multiplayer/net";
 
-/** "free": filming a crew mate, a camera flown anywhere (sticks to move and turn, the zoom as a field of view). */
+/** "free": filming a crew mate or a picture for the dictionary, a camera flown anywhere (sticks to move and turn, the zoom as a field of view). */
 export type PhotoView = "orbit" | "first" | "free";
+
+/** Who's in a picture for the dictionary: only your skater, nobody, or everyone in the park (players and regulars). */
+export type PhotoCast = "me" | "nobody" | "all";
 
 export type PhotoState =
   | { kind: "idle" }
@@ -94,7 +98,7 @@ export function focusSlider(d: number): number {
 
 const freshCamera = (): PhotoCamera => ({ view: "orbit", yaw: 0, pitch: 0.35, dist: 70, lookYaw: 0, lookPitch: 0, fov: FOV.base, focus: 0, fisheye: 0, placed: false, at: null, move: { x: 0, y: 0 }, turn: { x: 0, y: 0 } });
 
-class Photo {
+export class Photo {
   private state: PhotoState = { kind: "idle" };
   private listeners = new Set<() => void>();
   camera: PhotoCamera = freshCamera();
@@ -103,9 +107,19 @@ class Photo {
   polaroidPaid = false;
   /** The reflex camera's film for the developed photo (free; not with the Polaroid). */
   reflex = false;
+  /** Taking a picture for this word of the dictionary (its editor): framed 5:3, at exactly DICTIONARY's size, and handed back. */
+  dictionary: { word: string; shot: (image: HTMLCanvasElement) => void } | null = null;
+  /** What the dictionary's pictures show, kept from one to the next: who's in them, and the park's graffiti. */
+  cast: PhotoCast = "me";
+  graffiti = true;
+  /** Hidden from the picture right now (only for the dictionary). */
+  get hides(): { me: boolean; others: boolean; graffiti: boolean } {
+    const on = this.dictionary !== null;
+    return { me: on && this.cast === "nobody", others: on && this.cast !== "all", graffiti: on && !this.graffiti };
+  }
   /** The sun's lens flare right now (the engine, each frame while framing), or none. */
   flare: Flare | null = null;
-  /** The frame's window on the screen (0..1 of the view), while the Polaroid is on: what the photo keeps. */
+  /** The frame's window on the screen (0..1 of the view), while the Polaroid is on or it's for the dictionary: what the photo keeps. */
   frame: { x: number; y: number; w: number; h: number } | null = null;
   private shot: ((canvas: HTMLCanvasElement) => void) | null = null;
   /**
@@ -127,18 +141,20 @@ class Photo {
     for (const l of this.listeners) l();
   }
 
-  open(film: { id: string; name: string } | null = null): void {
+  open(film: { id: string; name: string } | null = null, dictionary: Photo["dictionary"] = null): void {
     this.film = film ? { ...film, lost: false } : null;
     this.camera = freshCamera();
     this.polaroid = false;
     this.polaroidPaid = false;
     this.reflex = false;
+    this.dictionary = dictionary;
     this.flare = null;
     this.set({ kind: "framing" });
   }
   close(): void {
     this.shot = null;
     this.film = null;
+    this.dictionary = null;
     this.set({ kind: "idle" });
   }
   /** Back from the result to framing, the same camera and the filter as it was (still paid). */
@@ -155,6 +171,13 @@ class Photo {
     if (on) this.polaroid = false;
     this.changed();
   }
+  /**
+   * The pixels per CSS px the shot needs so the dictionary's window has its full size (a phone's window
+   * is smaller than the picture), for the engine to draw that one frame at; null = as the screen.
+   */
+  shotRatio(viewW: number): number | null {
+    return this.shot && this.dictionary && this.frame ? DICTIONARY.w / (this.frame.w * viewW) : null;
+  }
   paidPolaroid(): void {
     this.polaroidPaid = true;
     this.changed();
@@ -165,16 +188,22 @@ class Photo {
     if (this.state.kind !== "framing" || this.shot || this.film) return;
     const polaroid = this.polaroid;
     const reflex = this.reflex;
+    const dictionary = this.dictionary;
     const frame = this.frame;
     this.shot = (canvas) => {
       this.shot = null;
       // (the flare as it is at the shutter, into the photo)
-      const image = develop(canvas, polaroid ? frame : null, polaroid, reflex, this.flare);
+      const image = develop(canvas, polaroid || dictionary ? frame : null, polaroid, reflex, this.flare, dictionary ? DICTIONARY : null);
+      if (dictionary) {
+        // (out of the engine's frame first)
+        setTimeout(() => dictionary.shot(image));
+        return;
+      }
       this.set({ kind: "result", image, polaroid, reflex, at: Date.now() });
       questAction("photoShot");
     };
     // (the others in the park see the flash over your head)
-    net.photo();
+    if (!dictionary) net.photo();
   }
   get wantsShot(): boolean {
     return this.shot !== null;
@@ -185,27 +214,31 @@ class Photo {
   }
 }
 
+/** The glossary's pictures (px, 5:3), and the margin to leave clear round what's shown. */
+export const DICTIONARY = { w: 1200, h: 720, margin: 60 };
+
 /** Longest side of a photo (px). */
 const MAX_SIDE = 2048;
 
 /**
  * The frame as a picture: the whole view, or (Polaroid) the window's square cropped out and given
  * the instant-film look: lifted blacks, cooled shadows and warm highlights, a little washed out,
- * soft, darker in the corners, and grain.
+ * soft, darker in the corners, and grain. `size`: developed at exactly this size.
  */
-function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: number; h: number } | null, polaroid: boolean, reflex: boolean, flare: Flare | null): HTMLCanvasElement {
+function develop(view: HTMLCanvasElement, frame: { x: number; y: number; w: number; h: number } | null, polaroid: boolean, reflex: boolean, flare: Flare | null, size: { w: number; h: number } | null = null): HTMLCanvasElement {
   const sx = frame ? frame.x * view.width : 0;
   const sy = frame ? frame.y * view.height : 0;
   const sw = frame ? frame.w * view.width : view.width;
   const sh = frame ? frame.h * view.height : view.height;
   const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
-  const w = Math.max(2, Math.round(sw * scale));
-  const h = Math.max(2, Math.round(sh * scale));
+  const w = size?.w ?? Math.max(2, Math.round(sw * scale));
+  const h = size?.h ?? Math.max(2, Math.round(sh * scale));
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
   const ctx = c.getContext("2d");
   if (!ctx) return c;
+  ctx.imageSmoothingQuality = "high";
   if (polaroid) ctx.filter = "blur(0.6px)";
   ctx.drawImage(view, sx, sy, sw, sh, 0, 0, w, h);
   ctx.filter = "none";

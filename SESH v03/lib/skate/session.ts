@@ -4,9 +4,11 @@ import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
 import { controls } from "./input";
 import { spectate } from "./spectate";
-import { photo } from "./photo";
+import { photo, type Photo } from "./photo";
 import { clips } from "./clip";
 
+/** The dictionary's word a photo is being taken for (its editor), if any. */
+let forDictionary: Photo["dictionary"] = null;
 let resetRequested = true;
 let noticeId = 0;
 
@@ -62,8 +64,12 @@ export const session = {
     if (hud.getSnapshot().phase !== "playing") return;
     controls.releaseAll();
     sfx.silenceLoops();
-    photo.open();
+    photo.open(null, forDictionary);
     hud.update({ phase: "photo" });
+  },
+  /** What photo mode is for from now on: a word of the dictionary (its editor gets the picture), or (null) just photos. */
+  photosFor(target: Photo["dictionary"]): void {
+    forDictionary = target;
   },
   /** Filming a crew mate: photo mode's camera round them, recording a clip. */
   film(target: { id: string; name: string }): void {
@@ -73,12 +79,14 @@ export const session = {
     photo.open(target);
     hud.update({ phase: "photo" });
   },
-  closePhoto(): void {
+  /** `toPause`: into the pause (the dictionary's editor is there) instead of riding on. */
+  closePhoto(toPause = false): void {
     if (hud.getSnapshot().phase !== "photo") return;
     if (clips.recording) clips.stop();
     photo.close();
     sfx.unlock();
-    hud.update({ phase: "playing" });
+    if (toPause) sfx.setPauseMusic(true);
+    hud.update({ phase: toPause ? "paused" : "playing" });
   },
   closeGraffiti(): void {
     if (hud.getSnapshot().phase !== "graffiti") return;
