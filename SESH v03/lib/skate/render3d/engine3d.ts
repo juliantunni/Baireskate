@@ -1544,7 +1544,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let holding = false;
   const botTool = homeBots.tool();
   const diagNoPost = diagFlag("nopost");
-  if (diagFlag("nopaint")) painter.group.visible = false;
   if (diagFlag("noshadow")) renderer.shadowMap.enabled = false;
   const frame = (now: number) => {
     // ("modo chill": a bit slower at the top, and no nitro)
@@ -1895,10 +1894,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (menu) placeMenuCamera();
 
     updateSkater();
+    // A picture for the dictionary may leave out people and graffiti.
+    const hides = photo.hides;
+    remotes.hidden = ghostSkaters.hidden = botSkaters.hidden = hides.others;
+    painter.group.visible = !hides.graffiti && !diagFlag("nopaint");
     // Watching, or the menu's empty park: no skater of your own.
     const nobody = watching || (menu && menuView.stage() === "park");
-    rig.root.visible = !nobody && (testRider !== null || riderReady(riderKind)) && !(photoing && photo.camera.view === "first");
-    board.visible = !nobody;
+    rig.root.visible = !nobody && (testRider !== null || riderReady(riderKind)) && !(photoing && photo.camera.view === "first") && !hides.me;
+    board.visible = !nobody && !hides.me;
     // You, for the others (hidden on the start screen and while watching); then them.
     const shown = phase !== "intro" && !watching;
     const sg = sim.s.mode === "grind" ? sim.s.grind : null;
@@ -1962,6 +1965,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const want = near && !p.rig.seated ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
       p.facing += Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing)) * Math.min(1, (dtMs / 1000) * 3);
       p.rig.root.rotation.y = -p.facing;
+      p.rig.root.visible = !hides.others;
+      if (p.rig.prop) p.rig.prop.visible = !hides.others;
       // (Diógenes moves every day: his spot comes from the date)
       p.rig.root.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
       if (p.rig.prop && p.def.id !== "diogenes") {

@@ -18,6 +18,9 @@ import { net } from "../multiplayer/net";
 /** "free": filming a crew mate or a picture for the dictionary, a camera flown anywhere (sticks to move and turn, the zoom as a field of view). */
 export type PhotoView = "orbit" | "first" | "free";
 
+/** Who's in a picture for the dictionary: only your skater, nobody, or everyone in the park (players and regulars). */
+export type PhotoCast = "me" | "nobody" | "all";
+
 export type PhotoState =
   | { kind: "idle" }
   /** Framing the shot (the park still, the camera yours). */
@@ -106,6 +109,14 @@ class Photo {
   reflex = false;
   /** Taking a picture for this word of the dictionary (its editor): framed 5:3, at exactly DICTIONARY's size, and handed back. */
   dictionary: { word: string; shot: (image: HTMLCanvasElement) => void } | null = null;
+  /** What the dictionary's pictures show, kept from one to the next: who's in them, and the park's graffiti. */
+  cast: PhotoCast = "me";
+  graffiti = true;
+  /** Hidden from the picture right now (only for the dictionary). */
+  get hides(): { me: boolean; others: boolean; graffiti: boolean } {
+    const on = this.dictionary !== null;
+    return { me: on && this.cast === "nobody", others: on && this.cast !== "all", graffiti: on && !this.graffiti };
+  }
   /** The sun's lens flare right now (the engine, each frame while framing), or none. */
   flare: Flare | null = null;
   /** The frame's window on the screen (0..1 of the view), while the Polaroid is on or it's for the dictionary: what the photo keeps. */

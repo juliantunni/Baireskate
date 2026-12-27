@@ -132,6 +132,8 @@ export class RemoteSkaters {
   private readonly remotes = new Map<string, Remote>();
   /** This frame's sound state of everyone shown (see remote-audio). */
   readonly sounds: RemoteSound[] = [];
+  /** Out of sight for now, though still followed (a picture without them). */
+  hidden = false;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -176,8 +178,8 @@ export class RemoteSkaters {
       const samples = player.samples;
       const latest = samples.at(-1);
       const shown = latest !== undefined && ((latest.p[17] ?? 0) & FLAG.visible) !== 0 && now - latest.at < STALE_MS;
-      r.rig.root.visible = shown;
-      r.board.group.visible = shown;
+      r.rig.root.visible = shown && !this.hidden;
+      r.board.group.visible = shown && !this.hidden;
       if (!shown || !latest) continue;
 
       // The two states around (now - delay). Riders far away come fewer times a second (the live server

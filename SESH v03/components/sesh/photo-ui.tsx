@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserFocus, UserSquare, VideoCamera } from "@phosphor-icons/react";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
-import { DICTIONARY, FOV, ORBIT_DIST, photo, type PhotoState } from "@/lib/skate/photo";
+import { DICTIONARY, FOV, ORBIT_DIST, photo, type PhotoCast, type PhotoState } from "@/lib/skate/photo";
 import { drawFlare } from "@/lib/skate/photo-film";
 import { session } from "@/lib/skate/session";
 import { loadLogo, stampLogo } from "@/lib/skate/watermark";
@@ -21,7 +21,7 @@ import { PixelButton } from "./ui/pixel";
 const IDLE: PhotoState = { kind: "idle" };
 const usePhoto = () => useSyncExternalStore(photo.subscribe, photo.get, () => IDLE);
 /** Re-render on any change of the store (the filter, the camera's view). */
-const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.polaroidPaid}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
+const useTick = () => useSyncExternalStore(photo.subscribe, () => `${photo.polaroid}${photo.reflex}${photo.polaroidPaid}${photo.cast}${photo.graffiti}${photo.camera.view}${photo.camera.placed}${photo.film?.lost}`, () => "");
 const IDLE_CLIP: ClipState = { kind: "idle" };
 
 /** The Polaroid's proportions, of the photo's side: the border round it and the wide bottom. */
@@ -249,6 +249,14 @@ function Framing() {
         </div>
       ) : null}
 
+      {dictionary ? (
+        // Under the window; lying down there's no room there: at its left.
+        <div className="pointer-events-none absolute z-10 flex justify-center gap-2 *:pointer-events-auto max-[480px]:gap-1.5 short:flex-col short:items-start" style={h <= 520 ? { left: "max(0.75rem, env(safe-area-inset-left))", top: 64, width: page.x - 20 } : { left: 0, right: 0, top: page.y + page.h + 6 }}>
+          <Toggle label="Personajes" value={CASTS[photo.cast].name} onClick={() => { photo.cast = CASTS[photo.cast].next; photo.changed(); }} />
+          <Toggle label="Graffitis" value={photo.graffiti ? "sí" : "no"} onClick={() => { photo.graffiti = !photo.graffiti; photo.changed(); }} />
+        </div>
+      ) : null}
+
       {/* (lying down: the chat to its left, the shutter to its right) */}
       <div className={cn("absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] short:pl-[calc(max(0.75rem,env(safe-area-inset-left))+11.5rem)]", !film && "short:pr-[calc(max(1.5rem,env(safe-area-inset-right))+6rem)]")}>
         <div className="flex w-full max-w-md items-center gap-2">
@@ -428,6 +436,17 @@ function FlyStick({ className, label, onMove }: { className: string; label: stri
     >
       <span aria-hidden="true" className="size-14 rounded-full border-[3px] border-ink bg-card shadow-[inset_-3px_-3px_0_var(--muted)]" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
     </div>
+  );
+}
+
+/** Who's in the dictionary's picture, and what a tap changes it to. */
+const CASTS: Readonly<Record<PhotoCast, { name: string; next: PhotoCast }>> = { me: { name: "solo yo", next: "nobody" }, nobody: { name: "nadie", next: "all" }, all: { name: "todos", next: "me" } };
+
+function Toggle({ label, value, onClick }: { label: string; value: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="tap-area relative rounded-md border-[3px] border-ink bg-[#f6f4ea] px-2 py-1 text-left font-display text-xs uppercase leading-none text-ink active:scale-95">
+      {label}: <span className="text-[#b34d00]">{value}</span>
+    </button>
   );
 }
 
