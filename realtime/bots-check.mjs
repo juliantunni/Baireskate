@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { createBots, scheduled, SESSION_MS, WINDOW_MS, fallState, prepare } from "./bots.mjs";
+import { createBots, onNow, scheduled, RIDERS, SESSION_MS, WINDOW_MS, fallState, prepare } from "./bots.mjs";
 import { unpackStates } from "./state-codec.mjs";
 
 let fails = 0;
@@ -51,6 +51,19 @@ await check("each bot is on 10 minutes of every hour, and they come together, in
     for (let i = 0; i < 3; i++) assert.equal(on[i], SESSION_MS, `bot ${i} in window ${w}: ${on[i]} ms`);
   }
   for (let n = 0; n <= 3; n++) assert.ok(seen[n] > 0, `never ${n} at once`);
+});
+
+await check("the cats take turns: always exactly one of nann, cofi and BLDX on, 10 minutes each of every 30", () => {
+  const cats = RIDERS.map((r, i) => (r.turn === undefined ? -1 : i)).filter((i) => i >= 0);
+  assert.deepEqual(cats.map((i) => RIDERS[i].name), ["nann", "cofi", "BLDX"]);
+  const start = 1_800_000_000_000;
+  const on = new Map(cats.map((i) => [i, 0]));
+  for (let m = 0; m < 6 * 60 * 60_000; m += 30_000) {
+    const now = cats.filter((i) => onNow(i, start + m));
+    assert.equal(now.length, 1, `at ${m / 60_000} min: ${now.length}`);
+    on.set(now[0], on.get(now[0]) + 30_000);
+  }
+  for (const [i, ms] of on) assert.equal(ms, 2 * 60 * 60_000, RIDERS[i].name);
 });
 
 await check("a landing after a trick is a place to fall; a still line has none", () => {
@@ -112,8 +125,8 @@ await check("over a long time: lines (never two on the same one), falls, no phot
   assert.ok(events.falls > 0, "no falls");
   assert.equal(events.photo, 0, "a bot took a photo");
   assert.ok(hidden > 0, "never between lines");
-  assert.ok(max <= 3);
-  for (const b of bots.online.values()) assert.equal(b.char, "cucaracha");
+  assert.ok(max <= 4, `at once: ${max}`);
+  for (const b of bots.online.values()) assert.equal(b.char, RIDERS[b.i].char);
 });
 
 // --- A live server showing them --------------------------------------------------------------------
@@ -145,12 +158,13 @@ await check("a player sees the bots: in who's online, riding (packed states), co
   ws.send(JSON.stringify({ t: "hello", player: "p-zzzzzzzz9", name: "Zoe", char: "gato", best: 0, caps: ["bin"] }));
   for (let i = 0; i < 50 && !inbox.some((m) => m.t === "welcome"); i++) await wait(50);
   const welcome = inbox.find((m) => m.t === "welcome");
-  const bots = welcome.players.filter((p) => p.char === "cucaracha");
-  assert.equal(bots.length, 3, `bots in welcome: ${welcome.players.length}`);
+  const bots = welcome.players.filter((p) => p.tag.startsWith("bot"));
+  assert.equal(bots.length, RIDERS.length, `bots in welcome: ${welcome.players.length}`);
+  assert.equal(bots.filter((p) => p.char === "cucaracha" && p.name === "Cucaracha").length, 3);
   await wait(600);
   assert.ok(states.size >= 2, `states from ${states.size}`);
   const health = await (await fetch("http://127.0.0.1:2612/health")).json();
-  assert.equal(health.players, 4);
+  assert.equal(health.players, RIDERS.length + 1);
   ws.send(JSON.stringify({ t: "wave", to: bots[0].id }));
   for (let i = 0; i < 80 && !inbox.some((m) => m.t === "wave"); i++) await wait(50);
   assert.ok(inbox.some((m) => m.t === "wave" && m.from === bots[0].id), "no wave back");
