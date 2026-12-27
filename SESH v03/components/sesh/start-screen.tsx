@@ -97,8 +97,7 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
     <div className="pointer-events-auto absolute inset-0 z-20 overflow-y-auto text-card-foreground">
       <MenuFilm />
       <div className="relative mx-auto flex min-h-full w-full max-w-xs flex-col gap-5 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1.75rem,env(safe-area-inset-top))] short:max-w-3xl short:flex-row short:items-center short:gap-8 short:py-4">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:w-1/2" />
+        <GameTitle className="short:mb-12 short:w-1/2" />
 
         <ParkLoading className="my-auto short:absolute short:left-0 short:top-[72%] short:w-1/2" />
 
@@ -135,6 +134,19 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
   );
 }
 
+/** The game's title, with its BETA sticker just under it (it takes no room of its own: what's below leaves it some). */
+function GameTitle({ className }: { className?: string }) {
+  return (
+    <div className={cn("relative w-full", className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full" />
+      <span className="absolute left-1/2 top-full z-10 -mt-1.5 -translate-x-1/2 -rotate-3 rounded-md border-2 border-ink bg-accent px-2.5 py-1 font-display text-[15px] uppercase leading-none tracking-[0.12em] text-ink shadow-[2px_2px_0_0_var(--ink)] short:py-0.5 short:text-[12px]">
+        Beta
+      </span>
+    </div>
+  );
+}
+
 /** How many are in the park right now: once it's drawn, and only if there's someone. */
 function SkatingNow({ className }: { className?: string }) {
   const ready = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
@@ -157,8 +169,7 @@ function Entering() {
     <div className="pointer-events-auto absolute inset-0 z-20 text-card-foreground">
       <MenuFilm />
       <div className="relative mx-auto flex min-h-full w-full max-w-xs flex-col px-4 pt-[max(1.75rem,env(safe-area-inset-top))]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:mx-auto short:w-1/2" />
+        <GameTitle className="short:mx-auto short:w-1/2" />
         <Loading className="absolute inset-x-0 top-1/2">Entrando a tu cuenta…</Loading>
       </div>
     </div>
@@ -274,10 +285,9 @@ function FullMenu() {
         {/* (the park fades into the dark under the buttons) */}
         <div aria-hidden="true" className="menu-fade pointer-events-none absolute inset-0" />
         <div className="relative mx-auto flex w-full max-w-xs flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full short:mx-auto short:w-1/2" />
+          <GameTitle className="short:mx-auto short:w-1/2" />
 
-          <div ref={stage} className="relative h-[clamp(9.5rem,36dvh,22rem)]">
+          <div ref={stage} className="relative mt-5 h-[calc(clamp(9.5rem,36dvh,22rem)-1.25rem)] short:mt-4 short:h-[8.5rem]">
             <ParkLoading className="absolute inset-0 justify-center" />
             <span className="sr-only" aria-live="polite">
               Personaje {viewing + 1} de {PLAYER_CATS.length}
