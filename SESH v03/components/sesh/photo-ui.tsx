@@ -260,7 +260,7 @@ function Framing() {
       {/* (lying down: the chat to its left, the shutter to its right) */}
       <div className={cn("absolute inset-x-0 top-0 flex flex-col items-center gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] short:pl-[calc(max(0.75rem,env(safe-area-inset-left))+11.5rem)]", !film && "short:pr-[calc(max(1.5rem,env(safe-area-inset-right))+6rem)]")}>
         <div className="flex w-full max-w-md items-center gap-2">
-          <CloseButton onClick={guard.ask} label={dictionary ? "Volver al diccionario" : "Salir del modo foto"} />
+          <CloseButton onClick={guard.ask} label={dictionary ? "Seguir patinando" : "Salir del modo foto"} />
           {film ? (
             <p className="flex-1 truncate text-center font-display text-sm uppercase leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="status">
               {film.lost ? `${film.name} no está a la vista` : recording ? `Grabando a ${film.name} · ${Math.floor(clip.elapsed)}/${CLIP_MAX_S}s` : `Filmando a ${film.name}`}

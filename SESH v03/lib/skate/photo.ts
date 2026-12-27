@@ -98,7 +98,7 @@ export function focusSlider(d: number): number {
 
 const freshCamera = (): PhotoCamera => ({ view: "orbit", yaw: 0, pitch: 0.35, dist: 70, lookYaw: 0, lookPitch: 0, fov: FOV.base, focus: 0, fisheye: 0, placed: false, at: null, move: { x: 0, y: 0 }, turn: { x: 0, y: 0 } });
 
-class Photo {
+export class Photo {
   private state: PhotoState = { kind: "idle" };
   private listeners = new Set<() => void>();
   camera: PhotoCamera = freshCamera();

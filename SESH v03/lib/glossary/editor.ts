@@ -26,9 +26,11 @@ export interface EditorView {
   open: boolean;
   draft: Draft | null;
   drawing: Drawing | null;
+  /** Out riding, on the way to a photo for the word (glossary-shoot.tsx). */
+  shooting: boolean;
 }
 
-let view: EditorView = { open: false, draft: null, drawing: null };
+let view: EditorView = { open: false, draft: null, drawing: null, shooting: false };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<EditorView>) => {
   view = { ...view, ...patch };
@@ -72,12 +74,26 @@ export const glossaryEditor = {
   edit: (entry: GlossaryEntry | null) => set({ drawing: null, draft: { isNew: !entry, dirty: false, entry: entry ?? { id: "", name: "", kind: "park", said: [], text: "" } } }),
   back: () => set({ draft: null, drawing: null }),
   change,
-  /** To the park for a photo of this word; it comes back to be drawn on. */
+  /**
+   * To the park for a photo of this word: you ride (the trick, the place), and photo mode from there is for it.
+   * The picture comes back to be drawn on; pausing comes back without one.
+   */
   shoot(): void {
-    session.dictionaryPhoto(view.draft?.entry.name || "palabra nueva", (image) => {
-      set({ drawing: { image, marks: [], at: null, base: null } });
-      session.closePhoto();
+    set({ shooting: true });
+    session.photosFor({
+      word: view.draft?.entry.name || "palabra nueva",
+      shot: (image) => {
+        set({ drawing: { image, marks: [], at: null, base: null } });
+        session.closePhoto(true);
+      },
     });
+    session.resume();
+  },
+  /** Back in the editor, with or without the photo. */
+  stopShooting(): void {
+    if (!view.shooting) return;
+    session.photosFor(null);
+    set({ shooting: false });
   },
   /** A picture made somewhere else. */
   async bring(file: File): Promise<void> {

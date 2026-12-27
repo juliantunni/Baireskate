@@ -38,6 +38,8 @@ export function GlossaryEditor() {
       setBusy(false);
     }
   };
+  // (mounted with the pause: whoever was out for a photo is back)
+  useEffect(() => glossaryEditor.stopShooting(), []);
   useEffect(() => {
     // (not on the way back from a photo: the word's being written)
     if (open && !glossaryEditor.get().draft) void run(() => words.loadToEdit());
