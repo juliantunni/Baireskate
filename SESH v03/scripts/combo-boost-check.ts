@@ -64,6 +64,7 @@ assert.equal(sim.s.mode, "bail", `a wall square on at 130 on nitro: a fall (${si
 // "Modo chill": a bit slower at the top (a fast one is brought down to it).
 const chillSim = new SkaterSim();
 chillSim.topScale = PHYS.chillSpeed;
+chillSim.pushScale = PHYS.chillPush;
 Object.assign(chillSim.s, { x: 1150, y: 32, z: 0, heading: Math.PI, vx: -PHYS.maxSpeed, vy: 0 });
 for (let t = 0; t < 0.5; t += 1 / 120) chillSim.step(1 / 120, true);
 const chillTop = Math.hypot(chillSim.s.vx, chillSim.s.vy);

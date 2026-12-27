@@ -5,7 +5,48 @@ import { SlidersHorizontal, X } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
 import { LOOK_DEFAULTS, LOOK_FIELDS, LOOK_ON_PHONE, look, type LookKey } from "@/lib/skate/look";
-import { TUNABLE_GROUPS, tuning } from "@/lib/skate/tuning";
+import { TUNABLE_GROUPS, tuning, type Tunable } from "@/lib/skate/tuning";
+
+/** (the server's snapshot: one object, always the same) */
+const NO_CHILL = {};
+
+/** One physics slider (the value: tap it to go back to the game's). */
+function PhysRow({ t }: { t: Tunable }) {
+  const v = tuning.get(t.key);
+  const def = tuning.defaultOf(t.key);
+  return (
+    <label className="flex items-center gap-2 py-0.5 text-xs">
+      <span className="w-28 shrink-0 leading-tight">{t.label}</span>
+      <input type="range" min={t.min} max={t.max} step={t.step} value={v} onChange={(e) => tuning.set(t.key, Number(e.target.value))} className="min-w-0 flex-1 touch-none" />
+      <button
+        type="button"
+        onClick={() => tuning.set(t.key, def)}
+        title="Volver al valor del juego"
+        className={v === def ? "w-12 text-right tabular-nums text-muted-foreground" : "w-12 text-right font-bold tabular-nums text-primary"}
+      >
+        {Number(v.toFixed(2))}
+      </button>
+    </label>
+  );
+}
+
+/** Puts text on the clipboard (a phone on the computer's address, over http, has none: the old way). */
+async function toClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand("copy");
+    area.remove();
+    if (!done) window.prompt("Copiá los valores:", text);
+    return done;
+  }
+}
 
 /** Where the panel never shows (an internal tool: local and preview only). */
 const PRODUCTION = /(^|\.)seshplay\.com$|^seshplay\.vercel\.app$|^villaluroskate\.vercel\.app$/;
@@ -25,6 +66,9 @@ export function LookPanel() {
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [chillCopied, setChillCopied] = useState(false);
+  const chillEdit = useSyncExternalStore(look.subscribe, look.chillEdit, () => false);
+  const chillValues = useSyncExternalStore(look.subscribe, look.chillValues, () => NO_CHILL);
 
   useEffect(() => {
     if (PRODUCTION.test(window.location.hostname)) return;
@@ -79,25 +123,23 @@ export function LookPanel() {
   };
   const copy = async () => {
     // (what isn't neutral, and what was turned back to it; which kind of device they're for)
-    const changed = LOOK_FIELDS.filter((f) => values[f.key] !== f.def || values[f.key] !== LOOK_DEFAULTS[f.key]).map((f) => [f.key, values[f.key]]);
+    // (the usual ones: the chill mode's own go with "Copiar chill")
+    const changed = LOOK_FIELDS.filter((f) => look.usual(f.key) !== f.def || look.usual(f.key) !== LOOK_DEFAULTS[f.key]).map((f) => [f.key, look.usual(f.key)]);
     // (and the physics changed in its section, apart: they're the same on every device)
     const phys = TUNABLE_GROUPS.flatMap((g) => g.items).filter((t) => tuning.get(t.key) !== tuning.defaultOf(t.key)).map((t) => [t.key, tuning.get(t.key)]);
     const text = JSON.stringify({ para: LOOK_ON_PHONE ? "celu" : "compu", ...Object.fromEntries(changed), ...(phys.length ? { fisica: Object.fromEntries(phys) } : {}) }, null, 1);
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // (a phone on the computer's address, over http, has no clipboard: the old way)
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.style.cssText = "position:fixed;opacity:0";
-      document.body.append(area);
-      area.select();
-      const done = document.execCommand("copy");
-      area.remove();
-      if (!done) return void window.prompt("Copiá los valores:", text);
-    }
+    if (!(await toClipboard(text))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+  const chillGroup = TUNABLE_GROUPS.find((g) => g.title === "Modo chill");
+  // Only the chill mode: its physics and its own camera and look (what differs from the usual).
+  const copyChill = async () => {
+    const fisica = Object.fromEntries((chillGroup?.items ?? []).map((t) => [t.key, tuning.get(t.key)]));
+    const text = JSON.stringify({ para: LOOK_ON_PHONE ? "celu" : "compu", modo: "chill", fisica, camara: chillValues }, null, 1);
+    if (!(await toClipboard(text))) return;
+    setChillCopied(true);
+    setTimeout(() => setChillCopied(false), 1500);
   };
   return (
     <div
@@ -134,6 +176,19 @@ export function LookPanel() {
             </select>
           </label>
         </section>
+        <section className="mb-3 rounded-md border-2 border-ink p-2">
+          <div className="mb-1 flex items-center gap-2">
+            <h3 className="flex-1 font-display text-[11px] uppercase">Modo chill</h3>
+            <button type="button" onClick={() => void copyChill()} className="rounded-md border-2 border-ink px-2 py-1 text-xs font-bold">
+              {chillCopied ? "¡Copiado!" : "Copiar chill"}
+            </button>
+          </div>
+          <label className="flex min-h-9 items-center gap-2 py-0.5 text-xs font-bold">
+            <input type="checkbox" checked={chillEdit} onChange={(e) => look.setChillEdit(e.target.checked)} className="size-5 shrink-0 accent-primary" />
+            Editar la cámara del modo chill (lo prende; lo que muevas abajo queda solo para él)
+          </label>
+          {chillGroup?.items.map((t) => <PhysRow key={t.key} t={t} />)}
+        </section>
         <section className="mb-3">
           <button type="button" aria-expanded={physOpen} onClick={() => setPhysOpen(!physOpen)} className="mb-1 flex min-h-9 w-full items-center justify-between rounded-md border-2 border-ink px-2 text-xs font-bold">
             Física {physOpen ? "▲" : "▼"}
@@ -142,24 +197,7 @@ export function LookPanel() {
             ? TUNABLE_GROUPS.map((g) => (
                 <div key={g.title} className="mb-2">
                   <h3 className="mb-1 font-display text-[11px] uppercase text-muted-foreground">{g.title}</h3>
-                  {g.items.map((t) => {
-                    const v = tuning.get(t.key);
-                    const def = tuning.defaultOf(t.key);
-                    return (
-                      <label key={t.key} className="flex items-center gap-2 py-0.5 text-xs">
-                        <span className="w-28 shrink-0 leading-tight">{t.label}</span>
-                        <input type="range" min={t.min} max={t.max} step={t.step} value={v} onChange={(e) => tuning.set(t.key, Number(e.target.value))} className="min-w-0 flex-1 touch-none" />
-                        <button
-                          type="button"
-                          onClick={() => tuning.set(t.key, def)}
-                          title="Volver al valor del juego"
-                          className={v === def ? "w-12 text-right tabular-nums text-muted-foreground" : "w-12 text-right font-bold tabular-nums text-primary"}
-                        >
-                          {Number(v.toFixed(2))}
-                        </button>
-                      </label>
-                    );
-                  })}
+                  {g.items.map((t) => <PhysRow key={t.key} t={t} />)}
                 </div>
               ))
             : null}
@@ -215,9 +253,9 @@ export function LookPanel() {
                 />
                 <button
                   type="button"
-                  onClick={() => look.set({ [f.key as LookKey]: LOOK_DEFAULTS[f.key] })}
-                  title="Volver al valor del juego"
-                  className={values[f.key] === LOOK_DEFAULTS[f.key] ? "w-10 text-right tabular-nums text-muted-foreground" : "w-10 text-right font-bold tabular-nums text-primary"}
+                  onClick={() => (chillEdit ? look.unsetChill(f.key as LookKey) : look.set({ [f.key as LookKey]: LOOK_DEFAULTS[f.key] }))}
+                  title={chillEdit ? "Volver al valor de siempre" : "Volver al valor del juego"}
+                  className={(chillEdit ? !(f.key in chillValues) : values[f.key] === LOOK_DEFAULTS[f.key]) ? "w-10 text-right tabular-nums text-muted-foreground" : "w-10 text-right font-bold tabular-nums text-primary"}
                 >
                   {values[f.key]}
                 </button>

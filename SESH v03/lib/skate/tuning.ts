@@ -26,6 +26,14 @@ export const TUNABLE_GROUPS: readonly { title: string; items: readonly Tunable[]
     ],
   },
   {
+    title: "Modo chill",
+    items: [
+      { key: "chillSpeed", label: "Velocidad máxima (× la normal)", min: 0.4, max: 1, step: 0.01 },
+      { key: "chillPush", label: "Tope del empuje (× el normal)", min: 0.4, max: 1, step: 0.01 },
+      { key: "chillKick", label: "Fuerza del empuje (× la normal)", min: 0.3, max: 1.5, step: 0.05 },
+    ],
+  },
+  {
     title: "Velocidad",
     items: [
       { key: "maxSpeed", label: "Velocidad máxima", min: 60, max: 320, step: 5 },

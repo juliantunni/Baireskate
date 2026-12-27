@@ -44,8 +44,11 @@ export const PHYS = {
   kickSeconds: 0.28,
   /** Kicking can't take you past this; ramps and transitions can. */
   pushTopSpeed: 98,
-  /** "Modo chill" (pause menu): the push top speed and the top speed times this (no nitro either). */
+  /** "Modo chill" (pause menu): the top speed (and the tube's) times this (no nitro either). */
   chillSpeed: 0.85,
+  /** "Modo chill": the push top speed times this, and each push's strength times this. */
+  chillPush: 0.85,
+  chillKick: 1,
   /** Absolute speed cap, so the mouse stays controllable. */
   maxSpeed: 115,
   /** Top speed in the tube and the cradle (gravity takes you there): kept as before the lower speeds of 25-dic, so the tube can still be looped. */
