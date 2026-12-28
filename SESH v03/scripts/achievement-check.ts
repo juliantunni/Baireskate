@@ -210,23 +210,23 @@ check("las categorías: con los trucos aprendidos, una vez; Profesional da la Ta
   assert.equal(applyProfileOp(pro, { op: "boardSelect", player: P, id: board.id }).profile.activeBoard, "b-pro");
   assert.deepEqual(applyProfileOp(pro, { op: "boardSave", player: P, board }).profile.boards.at(-1), board);
   // (whoever got one of the first designs has it swapped for the one now)
-  const { pro: _, ...old } = board;
-  for (const was of [{ ...old, wheels: "#ffc93c" }, { ...old, trucks: "#17141f" }]) {
+  const { proName: _, ...old } = board;
+  for (const was of [{ ...old, wheels: "#ffc93c" }, { ...old, trucks: "#17141f" }, { ...old, pro: "Ana" }]) {
     assert.deepEqual(applyProfileOp({ ...pro, boards: [...base.boards, was] }, { op: "profile", player: P }).profile.boards.at(-1), board);
   }
   // Their name on it: printed, printed again with a new one, kept with other colours, and gone once they draw over it.
   const png = (s: string) => `data:image/png;base64,${s}`;
   const save = (p: typeof pro, over: object) => applyProfileOp(p, { op: "boardSave", player: P, board: { ...p.boards.at(-1)!, ...over } }).profile;
-  const ana = save(pro, { bottom: png("ana"), pro: "Ana" });
-  assert.equal(ana.boards.at(-1)!.pro, "Ana");
-  assert.equal(save(ana, { deck: "#112233" }).boards.at(-1)!.pro, "Ana");
-  assert.equal(save(ana, { bottom: png("bea"), pro: "Bea" }).boards.at(-1)!.pro, "Bea");
+  const ana = save(pro, { bottom: png("ana"), proName: "Ana" });
+  assert.equal(ana.boards.at(-1)!.proName, "Ana");
+  assert.equal(save(ana, { deck: "#112233" }).boards.at(-1)!.proName, "Ana");
+  assert.equal(save(ana, { bottom: png("bea"), proName: "Bea" }).boards.at(-1)!.proName, "Bea");
   const drawn = save(ana, { bottom: png("dibujo") });
-  assert.equal(drawn.boards.at(-1)!.pro, undefined);
-  assert.equal(save(drawn, { pro: "Ana" }).boards.at(-1)!.pro, undefined);
+  assert.equal(drawn.boards.at(-1)!.proName, undefined);
+  assert.equal(save(drawn, { proName: "Ana" }).boards.at(-1)!.proName, undefined);
   // (any other board never has one)
-  const plain = applyProfileOp(base, { op: "boardSave", player: P, board: { ...base.boards[0]!, pro: "Ana" } }).profile;
-  assert.equal(plain.boards[0]!.pro, undefined);
+  const plain = applyProfileOp(base, { op: "boardSave", player: P, board: { ...base.boards[0]!, proName: "Ana" } }).profile;
+  assert.equal(plain.boards[0]!.proName, undefined);
 });
 check("ganar un S.K.A.T.E (verificado) anota el modo", () => {
   const base = applyProfileOp(undefined, { op: "profile", player: P }).profile;
