@@ -1,3 +1,4 @@
+import { autoMute } from "@/lib/server/mutes";
 import { parkStore } from "@/lib/server/park-db";
 import { ID, MONTH_ID, PROFILE_OPS, authorTag, cleanReport } from "@/lib/server/park-rules";
 import type { ParkOp } from "@/lib/legacy/types";
@@ -72,6 +73,15 @@ export async function POST(request: Request): Promise<Response> {
       lastReport.set(player, now);
       if (lastReport.size > 5000) lastReport.clear();
       await parkStore.report(player, report);
+      // (several people reporting the same one's chat: muted for a while on its own)
+      if (report.kind === "chat") {
+        try {
+          const muted = autoMute(report.target, await parkStore.reports(), await parkStore.mutes());
+          if (muted) await parkStore.mute(muted);
+        } catch (error) {
+          console.error("[park] auto mute", error);
+        }
+      }
       return Response.json({ ok: true });
     }
     // Only this server grants prestige, after checking with the live server who won.

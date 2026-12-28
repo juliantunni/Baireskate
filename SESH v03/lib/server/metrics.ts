@@ -9,7 +9,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "glosario", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "glosario", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid", "tutorial"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -192,6 +192,13 @@ export interface MetricsOrigin {
   d1: number;
 }
 
+/** The tutorial's funnel in those days, by different players: each step (lib/metrics.ts tutorialStep) and each park quest done. */
+export interface MetricsTutorial {
+  skaters: number;
+  steps: { step: string; npc: string | null; quest: string | null; id: string | null; yes: string | null; players: number }[];
+  done: { quest: string; players: number }[];
+}
+
 export interface MetricsSummary {
   env: string;
   days: MetricsDay[];
@@ -201,6 +208,7 @@ export interface MetricsSummary {
   /** The weekly shop's pieces bought in those days (most first). */
   weeklyItems: { id: string; buys: number; coins: number }[];
   origins: MetricsOrigin[];
+  tutorial: MetricsTutorial;
   totals: { players: number; skaters: number; quests: number; clips: number; shares: number; photoShares: number };
 }
 
@@ -330,6 +338,23 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       from firsts f where f.first_day > ${today} - ${days}::int
       group by 1 order by count(*) desc limit 20`),
   );
+  const steps = rows<Record<string, unknown>>(
+    await db.execute(sql`
+      select data->>'step' as step, data->>'npc' as npc, data->>'quest' as quest, data->>'id' as id, data->>'yes' as yes, count(distinct player) as players
+      from metrics_events
+      where env = ${env} and day > ${today} - ${days}::int and kind = 'tutorial'
+      group by 1, 2, 3, 4, 5`),
+  );
+  const questsDone = rows<Record<string, unknown>>(
+    await db.execute(sql`
+      select data->>'id' as quest, count(distinct player) as players
+      from metrics_events
+      where env = ${env} and day > ${today} - ${days}::int and kind = 'quest'
+      group by 1`),
+  );
+  const skatedIn = rows<Record<string, unknown>>(
+    await db.execute(sql`select count(distinct player) as n from metrics_events where env = ${env} and day > ${today} - ${days}::int and kind = 'skate'`),
+  )[0] ?? {};
   const tot = rows<Record<string, unknown>>(
     await db.execute(sql`
       select count(distinct player) as players,
@@ -390,6 +415,11 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
     }),
     weeklyItems: items.map((r) => ({ id: String(r.id ?? "?"), buys: n(r.buys), coins: n(r.coins) })),
     origins: origins.map((r) => ({ src: String(r.src ?? "directo"), players: n(r.players), skaters: n(r.skaters), d1Of: n(r.d1_of), d1: n(r.d1) })),
+    tutorial: {
+      skaters: n(skatedIn.n),
+      steps: steps.map((r) => ({ step: String(r.step ?? ""), npc: (r.npc as string | null) ?? null, quest: (r.quest as string | null) ?? null, id: (r.id as string | null) ?? null, yes: (r.yes as string | null) ?? null, players: n(r.players) })),
+      done: questsDone.map((r) => ({ quest: String(r.quest ?? ""), players: n(r.players) })),
+    },
     totals: { players: n(tot.players), skaters: n(tot.skaters), quests: n(tot.quests), clips: n(tot.clips), shares: n(tot.shares), photoShares: n(tot.photo_shares) },
   };
 }

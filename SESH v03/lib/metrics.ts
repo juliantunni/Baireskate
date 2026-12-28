@@ -43,7 +43,12 @@ export type MetricKind =
   /** An invitation (lib/invite.ts): sent, its link opened by someone without an account, and paid (they landed their tricks). Signing in with one is guest_login's `invited`. */
   | "invite_share"
   | "invite_open"
-  | "invite_paid";
+  | "invite_paid"
+  /**
+   * A step of the tutorial, once per browser each (tutorialStep): `talk` (`npc`), `tips` (`yes` 1/0, Christian's offer), `accept`
+   * (`quest`) and `objective` (`quest`, `id`), for the park's quests only. Its end is `quest`.
+   */
+  | "tutorial";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */
@@ -66,6 +71,22 @@ export function track(kind: MetricKind, data?: Record<string, string | number>):
   } catch {
     // Never in the way of playing.
   }
+}
+
+/** The tutorial's steps already sent from this browser (so each counts people, and doesn't eat the hourly cap). */
+const STEPS_KEY = "sesh-tutorial-steps";
+export function tutorialStep(step: "talk" | "tips" | "accept" | "objective", data: Record<string, string | number> = {}): void {
+  if (typeof window === "undefined") return;
+  // (Christian's offer: the first answer only)
+  const key = step === "tips" ? step : [step, ...Object.values(data)].join(":");
+  try {
+    const sent: string[] = JSON.parse(localStorage.getItem(STEPS_KEY) ?? "[]");
+    if (sent.includes(key)) return;
+    localStorage.setItem(STEPS_KEY, JSON.stringify([...sent, key].slice(-200)));
+  } catch {
+    return;
+  }
+  track("tutorial", { step, ...data });
 }
 
 /** Where they first came from: the link's `?src=` (ig, tiktok, yt, sticker…), kept from their first visit with one. */

@@ -12,6 +12,7 @@ import { WebSocketServer } from "ws";
 import { createBots, loadLines } from "./bots.mjs";
 import { createComps } from "./comp.mjs";
 import { createDuels } from "./duel.mjs";
+import { createMutes, loadMutes } from "./mutes.mjs";
 import { censor, cleanName } from "./profanity.mjs";
 import { packStates } from "./state-codec.mjs";
 
@@ -163,6 +164,31 @@ if (BOTS_ON) {
  * Crews (the game's server keeps who's in them): members online share a key, which only members are
  * given, and with it a private chat; voice set to "crew only" is heard (and seen as on) only by them.
  */
+/** Kept out of the chat or the park from the game's /admin (mutes.mjs), asked every minute; MUTES=0 turns it off (tests). */
+const mutes = createMutes();
+const MUTED_TEXT = "Estás silenciado en el chat por los reportes de otros jugadores.";
+if (process.env.MUTES !== "0") {
+  const load = async () => {
+    const list = await loadMutes(GAME_URL);
+    if (!list) return;
+    mutes.set(list);
+    // (banned while in: out, as if the park were full)
+    for (const p of players.values()) {
+      if (!mutes.banned(p.tag, p.ip)) continue;
+      send(p.ws, { t: "full" });
+      p.ws.close(4001, "full");
+    }
+  };
+  void load();
+  setInterval(load, 60_000);
+}
+/** Out of the chat: only they're told (their line goes nowhere). */
+const mutedChat = (me) => {
+  if (!mutes.muted(me.tag, me.ip)) return false;
+  send(me.ws, { t: "chat", system: true, text: MUTED_TEXT });
+  return true;
+};
+
 const CREW_KEY = /^[\w-]{20,40}$/;
 const sameCrew = (a, b) => a.crew !== "" && a.crew === b.crew;
 /** Does `viewer` see `p`'s voice as on? */
@@ -190,6 +216,7 @@ function crewMessage(me, msg) {
       const text = censor(cleanText(msg.text, CHAT_MAX));
       if (!text || !me.crew || now - me.chatAt < CHAT_GAP_MS) return;
       me.chatAt = now;
+      if (mutedChat(me)) return;
       for (const q of players.values()) if (sameCrew(q, me)) send(q.ws, { t: "cchat", id: me.id, tag: me.tag, name: me.name, text });
       return;
     }
@@ -255,6 +282,7 @@ function directMessage(me, msg) {
       const now = Date.now();
       if (!text || now - me.chatAt < CHAT_GAP_MS) return;
       me.chatAt = now;
+      if (mutedChat(me)) return;
       if (dmOpen.has(key)) {
         send(other.ws, { t: "dm", op: "text", from: me.id, name: me.name, text });
         return;
@@ -317,7 +345,11 @@ const wss = new WebSocketServer({
   verifyClient: ({ origin }) => ORIGINS.length === 0 || ORIGINS.some((re) => re.test(origin ?? "")),
 });
 
-wss.on("connection", (ws) => {
+/** Where it comes from (Render passes it on in x-forwarded-for), for mutes.mjs only. */
+const ipOf = (req) => String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() || req.socket.remoteAddress || "";
+
+wss.on("connection", (ws, req) => {
+  const ip = ipOf(req);
   if (players.size >= MAX_PLAYERS) {
     send(ws, { t: "full" });
     ws.close(4001, "full");
@@ -343,10 +375,19 @@ wss.on("connection", (ws) => {
     if (!me) {
       if (msg.t !== "hello" || !ID.test(String(msg.player ?? ""))) return;
       clearTimeout(hello);
+      const tag = authorTag(msg.player);
+      // (banned from /admin: told the park is full, like the game shows it)
+      if (mutes.banned(tag, ip)) {
+        send(ws, { t: "full" });
+        ws.close(4001, "full");
+        return;
+      }
+      mutes.seen(tag, ip);
       me = {
         ws,
         id: `s${nextId++}`,
-        tag: authorTag(msg.player),
+        tag,
+        ip,
         ...cleanLook(msg),
         p: null,
         best: cleanBest(msg.best),
@@ -401,6 +442,7 @@ wss.on("connection", (ws) => {
         const now = Date.now();
         if (!text || now - me.chatAt < CHAT_GAP_MS) return;
         me.chatAt = now;
+        if (mutedChat(me)) return;
         broadcast({ t: "chat", id: me.id, text });
         return;
       }

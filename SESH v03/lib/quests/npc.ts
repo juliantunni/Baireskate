@@ -5,12 +5,12 @@ import { diogenesToday } from "./diogenes";
 import { QUESTS, QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
 import { legacy } from "../legacy/client";
-import { track } from "../metrics";
+import { track, tutorialStep } from "../metrics";
 import { DAILY_COINS, STREAK_BONUS, STREAK_EVERY, dailyPay, dayNumber } from "./daily-picks";
 import { nextStreak } from "./achievements-watch";
 import { CREW_FOUND_TRICKS } from "../crew/types";
 import { TRICK_TOTAL } from "../progress/catalog";
-import { TUTOR_NAME, tutorialAt, tutorialWaits, waitLines } from "./tutorial";
+import { TUTORIAL, TUTOR_NAME, tutorialAt, tutorialWaits, waitLines } from "./tutorial";
 import type { NpcId, QuestDef, Tip } from "./types";
 import { by, finger, openMenu, other, recenter, turning } from "../skate/device-words";
 
@@ -216,6 +216,7 @@ class Npcs {
   }
 
   private open(id: NpcId): void {
+    if (TUTORIAL.some((t) => t.npc === id)) tutorialStep("talk", { npc: id });
     const lines: DialogLine[] = [];
     // The tutorial hasn't got to them yet (and there's nothing between you two): go see whose turn it is.
     const at = this.tutorialAt();
@@ -362,10 +363,12 @@ class Npcs {
       return;
     }
     if (option === "nope") {
+      tutorialStep("tips", { yes: 0 });
       this.set({ dialog: { npc: d.npc, lines: [say("Tranqui, yo ando por acá cualquier cosa. ¡Divertite!")], index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
       return;
     }
     if (option === "tips") {
+      tutorialStep("tips", { yes: 1 });
       // How to play, and then his first lesson.
       const first = quests.next("christian");
       const lines = HOW_TO_PLAY.map(say);

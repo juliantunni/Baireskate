@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MetricsSummary } from "@/lib/server/metrics";
+import type { MetricsSummary, MetricsTutorial } from "@/lib/server/metrics";
+import { QUEST_BY_ID } from "@/lib/quests/quests";
+import { TUTORIAL, TUTOR_NAME } from "@/lib/quests/tutorial";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 import { METRICS_OFF_KEY } from "@/lib/metrics-off";
@@ -253,6 +255,8 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                   </tbody>
                 </table>
               )}
+              <h3 className="mb-1 mt-4 font-display text-[13px] uppercase">Tutorial (personas, últimos 14)</h3>
+              <TutorialFunnel data={data.tutorial} th={th} td={td} />
               <h3 className="mb-1 mt-4 font-display text-[13px] uppercase">Combos y caídas (últimos 14)</h3>
               <table className="w-full text-sm">
                 <thead>
@@ -286,5 +290,52 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
         </>
       ) : null}
     </GbcPanel>
+  );
+}
+
+/**
+ * Where people leave the tutorial: of those who skated in those days, how many got to each step (different players, each step once per
+ * browser), in the tutorial's order: talked to each regular, Christian's offer, each quest taken, each of its objectives, done.
+ */
+function TutorialFunnel({ data, th, td }: { data: MetricsTutorial | undefined; th: string; td: string }) {
+  if (!data) return <p className="text-sm text-muted-foreground">Sin datos.</p>;
+  const find = (step: string, f: Partial<Record<"npc" | "quest" | "id" | "yes", string>>) =>
+    data.steps.find((r) => r.step === step && Object.entries(f).every(([k, v]) => r[k as "npc"] === v))?.players ?? 0;
+  const done = (quest: string) => data.done.find((d) => d.quest === quest)?.players ?? 0;
+  const rows: { label: string; players: number; indent?: number }[] = [{ label: "Patinaron", players: data.skaters }];
+  for (const t of TUTORIAL) {
+    rows.push({ label: `Habló con ${TUTOR_NAME[t.npc] ?? t.npc}`, players: find("talk", { npc: t.npc }) });
+    if (t.npc === "christian") {
+      rows.push({ label: "Le dijo que sí a los tips", players: find("tips", { yes: "1" }), indent: 1 });
+      rows.push({ label: "Le dijo que no", players: find("tips", { yes: "0" }), indent: 1 });
+    }
+    for (const q of t.quests) {
+      const def = QUEST_BY_ID.get(q);
+      rows.push({ label: `Aceptó ${def?.name ?? q}`, players: find("accept", { quest: q }), indent: 1 });
+      for (const o of def?.objectives ?? []) rows.push({ label: o.label, players: find("objective", { quest: q, id: o.id }), indent: 2 });
+      rows.push({ label: `Terminó ${def?.name ?? q}`, players: done(q), indent: 1 });
+    }
+  }
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr>
+          <th className={th}>Paso</th>
+          <th className={th}>Personas</th>
+          <th className={th} title="De los que patinaron">%</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>
+            <td className={td} style={{ paddingLeft: `${0.5 + (r.indent ?? 0)}rem` }}>
+              {r.label}
+            </td>
+            <td className={td}>{r.players}</td>
+            <td className={td}>{pct(r.players, data.skaters)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

@@ -4,6 +4,8 @@ import path from "node:path";
 import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
+export type { Mute } from "./mutes";
+import { muteOn, type Mute } from "./mutes";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { INVITE_COINS, INVITE_MAX } from "@/lib/invite";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
@@ -56,6 +58,12 @@ export interface ParkStore {
   reports(): Promise<StoredReport[]>;
   /** Done with these reports (moderators). */
   dismissReports(ids: number[]): Promise<void>;
+  /** Players kept out of the chat (by public tag), the expired ones left out. */
+  mutes(): Promise<Mute[]>;
+  /** Keeps this player out of the chat until then (null: for good); a newer one replaces it. */
+  mute(mute: Mute): Promise<void>;
+  /** Back in the chat. */
+  unmute(tag: string): Promise<void>;
   /**
    * "Borrar mi cuenta": the player's profile (coins, purchases, boards, quests,
    * achievements), their place in every ranking, their graffiti and the link
@@ -85,6 +93,7 @@ interface Saved {
   /** How far the park's contents have been moved in (v04's bigger park: PARK_SHIFT). */
   shifted?: number;
   reports?: StoredReport[];
+  mutes?: Mute[];
   /** Past weeks (their Monday: entries), the last ten kept: the monthly ranking is made of them. */
   weeks?: Record<string, Ranked>;
   /** (old monthly rankings by biggest combo; no longer used) */
@@ -277,6 +286,27 @@ class FileParkStore implements ParkStore {
       const s = await this.load();
       const gone = new Set(ids);
       s.reports = (s.reports ?? []).filter((r) => !gone.has(r.id));
+      this.scheduleSave();
+    });
+  }
+
+  async mutes(): Promise<Mute[]> {
+    const s = await this.load();
+    return (s.mutes ?? []).filter((m) => muteOn(m));
+  }
+
+  mute(mute: Mute): Promise<void> {
+    return this.serial(async () => {
+      const s = await this.load();
+      s.mutes = [...(s.mutes ?? []).filter((m) => m.tag !== mute.tag && muteOn(m)), mute];
+      this.scheduleSave();
+    });
+  }
+
+  unmute(tag: string): Promise<void> {
+    return this.serial(async () => {
+      const s = await this.load();
+      s.mutes = (s.mutes ?? []).filter((m) => m.tag !== tag && muteOn(m));
       this.scheduleSave();
     });
   }

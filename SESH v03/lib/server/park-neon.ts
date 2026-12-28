@@ -6,6 +6,7 @@ import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
+import { muteOn, type Mute } from "./mutes";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { INVITE_CODE, INVITE_COINS, INVITE_MAX } from "@/lib/invite";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
@@ -516,6 +517,37 @@ export class NeonParkStore implements ParkStore {
     if (!clean.length) return;
     await this.reportsTable();
     await this.db.execute(sql`delete from park_reports where id in (${sql.join(clean.map((n) => sql`${n}`), sql`, `)})`);
+  }
+
+  private mutesReady: Promise<unknown> | null = null;
+  private mutesTable(): Promise<unknown> {
+    this.mutesReady ??= this.db
+      .execute(sql`create table if not exists park_mutes (tag text primary key, data jsonb not null, until timestamptz)`)
+      .catch((error: unknown) => {
+        this.mutesReady = null;
+        throw error;
+      });
+    return this.mutesReady;
+  }
+
+  async mutes(): Promise<Mute[]> {
+    await this.mutesTable();
+    const res = await this.db.execute(sql`select data from park_mutes where until is null or until > now()`);
+    return res.rows.map((r) => r.data as Mute).filter((m) => muteOn(m));
+  }
+
+  async mute(mute: Mute): Promise<void> {
+    await this.mutesTable();
+    const until = mute.until === null ? null : new Date(mute.until).toISOString();
+    await this.db.execute(
+      sql`insert into park_mutes (tag, data, until) values (${mute.tag}, ${JSON.stringify(mute)}::jsonb, ${until}) on conflict (tag) do update set data = excluded.data, until = excluded.until`,
+    );
+    await this.db.execute(sql`delete from park_mutes where until is not null and until < now()`);
+  }
+
+  async unmute(tag: string): Promise<void> {
+    await this.mutesTable();
+    await this.db.execute(sql`delete from park_mutes where tag = ${tag}`);
   }
 
   private crewsReady: Promise<unknown> | null = null;
