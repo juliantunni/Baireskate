@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { DAILY_COIN_CAP, NEW_TRICK_COINS, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
-import { PRO_BOARD, isFirstProBoard } from "@/lib/quests/pro-board";
+import { PRO_BOARD, isOldProBoard } from "@/lib/quests/pro-board";
 import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS, CATEGORY_ACHIEVEMENTS } from "@/lib/achievements-rewards";
@@ -454,6 +454,13 @@ export interface ProfileResult {
   dirty: boolean;
 }
 
+/** The name on the Tabla Pro after a save: a new one is a print; the same with another drawing is the player's own work (no name then). */
+function proName(was: BoardDesign, now: BoardDesign, bottom: string | null): { pro?: string } {
+  if (was.pro === undefined || typeof now.pro !== "string") return {};
+  const pro = cleanName(now.pro.slice(0, 16));
+  return pro !== was.pro ? (pro ? { pro } : {}) : bottom === was.bottom ? { pro } : {};
+}
+
 /** Applies a profile operation to the saved profile (or a new one); throws a reason when refused. */
 /** What a moderator's purse shows: they spend nothing (Julián, 26-dic: "dinero infinito en admin"). */
 export const ADMIN_COINS = 999_999;
@@ -473,7 +480,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
 
 function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
   if (!ID.test(op.player)) throw new Error("jugador inválido");
-  const boards = saved?.boards?.length ? saved.boards.map((b) => (isFirstProBoard(b) ? { ...PRO_BOARD } : b)) : [{ ...DEFAULT_BOARD }];
+  const boards = saved?.boards?.length ? saved.boards.map((b) => (isOldProBoard(b) ? { ...PRO_BOARD } : b)) : [{ ...DEFAULT_BOARD }];
   const profile: PlayerProfile = {
     id: op.player,
     coins: saved?.coins ?? 0,
@@ -681,6 +688,7 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
               ...(b.trucks ? { trucks: b.trucks.toLowerCase() } : {}),
               top: art(b.top),
               bottom: art(b.bottom),
+              ...proName(o, b, art(b.bottom)),
             }
           : o,
       );
