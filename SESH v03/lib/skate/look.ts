@@ -29,10 +29,10 @@ export const LOOK_FIELDS = [
   // (distance: out from its mouth (the hood's open face) over the bowl; height: above the deck; follow: how much it slides sideways with
   // you, 0 to 1; field of view: added to the camera's own while there)
   { group: "Cradle", key: "cradleCam", name: "Cámara afuera", min: 0, max: 1, step: 1, def: 1 },
-  { group: "Cradle", key: "cradleOut", name: "Distancia", min: 0, max: 90, step: 1, def: 14 },
+  { group: "Cradle", key: "cradleOut", name: "Distancia", min: 0, max: 120, step: 1, def: 30 },
   { group: "Cradle", key: "cradleUp", name: "Altura", min: -20, max: 60, step: 0.5, def: 2 },
   { group: "Cradle", key: "cradleSide", name: "Seguir de costado", min: 0, max: 1, step: 0.05, def: 0.45 },
-  { group: "Cradle", key: "cradleFov", name: "Campo de visión (°)", min: -40, max: 20, step: 1, def: -12 },
+  { group: "Cradle", key: "cradleFov", name: "Campo de visión (°)", min: -40, max: 20, step: 1, def: -22 },
   // (at full speed, on top of each camera's own)
   { group: "Velocidad · cámara baja", key: "speedFrom", name: "Desde (velocidad)", min: 0, max: 1.2, step: 0.01, def: 0.45 },
   { group: "Velocidad · cámara baja", key: "speedPitch", name: "Ángulo extra (°)", min: -30, max: 40, step: 0.5, def: 0 },
