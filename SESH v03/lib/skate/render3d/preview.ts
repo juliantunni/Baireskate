@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { BoardDesign } from "../../legacy/types";
 import type { CharacterId } from "../prefs";
 import { buildBoardModel, type BoardModel } from "./board-model";
-import { buildSkater, poseSkater, type SkaterRig } from "./skater3d";
+import { WALK_STANDOFF, buildSkater, poseSkater, type SkaterRig } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { hasRiderModel, loadRiderModels, riderModelsReady } from "./rider-models";
 import type { Outfit } from "../../outfit/types";
@@ -28,7 +28,7 @@ export interface Preview {
 }
 
 /** (park) Where the rider and the board stand, and how tall the picture takes the rider to be. */
-const PARK = { rider: -3.4, board: 5.6, tall: 14 } as const;
+const PARK = { rider: -3.4, board: 5.6, tall: 15.2 } as const;
 
 /** Standing still, for the menus. */
 const REST = {
@@ -141,7 +141,12 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     turntable.visible = true;
     if (options.park) {
       turntable.position.set(PARK.board, 6.1, 0);
-      if (rig) rig.root.position.x = PARK.rider;
+      if (rig) {
+        // On foot, standing, face and chest to the camera (as in the home's menu).
+        const heading = Math.PI / 2 - Math.atan2(-PARK.rider, 29);
+        poseSkater(rig, { ...REST, x: PARK.rider, heading, walking: true }, WALK_STANDOFF, 1);
+        bodyY = rig.body.position.y;
+      }
       // (the home's camera, engine3d.ts placeMenuCamera: the floor lines up with its picture)
       camera.position.set(0, PARK.tall * 0.62, (PARK.tall * 1.12) / (2 * Math.tan((camera.fov * Math.PI) / 360)));
       camera.lookAt(0, PARK.tall * 0.5, 0);
