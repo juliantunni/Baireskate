@@ -18,7 +18,7 @@ export interface LinkPicture {
 export async function linkPicture({ title, big, small, tag, keep }: LinkPicture, size: { width: number; height: number }): Promise<Response> {
   const [photo, logo, font] = await Promise.all([
     read("app/opengraph-image.jpg", "image/jpeg"),
-    read("public/sesh-logo.svg", "image/svg+xml"),
+    read("public/sesh-beta-logo.svg", "image/svg+xml"),
     readFile(join(process.cwd(), "assets/rubik-black-italic.ttf")),
   ]);
   return new ImageResponse(

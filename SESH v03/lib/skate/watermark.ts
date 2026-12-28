@@ -6,22 +6,24 @@
 export const SESH_URL = "seshplay.com";
 
 let logoImage: Promise<HTMLImageElement | null> | null = null;
-/** The SESH logo (public/sesh-logo.svg), loaded once. */
+/** The SESH logo with BETA in it (public/sesh-beta-logo.svg, Julián 27-dic), loaded once. */
 export function loadLogo(): Promise<HTMLImageElement | null> {
   logoImage ??= new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = "/sesh-logo.svg";
+    img.src = "/sesh-beta-logo.svg";
   });
   return logoImage;
 }
 
-/** The logo as a white sticker bottom left, and the address to its right. */
-/** `urlSize`: the address's letters, of the logo's height (photos 0.4; clips, watched smaller, 0.5). */
+/**
+ * The logo as a white sticker bottom left, and the address to its right, level with the logo's middle.
+ * `urlSize`: the address's letters, of the logo's height (photos 0.4; clips, watched smaller, 0.5).
+ */
 export function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, w: number, h: number, urlSize = 0.4): void {
   const lw = Math.round(Math.min(w, h * 1.6) * 0.22);
-  const lh = Math.round(lw * (208.88 / 623.04));
+  const lh = Math.round(lw * (205 / 611.47));
   const m = Math.round(Math.min(w, h) * 0.04);
   ctx.save();
   ctx.drawImage(whiteLogo(logo, lw, lh), m, h - lh - m);
@@ -31,7 +33,8 @@ export function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement,
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   const x = m + lw + Math.round(size * 0.6);
-  const y = h - m - Math.round(lh * 0.12);
+  const ink = ctx.measureText(SESH_URL);
+  const y = Math.round(h - m - lh / 2 + (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2);
   ctx.lineJoin = "round";
   ctx.lineWidth = Math.max(2, size * 0.28);
   ctx.strokeStyle = "rgba(28,26,34,0.85)";

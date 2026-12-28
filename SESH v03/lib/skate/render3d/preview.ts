@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { BoardDesign } from "../../legacy/types";
 import type { CharacterId } from "../prefs";
 import { buildBoardModel, type BoardModel } from "./board-model";
-import { buildSkater, poseSkater, type SkaterRig } from "./skater3d";
+import { WALK_STANDOFF, buildSkater, poseSkater, type SkaterRig } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { hasRiderModel, loadRiderModels, riderModelsReady } from "./rider-models";
 import type { Outfit } from "../../outfit/types";
@@ -22,8 +22,13 @@ export interface Preview {
   setOutfit(outfit: Outfit): void;
   /** (alone) Turns the rider this much (radians): the gamepad. */
   turn(by: number): void;
+  /** What it shows right now, this big (the shared picture). */
+  snapshot(w: number, h: number): HTMLCanvasElement;
   dispose(): void;
 }
+
+/** (park) Where the rider and the board stand, and how tall the picture takes the rider to be. */
+const PARK = { rider: -3.4, board: 5.6, tall: 15.2 } as const;
 
 /** Standing still, for the menus. */
 const REST = {
@@ -49,8 +54,9 @@ const REST = {
 /**
  * `alone`: just the rider, big and standing (the clothes shop), turned by dragging on it (mouse or
  * touch); a little turn back and forth of its own until you touch it.
+ * `park`: rider and board big, seen as in the home's menu, to stand on its picture (public/ui/card-park.webp).
  */
-export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; alone?: boolean; outfit?: Outfit; spinBoard?: boolean }): Preview {
+export function createPreview(canvas: HTMLCanvasElement, options: { character: CharacterId | null; board: BoardDesign; riderOnly?: boolean; goofy?: boolean; alone?: boolean; outfit?: Outfit; spinBoard?: boolean; park?: boolean }): Preview {
   // Colours as the game draws them (no colour management, linear out): with it on they come out washed.
   THREE.ColorManagement.enabled = false;
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -82,6 +88,18 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   shadow.scale.set(7.5, 3, 1);
   shadow.position.y = 0.02;
   stage.add(shadow);
+  // (park) The rider's and the board's shadows on the floor.
+  const ground = new THREE.Group();
+  if (options.park) {
+    for (const [x, w, d] of [[PARK.rider, 3.6, 2], [PARK.board, 1.9, 1.2]] as const) {
+      const spot = new THREE.Mesh(shadow.geometry, new THREE.MeshBasicMaterial({ color: 0x1a1226, transparent: true, opacity: 0.45, depthWrite: false }));
+      spot.rotation.x = -Math.PI / 2;
+      spot.scale.set(w, d, 1);
+      spot.position.set(x, 0.02, 0);
+      ground.add(spot);
+    }
+    scene.add(ground);
+  }
   let goofy = options.goofy ?? false;
   // (as in the game, engine3d.ts: BOARD_RIDE 1.8, the rider on its deck)
   const DECK = (3 - 1.2 + 0.5) * 0.85;
@@ -121,6 +139,19 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
       return;
     }
     turntable.visible = true;
+    if (options.park) {
+      turntable.position.set(PARK.board, 6.1, 0);
+      if (rig) {
+        // On foot, standing, face and chest to the camera (as in the home's menu).
+        const heading = Math.PI / 2 - Math.atan2(-PARK.rider, 29);
+        poseSkater(rig, { ...REST, x: PARK.rider, heading, walking: true }, WALK_STANDOFF, 1);
+        bodyY = rig.body.position.y;
+      }
+      // (the home's camera, engine3d.ts placeMenuCamera: the floor lines up with its picture)
+      camera.position.set(0, PARK.tall * 0.62, (PARK.tall * 1.12) / (2 * Math.tan((camera.fov * Math.PI) / 360)));
+      camera.lookAt(0, PARK.tall * 0.5, 0);
+      return;
+    }
     // Rider on the left, board on the right; alone, the board in the middle.
     turntable.position.set(withRider ? 5 : 0, 6.6, 0);
     if (rig) rig.root.position.x = -4;
@@ -282,6 +313,24 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
     turn(by: number) {
       touched = true;
       spin += by;
+    },
+    snapshot(w: number, h: number) {
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = h;
+      const ratio = renderer.getPixelRatio();
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      // (the board's graphic to us, whichever way it was turning)
+      if (options.park) turntable.rotation.y = 0.5 - Math.PI / 2;
+      renderer.render(scene, camera);
+      out.getContext("2d")?.drawImage(canvas, 0, 0, w, h);
+      renderer.setPixelRatio(ratio);
+      resize();
+      renderer.render(scene, camera);
+      return out;
     },
     dispose() {
       gone = true;

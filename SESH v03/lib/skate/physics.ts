@@ -440,8 +440,10 @@ export class SkaterSim {
   readonly s: Skater = createSkater();
   /** Nitro (races): seconds left of it, and the extra top speed it leaves behind (fades away after). */
   nitro = 0;
-  /** The push top speed and the top speed times this ("modo chill": PHYS.chillSpeed). */
+  /** "Modo chill": the top speed times this (PHYS.chillSpeed), the push top speed (chillPush) and a push's strength (chillKick). */
   topScale = 1;
+  pushScale = 1;
+  kickScale = 1;
   private nitroCap = 0;
   /** A landed combo's kick (comboBoost): seconds left, how fast it can take you, how hard it pushes. */
   private kick = { t: 0, top: 0, accel: 0 };
@@ -838,7 +840,7 @@ export class SkaterSim {
       s.kickLeft -= dt;
       if (!s.manual && !s.braking) {
         const forward = s.vx * Math.cos(s.heading) + s.vy * Math.sin(s.heading);
-        const gain = Math.min((s.kickBoost / PHYS.kickSeconds) * dt, Math.max(0, PHYS.pushTopSpeed * this.topScale - Math.max(0, forward)));
+        const gain = Math.min((s.kickBoost / PHYS.kickSeconds) * dt, Math.max(0, PHYS.pushTopSpeed * this.pushScale - Math.max(0, forward)));
         s.vx += Math.cos(s.heading) * gain;
         s.vy += Math.sin(s.heading) * gain;
         s.pushing = true;
@@ -2492,7 +2494,7 @@ export class SkaterSim {
       if (acceptInput && !s.manual && controls.takeKick()) {
         const quick = this.time - s.lastKickAt < PHYS.kickCadence;
         s.lastKickAt = this.time;
-        const gain = Math.min(quick ? PHYS.kickGainFast : PHYS.kickGain, Math.max(0, PHYS.pushTopSpeed * this.topScale - speed));
+        const gain = Math.min((quick ? PHYS.kickGainFast : PHYS.kickGain) * this.kickScale, Math.max(0, PHYS.pushTopSpeed * this.pushScale - speed));
         const k = speed > 1 ? gain / speed : 0;
         s.vx += s.vx * k;
         s.vy += s.vy * k;

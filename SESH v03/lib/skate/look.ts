@@ -1,3 +1,5 @@
+import { chill } from "./chill";
+
 /**
  * The game's look, tunable while playing (the "Filtros" panel: local and preview only, to try
  * aesthetics and camera deformations). Read by the engine every frame; kept on this device.
@@ -91,6 +93,18 @@ export const LOOK_ON_PHONE = (() => {
 export const LOOK_DEFAULTS = { ...Object.fromEntries(LOOK_FIELDS.map((f) => [f.key, f.def])), ...(LOOK_ON_PHONE ? PHONE : SCREEN) } as Look;
 
 let current: Look = { ...LOOK_DEFAULTS };
+/**
+ * "Modo chill" (Julián, 27-dic): its own camera and look on top of the usual one, in use while it's on.
+ * CHILL is what ships (nothing yet: the same as always); the panel tunes it ("Editar el modo chill").
+ */
+const CHILL: Partial<Look> = {};
+const CHILL_KEY = "sesh-look-chill";
+let chillLayer: Partial<Look> = { ...CHILL };
+let chillEditing = false;
+let merged: Look = current;
+const remerge = () => {
+  merged = chill.on() ? { ...current, ...chillLayer } : current;
+};
 const listeners = new Set<() => void>();
 /** How long what you're tuning stays on screen after you let go of the slider (ms). */
 const SHOW_MS = 2500;
@@ -102,20 +116,69 @@ if (typeof window !== "undefined") {
       const v = Number(saved[f.key]);
       if (Number.isFinite(v)) current[f.key] = Math.min(f.max, Math.max(f.min, v));
     }
+    const savedChill = JSON.parse(localStorage.getItem(CHILL_KEY) ?? "null") as Partial<Look> | null;
+    if (savedChill) {
+      chillLayer = {};
+      for (const f of LOOK_FIELDS) {
+        const v = Number(savedChill[f.key]);
+        if (savedChill[f.key] !== undefined && Number.isFinite(v)) chillLayer[f.key] = Math.min(f.max, Math.max(f.min, v));
+      }
+    }
   } catch {
     // Defaults.
   }
+  remerge();
+  chill.subscribe(() => {
+    remerge();
+    listeners.forEach((l) => l());
+  });
 }
+const saveChill = () => {
+  try {
+    localStorage.setItem(CHILL_KEY, JSON.stringify(chillLayer));
+  } catch {
+    // Not kept; still applies now.
+  }
+};
 
 export const look = {
-  get: (): Look => current,
+  /** What's in use: the usual look, with the chill one on top while "modo chill" is on. */
+  get: (): Look => merged,
+  /** The panel is tuning the chill mode's own (it's on while it does). */
+  chillEdit: (): boolean => chillEditing,
+  setChillEdit(on: boolean): void {
+    chillEditing = on;
+    if (on) chill.set(true);
+    listeners.forEach((l) => l());
+  },
+  /** The chill mode's own values (only what differs from the usual). */
+  chillValues: (): Partial<Look> => chillLayer,
+  /** The usual value, under the chill mode's. */
+  usual: (key: LookKey): number => current[key],
+  /** Back to the usual value in the chill mode. */
+  unsetChill(key: LookKey): void {
+    const { [key]: _gone, ...rest } = chillLayer;
+    void _gone;
+    chillLayer = rest;
+    saveChill();
+    remerge();
+    listeners.forEach((l) => l());
+  },
   /** The panel is moving something only seen flat out or down in the deep end: show it for a moment, standing still. */
   show(what: "speed" | "deep" | null): void {
     shown = what && { what, until: performance.now() + SHOW_MS };
   },
   showing: (): "speed" | "deep" | null => (shown && performance.now() < shown.until ? shown.what : null),
   set(patch: Partial<Look>): void {
+    if (chillEditing) {
+      chillLayer = { ...chillLayer, ...patch };
+      saveChill();
+      remerge();
+      listeners.forEach((l) => l());
+      return;
+    }
     current = { ...current, ...patch };
+    remerge();
     try {
       localStorage.setItem(KEY, JSON.stringify(current));
     } catch {
@@ -125,8 +188,11 @@ export const look = {
   },
   reset(): void {
     current = { ...LOOK_DEFAULTS };
+    chillLayer = { ...CHILL };
+    remerge();
     try {
       localStorage.removeItem(KEY);
+      localStorage.removeItem(CHILL_KEY);
     } catch {
       // Nothing kept.
     }
