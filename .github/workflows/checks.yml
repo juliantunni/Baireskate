@@ -60,6 +60,8 @@ jobs:
         run: npx tsx scripts/walk-check.ts
       - name: tap-check
         run: npx tsx scripts/tap-check.mts
+      - name: double-tap-check
+        run: npx tsx scripts/double-tap-check.ts
       - name: feel-check (timing perdonado, caída, aterrizaje limpio y largada)
         run: npx tsx scripts/feel-check.ts
       - name: glossary-check (diccionario y retos del día)

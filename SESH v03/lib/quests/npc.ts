@@ -21,7 +21,7 @@ import { by, finger, openMenu, other, recenter, turning } from "../skate/device-
  * you from riding: they're only there if you come over.
  * - Christian, by the entrance: tips if you want them (how to play, then his four lessons), random tips after.
  * - The rat, at the back on the left: graffiti.
- * - The fly: your menu (tap your skater) and using it: the chat, your board, a competition.
+ * - The fly: your menu (tap your skater twice) and using it: the chat, your board, a competition.
  * - The pigeon: the cameras.
  * The first four are the tutorial, in order (tutorial.ts): Christian, the fly, the pigeon, the rat.
  * - Diógenes, the only human in the park: somewhere new every day, no "!", a quote a day (diogenes.ts).

@@ -13,7 +13,7 @@ import { net } from "@/lib/multiplayer/net";
 import { blocked } from "@/lib/multiplayer/block";
 import { news, type GameUpdate } from "@/lib/news";
 import { session } from "@/lib/skate/session";
-import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
+import { anchors, radialMenu, tapTargets } from "@/lib/skate/screen-anchor";
 import { legacy } from "@/lib/legacy/client";
 import { useCompeting } from "./quest-ui";
 import { CloseButton } from "./ui/close-button";
@@ -51,7 +51,7 @@ export function CrewButton({ className, onPick }: { className: string; onPick: (
 
 /**
  * Something new in the menu round the skater: they say so, with an orange speech bubble like the NPCs'
- * ("!"). Tapping it opens the menu (tapping them does too), and there the red dot marks the button.
+ * ("!"). It isn't a button: two taps there, or on them, open the menu, and there the red dot marks the button.
  * HTML, not drawn in the park: clips and photos don't get it.
  */
 export function SkaterNewsBubble() {
@@ -65,7 +65,13 @@ export function SkaterNewsBubble() {
   // (over their head goes the balance too: that one first)
   const competing = useCompeting();
   const on = wanted && !competing && !open && phase === "playing" && !grinding && !manualing;
-  const ref = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tapTargets.bubble = on;
+    return () => {
+      tapTargets.bubble = false;
+    };
+  }, [on]);
   useEffect(() => {
     if (!on) return;
     const place = () => {
@@ -83,12 +89,11 @@ export function SkaterNewsBubble() {
   }, [on]);
   if (!on) return null;
   return (
-    <button
+    <div
       ref={ref}
-      type="button"
-      onClick={() => radialMenu.set(true)}
-      aria-label="Hay algo nuevo: abrir tu menú"
-      className="pointer-events-auto fixed left-0 top-0 z-10 flex h-12 w-12 items-end justify-center pb-2 focus-visible:outline-4 focus-visible:outline-trim"
+      role="img"
+      aria-label="Hay algo nuevo en tu menú"
+      className="pointer-events-none fixed left-0 top-0 z-10 flex h-12 w-12 items-end justify-center pb-2"
       style={{ visibility: "hidden" }}
     >
       <span className="news-dot relative flex h-8 min-w-8 items-center justify-center rounded-lg border-2 border-ink bg-primary px-2 font-display text-lg leading-none text-primary-foreground shadow-[2px_2px_0_0_var(--ink)]">
@@ -97,7 +102,7 @@ export function SkaterNewsBubble() {
           <path d="M0,0 L7,9 L14,0" fill="var(--primary)" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" />
         </svg>
       </span>
-    </button>
+    </div>
   );
 }
 

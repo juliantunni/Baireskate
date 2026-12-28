@@ -79,7 +79,7 @@ const FORWARD_HOLD: StickMove = { stick: "izq", path: [[0, 0], [0, -1]], hold: t
 const BALANCE: StickMove = { stick: "izq", path: [[-0.6, 0], [0.6, 0]], label: "Equilibrio" };
 
 /** A step: your menu, open. */
-const OPEN_STEP = by("Tocá sobre tu skater", "Hacé click en tu skater", "Abrí tu menú con %menu%");
+const OPEN_STEP = by("Doble tap en tu skater", "Doble click en tu skater", "Abrí tu menú con %menu%");
 
 // --- Places ------------------------------------------------------------------------
 
@@ -305,7 +305,7 @@ export const QUESTS: readonly QuestDef[] = [
       did("paint", "Pintá algo", "paint", undefined, `En el modo graffiti, ${by("arrastrá el dedo", "arrastrá con el mouse", "arrastrá con el mouse (el joystick no pinta)")} sobre una pared o el piso cerca tuyo (adentro del cubo amarillo) y soltá. Con un trazo alcanza. Cada color es una lata que se gasta.`),
     ],
   },
-  // --- The fly: your menu (tap your skater), and using it ------------------------------
+  // --- The fly: your menu (tap your skater twice), and using it ------------------------------
   {
     id: "m1-chat",
     giver: "mosca",

@@ -22,8 +22,8 @@ export const hook = by("tocá la zona derecha", "hacé click izquierdo", "apret�
 export const FORWARD = by("Stick izquierdo para arriba", "Mantené W", "Stick izquierdo para arriba");
 /** Turning, or keeping your balance. */
 export const turning = by("con el stick izquierdo", "con A y D", "con el stick izquierdo");
-export const openMenu = by("presioná sobre tu personaje", "hacé click en tu personaje (o apretá M)", "apretá %menu%");
-export const OPEN_MENU = by("Presioná sobre tu personaje", "Hacé click en tu personaje (o apretá M)", "Apretá %menu%");
+export const openMenu = by("hacé doble tap en tu personaje", "hacé doble click en tu personaje (o apretá M)", "apretá %menu%");
+export const OPEN_MENU = by("Hacé doble tap en tu personaje", "Hacé doble click en tu personaje (o apretá M)", "Apretá %menu%");
 /** Picking something on screen: "tocá" la percha. */
 export const press = by("tocá", "hacé click en", "elegí");
 export const PRESS = by("Tocá", "Hacé click en", "Elegí");

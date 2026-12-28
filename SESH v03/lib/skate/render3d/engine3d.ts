@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { diagEnabled, diagFlag, diagLog, diagStatus } from "../diag";
 import { simplifyFloor } from "./simplify";
 import { attachPlayfieldInput } from "../playfield-input";
+import { DOUBLE_TAP_MS, DoubleTap } from "../double-tap";
 import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
 import { BIG_COMBO, HUGE_COMBO, cheer } from "../audio/cheers";
@@ -81,6 +82,7 @@ import { buildNpc, loadNpcModel, npcReady } from "./npc-models";
 const STEP = 1 / 120;
 /** How close (px) to another player a tap must land to pick them. */
 const PICK_PX = 36;
+const ZONE_PICK_PX = 26;
 /** A zombie's name over its head (Mancha zombi). */
 const ZOMBIE_RED = "#ff4b4b";
 const MAX_STEPS = 8;
@@ -875,20 +877,38 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   document.addEventListener("visibilitychange", onVisibility);
 
   // --- Playfield: drag = right stick; with a mouse, right button = push + left stick --
-  // Tapping yourself opens your menu; the bubble over someone you're next to, a talk; another
-  // player, a duel (after asking).
-  const pickAt = (at: { x: number; y: number }): boolean => {
-    if (hud.getSnapshot().phase !== "playing") return false;
+  // Two taps on yourself open your menu (one alone is the start of a trick, or nothing); the bubble over
+  // someone you're next to, a talk; another player, a duel (after asking).
+  const twice = new DoubleTap();
+  let menuOpenedAt = -Infinity;
+  /** On your skater. Over the gesture zone, where taps in a row are pushes, only right on them. */
+  const onMe = (at: { x: number; y: number }, inZone = false): boolean => {
     const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55);
-    if (me && Math.hypot(me.x - at.x, me.y - at.y) < Math.max(PICK_PX, me.scale * 7)) {
-      radialMenu.toggle();
-      return true;
+    if (!me) return false;
+    if (Math.hypot(me.x - at.x, me.y - at.y) < (inZone ? ZONE_PICK_PX : Math.max(PICK_PX, me.scale * 7))) return true;
+    // (the "!" over their head: crew-ui.tsx)
+    const head = me.y - 30 * Math.max(0.6, Math.min(1.6, me.scale));
+    return tapTargets.bubble && Math.abs(me.x - at.x) < 26 && at.y > head - 50 && at.y <= me.y;
+  };
+  const tapSelf = (at: { x: number; y: number }, now: number, inZone: boolean): boolean => {
+    if (hud.getSnapshot().phase !== "playing" || radialMenu.get()) return false;
+    if (!onMe(at, inZone)) {
+      twice.reset();
+      return false;
     }
-    // Your menu is open: a tap anywhere else just closes it (no push, no talk).
+    if (!twice.tap(now)) return false;
+    menuOpenedAt = now;
+    radialMenu.set(true);
+    return true;
+  };
+  const pickAt = (at: { x: number; y: number }, now: number): boolean => {
+    if (hud.getSnapshot().phase !== "playing") return false;
+    // Your menu is open: a tap anywhere just closes it (no push, no talk). Not a third one in a row.
     if (radialMenu.get()) {
-      radialMenu.set(false);
+      if (now - menuOpenedAt > DOUBLE_TAP_MS) radialMenu.set(false);
       return true;
     }
+    if (onMe(at)) return false;
     // The one you're next to: their bubble (drawn just over their head, up to ~110 px wide and 40
     // tall) or their body. Generous: small ones (the pigeon) are hard to hit otherwise.
     const near = npc.get().near;
@@ -944,12 +964,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   // (the gesture zone asks too: see tapTargets)
   tapTargets.pick = pickAt;
+  tapTargets.self = tapSelf;
   const playfield = attachPlayfieldInput(canvas, {
     playing: () => hud.getSnapshot().phase === "playing",
     now: () => elapsed,
     recenter: () => camera.recenter(sim.s.heading),
     unlock: () => sfx.unlock(),
-    pick: (at) => pickAt(at),
+    pick: (at, now) => pickAt(at, now),
+    onSelf: (at) => onMe(at),
+    tap: (at, now) => void tapSelf(at, now, false),
   });
   const trail = playfield.trail;
   let lastTags: RemoteTag[] = [];
@@ -2172,6 +2195,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       disposed = true;
       cancelAnimationFrame(raf);
       if (tapTargets.pick === pickAt) tapTargets.pick = null;
+      if (tapTargets.self === tapSelf) tapTargets.self = null;
       observer.disconnect();
       painter.dispose();
       remotes.dispose();
