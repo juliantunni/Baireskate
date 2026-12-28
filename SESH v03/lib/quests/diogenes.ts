@@ -92,27 +92,25 @@ export function quoteOf(day: number): Quote {
 
 type Pt = { x: number; y: number };
 
-/** Where he lies: which way he looks (degrees), and at which end of him the barrel is. */
+/** Where he lies, and which way he looks (degrees). */
 export interface DiogenesSpot extends Pt {
   facing: number;
-  barrel: "head" | "feet";
 }
 
 /**
- * Where he may sleep (Julián's picks, in park coordinates): one a day. He lies on his side, a metre long plus
- * the barrel in line with him, so each spot has its own turn, worked out for the two to fit without going into a
- * wall or a ramp: back to the wall, looking out at the park (within a metre of the point picked).
+ * Where he may sleep (Julián's picks, in park coordinates): one a day. He lies on his side, a metre long, so
+ * each spot has its own turn, worked out for him to fit without going into a wall or a ramp: back to the wall, looking out at the park (within a metre of the point picked).
  */
 export const DIOGENES_SPOTS: readonly DiogenesSpot[] = [
-  { x: 566, y: 345, facing: 180, barrel: "head" },
-  { x: 1094, y: 519, facing: 225, barrel: "head" },
-  { x: 1144, y: 368, facing: 190, barrel: "head" },
-  { x: 440, y: 92, facing: 240, barrel: "head" },
-  { x: 262.6, y: 483, facing: 320, barrel: "head" }, // up on the bleachers' first step, along it
-  { x: 250, y: 382, facing: 180, barrel: "head" },
-  { x: 139, y: 272, facing: 100, barrel: "head" },
-  { x: 36, y: 191, facing: 50, barrel: "feet" },
-  { x: 39, y: 199, facing: 320, barrel: "head" },
+  { x: 566, y: 345, facing: 180 },
+  { x: 1094, y: 519, facing: 225 },
+  { x: 1144, y: 368, facing: 190 },
+  { x: 440, y: 92, facing: 240 },
+  { x: 262.6, y: 483, facing: 320 }, // up on the bleachers' first step, along it
+  { x: 250, y: 382, facing: 180 },
+  { x: 139, y: 272, facing: 100 },
+  { x: 36, y: 191, facing: 50 },
+  { x: 39, y: 199, facing: 320 },
 ];
 
 /** Where he may sleep (the others are no longer looked at: the spots are hand-picked). */
@@ -121,10 +119,10 @@ export function diogenesSpots(_others: readonly Pt[]): readonly DiogenesSpot[] {
 }
 
 /** Where he is today, which way he faces, and what he has to say. */
-export function diogenesToday(others: readonly Pt[], now = Date.now()): { day: number; x: number; y: number; heading: number; barrel: DiogenesSpot["barrel"]; quote: Quote } {
+export function diogenesToday(others: readonly Pt[], now = Date.now()): { day: number; x: number; y: number; heading: number; quote: Quote } {
   const day = dayNumber(now);
   const spots = diogenesSpots(others);
   const h = hash(day);
-  const spot = spots[h % Math.max(1, spots.length)] ?? { x: SPAWN.x - 60, y: SPAWN.y, facing: 0, barrel: "head" };
-  return { day, x: spot.x, y: spot.y, heading: (spot.facing * Math.PI) / 180, barrel: spot.barrel, quote: quoteOf(day) };
+  const spot = spots[h % Math.max(1, spots.length)] ?? { x: SPAWN.x - 60, y: SPAWN.y, facing: 0 };
+  return { day, x: spot.x, y: spot.y, heading: (spot.facing * Math.PI) / 180, quote: quoteOf(day) };
 }
