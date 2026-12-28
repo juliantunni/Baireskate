@@ -1,4 +1,5 @@
 import { legacy } from "./legacy/client";
+import { SRC, sourceOf } from "./source";
 import { hud } from "./skate/hud-store";
 import { METRICS_OFF_KEY } from "./metrics-off";
 import { LOGIN_EVENT_KEY } from "./account";
@@ -91,15 +92,17 @@ export function tutorialStep(step: "talk" | "tips" | "accept" | "objective", dat
   track("tutorial", { step, ...data });
 }
 
-/** Where they first came from: the link's `?src=` (ig, tiktok, yt, sticker…), kept from their first visit with one. */
+/**
+ * Where they first came from (ig, tiktok, yt, sticker…), kept from their first visit with one: the link's `?src=`,
+ * or else what Instagram and the others leave on arrival (utm_source, the referrer, their app's browser; source.ts).
+ */
 const SRC_KEY = "sesh-src";
-const SRC = /^[a-z0-9_]{1,20}$/;
 function firstSource(): string | null {
   try {
     const kept = localStorage.getItem(SRC_KEY);
     if (kept && SRC.test(kept)) return kept;
-    const src = new URLSearchParams(location.search).get("src")?.trim().toLowerCase() ?? "";
-    if (!SRC.test(src)) return null;
+    const src = sourceOf(location.href, document.referrer, navigator.userAgent);
+    if (!src) return null;
     localStorage.setItem(SRC_KEY, src);
     return src;
   } catch {
