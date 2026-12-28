@@ -375,7 +375,7 @@ export function RadialMenu() {
   const step = (2 * Math.asin(ARC_GAP / 2 / r) * 180) / Math.PI;
   const from = -90 - (step * (items.length - 1)) / 2;
   return (
-    <div ref={ref} data-reach={r + 30 + 28 + 10} className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
+    <div ref={ref} data-reach={r + 30 + 28 + 10} className="pointer-events-none fixed left-0 top-0 z-10" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
       {items.map((item, i) => {
         const a = ((from + step * i) * Math.PI) / 180;
         return (

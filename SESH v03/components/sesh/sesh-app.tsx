@@ -82,7 +82,21 @@ export function SeshApp() {
       <GameCanvas />
 
       <div className={painting || photoing || phase === "intro" ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
-        <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col items-start gap-2">
+        {/* What's touched to play goes first, under everything else: where a card is over your skater, a tap is the card's. */}
+        {/* (with a joystick, for its hints: how to push, the first trick) */}
+        {watching ? null : <GestureZone active={playing} />}
+        {/* The left stick (kept in its place, invisible, with a joystick). */}
+        <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
+          <div className={pad || !touch ? "invisible" : undefined}>
+            <MoveStick active={playing || watching} />
+          </div>
+        </div>
+        {/* (over the gesture zone, under the cards) */}
+        <SkaterNewsBubble />
+        <RadialMenu />
+        <SkaterHint />
+
+        <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex flex-col items-start gap-2">
           <HudClock />
           {botTool ? <BotRecorder /> : null}
           <QuestTracker />
@@ -128,14 +142,6 @@ export function SeshApp() {
 
         {/* (with a joystick too: the same moves, as a reference) */}
         {watching ? null : <QuestGesture />}
-        {/* (with a joystick, for its hints: how to push, the first trick) */}
-        {watching ? null : <GestureZone active={playing} />}
-        {/* The left stick (kept in its place, invisible, with a joystick). */}
-        <div className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1rem,7vw)]">
-          <div className={pad || !touch ? "invisible" : undefined}>
-            <MoveStick active={playing || watching} />
-          </div>
-        </div>
       </div>
 
       {phase === "intro" ? (
@@ -152,11 +158,8 @@ export function SeshApp() {
       {phase === "over" ? <ResultsScreen /> : null}
       <ChusmearPanel />
       <CrewPanel />
-      <SkaterNewsBubble />
-      <RadialMenu />
       <ClipEditor />
       {photoing ? <PhotoUI /> : null}
-      <SkaterHint />
       {painting || photoing ? null : <QuestGuide />}
       <NpcShop />
       <PodiumGallery />

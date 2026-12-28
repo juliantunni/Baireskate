@@ -88,7 +88,7 @@ export function SkaterNewsBubble() {
       type="button"
       onClick={() => radialMenu.set(true)}
       aria-label="Hay algo nuevo: abrir tu menú"
-      className="pointer-events-auto fixed left-0 top-0 z-20 flex h-12 w-12 items-end justify-center pb-2 focus-visible:outline-4 focus-visible:outline-trim"
+      className="pointer-events-auto fixed left-0 top-0 z-10 flex h-12 w-12 items-end justify-center pb-2 focus-visible:outline-4 focus-visible:outline-trim"
       style={{ visibility: "hidden" }}
     >
       <span className="news-dot relative flex h-8 min-w-8 items-center justify-center rounded-lg border-2 border-ink bg-primary px-2 font-display text-lg leading-none text-primary-foreground shadow-[2px_2px_0_0_var(--ink)]">
