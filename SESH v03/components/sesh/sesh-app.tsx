@@ -41,6 +41,7 @@ import { ParkLoading } from "./park-loading";
 import { PodiumGallery } from "./podium-ui";
 import { GiftNotice } from "./gift-notice";
 import { GraphicsNotice } from "./graphics-notice";
+import { ModeNotice } from "./mode-notice";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
@@ -92,6 +93,7 @@ export function SeshApp() {
               <DmWindow />
             </>
           )}
+          <ModeNotice />
           <InviteNotice />
           <GiftNotice />
           <GraphicsNotice />

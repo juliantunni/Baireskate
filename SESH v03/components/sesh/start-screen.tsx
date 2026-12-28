@@ -134,15 +134,12 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
   );
 }
 
-/** The game's title, with its BETA sticker just under it (it takes no room of its own: what's below leaves it some). */
+/** The game's title: the logo with BETA in it (SESHBETA_LOGO, Julián 27-dic; it took the place of the BETA sticker). */
 function GameTitle({ className }: { className?: string }) {
   return (
     <div className={cn("relative w-full", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/sesh-logo.svg" alt="SESH" width={623} height={209} className="h-auto w-full" />
-      <span className="absolute left-1/2 top-full z-10 -mt-1.5 -translate-x-1/2 -rotate-3 rounded-md border-2 border-ink bg-accent px-2.5 py-1 font-display text-[15px] uppercase leading-none tracking-[0.12em] text-ink shadow-[2px_2px_0_0_var(--ink)] short:py-0.5 short:text-[12px]">
-        Beta
-      </span>
+      <img src="/sesh-beta-logo.svg" alt="SESH Beta" width={611} height={205} className="h-auto w-full" />
     </div>
   );
 }

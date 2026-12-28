@@ -6,13 +6,13 @@
 export const SESH_URL = "seshplay.com";
 
 let logoImage: Promise<HTMLImageElement | null> | null = null;
-/** The SESH logo (public/sesh-logo.svg), loaded once. */
+/** The SESH logo with BETA in it (public/sesh-beta-logo.svg, Julián 27-dic), loaded once. */
 export function loadLogo(): Promise<HTMLImageElement | null> {
   logoImage ??= new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = "/sesh-logo.svg";
+    img.src = "/sesh-beta-logo.svg";
   });
   return logoImage;
 }
@@ -21,7 +21,7 @@ export function loadLogo(): Promise<HTMLImageElement | null> {
 /** `urlSize`: the address's letters, of the logo's height (photos 0.4; clips, watched smaller, 0.5). */
 export function stampLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, w: number, h: number, urlSize = 0.4): void {
   const lw = Math.round(Math.min(w, h * 1.6) * 0.22);
-  const lh = Math.round(lw * (208.88 / 623.04));
+  const lh = Math.round(lw * (205 / 611.47));
   const m = Math.round(Math.min(w, h) * 0.04);
   ctx.save();
   ctx.drawImage(whiteLogo(logo, lw, lh), m, h - lh - m);

@@ -103,6 +103,28 @@ export function PauseMenu() {
         {main ? <GuestCoins /> : null}
         {main ? <WeeklyCard /> : null}
         {main ? <DailyCard /> : null}
+        {main ? (
+          // MODO NITRO / MODO CHILL (Julián 28-dic): between the day's goals and Seguir; its notice comes on resuming.
+          <div className="grid shrink-0 grid-cols-2 gap-2" role="group" aria-label="Modo de juego">
+            {(["nitro", "chill"] as const).map((mode) => {
+              const on = (mode === "chill") === chilling;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => chill.pick(mode)}
+                  className={cn(
+                    "min-h-11 rounded-lg border-[3px] border-ink px-2 py-2 font-display text-[13px] uppercase leading-none",
+                    on ? "bg-primary shadow-[2px_2px_0_0_var(--ink)]" : "bg-card text-muted-foreground",
+                  )}
+                >
+                  Modo {mode}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         {wipe === 1 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm leading-snug">
@@ -265,14 +287,6 @@ export function PauseMenu() {
                 </div>
               </div>
             ) : null}
-            {/* "Modo chill": no combo nitro (kept on this device). */}
-            <button type="button" role="switch" aria-checked={chilling} onClick={() => chill.set(!chilling)} className="col-span-2 flex min-h-11 items-center justify-between gap-2 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 text-left">
-              <span className="flex flex-col">
-                <span className="font-display text-[12px] uppercase">Modo chill</span>
-                <span className="text-[11px] text-muted-foreground">Sin nitro y un poco más lento: líneas más controladas.</span>
-              </span>
-              <span className={cn("rounded-md border-2 border-ink px-2 py-1 font-display text-[11px] uppercase leading-none", chilling ? "bg-primary" : "bg-card")}>{chilling ? "Sí" : "No"}</span>
-            </button>
             {/* Volumes, kept on this device (the speaker button up top mutes it all). */}
             <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label="Volumen">
               <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />

@@ -11,6 +11,8 @@ if (typeof window !== "undefined") {
     // Off.
   }
 }
+/** The mode picked in the pause (MODO NITRO / MODO CHILL, Julián 28-dic), for its notice once back in the park. */
+let picked: "nitro" | "chill" | null = null;
 const listeners = new Set<() => void>();
 
 export const chill = {
@@ -22,6 +24,17 @@ export const chill = {
     } catch {
       // For this visit only.
     }
+    listeners.forEach((l) => l());
+  },
+  /** From the pause's two buttons: the mode, and its notice on resuming. */
+  pick(mode: "nitro" | "chill"): void {
+    picked = mode;
+    chill.set(mode === "chill");
+  },
+  picked: (): "nitro" | "chill" | null => picked,
+  /** Its notice was shown. */
+  told(): void {
+    picked = null;
     listeners.forEach((l) => l());
   },
   subscribe(listener: () => void): () => void {
