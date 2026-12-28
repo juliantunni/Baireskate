@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { NpcId } from "../../quests/types";
 import { colorOf } from "./custom-rider";
-import { buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, diogenesBarrel, finishNpc, lightUp, moscaBackpack, type NpcRig } from "./npc3d";
+import { buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, finishNpc, lightUp, moscaBackpack, type NpcRig } from "./npc3d";
 import { RIDER_SIZE } from "./rider-size";
 import { toonMaterial } from "./toon";
 
@@ -94,7 +94,7 @@ export function buildNpc(id: NpcId): Built {
   const tail = pieceOf(model, "tail");
   // Its spray cans: on their own, turned and sized like the rat, but still when it turns.
   const cans = pieceOf(model, "latas");
-  let prop = id === "mosca" ? moscaBackpack() : id === "diogenes" ? diogenesBarrel() : undefined;
+  let prop = id === "mosca" ? moscaBackpack() : undefined;
   if (cans) {
     const holder = new THREE.Group();
     holder.rotation.copy(model.rotation);

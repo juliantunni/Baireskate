@@ -36,8 +36,6 @@ export interface NpcDef {
   heading: number;
   /** How tall, to the top of the head (for the bubble over it). */
   height: number;
-  /** Diógenes': at which end of him his barrel lies today. */
-  barrel?: "head" | "feet";
 }
 
 export const NPCS: readonly NpcDef[] = [
@@ -55,7 +53,7 @@ function placeDiogenes(now = Date.now()): ReturnType<typeof diogenesToday> {
   const today = diogenesToday(FIXED, now);
   if (today.day !== diogenesDay) {
     diogenesDay = today.day;
-    Object.assign(DIOGENES, { x: today.x, y: today.y, heading: today.heading, barrel: today.barrel });
+    Object.assign(DIOGENES, { x: today.x, y: today.y, heading: today.heading });
   }
   return today;
 }

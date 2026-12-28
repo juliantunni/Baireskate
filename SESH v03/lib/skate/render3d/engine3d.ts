@@ -337,7 +337,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
     scene.add(rig.root);
-    // (Diógenes' barrel, the fly's backpack, the rat's cans: on the floor, on their own)
+    // (the fly's backpack, the rat's cans: on the floor, on their own)
     if (rig.prop) {
       rig.prop.scale.setScalar(NPC_SCALE * (rig.size ?? 1));
       scene.add(rig.prop);
@@ -1972,18 +1972,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (p.rig.prop) p.rig.prop.visible = !hides.others;
       // (Diógenes moves every day: his spot comes from the date)
       p.rig.root.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
-      if (p.rig.prop && p.def.id !== "diogenes") {
+      if (p.rig.prop) {
         // On the floor where they stand (the fly's backpack, the rat's cans), turned to their resting heading.
         p.rig.prop.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
         p.rig.prop.rotation.y = -p.def.heading;
-      } else if (p.rig.prop) {
-        // In line with him, past his head or his feet, its mouth toward him.
-        const feet = p.def.barrel === "feet";
-        const along = feet ? -15.4 : 13.7;
-        const bx = p.def.x + Math.cos(p.def.heading) - Math.sin(p.def.heading) * along;
-        const by = p.def.y + Math.sin(p.def.heading) + Math.cos(p.def.heading) * along;
-        p.rig.prop.position.set(bx, heightAt(bx, by), by);
-        p.rig.prop.rotation.y = -p.def.heading + (feet ? 0 : Math.PI);
       }
       if (p.rig.seated) p.look += (watchFrom(s.x - p.def.x, s.y - p.def.y, p.def.heading) - p.look) * (1 - Math.exp((-dtMs / 1000) * 5));
       if (p.def.id === "christian") animateProfe(p.rig, elapsed, p.look, 0);
