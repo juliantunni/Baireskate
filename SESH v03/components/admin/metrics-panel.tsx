@@ -150,6 +150,7 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                       <th className={th}>Jugadores</th>
                       <th className={th}>Día 1</th>
                       <th className={th}>Día 7</th>
+                      <th className={th}>Volvieron</th>
                       <th className={th}>Patinaron</th>
                       <th className={th}>Día 1</th>
                       <th className={th}>Día 7</th>
@@ -162,6 +163,7 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                         <td className={td}>{c.players}</td>
                         <td className={td}>{pct(c.d1, c.players)}</td>
                         <td className={td}>{pct(c.d7, c.players)}</td>
+                        <td className={td}>{pct(c.back, c.players)}</td>
                         <td className={td}>{c.skaters}</td>
                         <td className={td}>{pct(c.skD1, c.skaters)}</td>
                         <td className={td}>{pct(c.skD7, c.skaters)}</td>
@@ -170,7 +172,12 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
                   </tbody>
                 </table>
               )}
-              <p className="mt-1 text-[12px] text-muted-foreground">Día 1 / Día 7: qué parte volvió a abrir el juego al día siguiente / a la semana. Las tres últimas columnas, solo de los que patinaron ese primer día. “—”: todavía no pasó ese tiempo.</p>
+              <p className="mt-1 text-[12px] text-muted-foreground">Día 1 / Día 7: qué parte volvió a abrir el juego al día siguiente / a la semana. Volvieron: en cualquier momento, 6 horas o más después de la primera vez (seguir de largo a la medianoche no cuenta). Las tres últimas columnas, solo de los que patinaron ese primer día. “—”: todavía no pasó ese tiempo.</p>
+              {data.seshes.length ? (
+                <p className="mt-2 text-sm">
+                  <strong>Seshes:</strong> {data.seshes.map((s) => `${s.start.slice(5)} h: ${s.players} jugadores (${s.back} que ya habían venido, ${s.skaters} patinaron)`).join(" · ")}
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">

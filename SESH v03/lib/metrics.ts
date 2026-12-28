@@ -48,7 +48,9 @@ export type MetricKind =
    * A step of the tutorial, once per browser each (tutorialStep): `talk` (`npc`), `tips` (`yes` 1/0, Christian's offer), `accept`
    * (`quest`) and `objective` (`quest`, `id`), for the park's quests only. Its end is `quest`.
    */
-  | "tutorial";
+  | "tutorial"
+  /** Put the next meet-up in their calendar (from the sign on the stairs). */
+  | "sesh_agenda";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */

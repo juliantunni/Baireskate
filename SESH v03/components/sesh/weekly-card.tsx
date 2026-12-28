@@ -9,7 +9,7 @@ import { news } from "@/lib/news";
 import { npc } from "@/lib/quests/npc";
 import { learned } from "@/lib/progress/learned";
 import { cn } from "@/lib/utils";
-import { WEEKLY } from "@/lib/weekly";
+import { weeklyNews } from "@/lib/weekly";
 import { fetchTop, resetsIn } from "./weekly-top";
 import { usePresent } from "./gift-notice";
 import { useNoticeTurn } from "./goals-ui";
@@ -37,13 +37,14 @@ export function WeeklyNotice() {
 function Notice() {
   useSyncExternalStore(news.subscribe, news.get, () => 0);
   const present = usePresent();
+  const { id } = weeklyNews();
   // (opened or closed it's read, for good; it stays while it's open, and slides out)
   const [staying, setStaying] = useState(false);
   // One at a time: the holidays' present first.
-  if (present || (news.isRead(WEEKLY.id) && !staying)) return null;
+  if (present || (news.isRead(id) && !staying)) return null;
   const read = () => {
     setStaying(true);
-    news.readUpdate(WEEKLY.id);
+    news.readUpdate(id);
   };
   return (
     <SwipeAway onClose={read} onGone={() => setStaying(false)}>
@@ -59,14 +60,15 @@ function Notice() {
  */
 export function WeeklyCard({ className, onOpen, onClose }: { className?: string; onOpen?: () => void; onClose?: () => void }) {
   const [open, setOpen] = useState(false);
+  const weekly = weeklyNews();
   useSyncExternalStore(news.subscribe, news.get, () => 0);
-  const fresh = !onClose && !news.isRead(WEEKLY.id);
+  const fresh = !onClose && !news.isRead(weekly.id);
   const { data } = useSWR<WeeklyTop>("/api/park?top=1", fetchTop, { refreshInterval: 120_000 });
   const won = data?.last ?? null;
   const ahead = data?.top[0] ?? null;
   const toggle = () => {
     if (open && onClose) return onClose();
-    if (!open) (onOpen ?? (() => news.readUpdate(WEEKLY.id)))();
+    if (!open) (onOpen ?? (() => news.readUpdate(weekly.id)))();
     setOpen(!open);
   };
   return (
@@ -84,7 +86,7 @@ export function WeeklyCard({ className, onOpen, onClose }: { className?: string;
         >
           {fresh ? <span className="shrink-0 rounded-md border-2 border-ink bg-primary px-1 py-0.5 font-display text-[11px] uppercase leading-none">Nuevo</span> : null}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-display text-[13px] uppercase leading-none">{WEEKLY.title}</span>
+            <span className="font-display text-[13px] uppercase leading-none">{weekly.title}</span>
             <span className="text-xs leading-tight">
               {won ? `Ganó la semana: ${won.name}` : ahead ? `Va ganando: ${ahead.name}` : "Semana nueva"}
               {data ? ` · cierra en ${resetsIn(data.endsAt, Date.now())}` : ""}
@@ -97,7 +99,7 @@ export function WeeklyCard({ className, onOpen, onClose }: { className?: string;
       {open ? (
         <div className="flex flex-col gap-2 border-t-2 border-ink px-2.5 py-2 text-[13px] leading-snug">
           <ul className="flex list-disc flex-col gap-1 pl-4">
-            {WEEKLY.text.map((t) => (
+            {weekly.text.map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ul>

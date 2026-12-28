@@ -1,7 +1,7 @@
 /**
  * The week's news ("Novedad de la semana"): the card that comes up when you get into the park, and stays in the pause.
- * To publish a new one, change only this file: the texts, and a new `id` (whoever had closed the old one
- * sees the new one). Who won last week and when this one closes come on their own from the ranking.
+ * To publish a new one, change only this file: add it to WEEKLY with its day and a new `id` (whoever had
+ * closed the old one sees the new one). Who won last week and when this one closes come on their own from the ranking.
  */
 export interface WeeklyNews {
   /** A new one each time (the Monday it goes out, say). */
@@ -12,11 +12,25 @@ export interface WeeklyNews {
   text: readonly string[];
 }
 
-export const WEEKLY: WeeklyNews = {
-  id: "2026-12-24",
-  title: "Novedades",
-  text: ["Gorrito navideño de regalo: ponételo hasta Reyes (en Tus cosas) y te queda.", "5 gatos nuevos para elegir.", "Caídas con física, y modo foto con filtro Reflex."],
-};
+/** Each one from its day on (Buenos Aires time, 00:00) until the next one's: they can be written ahead. Oldest first. */
+export const WEEKLY: readonly (WeeklyNews & { from: string })[] = [
+  {
+    id: "2026-12-28",
+    from: "2026-12-28",
+    title: "Sesh: miércoles 19 h",
+    text: ["El miércoles a las 19 h (hora de Buenos Aires) nos juntamos todos en el park.", "Se patina, se charla y salen Compes.", "Enero ya arrancó en el rank: los combos de esta semana suman para su podio."],
+  },
+  {
+    id: "2027-01-01",
+    from: "2027-01-01",
+    title: "Salió el podio de diciembre",
+    text: ["La polaroid de los 3 primeros está colgada en la reja de la entrada.", "Los 5 mejores combos de cada semana suman para el podio de enero.", "Próximas seshes: sábado 12 h y miércoles 19 h."],
+  },
+];
+/** The one to show now. */
+export function weeklyNews(now = Date.now()): WeeklyNews {
+  return WEEKLY.findLast((n) => Date.parse(`${n.from}T00:00:00-03:00`) <= now) ?? WEEKLY[0]!;
+}
 
 /**
  * The park's fixed meet-ups, Buenos Aires time (weekday 0 = Sunday, 24 h clock): on the board by the
@@ -30,7 +44,7 @@ export const SESH_TIMES: readonly { weekday: number; hour: number; minute?: numb
 const AR_OFFSET_MS = 3 * 3_600_000;
 const DAY_MS = 86_400_000;
 /** A meet-up counts as going on for this long. */
-const LASTS_MS = 2 * 3_600_000;
+export const SESH_LASTS_MS = 2 * 3_600_000;
 const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
 const hourOf = (t: { hour: number; minute?: number }) => `${t.hour}${t.minute ? `:${String(t.minute).padStart(2, "0")}` : ""} h`;
@@ -42,25 +56,54 @@ export function seshDays(times = SESH_TIMES): string {
   return all.length > 1 ? `${all.slice(0, -1).join(", ")} y ${all.at(-1)}` : (all[0] ?? "");
 }
 
-/** The next meet-up, said for the player ("hoy 21:00", "el viernes 21:00", "ahora"), or null when there's none. */
-export function nextSesh(now = Date.now(), times = SESH_TIMES): string | null {
-  // (Buenos Aires' clock, read as if it were UTC)
+interface NextSesh {
+  /** When it starts (Buenos Aires' clock, read as if it were UTC), and how many days from today. */
+  at: number;
+  days: number;
+  weekday: number;
+  hour: number;
+  minute: number;
+}
+function upcoming(now: number, times: typeof SESH_TIMES): NextSesh | null {
   const local = now - AR_OFFSET_MS;
   const today = Math.floor(local / DAY_MS) * DAY_MS;
   const weekday = new Date(local).getUTCDay();
-  let best: { at: number; days: number; weekday: number; hour: number; minute: number } | null = null;
+  let best: NextSesh | null = null;
   for (const t of times) {
     const minute = t.minute ?? 0;
     let days = (t.weekday - weekday + 7) % 7;
     let at = today + days * DAY_MS + t.hour * 3_600_000 + minute * 60_000;
-    if (at + LASTS_MS <= local) {
+    if (at + SESH_LASTS_MS <= local) {
       days += 7;
       at += 7 * DAY_MS;
     }
     if (!best || at < best.at) best = { at, days, weekday: t.weekday, hour: t.hour, minute };
   }
-  if (!best) return null;
-  if (best.at <= local) return "ahora";
-  const time = `${best.hour}:${String(best.minute).padStart(2, "0")}`;
-  return best.days === 0 ? `hoy ${time}` : best.days === 1 ? `mañana ${time}` : `el ${DAYS[best.weekday]} ${time}`;
+  return best;
+}
+
+/** When the next meet-up starts (or started, if it's going on), or null when there's none. */
+export function nextSeshAt(now = Date.now(), times = SESH_TIMES): number | null {
+  const next = upcoming(now, times);
+  return next ? next.at + AR_OFFSET_MS : null;
+}
+
+/** The next meet-up, said for the player ("hoy 21:00", "el viernes 21:00", "ahora"), or null when there's none. */
+export function nextSesh(now = Date.now(), times = SESH_TIMES): string | null {
+  const next = upcoming(now, times);
+  if (!next) return null;
+  if (next.at <= now - AR_OFFSET_MS) return "ahora";
+  const time = `${next.hour}:${String(next.minute).padStart(2, "0")}`;
+  return next.days === 0 ? `hoy ${time}` : next.days === 1 ? `mañana ${time}` : `el ${DAYS[next.weekday]} ${time}`;
+}
+
+/** When the meet-ups of the last `days` days started, newest first (for the metrics). */
+export function pastSeshes(days: number, now = Date.now(), times = SESH_TIMES): number[] {
+  const today = Math.floor((now - AR_OFFSET_MS) / DAY_MS) * DAY_MS;
+  const all: number[] = [];
+  for (let d = 0; d < days; d++) {
+    const day = today - d * DAY_MS;
+    for (const t of times) if (new Date(day).getUTCDay() === t.weekday) all.push(day + t.hour * 3_600_000 + (t.minute ?? 0) * 60_000 + AR_OFFSET_MS);
+  }
+  return all.filter((at) => at <= now).sort((a, b) => b - a);
 }

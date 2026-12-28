@@ -13,6 +13,8 @@ import { DIOGENES_DAYS } from "@/lib/quests/achievements-watch";
 import { diagFlag } from "@/lib/skate/diag";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
+import { goalsPanel } from "@/lib/quests/goals-panel";
+import { useCompeting } from "./quest-ui";
 import { GbcPanel, PanelTitle } from "./ui/pixel";
 import { news } from "@/lib/news";
 import { RedDot } from "./news-dot";
@@ -51,9 +53,12 @@ export function AchievementNotice() {
   const { phase } = useHud();
   const [notice, setNotice] = useState<AchievementView["fresh"]>(null);
   const [shown, setShown] = useState(0);
-  // (one unlocked while painting waits until you're back on the board)
+  // (one unlocked while painting waits until you're back on the board; one as you come in, for the goals
+  // to come up and be put away: one thing at a time)
+  const competing = useCompeting();
+  const goalsUp = useSyncExternalStore(goalsPanel.subscribe, () => goalsPanel.isOpen() || goalsPanel.pending(), () => false);
   const fresh = view.fresh;
-  if (fresh && fresh.key !== shown && phase === "playing") {
+  if (fresh && fresh.key !== shown && phase === "playing" && (competing || !goalsUp)) {
     setShown(fresh.key);
     setNotice(fresh);
   }
