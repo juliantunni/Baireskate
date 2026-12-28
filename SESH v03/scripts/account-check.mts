@@ -96,6 +96,34 @@ await check("el mismo filtro que el server en vivo", () => {
   assert.equal(censor("dale puto vení"), "dale **** vení");
   assert.equal(cleanName("Christian"), "Christian");
 });
+await check("\"El coje abuelas\" no pasa (nombre ni crew)", () => {
+  assert.equal(rankedAs({ name: "El coje abuelas", char: "rata" }).name, "Skater");
+  assert.equal(cleanName("ElCojeAbuelas"), "");
+});
+
+console.log("Nombres que pone un moderador");
+const { withShownNames, forgetForcedNames } = await import("../lib/server/names");
+const T1 = authorTag(OTHER);
+await check("el ranking y las crews muestran el nombre del moderador", async () => {
+  await parkStore.rename(T1, { tag: T1, name: "Patinador", was: "Otro", at: 1 });
+  forgetForcedNames();
+  const shown = await withShownNames({ top: [{ tag: T1, name: "Otro", best: 5 }], crew: { id: "c", name: "Los Pibes", key: "k", members: [{ tag: T1, name: "Otro", boss: true }] } });
+  assert.equal(shown.top[0].name, "Patinador");
+  assert.equal(shown.crew.members[0].name, "Patinador");
+  assert.equal(shown.crew.name, "Los Pibes");
+});
+await check("un nombre viejo con insulto se muestra como Skater, una crew como Crew", async () => {
+  const shown = await withShownNames({ top: [{ tag: "0123456789abcdef", name: "cojeabuelas" }], invites: [{ id: "c", name: "Los Garchadores", by: "Juli", byTag: "fedcba9876543210" }] });
+  assert.equal(shown.top[0].name, "Skater");
+  assert.equal(shown.invites[0].name, "Crew");
+  assert.equal(shown.invites[0].by, "Juli");
+});
+await check("devolverle el suyo", async () => {
+  await parkStore.rename(T1, null);
+  forgetForcedNames();
+  const shown = await withShownNames({ top: [{ tag: T1, name: "Otro" }] });
+  assert.equal(shown.top[0].name, "Otro");
+});
 
 if (failures) {
   console.log(`\n${failures} fallas`);

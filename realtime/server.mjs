@@ -12,7 +12,7 @@ import { WebSocketServer } from "ws";
 import { createBots, loadLines } from "./bots.mjs";
 import { createComps } from "./comp.mjs";
 import { createDuels } from "./duel.mjs";
-import { createMutes, loadMutes } from "./mutes.mjs";
+import { createMutes, loadModeration } from "./mutes.mjs";
 import { censor, cleanName } from "./profanity.mjs";
 import { packStates } from "./state-codec.mjs";
 
@@ -164,14 +164,32 @@ if (BOTS_ON) {
  * Crews (the game's server keeps who's in them): members online share a key, which only members are
  * given, and with it a private chat; voice set to "crew only" is heard (and seen as on) only by them.
  */
+/** Names given by a moderator in place of the player's own (public tag -> name), from the game's /admin. */
+let forcedNames = new Map();
+/** The name others see: the moderator's, if they gave one. */
+const nameOf = (tag, own) => forcedNames.get(tag) ?? own;
+/** New names from /admin: whoever's in gets theirs now, and is told. */
+function setForcedNames(names) {
+  const before = forcedNames;
+  forcedNames = names;
+  for (const p of players.values()) {
+    const forced = names.get(p.tag);
+    if (!forced || forced === before.get(p.tag)) continue;
+    p.name = forced;
+    send(p.ws, { t: "rename", name: forced });
+    send(p.ws, { t: "chat", system: true, text: `Un moderador cambió tu nombre a ${forced}.` });
+    broadcast({ t: "look", id: p.id, name: p.name, char: p.char, board: p.board, lvl: p.lvl, pub: p.pub, art: p.art, fit: p.fit }, p.id);
+  }
+}
 /** Kept out of the chat or the park from the game's /admin (mutes.mjs), asked every minute; MUTES=0 turns it off (tests). */
 const mutes = createMutes();
 const MUTED_TEXT = "Estás silenciado en el chat por los reportes de otros jugadores.";
 if (process.env.MUTES !== "0") {
   const load = async () => {
-    const list = await loadMutes(GAME_URL);
-    if (!list) return;
-    mutes.set(list);
+    const got = await loadModeration(GAME_URL);
+    if (!got) return;
+    mutes.set(got.mutes);
+    setForcedNames(got.names);
     // (banned while in: out, as if the park were full)
     for (const p of players.values()) {
       if (!mutes.banned(p.tag, p.ip)) continue;
@@ -409,6 +427,12 @@ wss.on("connection", (ws, req) => {
       };
       // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
       send(ws, { t: "welcome", id: me.id, players: [...everyone()].map((p) => ({ ...publicPlayer(p), voice: p.bot ? false : voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin", "wave"] });
+      // (renamed from /admin: that name, and they're told)
+      const forced = forcedNames.get(tag);
+      if (forced) {
+        me.name = forced;
+        send(ws, { t: "rename", name: forced });
+      }
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);
@@ -434,6 +458,7 @@ wss.on("connection", (ws, req) => {
       }
       case "look": {
         Object.assign(me, cleanLook(msg));
+        me.name = nameOf(me.tag, me.name);
         broadcast({ t: "look", id: me.id, name: me.name, char: me.char, board: me.board, lvl: me.lvl, pub: me.pub, art: me.art, fit: me.fit }, me.id);
         return;
       }

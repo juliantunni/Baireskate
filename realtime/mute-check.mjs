@@ -62,10 +62,12 @@ const PORT = 2622;
 const muted = tagOf("p-muted0001");
 const banned = tagOf("p-banned001");
 let list = [{ tag: muted, at: Date.now(), until: null, ban: false }];
+const renamed = tagOf("p-renamed01");
+let names = [];
 const game = createServer((req, res) => {
   if (req.url === "/api/mutes") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ mutes: list }));
+    res.end(JSON.stringify({ mutes: list, names }));
     return;
   }
   res.writeHead(404);
@@ -128,6 +130,7 @@ await check("the others still chat", async () => {
 
 await check("banned: can't come in (the park looks full)", async () => {
   list = [...list, { tag: banned, at: Date.now(), until: null, ban: true }];
+  names = [{ tag: renamed, name: "Patinador" }];
   // (the list is asked every minute; a fresh server asks at start)
   server.kill();
   await wait(300);
@@ -144,6 +147,23 @@ await check("banned: can't come in (the park looks full)", async () => {
     assert.equal(b.closed, true);
     const ok = await client("Ok", "p-okokok001");
     await ok.next((m) => m.t === "welcome");
+    await check("renamed from /admin: everyone sees that name, and they're told", async () => {
+      const r = await client("El coje abuelas", "p-renamed01");
+      const told = await r.next((m) => m.t === "rename");
+      assert.equal(told.name, "Patinador");
+      const joined = await ok.next((m) => m.t === "join" && m.tag === renamed);
+      assert.equal(joined.name, "Patinador");
+      r.send({ t: "look", name: "El coje abuelas", char: "gato" });
+      const look = await ok.next((m) => m.t === "look");
+      assert.equal(look.name, "Patinador");
+      r.ws.close();
+    });
+    await check("a name with an insult comes in as Skater", async () => {
+      const x = await client("ElCojeAbuelas", "p-xxxxxxxx1");
+      const joined = await ok.next((m) => m.t === "join" && m.tag === tagOf("p-xxxxxxxx1"));
+      assert.equal(joined.name, "Skater");
+      x.ws.close();
+    });
     ok.ws.close();
   } finally {
     again.kill();

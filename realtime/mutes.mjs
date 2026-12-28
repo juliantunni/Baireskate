@@ -47,14 +47,27 @@ export function createMutes() {
   };
 }
 
-/** The list from the game (null if it didn't answer). */
-export async function loadMutes(gameUrl) {
+/**
+ * What the game's moderators set (null if it didn't answer): `mutes`, and `names`, the names they gave
+ * players in place of their own (public tag -> name).
+ */
+export async function loadModeration(gameUrl) {
   try {
     const res = await fetch(`${gameUrl}/api/mutes`, { signal: AbortSignal.timeout(10_000), headers: { "user-agent": "sesh-realtime" } });
     if (!res.ok) return null;
     const body = await res.json();
-    return Array.isArray(body?.mutes) ? body.mutes : null;
+    if (!Array.isArray(body?.mutes)) return null;
+    const names = new Map();
+    for (const n of Array.isArray(body.names) ? body.names : []) {
+      if (n && typeof n.tag === "string" && typeof n.name === "string" && n.name.trim()) names.set(n.tag, n.name.trim().slice(0, 16));
+    }
+    return { mutes: body.mutes, names };
   } catch {
     return null;
   }
+}
+
+/** The mutes alone (null if the game didn't answer). */
+export async function loadMutes(gameUrl) {
+  return (await loadModeration(gameUrl))?.mutes ?? null;
 }

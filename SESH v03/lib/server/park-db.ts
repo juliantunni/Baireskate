@@ -4,8 +4,8 @@ import path from "node:path";
 import { getDb } from "@/lib/db";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import { NeonParkStore } from "./park-neon";
-export type { Mute } from "./mutes";
-import { muteOn, type Mute } from "./mutes";
+export type { Mute, Rename } from "./mutes";
+import { muteOn, type Mute, type Rename } from "./mutes";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { INVITE_COINS, INVITE_MAX } from "@/lib/invite";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
@@ -64,6 +64,10 @@ export interface ParkStore {
   mute(mute: Mute): Promise<void>;
   /** Back in the chat. */
   unmute(tag: string): Promise<void>;
+  /** Names moderators gave players (/admin), in place of their own. */
+  renames(): Promise<Rename[]>;
+  /** A moderator names this player (by tag); a null name gives them their own back. */
+  rename(tag: string, rename: Rename | null): Promise<void>;
   /**
    * "Borrar mi cuenta": the player's profile (coins, purchases, boards, quests,
    * achievements), their place in every ranking, their graffiti and the link
@@ -94,6 +98,7 @@ interface Saved {
   shifted?: number;
   reports?: StoredReport[];
   mutes?: Mute[];
+  renames?: Rename[];
   /** Past weeks (their Monday: entries), the last ten kept: the monthly ranking is made of them. */
   weeks?: Record<string, Ranked>;
   /** (old monthly rankings by biggest combo; no longer used) */
@@ -303,6 +308,19 @@ class FileParkStore implements ParkStore {
     });
   }
 
+  async renames(): Promise<Rename[]> {
+    const s = await this.load();
+    return [...(s.renames ?? [])];
+  }
+
+  rename(tag: string, rename: Rename | null): Promise<void> {
+    return this.serial(async () => {
+      const s = await this.load();
+      s.renames = [...(s.renames ?? []).filter((r) => r.tag !== tag), ...(rename ? [rename] : [])];
+      this.scheduleSave();
+    });
+  }
+
   unmute(tag: string): Promise<void> {
     return this.serial(async () => {
       const s = await this.load();
@@ -360,6 +378,8 @@ class FileParkStore implements ParkStore {
   async deleteAccount(player: string): Promise<void> {
     if (!ID.test(player)) throw new Error("jugador inválido");
     // Out of their crew (the crew goes on, or goes if they were alone) and its pending invites.
+    // (a name a moderator gave them goes too)
+    await this.rename(authorTag(player), null);
     const left = await this.crew({ op: "leave", player });
     for (const invite of left.invites) await this.crew({ op: "decline", player, crew: invite.id });
     return this.serial(async () => {

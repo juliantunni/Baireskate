@@ -1,3 +1,4 @@
+import { withShownNames } from "@/lib/server/names";
 import { autoMute } from "@/lib/server/mutes";
 import { parkStore } from "@/lib/server/park-db";
 import { ID, MONTH_ID, PROFILE_OPS, authorTag, cleanReport } from "@/lib/server/park-rules";
@@ -38,13 +39,13 @@ export async function GET(request: Request): Promise<Response> {
     if (params.get("wear")) return Response.json(await parkStore.wearBase(), shared(30));
     const tag = params.get("board");
     const card = params.get("card");
-    if (card !== null) return Response.json({ card: await parkStore.publicCard(card) }, shared(30));
+    if (card !== null) return Response.json(await withShownNames({ card: await parkStore.publicCard(card) }), shared(30));
     if (tag !== null) return Response.json({ board: await parkStore.publicBoard(tag) }, shared(30));
-    if (params.get("podiums")) return Response.json(await parkStore.podiums(), shared(60));
+    if (params.get("podiums")) return Response.json(await withShownNames(await parkStore.podiums()), shared(60));
     const podium = params.get("podium");
     if (podium !== null) return Response.json(MONTH_ID.test(podium) ? await parkStore.podiumBoards(podium) : {}, shared(600));
-    if (params.get("top") === "month") return Response.json(await parkStore.monthly(), shared(60));
-    if (params.get("top")) return Response.json(await parkStore.weekly(), shared(20));
+    if (params.get("top") === "month") return Response.json(await withShownNames(await parkStore.monthly()), shared(60));
+    if (params.get("top")) return Response.json(await withShownNames(await parkStore.weekly()), shared(20));
     const since = Math.max(0, Number(params.get("since")) || 0);
     const seq = Math.max(0, Number(params.get("seq")) || 0);
     // (the whole park, for a game that's starting: the same answer for everyone)

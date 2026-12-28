@@ -1,4 +1,5 @@
 import { parkStore } from "@/lib/server/park-db";
+import { withShownNames } from "@/lib/server/names";
 import { ID } from "@/lib/server/park-rules";
 import { accountOf, authConfigured } from "@/lib/server/account";
 import type { CrewOp } from "@/lib/crew/types";
@@ -23,7 +24,7 @@ export async function POST(request: Request): Promise<Response> {
     if (account.player !== op.player) return Response.json({ error: "esa no es tu cuenta" }, { status: 400 });
   }
   try {
-    return Response.json(await parkStore.crew(op), { headers: { "cache-control": "no-store" } });
+    return Response.json(await withShownNames(await parkStore.crew(op)), { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const db = error instanceof Error && ("code" in error || /connect|ECONN|timeout/i.test(error.message));
     if (db) console.error("[crew]", error);

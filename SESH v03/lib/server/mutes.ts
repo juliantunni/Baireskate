@@ -18,6 +18,16 @@ export interface Mute {
   ban?: boolean;
 }
 
+/** A name a moderator gave a player in place of their own (by public tag). */
+export interface Rename {
+  tag: string;
+  /** The name everyone sees now. */
+  name: string;
+  /** Their name before, for the moderators. */
+  was?: string;
+  at: number;
+}
+
 /** Still on at this time. */
 export const muteOn = (m: Mute, now = Date.now()): boolean => m.until === null || m.until > now;
 
