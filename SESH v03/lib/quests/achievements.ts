@@ -1,8 +1,9 @@
-import { ACHIEVEMENT_BY_ID } from "../achievements-rewards";
+import { ACHIEVEMENT_BY_ID, CATEGORY_ACHIEVEMENTS } from "../achievements-rewards";
 import { legacy } from "../legacy/client";
 import { track } from "../metrics";
 import { achievementSound } from "../skate/audio/cheers";
 import { news } from "../news";
+import { learned } from "../progress/learned";
 import { AchievementWatch, DIOGENES_DAYS, nextStreak, streakNow, type AchievementCounts, type Streak } from "./achievements-watch";
 import { dayNumber } from "./diogenes";
 import type { QuestInput } from "./types";
@@ -36,6 +37,8 @@ class Achievements {
   private started = false;
   private freshKey = 0;
   private claiming = new Set<string>();
+  /** The tricks learned when the categories were last looked at. */
+  private counted: readonly string[] | null = null;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -68,10 +71,20 @@ class Achievements {
   /** Fed by the quest tracker with everything it hears. */
   feed(input: QuestInput): void {
     for (const id of this.watch.feed(input)) this.unlock(id);
+    this.categories();
     if (this.watch.changed) {
       this.watch.changed = false;
       this.save(COUNTS, this.watch.counts);
     }
+  }
+
+  /** A category reached with what you've learned (or reached before they were achievements: just the highest is told). */
+  private categories(): void {
+    const tricks = learned.get();
+    if (tricks === this.counted) return;
+    this.counted = tricks;
+    const got = CATEGORY_ACHIEVEMENTS.filter((a) => tricks.length >= a.tricks! && !this.done[a.id]);
+    got.forEach((a, i) => this.unlock(a.id, i < got.length - 1));
   }
 
   /** You talked to Diógenes today: the streak goes on ("Discípulo" at 30 days). */
@@ -97,18 +110,20 @@ class Achievements {
     this.watch.reset();
   }
 
-  /** Unlocked (once): the notice, the metric, and the server pays. */
-  unlock(id: string): void {
+  /** Unlocked (once): the notice (unless `quiet`), the metric, and the server pays. */
+  unlock(id: string, quiet = false): void {
     const info = ACHIEVEMENT_BY_ID.get(id);
     if (!info || this.done[id]) return;
     this.done = { ...this.done, [id]: Date.now() };
     this.persist();
-    this.freshKey += 1;
-    this.view = { ...this.view, fresh: { key: this.freshKey, id, name: info.name, coins: info.coins } };
+    if (!quiet) {
+      this.freshKey += 1;
+      this.view = { ...this.view, fresh: { key: this.freshKey, id, name: info.name, coins: info.coins } };
+    }
     this.emit();
     track("achievement", { id });
     news.add("logro", id);
-    achievementSound();
+    if (!quiet) achievementSound();
     this.claim(id);
   }
 

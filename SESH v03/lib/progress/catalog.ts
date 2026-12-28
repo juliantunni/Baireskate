@@ -152,6 +152,9 @@ export const LEVELS = [
   { name: "Avanzado", from: 0.5 },
   { name: "Profesional", from: 0.75 },
 ] as const;
+export type LevelName = (typeof LEVELS)[number]["name"];
+/** How many tricks learned a category asks. */
+export const tricksForLevel = (name: LevelName): number => Math.ceil(LEVELS.find((l) => l.name === name)!.from * TRICK_TOTAL);
 export function trickLevel(learned: number, total = TRICK_TOTAL): string {
   const share = total ? learned / total : 0;
   let name: string = LEVELS[0].name;
