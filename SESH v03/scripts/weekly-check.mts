@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { nextSesh, SESH_TIMES, WEEKLY } from "../lib/weekly";
+import { seshGoogleUrl, seshIcs } from "../lib/sesh-calendar";
+import { nextSesh, nextSeshAt, pastSeshes, SESH_TIMES, WEEKLY, weeklyNews } from "../lib/weekly";
 import { weekBefore, weekOf } from "../lib/server/park-rules";
 
 const times = [{ weekday: 5, hour: 21 }, { weekday: 0, hour: 0, minute: 30 }];
@@ -22,11 +23,22 @@ assert.equal(at("2026-12-27T03:00:00"), "el viernes 21:00");
 assert.ok(SESH_TIMES.every((t) => t.weekday >= 0 && t.weekday <= 6 && t.hour >= 0 && t.hour <= 23));
 assert.equal(nextSesh(Date.parse("2026-12-24T10:00:00-03:00")), "el sábado 12:00");
 assert.equal(nextSesh(Date.parse("2026-12-30T18:00:00-03:00")), "hoy 19:00");
+assert.equal(nextSeshAt(Date.parse("2026-12-28T05:00:00-03:00")), Date.parse("2026-12-30T19:00:00-03:00"));
+assert.equal(nextSeshAt(Date.now(), []), null);
+assert.deepEqual(pastSeshes(7, Date.parse("2026-12-30T18:59:00-03:00")), [Date.parse("2026-12-26T12:00:00-03:00")]);
+assert.deepEqual(pastSeshes(7, Date.parse("2026-12-30T19:30:00-03:00")), [Date.parse("2026-12-30T19:00:00-03:00"), Date.parse("2026-12-26T12:00:00-03:00")]);
+const monday = Date.parse("2026-12-28T05:00:00-03:00");
+assert.match(seshIcs(monday)!, /DTSTART:20261230T220000Z\r\nDTEND:20261231T000000Z\r\n/);
+assert.match(seshGoogleUrl(monday)!, /dates=20261230T220000Z%2F20261231T000000Z/);
 console.log("  ok   the next meet-up");
 
 assert.equal(weekBefore("2026-12-21"), "2026-12-14");
 assert.equal(weekBefore("2026-01-05"), "2025-12-29");
-assert.ok(WEEKLY.id && WEEKLY.title && WEEKLY.text.length >= 1 && WEEKLY.text.length <= 3);
+assert.ok(WEEKLY.every((n) => n.id && n.title && n.text.length >= 1 && n.text.length <= 3));
+assert.equal(new Set(WEEKLY.map((n) => n.id)).size, WEEKLY.length);
+assert.deepEqual(WEEKLY.map((n) => n.from), WEEKLY.map((n) => n.from).sort());
+assert.equal(weeklyNews(Date.parse("2026-12-31T23:59:00-03:00")).id, "2026-12-28");
+assert.equal(weeklyNews(Date.parse("2027-01-01T00:00:00-03:00")).id, "2027-01-01");
 console.log("  ok   the week before");
 
 // Who won last week, from a park kept in a file.

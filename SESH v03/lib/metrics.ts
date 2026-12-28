@@ -43,7 +43,9 @@ export type MetricKind =
   /** An invitation (lib/invite.ts): sent, its link opened by someone without an account, and paid (they landed their tricks). Signing in with one is guest_login's `invited`. */
   | "invite_share"
   | "invite_open"
-  | "invite_paid";
+  | "invite_paid"
+  /** Put the next meet-up in their calendar (from the sign on the stairs). */
+  | "sesh_agenda";
 
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */

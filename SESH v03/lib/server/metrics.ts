@@ -1,3 +1,4 @@
+import { SESH_LASTS_MS, pastSeshes } from "@/lib/weekly";
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/lib/db";
@@ -9,7 +10,7 @@ import { getDb, type Db } from "@/lib/db";
  * about the player (no IP, no device) is kept.
  */
 
-export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "glosario", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid"] as const;
+export const METRIC_KINDS = ["visit", "skate", "quest", "clip_rec", "clip_share", "clip_download", "achievement", "shop_open", "buy", "chusmear", "session", "daily", "reto", "glosario", "guest_login", "load", "play_tap", "tanda", "ghost_save", "ghost_share", "ghost_open", "ghost_race", "invite_share", "invite_open", "invite_paid", "sesh_agenda"] as const;
 export type MetricKind = (typeof METRIC_KINDS)[number];
 
 /** Days are counted in Buenos Aires time. */
@@ -179,6 +180,18 @@ export interface MetricsCohort {
   skaters: number;
   skD1: number | null;
   skD7: number | null;
+  /** Came back at some point, 6 h or more after they first got in (a night that goes past midnight isn't coming back). */
+  back: number;
+}
+
+/** A fixed meet-up (lib/weekly.ts) that has started. */
+export interface MetricsSesh {
+  /** YYYY-MM-DD HH:MM, Buenos Aires time. */
+  start: string;
+  /** Who was around while it lasted, how many of them had been before (6 h or more), and who skated. */
+  players: number;
+  back: number;
+  skaters: number;
 }
 
 /** Where new players came from (the link's ?src=, from their first visit with one; "directo" without). */
@@ -196,6 +209,8 @@ export interface MetricsSummary {
   env: string;
   days: MetricsDay[];
   cohorts: MetricsCohort[];
+  /** The meet-ups of those days, newest first. */
+  seshes: MetricsSesh[];
   engagement: MetricsEngagementDay[];
   play: MetricsPlayDay[];
   /** The weekly shop's pieces bought in those days (most first). */
@@ -269,11 +284,12 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
   const cohorts = rows<Record<string, unknown>>(
     await db.execute(sql`
       with firsts as (
-        select player, min(day) as first_day from metrics_events where env = ${env} group by player
+        select player, min(day) as first_day, min(at) as first_at, max(at) as last_at from metrics_events where env = ${env} group by player
       ), skated as (
         select distinct player, day from metrics_events where env = ${env} and kind = 'skate'
       )
       select to_char(f.first_day, 'YYYY-MM-DD') as day, count(*) as players,
+        count(*) filter (where f.last_at >= f.first_at + interval '6 hours') as back,
         case when f.first_day + 1 <= ${today} then count(*) filter (where exists (
           select 1 from metrics_events e where e.env = ${env} and e.player = f.player and e.day = f.first_day + 1)) end as d1,
         case when f.first_day + 7 <= ${today} then count(*) filter (where exists (
@@ -330,6 +346,24 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       from firsts f where f.first_day > ${today} - ${days}::int
       group by 1 order by count(*) desc limit 20`),
   );
+  const seshes: MetricsSesh[] = await Promise.all(
+    pastSeshes(days).map(async (at) => {
+      const start = new Date(at).toISOString();
+      const end = new Date(at + SESH_LASTS_MS).toISOString();
+      const [r] = rows<Record<string, unknown>>(
+        await db.execute(sql`
+          with here as (
+            select player, bool_or(kind = 'skate') as skated from metrics_events
+            where env = ${env} and at >= ${start}::timestamptz and at < ${end}::timestamptz group by player
+          )
+          select count(*) as players, count(*) filter (where skated) as skaters,
+            count(*) filter (where exists (
+              select 1 from metrics_events e where e.env = ${env} and e.player = here.player and e.at < ${start}::timestamptz - interval '6 hours')) as back
+          from here`),
+      );
+      return { start: new Date(at - 3 * 3_600_000).toISOString().slice(0, 16).replace("T", " "), players: Number(r?.players ?? 0), back: Number(r?.back ?? 0), skaters: Number(r?.skaters ?? 0) };
+    }),
+  );
   const tot = rows<Record<string, unknown>>(
     await db.execute(sql`
       select count(distinct player) as players,
@@ -360,7 +394,8 @@ export async function metricsSummary(env: string = "production", days = 14): Pro
       sessionMin: byDay.has(String(r.day)) ? Math.round(n(byDay.get(String(r.day))?.median) * 10) / 10 : null,
       sessions: n(byDay.get(String(r.day))?.sessions),
     })),
-    cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7), skaters: n(r.skaters), skD1: maybe(r.sk_d1), skD7: maybe(r.sk_d7) })),
+    cohorts: cohorts.map((r) => ({ day: String(r.day), players: n(r.players), d1: maybe(r.d1), d7: maybe(r.d7), skaters: n(r.skaters), skD1: maybe(r.sk_d1), skD7: maybe(r.sk_d7), back: n(r.back) })),
+    seshes,
     play: daily.map((d) => {
       const r = playDay.get(String(d.day)) ?? {};
       const made = n(r.lost) + n(r.won);

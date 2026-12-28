@@ -67,6 +67,8 @@ export function WeeklyTop({ className, variant = "panel", initial = "week", onCl
   // (re-read when the profile answers, so your own row lights up)
   useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const mine = legacy.myTag;
+  // The month's last days, when the week going on already counts for the next one (it ends in it): the places are set.
+  const settled = month && !!data && !!week.data && data.endsAt < week.data.endsAt;
 
   return (
     <Frame className={cn("flex flex-col gap-3", !menu && "p-4", className)}>
@@ -96,7 +98,9 @@ export function WeeklyTop({ className, variant = "panel", initial = "week", onCl
         </div>
         <p className={"text-xs leading-snug text-muted-foreground"}>
           {month
-            ? data
+            ? settled
+              ? `Puestos definidos: el podio sale en ${resetsIn(data.endsAt, Date.now())}. Los combos de esta semana ya suman para el mes que viene.`
+              : data
               ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana que termina en el mes. Premio para los 3 primeros; el 1º se lleva la placa de campeón.`
               : "Se suman los puntos del top 5 de cada semana."
             : data
