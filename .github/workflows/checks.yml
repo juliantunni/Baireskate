@@ -125,6 +125,8 @@ jobs:
       - run: node duel-check.mjs
       - run: node dm-check.mjs
       - run: node crew-check.mjs
+      - name: "mute-check (silenciar y banear desde /admin)"
+        run: node mute-check.mjs
       - name: "bots-check (bots: horario, líneas, caídas, fotos y server)"
         run: node bots-check.mjs
       - name: budget-check (ancho de banda con 32 jugadores)

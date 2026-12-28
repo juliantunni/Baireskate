@@ -4,7 +4,7 @@ import { QUESTS, QUEST_BY_ID } from "./quests";
 import { dailyQuest, dailyQuests } from "./daily";
 import { DAILY_POOL, dayNumber, parseDailyQuest } from "./daily-picks";
 import { QUEST_REWARDS } from "./rewards";
-import { track } from "../metrics";
+import { track, tutorialStep } from "../metrics";
 import { achievements } from "./achievements";
 import { learned } from "../progress/learned";
 import { sfx } from "../skate/audio/sfx";
@@ -231,6 +231,7 @@ class QuestTracker {
   /** Taken: it joins the ones in progress and becomes the one followed (the others wait, paused). */
   accept(id: string): void {
     if (this.status(id) !== "available") return;
+    if (!parseDailyQuest(id)) tutorialStep("accept", { quest: id });
     this.saved.ongoing = [...(this.saved.ongoing ?? []).filter((o) => o !== id), id];
     this.saved.active = id;
     this.saved.progress[id] ??= {};
@@ -405,5 +406,6 @@ export interface QuestDoneEvent {
 }
 function objectiveDone(quest: string, objective: string, label: string): void {
   if (typeof window === "undefined") return;
+  if (!parseDailyQuest(quest)) tutorialStep("objective", { quest, id: objective });
   window.dispatchEvent(new CustomEvent<ObjectiveDoneEvent>(OBJECTIVE_DONE, { detail: { quest, objective, label } }));
 }

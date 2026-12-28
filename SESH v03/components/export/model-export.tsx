@@ -153,7 +153,7 @@ async function exportGlb(model: Model): Promise<Blob> {
   holder.name = model.name;
   holder.scale.setScalar(1 / UNITS_PER_METER);
   // (the regulars that come from a file)
-  await Promise.all([loadNpcModel("christian"), loadNpcModel("mosca")]);
+  await Promise.all([loadNpcModel("christian"), loadNpcModel("mosca"), loadNpcModel("rata")]);
   const object = model.build();
   object.name = object.name || model.id;
   holder.add(object);
