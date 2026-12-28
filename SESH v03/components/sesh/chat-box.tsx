@@ -130,6 +130,31 @@ function ReportLine({ line, onDone }: { line: ChatLine; onDone: () => void }) {
   );
 }
 
+/** When it was said, as the clock on your device shows it ("17:41"). */
+const timeOf = (at: number) => new Date(at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/**
+ * Who said it: a tap starts a private conversation with them (Julián 28-dic), while they're still in the park (and not blocked, and the live
+ * server can do it).
+ */
+function Sender({ line, tappable }: { line: ChatLine; tappable: boolean }) {
+  const view = useSyncExternalStore(net.subscribe, net.get, net.get);
+  const label = <span className={cn("font-bold", line.self ? "text-accent" : "text-trim")}>{line.name || "Skater"}:</span>;
+  const who = line.self || !line.tag ? undefined : view.roster.find((p) => p.tag === line.tag);
+  if (!tappable || !who || blocked.has(line.tag) || !net.features.includes("dm")) return label;
+  return (
+    <button
+      type="button"
+      onClick={() => dm.open(who.id, who.name, who.tag)}
+      aria-label={`Mandarle un mensaje privado a ${who.name || "este skater"}`}
+      title="Mensaje privado"
+      className="underline decoration-dotted underline-offset-2 hover:decoration-solid"
+    >
+      {label}
+    </button>
+  );
+}
+
 /** One chat line (in the history, a player's line can be reported). */
 function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
   const [reporting, setReporting] = useState(false);
@@ -137,7 +162,12 @@ function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
     return (
       <li className="flex items-center gap-1.5 rounded-lg border-2 border-ink bg-accent px-2 py-1 text-xs font-bold leading-snug text-accent-foreground">
         <Crown className="size-3.5 shrink-0" aria-hidden="true" />
-        {line.text}
+        <span className="min-w-0 flex-1">{line.text}</span>
+        {reportable ? (
+          <time dateTime={new Date(line.at).toISOString()} className="shrink-0 text-[10px] font-normal opacity-70">
+            {timeOf(line.at)}
+          </time>
+        ) : null}
       </li>
     );
   }
@@ -145,8 +175,13 @@ function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
     <li className="flex flex-col gap-0.5 rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
       <span className="flex items-start gap-1">
         <span className="min-w-0 flex-1 break-words">
-          <span className={cn("font-bold", line.self ? "text-accent" : "text-trim")}>{line.name || "Skater"}:</span> {line.text}
+          <Sender line={line} tappable={reportable} /> {line.text}
         </span>
+        {reportable ? (
+          <time dateTime={new Date(line.at).toISOString()} className="shrink-0 pt-px text-[10px] tabular-nums opacity-60">
+            {timeOf(line.at)}
+          </time>
+        ) : null}
         {reportable && !line.self && line.tag && !reporting ? (
           <button type="button" onClick={() => setReporting(true)} aria-label={`Reportar el mensaje de ${line.name}`} title="Reportar" className="shrink-0 opacity-60 hover:opacity-100">
             <Flag className="size-3" aria-hidden="true" />
