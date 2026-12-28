@@ -1478,6 +1478,24 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const DEEP_EXIT_OUT = 2;
   /** Lowest the camera's focus goes while it's up over the deep end. */
   const DEEP_CAM_FLOOR = -12;
+  /**
+   * The cradle (Julián 28-dic): from behind you the camera would be inside its hood or see through it, so while you're in there it
+   * eases to a spot out in front of its mouth, over the bowl, and looks in at you (look's "Cradle").
+   */
+  const CRADLE = SHELLS.find((sh) => sh.kind === "sphere");
+  const CRADLE_RIM = CRADLE ? Math.sqrt(Math.max(0, CRADLE.r ** 2 - CRADLE.cz ** 2)) : 0;
+  /** 0: the usual camera, 1: the cradle's, eased. */
+  let cradleCam = 0;
+  let inCradle = false;
+  const CRADLE_CAM_S = 0.45;
+  /** In under its hood (on its wall, or in the air there). */
+  const cradleHas = (x: number, y: number, margin: number): boolean => {
+    if (!CRADLE || CRADLE.kind !== "sphere") return false;
+    const dx = x - CRADLE.cx;
+    const dy = y - CRADLE.cy;
+    // (the hood's half: towards where it faces)
+    return Math.hypot(dx, dy) < CRADLE_RIM + margin && dx * CRADLE.dx + dy * CRADLE.dy > -margin;
+  };
   /** The concrete is out of the way between you and the camera (its eye now). */
   const seesOver = (x: number, y: number, z: number): boolean => {
     const eye = camera.eye();
@@ -1842,8 +1860,32 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
     post.setFog(L.fogNear * 15, L.fogFar * 15, L.fogAmount * (1 + (L.fogHigh - 1) * camera.blend));
-    const eye = camera.eye();
-    const focus = camera.focusPoint();
+    let eye = camera.eye();
+    let focus = camera.focusPoint();
+    // In the cradle: out in front of its mouth, looking in at you.
+    if (CRADLE && CRADLE.kind === "sphere") {
+      const riding = playing && !watching && !painting && !photoing && L.cradleCam > 0;
+      const onIt = s.shell !== null && SHELLS[s.shell.id]?.kind === "sphere";
+      if (!riding) inCradle = false;
+      else if (!inCradle && (onIt || (cradleHas(s.x, s.y, -4) && s.z < CRADLE.cz))) inCradle = true;
+      else if (inCradle && !onIt && !cradleHas(s.x, s.y, 10)) inCradle = false;
+      const cstep = dtMs / 1000 / CRADLE_CAM_S;
+      cradleCam = inCradle ? Math.min(1, cradleCam + cstep) : Math.max(0, cradleCam - cstep);
+      if (cradleCam > 0) {
+        const k = cradleCam * cradleCam * (3 - 2 * cradleCam);
+        // (across the mouth: how far you are to one side of its middle)
+        const side = (s.x - CRADLE.cx) * -CRADLE.dy + (s.y - CRADLE.cy) * CRADLE.dx;
+        const out = L.cradleOut;
+        const at = {
+          x: CRADLE.cx - CRADLE.dx * out - CRADLE.dy * side * L.cradleSide,
+          y: CRADLE.cy - CRADLE.dy * out + CRADLE.dx * side * L.cradleSide,
+          z: L.cradleUp,
+        };
+        const aim = { x: s.x, y: s.y, z: s.z + HEAD / 2 };
+        eye = { x: eye.x + (at.x - eye.x) * k, y: eye.y + (at.y - eye.y) * k, z: eye.z + (at.z - eye.z) * k };
+        focus = { x: focus.x + (aim.x - focus.x) * k, y: focus.y + (aim.y - focus.y) * k, z: focus.z + (aim.z - focus.z) * k };
+      }
+    }
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
@@ -1862,7 +1904,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
     linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
     if (!menu && !painting && !photoing) {
-      const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh);
+      const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh) + L.cradleFov * cradleCam;
       if (Math.abs(camera3.fov - fov) > 0.01) {
         camera3.fov = fov;
         camera3.updateProjectionMatrix();
