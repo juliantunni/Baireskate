@@ -1,6 +1,7 @@
 "use client";
 
-import { Award, ChevronRight, Star, Swords, Trophy } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Award, ChevronRight, Share2, Star, Swords, Trophy } from "lucide-react";
 import { UsersThree } from "@phosphor-icons/react";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { monthName } from "@/lib/legacy/champion";
@@ -8,6 +9,8 @@ import { BOARD_ART_H, BOARD_ART_W, type BoardDesign, type PublicCard } from "@/l
 import type { Outfit } from "@/lib/outfit/types";
 import { TRICK_TOTAL, trickLevel } from "@/lib/progress/catalog";
 import type { CharacterId } from "@/lib/skate/prefs";
+import type { Preview } from "@/lib/skate/render3d/preview";
+import { CARD_PARK, cardPicture, shareCard, warmCard } from "@/lib/progress/share-card";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { DeviceText } from "./device-text";
@@ -66,6 +69,12 @@ function Stat({ icon, value, label, onClick, dot }: { icon: React.ReactNode; val
   );
 }
 
+const SHARE_NOTE = {
+  shared: null,
+  saved: "Listo: se descargó la imagen para que la compartas.",
+  failed: "No se pudo armar la imagen. Probá de nuevo.",
+} as const;
+
 interface SkaterCardProps {
   title: string;
   /** For screen readers. */
@@ -92,6 +101,25 @@ interface SkaterCardProps {
  */
 export function SkaterCard({ title, label, character, outfit, board, level, achievements, compWins, tricks, plaques, crew, loading, onClose, onPick }: SkaterCardProps) {
   const dash = loading ? "…" : "–";
+  const preview = useRef<Preview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const mine = !!onPick;
+  useEffect(() => {
+    if (mine) void warmCard();
+  }, [mine]);
+  const share = async () => {
+    setNote(null);
+    setBusy(true);
+    try {
+      const picture = await cardPicture((w, h) => preview.current?.snapshot(w, h) ?? null, { name: title, crew, level, achievements, compWins, tricks });
+      setNote(SHARE_NOTE[await shareCard(picture)]);
+    } catch {
+      setNote(SHARE_NOTE.failed);
+    } finally {
+      setBusy(false);
+    }
+  };
   const pick = (part: CardPart) => (onPick ? () => onPick(part) : undefined);
   return (
     <div data-pad-menu className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-3" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -107,9 +135,31 @@ export function SkaterCard({ title, label, character, outfit, board, level, achi
               </p>
             ) : null}
           </div>
-          <CloseButton onClick={onClose} />
+          <div className="flex shrink-0 items-center gap-3">
+            {onPick ? (
+              <button
+                type="button"
+                aria-label="Compartir tu progreso"
+                title="Compartir"
+                disabled={loading || busy}
+                onClick={() => void share()}
+                className="relative flex size-9 items-center justify-center rounded-lg border-[3px] border-ink bg-primary text-primary-foreground active:scale-95 disabled:opacity-60 after:absolute after:-inset-[7px] after:content-[''] focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
+              >
+                <Share2 className="size-5" strokeWidth={2.75} aria-hidden="true" />
+              </button>
+            ) : null}
+            <CloseButton onClick={onClose} />
+          </div>
         </div>
-        <RiderPreview character={character} outfit={outfit} board={board} label={`${title} y su tabla`} className={cn("rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]", onPick ? "h-44 short:h-28" : "h-56")} />
+        {note ? (
+          <p role="status" className="text-sm font-semibold leading-snug">
+            {note}
+          </p>
+        ) : null}
+        {/* On the home's park, the size they have there. */}
+        <div className={cn(BOX, "h-[clamp(11rem,34dvh,17rem)] overflow-hidden bg-[#8d6f66] bg-[length:auto_100%] bg-center")} style={{ backgroundImage: `url(${CARD_PARK})` }}>
+          <RiderPreview ref={preview} park character={character} outfit={outfit} board={board} label={`${title} y su tabla`} className="h-full" />
+        </div>
         <div className="grid grid-cols-3 gap-2">
           <Stat icon={<Star className="size-5" aria-hidden="true" />} value={level} label="Nivel" onClick={pick("nivel")} />
           <Stat icon={<Award className="size-5" aria-hidden="true" />} value={achievements === undefined ? dash : `${achievements}/${ACHIEVEMENTS.length}`} label="Logros" onClick={pick("logros")} dot={onPick ? <NewsDot spot="logro" /> : null} />
