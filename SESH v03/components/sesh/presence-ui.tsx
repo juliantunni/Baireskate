@@ -1,16 +1,18 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { Hand, UserRound } from "lucide-react";
+import { CalendarPlus, Hand, UserRound } from "lucide-react";
 import { seshBoard } from "@/lib/sesh-board";
 import { net } from "@/lib/multiplayer/net";
 import { presence } from "@/lib/multiplayer/presence";
+import { track } from "@/lib/metrics";
+import { addSeshToCalendar } from "@/lib/sesh-calendar";
 import { nextSesh, seshDays } from "@/lib/weekly";
 import { useNoticeTurn } from "./goals-ui";
 import { InviteButton } from "./invite-ui";
 import { useCompeting } from "./quest-ui";
 import { CloseButton } from "./ui/close-button";
-import { GbcPanel, PanelTitle } from "./ui/pixel";
+import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { TapAway } from "./ui/tap-away";
 import { useHud } from "./use-hud";
 
@@ -62,6 +64,18 @@ export function SeshPanel() {
         <p className="text-pretty text-base leading-snug">
           {when === "ahora" ? "Quedate, ya caen todos." : "Nos juntamos a patinar todos a la misma hora."} Las fijas: {seshDays()}, hora de Buenos Aires.
         </p>
+        {when === "ahora" ? null : (
+          <PixelButton
+            tone="paper"
+            onClick={() => {
+              track("sesh_agenda");
+              addSeshToCalendar();
+            }}
+          >
+            <CalendarPlus className="size-5" aria-hidden="true" />
+            Agendarla
+          </PixelButton>
+        )}
         <InviteButton />
       </GbcPanel>
     </>
