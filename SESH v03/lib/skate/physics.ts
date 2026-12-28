@@ -515,6 +515,13 @@ export class SkaterSim {
   /** Manuals already in the combo (the game sets it, from the combo tracker): the next one starts shakier. */
   comboManuals = 0;
 
+  /** On a shell's wall at its very bottom (flat enough to stand on), hardly moving. */
+  private shellFloorSlow(): boolean {
+    const s = this.s;
+    if (!s.shell || Math.hypot(s.vx, s.vy, s.vz) >= SLOW_SPEED) return false;
+    return this.shellAt(s.shell.id, s.x, s.y, s.z).nz < -0.95;
+  }
+
   /** On the flat, almost standing still (not on a ramp, a bowl or a tube). */
   private slowOnFlat(): boolean {
     const s = this.s;
@@ -568,6 +575,14 @@ export class SkaterSim {
     if (acceptInput && controls.takeFootToggle()) {
       if (s.onFoot) this.boardOn();
       else if (s.mode === "ride" && !s.shell && !s.manual) this.boardOff();
+      // (at the bottom of the tube, slow: off the shell onto its floor, and on foot; Julián 28-dic, stuck in there)
+      else if (s.shell && s.shell.contact && !s.manual && this.shellFloorSlow()) {
+        s.shell = null;
+        s.frame = null;
+        s.mode = "ride";
+        s.z = Math.max(s.z, this.floor());
+        this.boardOff();
+      }
     }
     if (s.onFoot) {
       this.walk(dt, acceptInput, trick);
@@ -2479,6 +2494,9 @@ export class SkaterSim {
         s.vx *= slow;
         s.vy *= slow;
         s.vz *= slow;
+      } else if (steer !== 0 && speed <= 1) {
+        // Standing still on the wall: turn the board where it points (as on the flat), so a kick has somewhere to go.
+        s.heading = wrapAngle(s.heading + steer * PHYS.turnRateFast * 0.8 * dt);
       } else if (steer !== 0 && speed > 1) {
         // Carve: turn the velocity about the wall's normal.
         const a = steer * PHYS.turnRateFast * 0.8 * dt;
@@ -2495,10 +2513,25 @@ export class SkaterSim {
         const quick = this.time - s.lastKickAt < PHYS.kickCadence;
         s.lastKickAt = this.time;
         const gain = Math.min((quick ? PHYS.kickGainFast : PHYS.kickGain) * this.kickScale, Math.max(0, PHYS.pushTopSpeed * this.pushScale - speed));
-        const k = speed > 1 ? gain / speed : 0;
-        s.vx += s.vx * k;
-        s.vy += s.vy * k;
-        s.vz += s.vz * k;
+        if (speed > 1) {
+          const k = gain / speed;
+          s.vx += s.vx * k;
+          s.vy += s.vy * k;
+          s.vz += s.vz * k;
+        } else {
+          // From a standstill (stopped at the bottom of the tube): along where the board points, flat on the wall.
+          let fx = Math.cos(s.heading);
+          let fy = Math.sin(s.heading);
+          let fz = 0;
+          const dn = fx * ux + fy * uy + fz * uz;
+          fx -= ux * dn;
+          fy -= uy * dn;
+          fz -= uz * dn;
+          const fl = Math.hypot(fx, fy, fz) || 1;
+          s.vx += (fx / fl) * gain;
+          s.vy += (fy / fl) * gain;
+          s.vz += (fz / fl) * gain;
+        }
         this.events.push({ type: "kick" });
       }
       // Brake (left stick back), as on the floor: the foot brake, or a powerslide at speed.
@@ -2506,7 +2539,9 @@ export class SkaterSim {
       if (s.braking) s.powerslide = speed > PHYS.powerslideMinSpeed;
       // Smooth concrete: barely any friction, like a bowl's transition.
       const drop = PHYS.rollFriction * 0.25 * dt + (s.braking ? (s.powerslide ? PHYS.powerslideDecel : PHYS.footBrakeDecel) * dt : 0);
-      const keep = speed > drop ? (speed - drop) / speed : 0;
+      // (the speed now: a kick from a standstill just gave it some)
+      const moving = Math.hypot(s.vx, s.vy, s.vz);
+      const keep = moving > drop ? (moving - drop) / moving : 0;
       s.vx *= keep;
       s.vy *= keep;
       s.vz *= keep;
