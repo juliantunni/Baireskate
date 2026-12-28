@@ -3,19 +3,32 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { NpcId } from "../../quests/types";
 import { colorOf } from "./custom-rider";
 import { buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, finishNpc, lightUp, moscaBackpack, type NpcRig } from "./npc3d";
+import { RIDER_SIZE } from "./rider-size";
 import { toonMaterial } from "./toon";
 
 /**
  * The park's regulars made in Blender (public/models/npc/<id>.glb): metres, on the floor, facing +z, with the
  * riders' pieces (root → body → head, frontArm, backArm, frontLeg, backLeg), standing as they stand in the
- * park: the file's pose is kept. Plain colours; a see-through material (alpha under 1) stays see-through.
+ * park: the file's pose is kept. Pieces may carry the model's name ("body_rata"); what stays on the floor when
+ * they turn (the rat's "latas") hangs from the root. Plain colours; a see-through material (alpha under 1) stays see-through.
  * One without a file, or whose file doesn't come, is the code-built one (npc3d.ts).
  */
 type Built = NpcRig & { prop?: THREE.Group };
 
 const UNITS_PER_METER = 15;
-const FILES: Partial<Record<NpcId, string>> = { christian: "/models/npc/christian.glb", mosca: "/models/npc/mosca.glb" };
+const FILES: Partial<Record<NpcId, string>> = { christian: "/models/npc/christian.glb", mosca: "/models/npc/mosca.glb", rata: "/models/npc/rata.glb" };
+/** As big as the cats (Julián, 28-dic): built at their height, drawn at their size. */
+const CAT_SIZED: ReadonlySet<NpcId> = new Set(["rata", "mosca"]);
 const CODE: Record<NpcId, () => Built> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
+
+/** A piece of the model: "body", or with its name after it ("body_mosca"). */
+function pieceOf(model: THREE.Object3D, piece: string): THREE.Group | undefined {
+  let found: THREE.Object3D | undefined;
+  model.traverse((o) => {
+    if (!found && (o.name === piece || o.name.startsWith(`${piece}_`))) found = o;
+  });
+  return found as THREE.Group | undefined;
+}
 
 const scenes = new Map<NpcId, THREE.Object3D>();
 const loads = new Map<NpcId, Promise<void>>();
@@ -34,7 +47,7 @@ export function loadNpcModel(id: NpcId): Promise<void> {
         const res = await fetch(url);
         if (!res.ok) throw new Error(String(res.status));
         const { scene } = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
-        if (scene.getObjectByName("body") && scene.getObjectByName("head")) scenes.set(id, scene);
+        if (pieceOf(scene, "body") && pieceOf(scene, "head")) scenes.set(id, scene);
       } catch {
         // The code-built one stands in.
       }
@@ -47,7 +60,8 @@ export function loadNpcModel(id: NpcId): Promise<void> {
 
 export function buildNpc(id: NpcId): Built {
   const scene = scenes.get(id);
-  if (!scene) return CODE[id]();
+  const size = CAT_SIZED.has(id) ? RIDER_SIZE : 1;
+  if (!scene) return { ...CODE[id](), size };
   // (the regulars face +x; the file, +z)
   const model = scene.clone(true);
   model.rotation.y = Math.PI / 2;
@@ -74,8 +88,21 @@ export function buildNpc(id: NpcId): Built {
   const root = new THREE.Group();
   root.add(model);
   finishNpc(root);
-  const body = model.getObjectByName("body") as THREE.Group;
-  const head = model.getObjectByName("head") as THREE.Group;
+  const body = pieceOf(model, "body")!;
+  const head = pieceOf(model, "head")!;
+  // (the rat's: it hangs down behind and sways)
+  const tail = pieceOf(model, "tail");
+  // Its spray cans: on their own, turned and sized like the rat, but still when it turns.
+  const cans = pieceOf(model, "latas");
+  let prop = id === "mosca" ? moscaBackpack() : undefined;
+  if (cans) {
+    const holder = new THREE.Group();
+    holder.rotation.copy(model.rotation);
+    holder.scale.copy(model.scale);
+    holder.add(cans);
+    prop = new THREE.Group();
+    prop.add(holder);
+  }
   const ember = id === "mosca" ? (model.getObjectByName("brasa_mosca") as THREE.Mesh | undefined) : undefined;
   // (lit: always bright, and left on its own, for the smoke to come out of)
   if (ember) ember.material = new THREE.MeshBasicMaterial({ color: 0xe8261e });
@@ -88,10 +115,13 @@ export function buildNpc(id: NpcId): Built {
     head,
     // Christian, in his folding chair: chair and body are one piece, the head apart.
     seated: id === "christian",
-    ...(id === "mosca" ? { prop: moscaBackpack() } : {}),
+    size,
+    ...(prop ? { prop } : {}),
+    ...(tail ? { joints: [tail] } : {}),
     // A slow nod, as they breathe (animateNpc).
     tick: (t) => {
       head.rotation.x = Math.sin(t * 0.7) * 0.04;
+      if (tail) tail.rotation.y = Math.sin(t * 2.4) * 0.12;
       smoke?.(t);
     },
   };

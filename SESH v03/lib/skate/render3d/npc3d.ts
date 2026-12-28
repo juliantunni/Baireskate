@@ -45,7 +45,7 @@ export function moscaBackpack(): THREE.Group {
   const DARK = 0x7a2a1f;
   const pack = new THREE.Group();
   // (lengthwise along the column beside them, clear of it)
-  pack.position.set(2.2, 0, 3.6);
+  pack.position.set(2.2, 0, 5.2);
   pack.rotation.y = 1.4;
   pack.scale.setScalar(1.15);
   // Body: a soft box lying flat (its back on the floor), the front pocket and the flap on top of it.
@@ -115,6 +115,8 @@ export interface NpcRig {
   joints?: readonly THREE.Object3D[];
   /** Sitting down (Christian): they stay as they are and only the head turns to you (watchFrom). */
   seated?: boolean;
+  /** How big they're drawn, for those who aren't the size they're built (the rat and the fly: the cats' size). */
+  size?: number;
 }
 
 export function buildProfe(): NpcRig {

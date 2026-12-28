@@ -333,13 +333,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Dozens of small pieces each, drawn three times a frame (picture, ink, shadow): one per moving part.
     mergeJoints(rig.root, [rig.body, rig.head, ...(rig.joints ?? [])]);
     if (rig.prop) mergeJoints(rig.prop, []);
-    rig.root.scale.setScalar(NPC_SCALE);
+    rig.root.scale.setScalar(NPC_SCALE * (rig.size ?? 1));
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
     scene.add(rig.root);
     // (Diógenes' barrel: it stays where he left it while he turns)
     if (rig.prop) {
-      rig.prop.scale.setScalar(NPC_SCALE);
+      rig.prop.scale.setScalar(NPC_SCALE * (rig.size ?? 1));
       scene.add(rig.prop);
     }
     return { def, rig, facing: def.heading, look: 0 };
