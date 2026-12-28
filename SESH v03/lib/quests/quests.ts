@@ -119,20 +119,32 @@ const ollieOnFlat = (input: QuestInput, mem: Record<string, unknown>): boolean =
 export const BOX = { x0: 595, x1: 704, y0: 356, y1: 386 };
 const BOX_MARK: QuestMarker = { x: (BOX.x0 + BOX.x1) / 2, y: (BOX.y0 + BOX.y1) / 2, r: 50 };
 export const onBox = (s: QuestSample) => s.x >= BOX.x0 && s.x <= BOX.x1 && s.y >= BOX.y0 && s.y <= BOX.y1 && s.z >= 3;
-/** Up onto the box with an ollie, a manual on it, and off it (any way) without falling. */
-const ontoTheBox = (input: QuestInput, mem: Record<string, unknown>): boolean => {
-  if (input.kind === "event") {
-    if (input.e.type === "pop") mem.pop = input.s.time;
-    if (input.e.type === "bail") mem.manualed = false;
+/** One of the box's edges (its two steps' ledges and the coping on the high one). */
+const boxLine = (line: string | undefined) => !!line && line.startsWith("step-");
+/**
+ * The box (Julián 28-dic, in place of the manual on it): a grind or a slide on one of its edges (not a stall), out of it with a trick
+ * (any, the ollie too: popped as you leave it, or right after), and landed without falling.
+ */
+const grindOutOfTheBox = (input: QuestInput, mem: Record<string, unknown>): boolean => {
+  if (input.kind === "step") {
+    const g = input.s.grind;
+    if (g && boxLine(g.line) && g.style !== "stall") mem.on = input.s.time;
     return false;
   }
-  if (input.kind !== "step") return false;
-  const { s } = input;
-  if (s.mode === "bail") mem.manualed = false;
-  // A manual on it, having popped up onto it a moment ago.
-  if (onBox(s) && s.manual && typeof mem.pop === "number" && s.time - mem.pop < 4) mem.manualed = true;
-  // Back down, still riding.
-  return mem.manualed === true && !onBox(s) && s.mode === "ride" && Math.abs(s.z - terrainAt(s.x, s.y)) < 1.5;
+  if (input.kind !== "event") return false;
+  const { e, s } = input;
+  const grinding = typeof mem.on === "number" && s.time - mem.on < 0.5;
+  if (e.type === "bail") {
+    mem.on = mem.off = mem.trick = undefined;
+    return false;
+  }
+  if (e.type === "grindEnd" && grinding) mem.off = s.time;
+  // (popped out of it: in the same moment it ends, or just after)
+  if (e.type === "trick" && (grinding || (typeof mem.off === "number" && s.time - mem.off < 1))) mem.trick = true;
+  if (e.type !== "land") return false;
+  const ok = mem.trick === true;
+  mem.on = mem.off = mem.trick = undefined;
+  return ok;
 };
 
 /** The Paloma's little bowl (the principiante bowl, by her fountain), with its coping. */
@@ -181,11 +193,11 @@ export const QUESTS: readonly QuestDef[] = [
     id: "c1-ollie",
     giver: "christian",
     name: "Ollie",
-    description: "El ollie en el flat, bajando las escaleras y subiendo al cajón.",
+    description: "El ollie en el flat, bajando las escaleras y un grind en el cajón.",
     offer: [
       "Todo arranca con el ollie. Sin ollie no hay nada.",
       "Primero uno en el flat, tranqui. Después bajá las escaleras del piletón alto de un ollie.",
-      "Y para cerrar: subite de un ollie al cajón (los escalones al lado de la Paloma), hacé un manual arriba y bajate como quieras.",
+      "Y para cerrar, el cajón (los escalones al lado de la Paloma): saltale de un ollie, grindá o slideá uno de sus bordes y salí con un truco, el que quieras.",
     ],
     done: ["¡Esa! Ya despegás del piso. Tomá, para la birra… digo, para la pintura."],
     rewardText: "$5",
@@ -198,9 +210,9 @@ export const QUESTS: readonly QuestDef[] = [
         text: "Las escaleras que bajan al piletón alto: agarrá velocidad arriba y saltá justo antes del primer escalón.",
         moves: [OLLIE],
       }),
-      how(at(once("box", "Ollie al cajón, manual arriba y bajate", ontoTheBox, [BOX_MARK]), BOX_MARK), {
-        text: `Llegá al cajón con velocidad, saltá arriba con un ollie y, apenas caés, manual: ${slide} para abajo y mantenelo. Bajate como quieras, pero sin caerte.`,
-        moves: [OLLIE, MANUAL],
+      how(at(once("box-grind", "Ollie, grind o slide y un truco de salida en el cajón", grindOutOfTheBox, [BOX_MARK]), BOX_MARK), {
+        text: `Llegá al cajón con velocidad, saltá hacia uno de sus bordes con un ollie y, en el aire, ${hook}: la tabla se engancha. Antes de que se termine, saltá con un truco (un ollie también vale) y caé sin caerte.`,
+        moves: [OLLIE, TAP, OLLIE],
       }),
     ],
   },

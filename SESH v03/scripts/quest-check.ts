@@ -96,16 +96,32 @@ check("an ollie off the deck down the stairs (real physics)", () => {
   }
   assert.equal(progress("c1-ollie", "stairs"), 1, `stairs not counted (ended at ${JSON.stringify(landedAt)})`);
 });
-check("the box: ollie up, manual on it, off it riding (rolling up without an ollie doesn't count)", () => {
-  const top = { x: 650, y: 375, z: 4.5 };
-  const off = { x: 650, y: 395, z: terrainAt(650, 395) };
-  const step = (s: Partial<QuestSample>) => quests.step({ ...sample(), mode: "ride", ...s }, STEP);
-  step({ ...top, manual: { nose: false, time: 0.3 }, time: 2000 });
-  step({ ...off, manual: null, time: 2001 });
-  assert.equal(progress("c1-ollie", "box"), 0, "no ollie counted");
-  ev(POP, { x: 650, y: 400, z: 0, time: 2002 });
-  step({ ...top, manual: { nose: false, time: 0.3 }, time: 2003 });
-  step({ ...off, manual: null, time: 2004 });
+check("the box: a grind or slide on its edge, out of it with a trick, landed (a stall, or rolling off, doesn't count)", () => {
+  const on = (style: string, time: number) =>
+    quests.step({ ...sample(), mode: "grind", x: 650, y: 368, z: 9, grind: { style, time: 0.4, line: "step-high-s", at: 50 }, time }, STEP);
+  // A stall on it, an ollie out: no.
+  on("stall", 3000);
+  ev({ type: "grindEnd" }, { time: 3000.1 });
+  ev(trick("ollie", "Ollie"), { time: 3000.2 });
+  ev(LAND, { time: 3000.6 });
+  assert.equal(progress("c1-ollie", "box-grind"), 0, "a stall counted");
+  // A grind, rolling off its end without a trick: no.
+  on("grind", 3010);
+  ev({ type: "grindEnd" }, { time: 3010.1 });
+  ev(LAND, { time: 3010.5 });
+  assert.equal(progress("c1-ollie", "box-grind"), 0, "rolling off counted");
+  // A slide, a kickflip out, a fall: no.
+  on("slide", 3020);
+  ev({ type: "grindEnd" }, { time: 3020.1 });
+  ev(trick("kickflip", "Kickflip"), { time: 3020.15 });
+  ev({ type: "bail", reason: "x" }, { time: 3020.5 });
+  ev(LAND, { time: 3021 });
+  assert.equal(progress("c1-ollie", "box-grind"), 0, "a fall counted");
+  // A grind on it, a kickflip out, landed: yes.
+  on("grind", 3030);
+  ev({ type: "grindEnd" }, { time: 3030.1 });
+  ev(trick("kickflip", "Kickflip"), { time: 3030.15 });
+  ev(LAND, { time: 3030.6 });
   assert.ok(quests.get().done.includes("c1-ollie"));
   assert.equal(quests.next("christian")?.id, "c2-flat");
 });
