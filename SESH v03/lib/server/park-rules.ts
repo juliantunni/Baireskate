@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { DAILY_COIN_CAP, NEW_TRICK_COINS, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
+import { PRO_BOARD, isFirstProBoard } from "@/lib/quests/pro-board";
 import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS, CATEGORY_ACHIEVEMENTS } from "@/lib/achievements-rewards";
@@ -472,7 +473,7 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
 
 function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
   if (!ID.test(op.player)) throw new Error("jugador inválido");
-  const boards = saved?.boards?.length ? saved.boards : [{ ...DEFAULT_BOARD }];
+  const boards = saved?.boards?.length ? saved.boards.map((b) => (isFirstProBoard(b) ? { ...PRO_BOARD } : b)) : [{ ...DEFAULT_BOARD }];
   const profile: PlayerProfile = {
     id: op.player,
     coins: saved?.coins ?? 0,

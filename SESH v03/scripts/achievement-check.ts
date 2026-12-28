@@ -209,6 +209,9 @@ check("las categorías: con los trucos aprendidos, una vez; Profesional da la Ta
   const board = pro.boards.at(-1)!;
   assert.equal(applyProfileOp(pro, { op: "boardSelect", player: P, id: board.id }).profile.activeBoard, "b-pro");
   assert.deepEqual(applyProfileOp(pro, { op: "boardSave", player: P, board }).profile.boards.at(-1), board);
+  // (whoever got the first design has it swapped for the one now)
+  const first = { ...pro, boards: [...base.boards, { ...board, deck: "#e83c3c", wheels: "#ffc93c" }] };
+  assert.deepEqual(applyProfileOp(first, { op: "profile", player: P }).profile.boards.at(-1), board);
 });
 check("ganar un S.K.A.T.E (verificado) anota el modo", () => {
   const base = applyProfileOp(undefined, { op: "profile", player: P }).profile;
