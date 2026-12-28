@@ -32,7 +32,7 @@ import { grindBoardTurn, type GrindFamily } from "@/lib/skate/poses";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 
 /** Where the game puts the board (and lifts the rider) for this moment, before the posture's own change (engine3d, physics boardPose). */
-function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch: number; roll: number; riderLift: number; yaw?: number } {
+export function boardBase(input: SkaterPoseInput): { along: number; lift: number; pitch: number; roll: number; riderLift: number; yaw?: number } {
   if (input.grind) {
     // (on the edge the trucks sit lower; slides go across it, crooked-type grinds a little turned,
     // tail and noseslides with only that end on it: physics boardPose)
@@ -134,7 +134,7 @@ const STALL_OF: Partial<Record<PostureId, SkaterPoseInput["stall"]>> = {
 };
 
 /** What the game would be doing to show this posture alone (still), or around it (moving, at time t). */
-function inputFor(id: PostureId, moving: boolean, t: number, keys?: TrickKeys): SkaterPoseInput {
+export function inputFor(id: PostureId, moving: boolean, t: number, keys?: TrickKeys): SkaterPoseInput {
   const w = moving ? t : 0;
   const input: SkaterPoseInput = { ...BASE, time: w };
   const wave = (Math.sin(t * 2) + 1) / 2;

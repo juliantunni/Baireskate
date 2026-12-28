@@ -55,7 +55,7 @@ const FLY_KEYS: Record<string, [number, number, number]> = {
 };
 
 /** Across the line (u), the paint's coverage: hard-edged for a marker, soft and speckled for a spray can. */
-function alphaTexture(tool: GraffitiTool): THREE.CanvasTexture {
+export function alphaTexture(tool: GraffitiTool): THREE.CanvasTexture {
   const size = 64;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -223,12 +223,11 @@ function strokePoints(stroke: GraffitiStroke): { pts: THREE.Vector3[]; normals: 
  * side stops where the surface did when it was painted (reach), so paint never
  * hangs off an edge; the paint's soft edge is cut there, like real paint.
  */
-function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): void {
+function addRibbon(into: RibbonData, stroke: GraffitiStroke, lift: number): void {
   tmpColor.setStyle(stroke.color);
   const { pts, normals } = strokePoints(stroke);
   const hosts = hostsOf(stroke);
   const half = stroke.width / 2;
-  const lift = LIFT + (layer % 40) * 0.004;
   const fadeEnds = stroke.tool === "spray";
   const all = pieces(stroke);
   const last = pts.length - 1;
@@ -285,9 +284,13 @@ function addRibbon(into: RibbonData, stroke: GraffitiStroke, layer: number): voi
   }
 }
 
-function ribbonGeometry(strokes: readonly GraffitiStroke[], offset = 0): THREE.BufferGeometry {
+/** How far off the surface the game lays its `layer`-th stroke (the draw order does the rest). */
+const liftOf = (layer: number) => LIFT + (layer % 40) * 0.004;
+
+/** `lifts`: how far off the surface each one goes (the export to Blender, which has no draw order). */
+export function ribbonGeometry(strokes: readonly GraffitiStroke[], offset = 0, lifts?: readonly number[]): THREE.BufferGeometry {
   const data: RibbonData = { positions: [], normals: [], colors: [], uvs: [], hosts: [], indices: [] };
-  strokes.forEach((s, i) => addRibbon(data, s, i + offset));
+  strokes.forEach((s, i) => addRibbon(data, s, lifts?.[i] ?? liftOf(i + offset)));
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(data.positions, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(data.normals, 3));

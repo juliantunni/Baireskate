@@ -63,6 +63,31 @@ function toneOf(kind: WearKind, a: number): string {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 
+/** One mark drawn on a picture of the floor (`px` pixels a unit, its corner at x0, y0), from point `from` on. */
+export function strokeMark(ctx: CanvasRenderingContext2D, m: Pick<WearMark, "kind" | "w" | "a" | "pts">, px: number, x0: number, y0: number, from = 0): void {
+  const n = m.pts.length / 2;
+  if (n - from < 2) return;
+  ctx.save();
+  ctx.setTransform(px, 0, 0, px, -x0 * px, -y0 * px);
+  ctx.globalAlpha = 1;
+  if (m.kind === "clean") ctx.strokeStyle = `rgba(${INK.clean},${m.a})`;
+  else {
+    // The mark's own tone (its ink over clean concrete), multiplied: going over the same line builds
+    // it up (the shader eases that into a ceiling, so it never ends a black band).
+    ctx.globalCompositeOperation = "multiply";
+    ctx.strokeStyle = toneOf(m.kind, m.a);
+  }
+  ctx.lineWidth = m.w;
+  // Butt ends: pieces drawn one after another don't stack darker dots where they meet.
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(m.pts[from * 2] ?? 0, m.pts[from * 2 + 1] ?? 0);
+  for (let i = from + 1; i < n; i++) ctx.lineTo(m.pts[i * 2] ?? 0, m.pts[i * 2 + 1] ?? 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
 interface Tile {
   x0: number;
   y0: number;
@@ -249,26 +274,7 @@ export class WearLayer {
     const r = m.w;
     for (const t of this.tiles) {
       if (maxX + r < t.x0 || minX - r > t.x1 || maxY + r < t.y0 || minY - r > t.y1) continue;
-      const ctx = t.ctx;
-      ctx.save();
-      ctx.setTransform(WEAR_PX, 0, 0, WEAR_PX, -t.x0 * WEAR_PX, -t.y0 * WEAR_PX);
-      ctx.globalAlpha = 1;
-      if (m.kind === "clean") ctx.strokeStyle = `rgba(${INK.clean},${m.a})`;
-      else {
-        // The mark's own tone (its ink over clean concrete), multiplied: going over the same line builds
-        // it up (the shader eases that into a ceiling, so it never ends a black band).
-        ctx.globalCompositeOperation = "multiply";
-        ctx.strokeStyle = toneOf(m.kind, m.a);
-      }
-      ctx.lineWidth = m.w;
-      // Butt ends: pieces drawn one after another don't stack darker dots where they meet.
-      ctx.lineCap = "butt";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(m.pts[from * 2] ?? 0, m.pts[from * 2 + 1] ?? 0);
-      for (let i = from + 1; i < n; i++) ctx.lineTo(m.pts[i * 2] ?? 0, m.pts[i * 2 + 1] ?? 0);
-      ctx.stroke();
-      ctx.restore();
+      strokeMark(t.ctx, m, WEAR_PX, t.x0, t.y0, from);
       t.dirty = true;
     }
   }
