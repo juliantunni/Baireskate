@@ -1824,7 +1824,12 @@ export function paintHostAt(px: number, py: number, pz: number, nx: number, ny: 
   return slot < FADE_SLOTS ? slot : 0;
 }
 
-export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): void {
+/**
+ * `up`: the rider's up (three space, unit), when it isn't the world's: on the cradle's hood or up the tube's wall the points over the rider go
+ * along it, or upside down they'd be inside the concrete and fade the very wall you ride (Julián 28-dic, the cradle see-through).
+ */
+const UP_Y = new THREE.Vector3(0, 1, 0);
+export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3, up: THREE.Vector3 = UP_Y): void {
   const now = performance.now();
   // Across the view, level with the ground.
   across.set(rider.z - eye.z, 0, eye.x - rider.x);
@@ -1832,8 +1837,8 @@ export function updateShellOcclusion(eye: THREE.Vector3, rider: THREE.Vector3): 
   across.normalize();
   refreshRayTargets();
   for (const side of RIDER_ACROSS) {
-    for (const up of RIDER_UP) {
-      rayTo.set(rider.x + across.x * side, rider.y + up, rider.z + across.z * side);
+    for (const lift of RIDER_UP) {
+      rayTo.set(rider.x + across.x * side + up.x * lift, rider.y + up.y * lift, rider.z + across.z * side + up.z * lift);
       rayDir.subVectors(rayTo, eye);
       const dist = rayDir.length();
       if (dist < 1e-3) continue;

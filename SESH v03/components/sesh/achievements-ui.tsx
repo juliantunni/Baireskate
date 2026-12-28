@@ -8,6 +8,7 @@ import { monthName } from "@/lib/legacy/champion";
 import { ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD } from "@/lib/legacy/types";
 import { paintDeck } from "@/lib/skate/board-art";
+import { learned } from "@/lib/progress/learned";
 import { achievements, type AchievementView } from "@/lib/quests/achievements";
 import { DIOGENES_DAYS } from "@/lib/quests/achievements-watch";
 import { diagFlag } from "@/lib/skate/diag";
@@ -91,7 +92,8 @@ export function AchievementNotice() {
       </div>
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">
-          {notice.name} <span className="inline-flex items-center gap-[0.15em] align-middle text-foreground">+<CoinIcon className="size-[0.95em]" />{notice.coins}</span>
+          {notice.name}{" "}
+          {info?.board ? <span className="whitespace-nowrap text-foreground">+ {info.board.name}</span> : <span className="inline-flex items-center gap-[0.15em] align-middle text-foreground">+<CoinIcon className="size-[0.95em]" />{notice.coins}</span>}
         </p>
         {info ? <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">{info.text}</p> : null}
       </div>
@@ -102,6 +104,7 @@ export function AchievementNotice() {
 /** Every achievement of the park: the ones you have, and what's left (with how). */
 export function AchievementsPanel({ onClose }: { onClose: () => void }) {
   const view = useSyncExternalStore(achievements.subscribe, achievements.get, () => IDLE);
+  const tricks = useSyncExternalStore(learned.subscribe, learned.get, learned.get);
   const count = ACHIEVEMENTS.filter((a) => view.done[a.id]).length;
   const { champion: won } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   // What's new glows while the list is open; closing it, they're seen.
@@ -149,6 +152,7 @@ export function AchievementsPanel({ onClose }: { onClose: () => void }) {
             const got = !!view.done[a.id];
             // Hidden until you get it: no name, no hint.
             const secret = a.hidden && !got;
+            const learnedSoFar = a.tricks && !got ? ` (${Math.min(tricks.length, a.tricks)}/${a.tricks})` : "";
             const streak = a.id === "diogenes-30" && !got && view.diogenes > 0 ? ` (${view.diogenes}/${DIOGENES_DAYS})` : "";
             return (
               <li key={a.id} className={cn("relative flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5", got ? "bg-secondary text-secondary-foreground" : "bg-card text-card-foreground", got && fresh.has(a.id) && "news-glow")}>
@@ -156,9 +160,9 @@ export function AchievementsPanel({ onClose }: { onClose: () => void }) {
                 {got ? <Award className="size-5 shrink-0" aria-label="Conseguido" /> : <Lock className="size-4 shrink-0 opacity-50" aria-label="Falta" />}
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-sm font-bold leading-snug">{secret ? "???" : a.name}</span>
-                  <span className={cn("text-xs leading-snug", got ? "opacity-80" : "text-muted-foreground")}>{secret ? "Logro oculto." : a.text + streak}</span>
+                  <span className={cn("text-xs leading-snug", got ? "opacity-80" : "text-muted-foreground")}>{secret ? "Logro oculto." : (got ? a.text : (a.how ?? a.text)) + streak + learnedSoFar}</span>
                 </span>
-                <span className="flex shrink-0 items-center gap-0.5 font-display text-[12px] leading-none tabular-nums"><CoinIcon className="size-3.5" />{a.coins}</span>
+                <span className="flex shrink-0 items-center gap-0.5 font-display text-[12px] leading-none tabular-nums">{a.board ? a.board.name : <><CoinIcon className="size-3.5" />{a.coins}</>}</span>
               </li>
             );
           })}

@@ -433,6 +433,12 @@ class Net {
       case "full":
         this.set({ status: "full", count: 0, roster: [] });
         return;
+      // A moderator gave you another name (/admin): it's yours from now on, here too.
+      case "rename": {
+        const name = String(msg.name ?? "").slice(0, 16);
+        if (name && name !== prefs.get().name) prefs.set({ name });
+        return;
+      }
       case "join":
       case "look":
         this.addPlayer(msg);

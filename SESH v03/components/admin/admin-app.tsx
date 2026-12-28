@@ -6,6 +6,7 @@ import { PARK, VILLA_LURO } from "@/lib/skate/maps/villa-luro";
 import { cn } from "@/lib/utils";
 import { MetricsPanel } from "./metrics-panel";
 import { ReportsPanel } from "./reports-panel";
+import { RenamesPanel } from "./renames-panel";
 import { RiderTestPanel } from "./rider-test-panel";
 import { OutfitTryPanel } from "./outfit-try-panel";
 import { PoseEditorPanel } from "./pose-editor-panel";
@@ -366,6 +367,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
           </>
         ) : null}
         <ReportsPanel onLoggedOut={() => setStatus("login")} erase={erase} />
+        <RenamesPanel onLoggedOut={() => setStatus("login")} />
         <MetricsPanel onLoggedOut={() => setStatus("login")} />
         <p className="text-base leading-snug text-muted-foreground">
           Lo más nuevo primero. Los trazos que una misma persona pintó juntos (en el mismo lugar, con pocos minutos de diferencia) forman una pieza; cada

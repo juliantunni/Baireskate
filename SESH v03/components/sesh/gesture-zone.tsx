@@ -7,6 +7,7 @@ import { quests } from "@/lib/quests/tracker";
 import type { StickMove } from "@/lib/quests/types";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { controls } from "@/lib/skate/input";
+import { isTap } from "@/lib/skate/double-tap";
 import { radialMenu, tapTargets } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { StickDrawing } from "./stick-tip";
@@ -17,8 +18,6 @@ import { forDevice, useDevice } from "@/lib/skate/input-device";
 /** How far a drag reads as a full stick push, in CSS px. */
 const TRAVEL = 54;
 /** A tap: let go this soon, having moved less than this. */
-const TAP_MS = 260;
-const TAP_PX = 14;
 const TRAIL_MS = 320;
 /** The "tap here" hint goes once you've pushed off this many times. */
 const HINT_TAPS = 3;
@@ -102,11 +101,11 @@ export function GestureZone({ active }: { active: boolean }) {
     if (!d || event.pointerId !== d.id) return;
     down.current = null;
     controls.flickEnd();
-    if (performance.now() - d.t <= TAP_MS && d.far < TAP_PX) {
-      // On someone standing over the zone (a regular's bubble, yourself, another player): that, not a push.
+    if (isTap(event.timeStamp - d.t, d.far)) {
+      // On someone standing over the zone (a regular's bubble, another player, yourself twice): that, not a push.
       const view = document.querySelector("main canvas")?.getBoundingClientRect();
       const at = { x: event.clientX - (view?.left ?? 0), y: event.clientY - (view?.top ?? 0) };
-      if (!tapTargets.pick?.(at)) {
+      if (!tapTargets.self?.(at, event.timeStamp, true) && !tapTargets.pick?.(at, event.timeStamp)) {
         radialMenu.set(false);
         controls.tap();
         if (phase === "playing") setTaps((n) => n + 1);
@@ -143,7 +142,7 @@ export function GestureZone({ active }: { active: boolean }) {
         if (!active || down.current) return;
         sfx.unlock();
         zone.current!.setPointerCapture(event.pointerId);
-        down.current = { x: event.clientX, y: event.clientY, t: performance.now(), far: 0, id: event.pointerId };
+        down.current = { x: event.clientX, y: event.clientY, t: event.timeStamp, far: 0, id: event.pointerId };
         setOrigin(local(event));
         setKnob({ x: 0, y: 0 });
         setTrail([]);

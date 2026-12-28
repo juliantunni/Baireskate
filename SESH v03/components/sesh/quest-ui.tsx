@@ -234,10 +234,10 @@ export function usePendingHighlights(): ReadonlySet<QuestHighlight> {
 }
 
 /** Over your skater, while a step needs your menu. */
-const TO_MENU = by("Presioná sobre tu personaje", "Click en tu personaje (o M)", "%menu%: tu menú");
+const TO_MENU = by("Doble tap en tu personaje", "Doble click en tu personaje (o M)", "%menu%: tu menú");
 
 /**
- * A quest step that's "tap your skater": a ring pulsing round them (until the
+ * A quest step that's "tap your skater twice": a ring pulsing round them (until the
  * menu opens).
  */
 export function SkaterHint() {
@@ -262,7 +262,7 @@ export function SkaterHint() {
   }, [on]);
   if (!on) return null;
   return (
-    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }}>
+    <div ref={ref} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-10" style={{ visibility: "hidden" }}>
       <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent" />
       <span className="tap-ripple absolute -left-12 -top-12 size-24 rounded-full border-[3px] border-accent [animation-delay:0.6s]" />
       <span className="hud-ink absolute left-1/2 top-12 -translate-x-1/2 whitespace-nowrap font-display text-xs uppercase text-accent">{forDevice(TO_MENU, device)}</span>

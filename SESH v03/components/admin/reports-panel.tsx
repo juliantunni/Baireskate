@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Mute, StoredReport } from "@/lib/server/park-db";
 import { MUTE_LENGTHS } from "@/lib/server/mutes";
+import { renamePlayer } from "@/lib/admin/renames";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 
 const when = (at: number) => new Date(at).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
@@ -22,6 +23,8 @@ export function ReportsPanel({ onLoggedOut, erase }: { onLoggedOut: () => void; 
   const [mutes, setMutes] = useState<Mute[]>([]);
   // (the report whose mute choices are open)
   const [muting, setMuting] = useState<number | null>(null);
+  // (the report whose player is being renamed, and the name typed)
+  const [renaming, setRenaming] = useState<{ id: number; name: string; note?: string } | null>(null);
   const loggedOut = useRef(onLoggedOut);
   loggedOut.current = onLoggedOut;
 
@@ -114,6 +117,11 @@ export function ReportsPanel({ onLoggedOut, erase }: { onLoggedOut: () => void; 
                 Silenciar…
               </PixelButton>
             ) : null}
+            {r.kind === "chat" ? (
+              <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" disabled={busy} aria-expanded={renaming?.id === r.id} onClick={() => setRenaming(renaming?.id === r.id ? null : { id: r.id, name: "" })}>
+                Cambiar nombre…
+              </PixelButton>
+            ) : null}
             {r.kind === "graffiti" && r.ids?.length ? (
               <PixelButton
                 className="px-2.5 py-2 text-[12px]"
@@ -129,6 +137,32 @@ export function ReportsPanel({ onLoggedOut, erase }: { onLoggedOut: () => void; 
             <PixelButton tone="paper" className="px-2.5 py-2 text-[12px]" disabled={busy} onClick={() => void dismiss([r.id])}>
               Descartar
             </PixelButton>
+            {renaming?.id === r.id ? (
+              <form
+                className="flex w-full flex-wrap items-center gap-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setBusy(true);
+                  void renamePlayer(r.target, renaming.name, r.name).then((res) => {
+                    setBusy(false);
+                    setRenaming(res.ok ? null : { ...renaming, note: res.error });
+                  });
+                }}
+              >
+                <input
+                  value={renaming.name}
+                  autoFocus
+                  maxLength={16}
+                  placeholder="Nombre nuevo"
+                  onChange={(event) => setRenaming({ ...renaming, name: event.target.value })}
+                  className="w-40 rounded-md border-2 border-ink bg-card px-2 py-1.5 text-sm"
+                />
+                <PixelButton type="submit" className="px-2 py-1.5 text-[11px]" disabled={busy || !renaming.name.trim()}>
+                  Cambiar
+                </PixelButton>
+                {renaming.note ? <span className="text-xs text-destructive">{renaming.note}</span> : null}
+              </form>
+            ) : null}
             {muting === r.id ? (
               <div className="flex w-full flex-wrap items-center gap-1.5" role="group" aria-label="Silenciar en el chat">
                 <span className="text-xs text-muted-foreground">Sin chat:</span>

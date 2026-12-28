@@ -6,7 +6,7 @@ import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
 import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
-import { muteOn, type Mute } from "./mutes";
+import { muteOn, type Mute, type Rename } from "./mutes";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { INVITE_CODE, INVITE_COINS, INVITE_MAX } from "@/lib/invite";
 import { applyCrewOp, tricksIn, type StoredCrew } from "./crew-rules";
@@ -550,6 +550,29 @@ export class NeonParkStore implements ParkStore {
     await this.db.execute(sql`delete from park_mutes where tag = ${tag}`);
   }
 
+  private renamesReady: Promise<unknown> | null = null;
+  private renamesTable(): Promise<unknown> {
+    this.renamesReady ??= this.db
+      .execute(sql`create table if not exists park_renames (tag text primary key, data jsonb not null)`)
+      .catch((error: unknown) => {
+        this.renamesReady = null;
+        throw error;
+      });
+    return this.renamesReady;
+  }
+
+  async renames(): Promise<Rename[]> {
+    await this.renamesTable();
+    const res = await this.db.execute(sql`select data from park_renames`);
+    return res.rows.map((r) => r.data as Rename);
+  }
+
+  async rename(tag: string, rename: Rename | null): Promise<void> {
+    await this.renamesTable();
+    if (!rename) await this.db.execute(sql`delete from park_renames where tag = ${tag}`);
+    else await this.db.execute(sql`insert into park_renames (tag, data) values (${tag}, ${JSON.stringify(rename)}::jsonb) on conflict (tag) do update set data = excluded.data`);
+  }
+
   private crewsReady: Promise<unknown> | null = null;
   private crewsTable(): Promise<unknown> {
     this.crewsReady ??= this.db
@@ -602,6 +625,8 @@ export class NeonParkStore implements ParkStore {
     if (!ID.test(player)) throw new Error("jugador inválido");
     await this.ensure();
     // Out of their crew (the crew goes on, or goes if they were alone) and its pending invites.
+    // (a name a moderator gave them goes too)
+    await this.rename(authorTag(player), null);
     const left = await this.crew({ op: "leave", player });
     for (const invite of left.invites) await this.crew({ op: "decline", player, crew: invite.id });
     // Their graffiti, as when they erase it themselves (everyone's game drops it).

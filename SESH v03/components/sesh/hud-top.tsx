@@ -156,7 +156,7 @@ export function SystemButtons() {
 /**
  * Top right, from the top down: pause (the three lines, always there; sound and full screen are in it),
  * the camera, photo mode and what there is to do (the target). The rest (graffiti,
- * chat, voice, competitions) is in the menu round your skater (tap them).
+ * chat, voice, competitions) is in the menu round your skater (tap them twice).
  */
 export function HudButtons() {
   const { phase } = useHud();
@@ -213,7 +213,7 @@ const ARC_GAP = 60;
 const ARC_LABELS: Record<string, string> = { foot: "Caminar", graffiti: "Graffiti", comp: "Compes", clip: "Clip", photo: "Foto", ghost: "Fantasma", shop: "Ropa", crew: "Crew", voice: "Voz", chat: "Chat" };
 
 /**
- * The menu round your skater (tap them to open it, again or anywhere else to
+ * The menu round your skater (tap them twice to open it, once or anywhere else to
  * close): walk, graffiti, competitions, record, clothes, voice and chat, on an arc over their head.
  * It follows them on screen.
  */
@@ -253,7 +253,7 @@ export function RadialMenu() {
     }
     const away = (event: PointerEvent) => {
       if (ref.current && event.target instanceof Node && ref.current.contains(event.target)) return;
-      // (a tap on the skater toggles it from the game itself)
+      // (a tap on the game closes it from the game itself)
       if (event.target instanceof HTMLCanvasElement) return;
       // (nor on the gesture zone: a tap there decides for itself, it may be on you)
       if (event.target instanceof Element && event.target.closest("[data-gesture-zone]")) return;
@@ -375,7 +375,7 @@ export function RadialMenu() {
   const step = (2 * Math.asin(ARC_GAP / 2 / r) * 180) / Math.PI;
   const from = -90 - (step * (items.length - 1)) / 2;
   return (
-    <div ref={ref} data-reach={r + 30 + 28 + 10} className="pointer-events-none fixed left-0 top-0 z-20" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
+    <div ref={ref} data-reach={r + 30 + 28 + 10} className="pointer-events-none fixed left-0 top-0 z-10" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
       {items.map((item, i) => {
         const a = ((from + step * i) * Math.PI) / 180;
         return (

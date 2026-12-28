@@ -62,4 +62,34 @@ for (const from of [-1, 1]) {
   }
 }
 assert.ok(looped > 0, "nobody reached the top of the tube");
+
+// Stopped dead at the bottom (Julián 28-dic: stuck there, jumping didn't help, no walking): a kick gets you rolling, and you can get off.
+{
+  const mid = at(L / 2);
+  const run = (fn: () => void, secs: number) => {
+    fn();
+    for (let t = 0; t < secs; t += 1 / 120) {
+      sim.step(1 / 120, true);
+      sim.drain();
+    }
+  };
+  const stop = () => {
+    sim.reset();
+    controls.releaseAll();
+    const h = Math.atan2(uy, ux);
+    Object.assign(sim.s, { ...mid, heading: h, vx: Math.cos(h) * 60, vy: Math.sin(h) * 60, z: heightAt(mid.x, mid.y) });
+    run(() => undefined, 0.4);
+    assert.ok(sim.s.shell?.id === id, "not in the tube");
+    Object.assign(sim.s, { vx: 0, vy: 0, vz: 0 });
+    run(() => undefined, 1);
+  };
+  stop();
+  run(() => controls.kick(), 0.2);
+  assert.ok(Math.hypot(sim.s.vx, sim.s.vy, sim.s.vz) > 15, "a kick from a standstill in the tube does nothing");
+  stop();
+  run(() => controls.toggleFoot(), 0.2);
+  assert.ok(sim.s.onFoot && !sim.s.shell, "can't get off the board at the bottom of the tube");
+  run(() => controls.toggleFoot(), 0.3);
+  assert.ok(!sim.s.onFoot && sim.s.mode === "ride", "can't get back on the board in the tube");
+}
 console.log("tube-check: all passed");

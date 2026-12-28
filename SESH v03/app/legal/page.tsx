@@ -219,9 +219,10 @@ export default function LegalPage() {
               <li>Hacer spam o publicidad.</li>
             </ul>
             <p>
-              El juego tapa automáticamente los insultos del chat y los mensajes privados, y no muestra nombres de jugador ni de
-              tabla con insultos. Podemos borrar contenido y suspender o bloquear jugadores que rompan estas reglas, sin aviso
-              previo. Para reportar un
+              Como en el park hay chicos, el juego tapa automáticamente los insultos y las malas palabras del chat, los mensajes
+              privados y el chat de crew, y no acepta nombres de jugador, de tabla ni de crew con insultos o contenido sexual. Un
+              moderador puede cambiarle el nombre a un jugador cuando el suyo rompe estas reglas. Podemos borrar contenido y
+              suspender o bloquear jugadores que rompan estas reglas, sin aviso previo. Para reportar un
               mensaje o un graffiti usá el botón de reportar del juego; para cualquier otra cosa escribí a {contact}. Si alguien te
               molesta, podés bloquearlo desde su menú.
             </p>

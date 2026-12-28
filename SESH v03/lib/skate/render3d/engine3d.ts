@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { diagEnabled, diagFlag, diagLog, diagStatus } from "../diag";
 import { simplifyFloor } from "./simplify";
 import { attachPlayfieldInput } from "../playfield-input";
+import { DOUBLE_TAP_MS, DoubleTap } from "../double-tap";
 import { airWhir, rollLevel, rollRate, sfx, type SampleName } from "../audio/sfx";
 import { remoteAudio } from "../audio/remote-audio";
 import { BIG_COMBO, HUGE_COMBO, cheer } from "../audio/cheers";
@@ -81,6 +82,7 @@ import { buildNpc, loadNpcModel, npcReady } from "./npc-models";
 const STEP = 1 / 120;
 /** How close (px) to another player a tap must land to pick them. */
 const PICK_PX = 36;
+const ZONE_PICK_PX = 26;
 /** A zombie's name over its head (Mancha zombi). */
 const ZOMBIE_RED = "#ff4b4b";
 const MAX_STEPS = 8;
@@ -337,7 +339,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
     scene.add(rig.root);
-    // (Diógenes' barrel: it stays where he left it while he turns)
+    // (the fly's backpack, the rat's cans: on the floor, on their own)
     if (rig.prop) {
       rig.prop.scale.setScalar(NPC_SCALE * (rig.size ?? 1));
       scene.add(rig.prop);
@@ -875,20 +877,38 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   document.addEventListener("visibilitychange", onVisibility);
 
   // --- Playfield: drag = right stick; with a mouse, right button = push + left stick --
-  // Tapping yourself opens your menu; the bubble over someone you're next to, a talk; another
-  // player, a duel (after asking).
-  const pickAt = (at: { x: number; y: number }): boolean => {
-    if (hud.getSnapshot().phase !== "playing") return false;
+  // Two taps on yourself open your menu (one alone is the start of a trick, or nothing); the bubble over
+  // someone you're next to, a talk; another player, a duel (after asking).
+  const twice = new DoubleTap();
+  let menuOpenedAt = -Infinity;
+  /** On your skater. Over the gesture zone, where taps in a row are pushes, only right on them. */
+  const onMe = (at: { x: number; y: number }, inZone = false): boolean => {
     const me = project(sim.s.x, sim.s.y, sim.s.z + (SKATER_HEIGHT * SKATER_SCALE + STANDOFF) * 0.55);
-    if (me && Math.hypot(me.x - at.x, me.y - at.y) < Math.max(PICK_PX, me.scale * 7)) {
-      radialMenu.toggle();
-      return true;
+    if (!me) return false;
+    if (Math.hypot(me.x - at.x, me.y - at.y) < (inZone ? ZONE_PICK_PX : Math.max(PICK_PX, me.scale * 7))) return true;
+    // (the "!" over their head: crew-ui.tsx)
+    const head = me.y - 30 * Math.max(0.6, Math.min(1.6, me.scale));
+    return tapTargets.bubble && Math.abs(me.x - at.x) < 26 && at.y > head - 50 && at.y <= me.y;
+  };
+  const tapSelf = (at: { x: number; y: number }, now: number, inZone: boolean): boolean => {
+    if (hud.getSnapshot().phase !== "playing" || radialMenu.get()) return false;
+    if (!onMe(at, inZone)) {
+      twice.reset();
+      return false;
     }
-    // Your menu is open: a tap anywhere else just closes it (no push, no talk).
+    if (!twice.tap(now)) return false;
+    menuOpenedAt = now;
+    radialMenu.set(true);
+    return true;
+  };
+  const pickAt = (at: { x: number; y: number }, now: number): boolean => {
+    if (hud.getSnapshot().phase !== "playing") return false;
+    // Your menu is open: a tap anywhere just closes it (no push, no talk). Not a third one in a row.
     if (radialMenu.get()) {
-      radialMenu.set(false);
+      if (now - menuOpenedAt > DOUBLE_TAP_MS) radialMenu.set(false);
       return true;
     }
+    if (onMe(at)) return false;
     // The one you're next to: their bubble (drawn just over their head, up to ~110 px wide and 40
     // tall) or their body. Generous: small ones (the pigeon) are hard to hit otherwise.
     const near = npc.get().near;
@@ -944,12 +964,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   // (the gesture zone asks too: see tapTargets)
   tapTargets.pick = pickAt;
+  tapTargets.self = tapSelf;
   const playfield = attachPlayfieldInput(canvas, {
     playing: () => hud.getSnapshot().phase === "playing",
     now: () => elapsed,
     recenter: () => camera.recenter(sim.s.heading),
     unlock: () => sfx.unlock(),
-    pick: (at) => pickAt(at),
+    pick: (at, now) => pickAt(at, now),
+    onSelf: (at) => onMe(at),
+    tap: (at, now) => void tapSelf(at, now, false),
   });
   const trail = playfield.trail;
   let lastTags: RemoteTag[] = [];
@@ -1252,6 +1275,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const pivot = new THREE.Vector3();
   const offset = new THREE.Vector3();
   const riderAt = new THREE.Vector3();
+  const riderUp = new THREE.Vector3(0, 1, 0);
   let bailStarted = 0;
   /** When the rider last touched down (the landing posture eases out from there). */
   let landedAt = -10;
@@ -1427,8 +1451,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Only what stands between the camera and the rider goes see-through.
     // (nobody there in the menu's empty park: nothing to see through)
     if (hud.getSnapshot().phase === "intro" && menuView.stage() === "park") riderAt.copy(camera3.position);
+    else if (s.frame && !bailing) riderAt.set(s.x + s.frame.ux * 5, s.z + s.frame.uz * 5, s.y + s.frame.uy * 5);
     else riderAt.set(s.x, s.z + 5, s.y);
-    updateShellOcclusion(camera3.position, riderAt);
+    // (on a shell's wall, over the rider is along its up, not the world's)
+    if (s.frame && !bailing) riderUp.set(s.frame.ux, s.frame.uz, s.frame.uy);
+    else riderUp.set(0, 1, 0);
+    updateShellOcclusion(camera3.position, riderAt, riderUp);
     painter.syncFade();
     if (s.frame && !bailing) {
       const f = s.frame;
@@ -1478,6 +1506,24 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const DEEP_EXIT_OUT = 2;
   /** Lowest the camera's focus goes while it's up over the deep end. */
   const DEEP_CAM_FLOOR = -12;
+  /**
+   * The cradle (Julián 28-dic): from behind you the camera would be inside its hood or see through it, so while you're in there it
+   * eases to a spot out in front of its mouth, over the bowl, and looks in at you (look's "Cradle").
+   */
+  const CRADLE = SHELLS.find((sh) => sh.kind === "sphere");
+  const CRADLE_RIM = CRADLE ? Math.sqrt(Math.max(0, CRADLE.r ** 2 - CRADLE.cz ** 2)) : 0;
+  /** 0: the usual camera, 1: the cradle's, eased. */
+  let cradleCam = 0;
+  let inCradle = false;
+  const CRADLE_CAM_S = 0.45;
+  /** In under its hood (on its wall, or in the air there). */
+  const cradleHas = (x: number, y: number, margin: number): boolean => {
+    if (!CRADLE || CRADLE.kind !== "sphere") return false;
+    const dx = x - CRADLE.cx;
+    const dy = y - CRADLE.cy;
+    // (the hood's half: towards where it faces)
+    return Math.hypot(dx, dy) < CRADLE_RIM + margin && dx * CRADLE.dx + dy * CRADLE.dy > -margin;
+  };
   /** The concrete is out of the way between you and the camera (its eye now). */
   const seesOver = (x: number, y: number, z: number): boolean => {
     const eye = camera.eye();
@@ -1842,8 +1888,32 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
     post.setFog(L.fogNear * 15, L.fogFar * 15, L.fogAmount * (1 + (L.fogHigh - 1) * camera.blend));
-    const eye = camera.eye();
-    const focus = camera.focusPoint();
+    let eye = camera.eye();
+    let focus = camera.focusPoint();
+    // In the cradle: out in front of its mouth, looking in at you.
+    if (CRADLE && CRADLE.kind === "sphere") {
+      const riding = playing && !watching && !painting && !photoing && L.cradleCam > 0;
+      const onIt = s.shell !== null && SHELLS[s.shell.id]?.kind === "sphere";
+      if (!riding) inCradle = false;
+      else if (!inCradle && (onIt || (cradleHas(s.x, s.y, -4) && s.z < CRADLE.cz))) inCradle = true;
+      else if (inCradle && !onIt && !cradleHas(s.x, s.y, 10)) inCradle = false;
+      const cstep = dtMs / 1000 / CRADLE_CAM_S;
+      cradleCam = inCradle ? Math.min(1, cradleCam + cstep) : Math.max(0, cradleCam - cstep);
+      if (cradleCam > 0) {
+        const k = cradleCam * cradleCam * (3 - 2 * cradleCam);
+        // (across the mouth: how far you are to one side of its middle)
+        const side = (s.x - CRADLE.cx) * -CRADLE.dy + (s.y - CRADLE.cy) * CRADLE.dx;
+        const out = L.cradleOut;
+        const at = {
+          x: CRADLE.cx - CRADLE.dx * out - CRADLE.dy * side * L.cradleSide,
+          y: CRADLE.cy - CRADLE.dy * out + CRADLE.dx * side * L.cradleSide,
+          z: L.cradleUp,
+        };
+        const aim = { x: s.x, y: s.y, z: s.z + HEAD / 2 };
+        eye = { x: eye.x + (at.x - eye.x) * k, y: eye.y + (at.y - eye.y) * k, z: eye.z + (at.z - eye.z) * k };
+        focus = { x: focus.x + (aim.x - focus.x) * k, y: focus.y + (aim.y - focus.y) * k, z: focus.z + (aim.z - focus.z) * k };
+      }
+    }
     // High camera: it looks down over the fence, so it needs no pulling in near the walls.
     camera3.position.set(eye.x, eye.z, eye.y);
     camera3.lookAt(focus.x, focus.z, focus.y);
@@ -1862,7 +1932,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
     linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
     if (!menu && !painting && !photoing) {
-      const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh);
+      const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh) + L.cradleFov * cradleCam;
       if (Math.abs(camera3.fov - fov) > 0.01) {
         camera3.fov = fov;
         camera3.updateProjectionMatrix();
@@ -1965,23 +2035,17 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const npcView = npc.get();
     const npcTags = people.map((p) => {
       const near = npcView.near === p.def.id;
-      const want = near && !p.rig.seated ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
+      const want = near && !p.rig.seated && !p.rig.still ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
       p.facing += Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing)) * Math.min(1, (dtMs / 1000) * 3);
       p.rig.root.rotation.y = -p.facing;
       p.rig.root.visible = !hides.others;
       if (p.rig.prop) p.rig.prop.visible = !hides.others;
       // (Diógenes moves every day: his spot comes from the date)
       p.rig.root.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
-      if (p.rig.prop && p.def.id !== "diogenes") {
+      if (p.rig.prop) {
         // On the floor where they stand (the fly's backpack, the rat's cans), turned to their resting heading.
         p.rig.prop.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
         p.rig.prop.rotation.y = -p.def.heading;
-      } else if (p.rig.prop) {
-        // Behind him and to his left, as he stands at rest.
-        const bx = p.def.x - Math.cos(p.def.heading) * 7 + Math.sin(p.def.heading) * 5;
-        const by = p.def.y - Math.sin(p.def.heading) * 7 - Math.cos(p.def.heading) * 5;
-        p.rig.prop.position.set(bx, heightAt(bx, by), by);
-        p.rig.prop.rotation.y = -p.def.heading + Math.PI / 2;
       }
       if (p.rig.seated) p.look += (watchFrom(s.x - p.def.x, s.y - p.def.y, p.def.heading) - p.look) * (1 - Math.exp((-dtMs / 1000) * 5));
       if (p.def.id === "christian") animateProfe(p.rig, elapsed, p.look, 0);
@@ -2136,6 +2200,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       disposed = true;
       cancelAnimationFrame(raf);
       if (tapTargets.pick === pickAt) tapTargets.pick = null;
+      if (tapTargets.self === tapSelf) tapTargets.self = null;
       observer.disconnect();
       painter.dispose();
       remotes.dispose();

@@ -58,13 +58,17 @@ export const tutorGuide: { at: GuidePoint | null } = { at: null };
 
 /**
  * What a tap at this spot (CSS px, from the game view's top left) touches in
- * the game: yourself (your menu), the bubble or body of someone you're next to
- * (a talk), another player (a duel). The engine sets it; the gesture zone asks
- * it first, so a tap on someone standing over the zone isn't taken as a push.
+ * the game: the bubble or body of someone you're next to (a talk), another
+ * player (a duel). The engine sets it; the gesture zone asks it first, so a tap
+ * on someone standing over the zone isn't taken as a push.
+ * `self`: a tap (a real one: let go, without dragging) that may be on yourself; two in a row open your menu
+ * and then it's true. One alone does nothing: tricks start over the skater all the time (Julián, 28-dic).
+ * `now` is when it was touched (the event's own time): on a slow phone it's heard of later.
+ * `bubble`: the "!" is over your head, and counts as you.
  */
-export const tapTargets: { pick: ((at: { x: number; y: number }) => boolean) | null } = { pick: null };
+export const tapTargets: { pick: ((at: { x: number; y: number }, now: number) => boolean) | null; self: ((at: { x: number; y: number }, now: number, inZone: boolean) => boolean) | null; bubble: boolean } = { pick: null, self: null, bubble: false };
 
-/** The menu round your skater (opened by tapping them). */
+/** The menu round your skater (opened by tapping them twice). */
 class RadialMenu {
   private open = false;
   private listeners = new Set<() => void>();

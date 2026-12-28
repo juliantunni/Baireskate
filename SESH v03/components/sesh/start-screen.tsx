@@ -20,6 +20,7 @@ import { PixelButton } from "./ui/pixel";
 import { MIN_AGE } from "@/lib/legal";
 import { formatPoints } from "./use-hud";
 import { GhostInvite } from "./ghost-ui";
+import { hasInsult } from "@/lib/profanity.mjs";
 import { InviteWelcome } from "./invite-ui";
 import { RankPopup } from "./weekly-top";
 
@@ -266,6 +267,8 @@ function FullMenu() {
   };
 
   const skate = () => {
+    // A name with an insult isn't shown to anyone (the servers turn it into "Skater" too).
+    if (hasInsult(current.name, true)) prefs.set({ name: "" });
     // Only a character that's yours. Everyone starts at the entrance, by Christian (there's no area pick any more).
     if (!isPlayerCat(current.character)) prefs.set({ character: shown.id });
     if (current.area !== START_AREAS[0]?.id) prefs.set({ area: START_AREAS[0]!.id });
@@ -306,6 +309,11 @@ function FullMenu() {
               className="min-w-0 flex-1 bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground"
             />
           </label>
+          {current.name && hasInsult(current.name, true) ? (
+            <p role="alert" className="-mt-1 px-1 text-sm font-semibold leading-snug text-destructive">
+              Ese nombre no va: en el park hay chicos. Elegí otro o vas a patinar como &quot;Skater&quot;.
+            </p>
+          ) : null}
 
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5 pt-3 font-display text-lg leading-none tabular-nums">
             <span className="hud-ink text-white" title="Tu nivel (sube ganando competencias)">

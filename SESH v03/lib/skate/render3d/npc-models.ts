@@ -16,7 +16,7 @@ import { toonMaterial } from "./toon";
 type Built = NpcRig & { prop?: THREE.Group };
 
 const UNITS_PER_METER = 15;
-const FILES: Partial<Record<NpcId, string>> = { christian: "/models/npc/christian.glb", mosca: "/models/npc/mosca.glb", rata: "/models/npc/rata.glb" };
+const FILES: Partial<Record<NpcId, string>> = { christian: "/models/npc/christian.glb", mosca: "/models/npc/mosca.glb", rata: "/models/npc/rata.glb", diogenes: "/models/npc/diogenes.glb" };
 /** As big as the cats (Julián, 28-dic): built at their height, drawn at their size. */
 const CAT_SIZED: ReadonlySet<NpcId> = new Set(["rata", "mosca"]);
 const CODE: Record<NpcId, () => Built> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
@@ -115,6 +115,8 @@ export function buildNpc(id: NpcId): Built {
     head,
     // Christian, in his folding chair: chair and body are one piece, the head apart.
     seated: id === "christian",
+    // Diógenes, lying on the floor: he doesn't move (Julián, 28-dic).
+    still: id === "diogenes",
     size,
     ...(prop ? { prop } : {}),
     ...(tail ? { joints: [tail] } : {}),

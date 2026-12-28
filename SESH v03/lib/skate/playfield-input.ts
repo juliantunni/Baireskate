@@ -1,3 +1,4 @@
+import { isTap } from "./double-tap";
 import { controls } from "./input";
 
 /** How far (px) a drag goes to reach the edge of a stick. */
@@ -19,7 +20,11 @@ export interface PlayfieldInputOptions {
   /** First user gesture: lets audio start. */
   unlock(): void;
   /** A press on something on screen (another player): true takes it, so it's not a trick. */
-  pick?(at: { x: number; y: number }): boolean;
+  pick?(at: { x: number; y: number }, now: number): boolean;
+  /** On your own skater: two taps there open their menu, they don't swing the camera. */
+  onSelf?(at: { x: number; y: number }): boolean;
+  /** A press let go right where it went down: a tap, not a trick. */
+  tap?(at: { x: number; y: number }, now: number): void;
 }
 
 /**
@@ -40,7 +45,7 @@ export interface PlayfieldInputOptions {
  */
 export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOptions) {
   const trail: Array<{ x: number; y: number; t: number }> = [];
-  let flick: { x: number; y: number; id: number } | null = null;
+  let flick: { x: number; y: number; id: number; since: number; far: number } | null = null;
   let drive: { x: number; y: number } | null = null;
   /** The drive stick's current value, so it can be held steady while the same mouse does a trick. */
   let driveStick = { x: 0, y: 0 };
@@ -57,7 +62,8 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
 
   const tapped = (at: { x: number; y: number }) => {
     const t = options.now();
-    if (t - lastTap.t < DOUBLE_TAP_S && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < DOUBLE_TAP_PX) {
+    if (options.onSelf?.(at)) lastTap = { t: -1, x: 0, y: 0 };
+    else if (t - lastTap.t < DOUBLE_TAP_S && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < DOUBLE_TAP_PX) {
       options.recenter();
       lastTap = { t: -1, x: 0, y: 0 };
     } else {
@@ -66,10 +72,10 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
   };
 
   // --- Right stick (flick) ---------------------------------------------------
-  const flickStart = (at: { x: number; y: number }, id: number) => {
+  const flickStart = (at: { x: number; y: number }, id: number, since: number) => {
     if (flick) return;
     options.unlock();
-    flick = { ...at, id };
+    flick = { ...at, id, since, far: 0 };
     trail.length = 0;
     trail.push({ ...at, t: options.now() });
     controls.flickBegin();
@@ -77,6 +83,7 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
   const flickMove = (at: { x: number; y: number }) => {
     if (!flick) return;
     trail.push({ ...at, t: options.now() });
+    flick.far = Math.max(flick.far, Math.hypot(at.x - flick.x, at.y - flick.y));
     const dx = (at.x - flick.x) / FLICK_RADIUS;
     const dy = (at.y - flick.y) / FLICK_RADIUS;
     const length = Math.hypot(dx, dy);
@@ -89,6 +96,13 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
     controls.flickEnd();
     // One mouse does both: while the trick drag ran, steering stayed put. Pick it up from here.
     if (drive) drive = { x: lastMouse.x - driveStick.x * DRIVE_RADIUS, y: lastMouse.y - driveStick.y * DRIVE_RADIUS };
+  };
+
+  /** The finger (or the button) up: a tap, if it never went anywhere. */
+  const flickUp = (now: number) => {
+    const from = flick;
+    flickStop();
+    if (from && isTap(now - from.since, from.far)) options.tap?.({ x: from.x, y: from.y }, now);
   };
 
   // --- Left stick (drive, right mouse button) ---------------------------------
@@ -127,11 +141,11 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
     lastTouchAt = performance.now();
     if (!options.playing()) return;
     const at = local(event);
-    if (!flick && options.pick?.(at)) return;
+    if (!flick && options.pick?.(at, event.timeStamp)) return;
     tapped(at);
     if (flick) return;
     el.setPointerCapture(event.pointerId);
-    flickStart(at, event.pointerId);
+    flickStart(at, event.pointerId, event.timeStamp);
   };
   const onPointerMove = (event: PointerEvent) => {
     if (event.pointerType === "mouse" || !flick || event.pointerId !== flick.id) return;
@@ -140,7 +154,8 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
   const onPointerUp = (event: PointerEvent) => {
     if (event.pointerType !== "mouse") lastTouchAt = performance.now();
     if (event.pointerType === "mouse" || !flick || event.pointerId !== flick.id) return;
-    flickStop();
+    if (event.type === "pointercancel") flickStop();
+    else flickUp(event.timeStamp);
   };
 
   // --- Mouse (mouse events fire per button, so the two can be held together) --
@@ -149,9 +164,9 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
     const at = local(event);
     lastMouse = at;
     if (event.button === 0) {
-      if (!flick && options.pick?.(at)) return;
+      if (!flick && options.pick?.(at, event.timeStamp)) return;
       tapped(at);
-      flickStart(at, -1);
+      flickStart(at, -1, event.timeStamp);
     } else if (event.button === 2) {
       event.preventDefault();
       driveStart(at);
@@ -169,7 +184,7 @@ export function attachPlayfieldInput(el: HTMLElement, options: PlayfieldInputOpt
   const onMouseUp = (event: MouseEvent) => {
     if (fromTouch()) return;
     lastMouse = local(event);
-    if (event.button === 0 && flick?.id === -1) flickStop();
+    if (event.button === 0 && flick?.id === -1) flickUp(event.timeStamp);
     if (event.button === 2) driveStop();
   };
   const onContextMenu = (event: Event) => event.preventDefault();

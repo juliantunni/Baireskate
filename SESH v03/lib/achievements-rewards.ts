@@ -1,3 +1,7 @@
+import type { BoardDesign } from "./legacy/types";
+import { TRICK_TOTAL, tricksForLevel, type LevelName } from "./progress/catalog";
+import { PRO_BOARD } from "./quests/pro-board";
+
 /**
  * The park's achievements: what each is called, what it asks, and the coins it pays (once). Shared by
  * the game (lib/quests/achievements.ts watches for them) and the server (which pays them).
@@ -10,7 +14,18 @@ export interface AchievementInfo {
   coins: number;
   /** Hidden: the list shows "???" until you get it. */
   hidden?: boolean;
+  /** A board that comes with it. */
+  board?: BoardDesign;
+  /** Tricks to have learned for it (a category), and how the list asks for them until you get it. */
+  tricks?: number;
+  how?: string;
 }
+
+/** Reaching a category (lib/progress/catalog.ts LEVELS). */
+const category = (id: string, name: LevelName, text: string, reward: { coins: number; board?: BoardDesign }): AchievementInfo => {
+  const tricks = tricksForLevel(name);
+  return { id, name, text, tricks, how: `Aprendé ${tricks} de los ${TRICK_TOTAL} trucos.`, ...reward };
+};
 
 export const ACHIEVEMENTS: readonly AchievementInfo[] = [
   { id: "cuadrada", name: "La cuadrada", text: "Grindeá la barra cuadrada de punta a punta.", coins: 10 },
@@ -29,6 +44,10 @@ export const ACHIEVEMENTS: readonly AchievementInfo[] = [
   { id: "tunel", name: "Lavarropas", text: "Dá 3 vueltas completas en el túnel (sin caerte en el medio). Entrá con nitro.", coins: 15 },
   { id: "manual-20", name: "Equilibrista", text: "Un manual de 20 metros.", coins: 15 },
   { id: "misiones", name: "Misión cumplida", text: "Completá todas las misiones del park.", coins: 20 },
+  // The categories, lowest first.
+  category("cat-amateur", "Amateur", "¡Subiste de categoría!", { coins: 10 }),
+  category("cat-avanzado", "Avanzado", "¡Subiste de categoría!", { coins: 15 }),
+  category("cat-profesional", "Profesional", "¡Felicitaciones, llegaste a pro!", { coins: 0, board: PRO_BOARD }),
   // Hidden ones.
   { id: "golpes", name: "Cien golpes", text: "Golpeate 100 veces.", coins: 15, hidden: true },
   { id: "sisifo", name: "Sísifo", text: "Caete 10 veces seguidas sin bancar un combo.", coins: 10, hidden: true },
@@ -37,3 +56,5 @@ export const ACHIEVEMENTS: readonly AchievementInfo[] = [
 
 export const ACHIEVEMENT_COINS: Readonly<Record<string, number>> = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a.coins]));
 export const ACHIEVEMENT_BY_ID: ReadonlyMap<string, AchievementInfo> = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
+/** The categories' ones, lowest first. */
+export const CATEGORY_ACHIEVEMENTS = ACHIEVEMENTS.filter((a) => a.tricks !== undefined);

@@ -10,7 +10,9 @@ export const runtime = "nodejs";
 export async function GET(): Promise<Response> {
   try {
     const mutes = (await parkStore.mutes()).map((m) => ({ tag: m.tag, at: m.at, until: m.until, ban: m.ban === true }));
-    return Response.json({ mutes }, { headers: { "cache-control": "no-store" } });
+    // Names moderators gave players (/admin): the live server shows them in place of their own.
+    const names = (await parkStore.renames()).map((r) => ({ tag: r.tag, name: r.name }));
+    return Response.json({ mutes, names }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     console.error("[mutes]", error);
     return Response.json({ error: "el parque no responde" }, { status: 500 });

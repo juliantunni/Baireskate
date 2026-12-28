@@ -92,21 +92,29 @@ export function quoteOf(day: number): Quote {
 
 type Pt = { x: number; y: number };
 
-/** Where he may sleep (Julián's picks, in park coordinates): one a day. */
-export const DIOGENES_SPOTS: readonly Pt[] = [
-  { x: 559, y: 345 },
-  { x: 1094, y: 519 },
-  { x: 1139, y: 363 },
-  { x: 441, y: 93 },
-  { x: 264, y: 482 },
-  { x: 249, y: 380 },
-  { x: 134, y: 259 },
-  { x: 35, y: 193 },
-  { x: 41, y: 194 },
+/** Where he lies, and which way he looks (degrees). */
+export interface DiogenesSpot extends Pt {
+  facing: number;
+}
+
+/**
+ * Where he may sleep (Julián's picks, in park coordinates): one a day. He lies on his side, a metre long, so
+ * each spot has its own turn, worked out for him to fit without going into a wall or a ramp: back to the wall, looking out at the park (within a metre of the point picked).
+ */
+export const DIOGENES_SPOTS: readonly DiogenesSpot[] = [
+  { x: 566, y: 345, facing: 180 },
+  { x: 1094, y: 519, facing: 225 },
+  { x: 1144, y: 368, facing: 190 },
+  { x: 440, y: 92, facing: 240 },
+  { x: 262.6, y: 483, facing: 320 }, // up on the bleachers' first step, along it
+  { x: 250, y: 382, facing: 180 },
+  { x: 139, y: 272, facing: 100 },
+  { x: 36, y: 191, facing: 50 },
+  { x: 39, y: 199, facing: 320 },
 ];
 
 /** Where he may sleep (the others are no longer looked at: the spots are hand-picked). */
-export function diogenesSpots(_others: readonly Pt[]): readonly Pt[] {
+export function diogenesSpots(_others: readonly Pt[]): readonly DiogenesSpot[] {
   return DIOGENES_SPOTS;
 }
 
@@ -115,6 +123,6 @@ export function diogenesToday(others: readonly Pt[], now = Date.now()): { day: n
   const day = dayNumber(now);
   const spots = diogenesSpots(others);
   const h = hash(day);
-  const spot = spots[h % Math.max(1, spots.length)] ?? { x: SPAWN.x - 60, y: SPAWN.y };
-  return { day, x: spot.x, y: spot.y, heading: ((h >>> 8) % 628) / 100, quote: quoteOf(day) };
+  const spot = spots[h % Math.max(1, spots.length)] ?? { x: SPAWN.x - 60, y: SPAWN.y, facing: 0 };
+  return { day, x: spot.x, y: spot.y, heading: (spot.facing * Math.PI) / 180, quote: quoteOf(day) };
 }

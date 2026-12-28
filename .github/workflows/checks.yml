@@ -48,6 +48,8 @@ jobs:
         run: npx tsx scripts/progress-check.ts
       - name: tutorial-check (orden del tutorial y dibujos de S.K.A.T.E)
         run: npx tsx scripts/tutorial-check.ts
+      - name: "source-check (origen de las visitas: ?src=, utm, referrer)"
+        run: npx tsx scripts/source-check.ts
       - name: outfit-check (ropa)
         run: npx tsx scripts/outfit-check.ts
       - name: skate-check
@@ -58,6 +60,8 @@ jobs:
         run: npx tsx scripts/walk-check.ts
       - name: tap-check
         run: npx tsx scripts/tap-check.mts
+      - name: double-tap-check
+        run: npx tsx scripts/double-tap-check.ts
       - name: feel-check (timing perdonado, caída, aterrizaje limpio y largada)
         run: npx tsx scripts/feel-check.ts
       - name: glossary-check (diccionario y retos del día)

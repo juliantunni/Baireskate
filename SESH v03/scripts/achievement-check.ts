@@ -4,7 +4,8 @@
  * once, and the month's prizes paid once with the champion's plaque.
  */
 import assert from "node:assert/strict";
-import { ACHIEVEMENTS, ACHIEVEMENT_COINS } from "../lib/achievements-rewards";
+import { ACHIEVEMENTS, ACHIEVEMENT_COINS, CATEGORY_ACHIEVEMENTS } from "../lib/achievements-rewards";
+import { LEVELS, TRICK_CATALOG, trickLevel } from "../lib/progress/catalog";
 import { ALTO_AIR, AchievementWatch, MANUAL_DIST, TUBE_LOOPS, DIOGENES_DAYS, FALLS, FALLS_IN_ROW, GRINDS, PRO_COMBO, nextStreak, streakNow, type Streak } from "../lib/quests/achievements-watch";
 import { dayNumber } from "../lib/quests/diogenes";
 import { inPolygon } from "../lib/quests/quests";
@@ -52,10 +53,10 @@ const grindOn = (line: string, secs: number, style = "grind") => run(new Achieve
 const event = (e: SkateEvent, s: Partial<QuestSample>): QuestInput => ({ kind: "event", e, s: sample(s) });
 
 console.log("Logros: la lista");
-check("entre 10 y 20 logros, ids únicos, todos pagan algo", () => {
-  assert.ok(ACHIEVEMENTS.length >= 10 && ACHIEVEMENTS.length <= 20, `${ACHIEVEMENTS.length}`);
+check("entre 10 y 25 logros, ids únicos, todos dan algo (monedas o una tabla)", () => {
+  assert.ok(ACHIEVEMENTS.length >= 10 && ACHIEVEMENTS.length <= 25, `${ACHIEVEMENTS.length}`);
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
-  for (const a of ACHIEVEMENTS) assert.ok(a.coins > 0 && a.coins <= 20 && a.name && a.text, a.id);
+  for (const a of ACHIEVEMENTS) assert.ok((a.coins > 0 || a.board) && a.coins <= 20 && a.name && a.text, a.id);
 });
 check("cada logro de grind existe en la lista y su línea existe en el park", () => {
   const ids = GRIND_LINES.map((l) => l.id);
@@ -188,6 +189,26 @@ check("sin pruebas no paga: compe, S.K.A.T.E, pro-combo, misiones, Discípulo; l
   assert.ok(applyProfileOp({ ...base, quests: all }, { op: "achievement", player: P, id: "misiones" }).reply.coins);
   // The quests "Misión cumplida" checks are the park's quests now.
   assert.deepEqual([...CURRENT_QUESTS].sort(), QUESTS.map((q) => q.id).sort());
+});
+check("las categorías: con los trucos aprendidos, una vez; Profesional da la Tabla Pro", () => {
+  const base = applyProfileOp(undefined, { op: "profile", player: P }).profile;
+  const know = (n: number) => ({ ...base, learned: TRICK_CATALOG.slice(0, n).map((t) => t.id) });
+  assert.deepEqual(CATEGORY_ACHIEVEMENTS.map((a) => a.name), LEVELS.slice(1).map((l) => l.name));
+  for (const a of CATEGORY_ACHIEVEMENTS) {
+    assert.equal(trickLevel(a.tricks!), a.name);
+    assert.notEqual(trickLevel(a.tricks! - 1), a.name);
+    assert.throws(() => applyProfileOp(know(a.tricks! - 1), { op: "achievement", player: P, id: a.id }), /todavía no/, a.id);
+    const { profile, reply } = applyProfileOp(know(a.tricks!), { op: "achievement", player: P, id: a.id });
+    assert.equal(reply.coins, a.coins);
+    assert.equal(profile.boards.length, base.boards.length + (a.board ? 1 : 0));
+    const again = applyProfileOp(profile, { op: "achievement", player: P, id: a.id }).profile;
+    assert.deepEqual([again.coins, again.boards.length], [profile.coins, profile.boards.length]);
+  }
+  // (the prize can be ridden, and drawn over and saved like any other)
+  const pro = applyProfileOp(know(TRICK_CATALOG.length), { op: "achievement", player: P, id: "cat-profesional" }).profile;
+  const board = pro.boards.at(-1)!;
+  assert.equal(applyProfileOp(pro, { op: "boardSelect", player: P, id: board.id }).profile.activeBoard, "b-pro");
+  assert.deepEqual(applyProfileOp(pro, { op: "boardSave", player: P, board }).profile.boards.at(-1), board);
 });
 check("ganar un S.K.A.T.E (verificado) anota el modo", () => {
   const base = applyProfileOp(undefined, { op: "profile", player: P }).profile;

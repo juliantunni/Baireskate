@@ -55,6 +55,9 @@ export function DmWindow() {
               )}
             >
               {line.text}
+              <time dateTime={new Date(line.at).toISOString()} className="ml-1.5 align-baseline text-[10px] tabular-nums opacity-60">
+                {new Date(line.at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false })}
+              </time>
             </li>
           ))}
         </ol>

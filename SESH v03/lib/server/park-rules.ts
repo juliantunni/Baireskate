@@ -9,7 +9,7 @@ import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAIN
 import { DAILY_COIN_CAP, NEW_TRICK_COINS, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
-import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS } from "@/lib/achievements-rewards";
+import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS, CATEGORY_ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { TRICK_BY_ID, pieceKey } from "@/lib/progress/catalog";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { scoreLine, type LineReport } from "@/lib/skate/line";
@@ -276,6 +276,7 @@ const ACHIEVEMENT_PROOF: Readonly<Record<string, (p: PlayerProfile) => boolean>>
   "pro-combo": (p) => p.bestCombo >= 2000,
   misiones: (p) => CURRENT_QUESTS.every((q) => p.quests?.[q] !== undefined),
   "diogenes-30": (p) => (p.daily?.best ?? 0) >= DIOGENES_DAYS,
+  ...Object.fromEntries(CATEGORY_ACHIEVEMENTS.map((a) => [a.id, (p: PlayerProfile) => (p.learned?.length ?? 0) >= a.tricks!])),
 };
 export function achievementProven(id: string, p: PlayerProfile): boolean {
   const proof = ACHIEVEMENT_PROOF[id];
@@ -591,6 +592,9 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
       if (!achievementProven(id, profile)) throw new Error("todavía no");
       profile.achievements = { ...done, [id]: Date.now() };
       profile.coins += coins;
+      // (its board goes in even with the collection full, like the quests')
+      const board = ACHIEVEMENT_BY_ID.get(id)?.board;
+      if (board && !profile.boards.some((b) => b.id === board.id)) profile.boards = [...profile.boards, { ...board }];
       return { profile, reply: { profile, coins }, dirty: true };
     }
     case "learn": {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Ban, Eye, Hand, MessageCircle, Swords, UserPlus, Video } from "lucide-react";
+import { Ban, Eye, Hand, MessageCircle, PenLine, Swords, UserPlus, Video } from "lucide-react";
+import { renamePlayer } from "@/lib/admin/renames";
 import { crew } from "@/lib/multiplayer/crew";
 import { session } from "@/lib/skate/session";
 import { levelOf } from "@/lib/comp/prestige";
@@ -52,7 +53,15 @@ export function PlayerMenuPanel() {
   useSyncExternalStore(duel.subscribe, duel.get, duel.get);
   const crewView = useSyncExternalStore(crew.subscribe, crew.get, crew.get);
   const [crewNote, setCrewNote] = useState<string | null>(null);
-  useEffect(() => setCrewNote(null), [target?.id]);
+  // Moderators: a name for them in place of theirs (null: closed).
+  const { admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
+  const [newName, setNewName] = useState<string | null>(null);
+  const [renameNote, setRenameNote] = useState<string | null>(null);
+  useEffect(() => {
+    setCrewNote(null);
+    setNewName(null);
+    setRenameNote(null);
+  }, [target?.id]);
   const { phase } = useHud();
   useEscape(!!target, () => playerMenu.close());
   if (!target || phase === "intro") return null;
@@ -155,6 +164,40 @@ export function PlayerMenuPanel() {
         <Ban className="size-4 shrink-0" aria-hidden="true" /> {isBlocked ? "Desbloquear" : "Bloquear"}
       </button>
       {isBlocked ? <p className="text-xs leading-snug text-muted-foreground">No ves su chat ni te llegan sus desafíos ni mensajes.</p> : null}
+      {admin && target.tag ? (
+        newName === null ? (
+          <button type="button" className={cn(ACTION, "border-dashed")} onClick={() => setNewName("")}>
+            <PenLine className="size-4 shrink-0" aria-hidden="true" /> Cambiarle el nombre (mod)
+          </button>
+        ) : (
+          <form
+            className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setRenameNote(null);
+              void renamePlayer(target.tag, newName, target.name).then((r) => {
+                setRenameNote(r.ok ? "Listo: en el park cambia en menos de un minuto" : r.error);
+                if (r.ok) setNewName(null);
+              });
+            }}
+          >
+            <input
+              value={newName}
+              autoFocus
+              maxLength={16}
+              placeholder="Nombre nuevo"
+              aria-label={`Nombre nuevo para ${target.name}`}
+              onChange={(event) => setNewName(event.target.value)}
+              onKeyDown={(event) => event.stopPropagation()}
+              className="rounded-md border-2 border-ink bg-card px-2 py-1.5 text-sm outline-none focus-visible:outline-4 focus-visible:outline-trim"
+            />
+            <button type="submit" className={ACTION} disabled={!newName.trim()}>
+              Guardar nombre
+            </button>
+          </form>
+        )
+      ) : null}
+      {renameNote ? <p className="text-xs leading-snug text-muted-foreground">{renameNote}</p> : null}
     </GbcPanel>
     </>
   );
