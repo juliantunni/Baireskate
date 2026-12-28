@@ -36,6 +36,8 @@ export interface NpcDef {
   heading: number;
   /** How tall, to the top of the head (for the bubble over it). */
   height: number;
+  /** Diógenes': at which end of him his barrel lies today. */
+  barrel?: "head" | "feet";
 }
 
 export const NPCS: readonly NpcDef[] = [
@@ -46,14 +48,14 @@ export const NPCS: readonly NpcDef[] = [
 ];
 /** The regulars who never move (Diógenes keeps clear of them). */
 const FIXED = NPCS.map((n) => ({ x: n.x, y: n.y }));
-const DIOGENES: NpcDef = { id: "diogenes", name: "Diógenes", x: 0, y: 0, heading: 0, height: 13 };
+const DIOGENES: NpcDef = { id: "diogenes", name: "Diógenes", x: 0, y: 0, heading: 0, height: 9 };
 let diogenesDay = -1;
 /** Diógenes to today's spot (a new one at midnight in Buenos Aires). */
 function placeDiogenes(now = Date.now()): ReturnType<typeof diogenesToday> {
   const today = diogenesToday(FIXED, now);
   if (today.day !== diogenesDay) {
     diogenesDay = today.day;
-    Object.assign(DIOGENES, { x: today.x, y: today.y, heading: today.heading });
+    Object.assign(DIOGENES, { x: today.x, y: today.y, heading: today.heading, barrel: today.barrel });
   }
   return today;
 }

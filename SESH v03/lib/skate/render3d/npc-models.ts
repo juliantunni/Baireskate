@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { NpcId } from "../../quests/types";
 import { colorOf } from "./custom-rider";
-import { buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, finishNpc, lightUp, moscaBackpack, type NpcRig } from "./npc3d";
+import { buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, diogenesBarrel, finishNpc, lightUp, moscaBackpack, type NpcRig } from "./npc3d";
 import { RIDER_SIZE } from "./rider-size";
 import { toonMaterial } from "./toon";
 
@@ -16,7 +16,7 @@ import { toonMaterial } from "./toon";
 type Built = NpcRig & { prop?: THREE.Group };
 
 const UNITS_PER_METER = 15;
-const FILES: Partial<Record<NpcId, string>> = { christian: "/models/npc/christian.glb", mosca: "/models/npc/mosca.glb", rata: "/models/npc/rata.glb" };
+const FILES: Partial<Record<NpcId, string>> = { christian: "/models/npc/christian.glb", mosca: "/models/npc/mosca.glb", rata: "/models/npc/rata.glb", diogenes: "/models/npc/diogenes.glb" };
 /** As big as the cats (Julián, 28-dic): built at their height, drawn at their size. */
 const CAT_SIZED: ReadonlySet<NpcId> = new Set(["rata", "mosca"]);
 const CODE: Record<NpcId, () => Built> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
@@ -94,7 +94,7 @@ export function buildNpc(id: NpcId): Built {
   const tail = pieceOf(model, "tail");
   // Its spray cans: on their own, turned and sized like the rat, but still when it turns.
   const cans = pieceOf(model, "latas");
-  let prop = id === "mosca" ? moscaBackpack() : undefined;
+  let prop = id === "mosca" ? moscaBackpack() : id === "diogenes" ? diogenesBarrel() : undefined;
   if (cans) {
     const holder = new THREE.Group();
     holder.rotation.copy(model.rotation);
@@ -115,6 +115,8 @@ export function buildNpc(id: NpcId): Built {
     head,
     // Christian, in his folding chair: chair and body are one piece, the head apart.
     seated: id === "christian",
+    // Diógenes, lying on the floor: he doesn't move (Julián, 28-dic).
+    still: id === "diogenes",
     size,
     ...(prop ? { prop } : {}),
     ...(tail ? { joints: [tail] } : {}),

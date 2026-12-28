@@ -115,6 +115,8 @@ export interface NpcRig {
   joints?: readonly THREE.Object3D[];
   /** Sitting down (Christian): they stay as they are and only the head turns to you (watchFrom). */
   seated?: boolean;
+  /** Never moves at all (Diógenes, lying on the floor): no turning to you, no breathing, no nod. */
+  still?: boolean;
   /** How big they're drawn, for those who aren't the size they're built (the rat and the fly: the cats' size). */
   size?: number;
 }
@@ -502,6 +504,7 @@ export function buildPalomaNpc(): NpcRig {
 
 /** Idle for any of them: breathing, their own motion, the head toward the player when they're near. */
 export function animateNpc(rig: NpcRig, time: number, look: number): void {
+  if (rig.still) return;
   rig.tick?.(time);
   // (sitting, the chair's one with the body: no breathing, or it'd stretch)
   if (rig.seated) rig.head.rotation.y = look;
@@ -522,6 +525,35 @@ export function watchFrom(dx: number, dy: number, heading: number): number {
   const off = Math.atan2(Math.sin(to), Math.cos(to));
   if (Math.abs(off) > LOST) return 0;
   return -THREE.MathUtils.clamp(off, -NECK, NECK);
+}
+
+/** Diógenes' barrel, lying on its side: the engine leaves it behind him. */
+export function diogenesBarrel(): THREE.Group {
+  const prop = new THREE.Group();
+  const WOOD = 0x8a5f36;
+  const HOOP = 0x3a3330;
+  const barrel = new THREE.Group();
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.y = 3.2;
+  // Staves bulging in the middle.
+  barrel.add(new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 8.5, 18), mat(WOOD)));
+  barrel.add(new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 4.5, 18), mat(WOOD)));
+  for (const y of [-3.7, -1.4, 1.4, 3.7]) {
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(Math.abs(y) > 2 ? 3.02 : 3.32, 0.14, 6, 24), mat(HOOP));
+    hoop.rotation.x = Math.PI / 2;
+    hoop.position.y = y;
+    barrel.add(hoop);
+  }
+  // The open end, dark inside, and a blanket hanging out of it.
+  const mouth = new THREE.Mesh(new THREE.CircleGeometry(2.7, 18), mat(0x1c1612));
+  mouth.rotation.x = -Math.PI / 2;
+  mouth.position.y = 4.27;
+  barrel.add(mouth);
+  prop.add(barrel);
+  const blanket = ball(1.6, 0x5a6b4a, 0, 0.35, 5.6, 1.3, 0.25, 1);
+  prop.add(blanket);
+  finishNpc(prop);
+  return prop;
 }
 
 /**
@@ -639,31 +671,7 @@ export function buildDiogenes(): NpcRig & { prop: THREE.Group } {
     head.add(ball(0.38, GREY_HAIR, 1.92, 0.68, side * 0.68, 0.5, 0.45, 1.25));
   }
 
-  // His barrel: lying on its side behind him (it doesn't turn with him: the engine places it).
-  const prop = new THREE.Group();
-  const WOOD = 0x8a5f36;
-  const HOOP = 0x3a3330;
-  const barrel = new THREE.Group();
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.y = 3.2;
-  // Staves bulging in the middle.
-  barrel.add(new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 8.5, 18), mat(WOOD)));
-  barrel.add(new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 4.5, 18), mat(WOOD)));
-  for (const y of [-3.7, -1.4, 1.4, 3.7]) {
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(Math.abs(y) > 2 ? 3.02 : 3.32, 0.14, 6, 24), mat(HOOP));
-    hoop.rotation.x = Math.PI / 2;
-    hoop.position.y = y;
-    barrel.add(hoop);
-  }
-  // The open end, dark inside, and a blanket hanging out of it.
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(2.7, 18), mat(0x1c1612));
-  mouth.rotation.x = -Math.PI / 2;
-  mouth.position.y = 4.27;
-  barrel.add(mouth);
-  prop.add(barrel);
-  const blanket = ball(1.6, 0x5a6b4a, 0, 0.35, 5.6, 1.3, 0.25, 1);
-  prop.add(blanket);
-  finishNpc(prop);
+  const prop = diogenesBarrel();
 
   finishNpc(root);
   return {

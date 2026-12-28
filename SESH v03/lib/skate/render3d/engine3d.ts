@@ -337,7 +337,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     rig.root.position.set(def.x, heightAt(def.x, def.y), def.y);
     rig.root.rotation.y = -def.heading;
     scene.add(rig.root);
-    // (Diógenes' barrel: it stays where he left it while he turns)
+    // (Diógenes' barrel, the fly's backpack, the rat's cans: on the floor, on their own)
     if (rig.prop) {
       rig.prop.scale.setScalar(NPC_SCALE * (rig.size ?? 1));
       scene.add(rig.prop);
@@ -1965,7 +1965,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const npcView = npc.get();
     const npcTags = people.map((p) => {
       const near = npcView.near === p.def.id;
-      const want = near && !p.rig.seated ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
+      const want = near && !p.rig.seated && !p.rig.still ? Math.atan2(s.y - p.def.y, s.x - p.def.x) : p.def.heading;
       p.facing += Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing)) * Math.min(1, (dtMs / 1000) * 3);
       p.rig.root.rotation.y = -p.facing;
       p.rig.root.visible = !hides.others;
@@ -1977,11 +1977,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         p.rig.prop.position.set(p.def.x, heightAt(p.def.x, p.def.y), p.def.y);
         p.rig.prop.rotation.y = -p.def.heading;
       } else if (p.rig.prop) {
-        // Behind him and to his left, as he stands at rest.
-        const bx = p.def.x - Math.cos(p.def.heading) * 7 + Math.sin(p.def.heading) * 5;
-        const by = p.def.y - Math.sin(p.def.heading) * 7 - Math.cos(p.def.heading) * 5;
+        // In line with him, past his head or his feet, its mouth toward him.
+        const feet = p.def.barrel === "feet";
+        const along = feet ? -15.4 : 13.7;
+        const bx = p.def.x + Math.cos(p.def.heading) - Math.sin(p.def.heading) * along;
+        const by = p.def.y + Math.sin(p.def.heading) + Math.cos(p.def.heading) * along;
         p.rig.prop.position.set(bx, heightAt(bx, by), by);
-        p.rig.prop.rotation.y = -p.def.heading + Math.PI / 2;
+        p.rig.prop.rotation.y = -p.def.heading + (feet ? 0 : Math.PI);
       }
       if (p.rig.seated) p.look += (watchFrom(s.x - p.def.x, s.y - p.def.y, p.def.heading) - p.look) * (1 - Math.exp((-dtMs / 1000) * 5));
       if (p.def.id === "christian") animateProfe(p.rig, elapsed, p.look, 0);
