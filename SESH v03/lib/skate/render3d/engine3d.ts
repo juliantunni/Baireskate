@@ -1275,6 +1275,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const pivot = new THREE.Vector3();
   const offset = new THREE.Vector3();
   const riderAt = new THREE.Vector3();
+  const riderUp = new THREE.Vector3(0, 1, 0);
   let bailStarted = 0;
   /** When the rider last touched down (the landing posture eases out from there). */
   let landedAt = -10;
@@ -1450,8 +1451,12 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Only what stands between the camera and the rider goes see-through.
     // (nobody there in the menu's empty park: nothing to see through)
     if (hud.getSnapshot().phase === "intro" && menuView.stage() === "park") riderAt.copy(camera3.position);
+    else if (s.frame && !bailing) riderAt.set(s.x + s.frame.ux * 5, s.z + s.frame.uz * 5, s.y + s.frame.uy * 5);
     else riderAt.set(s.x, s.z + 5, s.y);
-    updateShellOcclusion(camera3.position, riderAt);
+    // (on a shell's wall, over the rider is along its up, not the world's)
+    if (s.frame && !bailing) riderUp.set(s.frame.ux, s.frame.uz, s.frame.uy);
+    else riderUp.set(0, 1, 0);
+    updateShellOcclusion(camera3.position, riderAt, riderUp);
     painter.syncFade();
     if (s.frame && !bailing) {
       const f = s.frame;
