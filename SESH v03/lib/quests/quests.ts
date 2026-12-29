@@ -1,8 +1,7 @@
 import { ORIGIN as O, PRINCIPIANTE, PRO } from "../skate/maps/villa-luro";
 import { GRIND_LINES } from "../skate/world";
 import type { TrickId } from "../skate/tricks";
-import { slopeAt, terrainAt } from "../skate/world";
-import { OPEN_MENU, PRESS, by, finger, flick, hook, other, press, slide, turning } from "../skate/device-words";
+import { FLICK, OPEN_MENU, PRESS, by, finger, flick, hook, openMenu, other, press, slide, turning } from "../skate/device-words";
 import type { BankedCombo, ObjectiveDef, QuestAction, QuestDef, QuestHighlight, QuestInput, QuestMarker, QuestSample, StickMove, Tip } from "./types";
 
 /**
@@ -78,8 +77,8 @@ const TAP: StickMove = { stick: "der", path: [[0, 0]], tap: true, label: "Tocá"
 const FORWARD_HOLD: StickMove = { stick: "izq", path: [[0, 0], [0, -1]], hold: true, label: "Arriba" };
 const BALANCE: StickMove = { stick: "izq", path: [[-0.6, 0], [0.6, 0]], label: "Equilibrio" };
 
-/** A step: your menu, open. */
-const OPEN_STEP = by("Doble tap en tu skater", "Doble click en tu skater", "Abrí tu menú con %menu%");
+/** A step: your menu, open. (Short, it shares the top with the combo; how, over your skater: SkaterHint.) */
+const OPEN_STEP = by("Abrí tu menú", "Abrí tu menú", "Abrí tu menú con %menu%");
 
 // --- Places ------------------------------------------------------------------------
 
@@ -99,20 +98,12 @@ export const downTheStairs = (input: QuestInput, mem: Record<string, unknown>): 
   return recent && input.s.z < -15;
 };
 
-/** An ollie on the flat: popped on level ground, nothing else thrown, landed clean. */
-const ollieOnFlat = (input: QuestInput, mem: Record<string, unknown>): boolean => {
+/** Off the ground and back on it without falling: the first ollie (one that came out as a flip is fine too). */
+const anyPop = (input: QuestInput, mem: Record<string, unknown>): boolean => {
   if (input.kind !== "event") return false;
-  const { e, s } = input;
-  if (e.type === "pop") {
-    const slope = slopeAt(s.x, s.y);
-    mem.flat = Math.hypot(slope.x, slope.y) < 0.02 && Math.abs(s.z - terrainAt(s.x, s.y)) < 1.5;
-  }
-  if (e.type === "trick" && e.trick.id !== "ollie") mem.flat = false;
-  if (e.type === "bail") mem.flat = false;
-  if (e.type !== "land") return false;
-  const ok = mem.flat === true;
-  mem.flat = false;
-  return ok;
+  if (input.e.type === "pop") mem.up = true;
+  if (input.e.type === "bail") mem.up = false;
+  return input.e.type === "land" && mem.up === true;
 };
 
 /** "El cajón": the two steps by the Paloma's bowl (x595-704, y356-386), 30 and 60 cm. */
@@ -185,35 +176,32 @@ export function flatLine(c: BankedCombo): boolean {
   return k === wanted.length;
 }
 
+/** The one that starts by itself: the first tricks, and your menu. */
+export const FIRST_QUEST = "c1-ollie";
+
 // --- The quests --------------------------------------------------------------------
 
 export const QUESTS: readonly QuestDef[] = [
   // --- Christian, by the entrance: the skating lessons (after "¡Dale de una!") ------------
+  // (taken on its own as you first start riding: tracker.ts takeFirst. Nobody has to find him for it)
   {
-    id: "c1-ollie",
+    id: FIRST_QUEST,
     giver: "christian",
-    name: "Ollie",
-    description: "El ollie en el flat, bajando las escaleras y un grind en el cajón.",
-    offer: [
-      "Todo arranca con el ollie. Sin ollie no hay nada.",
-      "Primero uno en el flat, tranqui. Después bajá las escaleras del piletón alto de un ollie.",
-      "Y para cerrar, el cajón (los escalones al lado de la Paloma): saltale de un ollie, grindá o slideá uno de sus bordes y salí con un truco, el que quieras.",
-    ],
-    done: ["¡Esa! Ya despegás del piso. Tomá, para la birra… digo, para la pintura."],
+    name: "Primeros pasos",
+    description: "Un ollie, otro truco y tu menú.",
+    offer: ["Todo arranca con el ollie. Sin ollie no hay nada.", `Clavate uno, después otro truco, el que quieras, y abrí tu menú: ${openMenu}.`],
+    done: ["¡Esa! Ya despegás del piso. Y en tu menú tenés todo: la ropa, el graffiti, el chat, las compes y las fotos.", "Tomá, para la birra… digo, para la pintura."],
     rewardText: "$5",
     objectives: [
-      how(once("flat", "Ollie en el flat", ollieOnFlat), {
-        text: `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Cuanto más lo subís, más alto saltás. Hacelo en una parte plana del park.`,
+      how(once("flat", "Hacé un ollie", anyPop), {
+        text: `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Cuanto más lo subís, más alto saltás.`,
         moves: [OLLIE],
       }),
-      how(at(once("stairs", "Ollie bajando las escaleras", downTheStairs), { x: (STAIR_TOP.x0 + STAIR_TOP.x1) / 2, y: (STAIR_TOP.y0 + STAIR_TOP.y1) / 2, r: 0 }), {
-        text: "Las escaleras que bajan al piletón alto: agarrá velocidad arriba y saltá justo antes del primer escalón.",
-        moves: [OLLIE],
+      how(landed("trick", "Hacé otro truco", (id) => id !== "ollie"), {
+        text: `${FLICK} para un costado o en diagonal: cada dirección es un truco distinto. Caé sin caerte.`,
+        moves: [SHOVE, KICKFLIP],
       }),
-      how(at(once("box-grind", "Ollie, grind o slide y un truco de salida en el cajón", grindOutOfTheBox, [BOX_MARK]), BOX_MARK), {
-        text: `Llegá al cajón con velocidad, saltá hacia uno de sus bordes con un ollie y, en el aire, ${hook}: la tabla se engancha. Antes de que se termine, saltá con un truco (un ollie también vale) y caé sin caerte.`,
-        moves: [OLLIE, TAP, OLLIE],
-      }),
+      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU}: se abre tu menú, con la ropa, el graffiti, el chat, las competencias y las fotos.`),
     ],
   },
   {
@@ -246,15 +234,20 @@ export const QUESTS: readonly QuestDef[] = [
     id: "c3-grinds",
     giver: "christian",
     name: "Grinds, slides y stalls",
-    description: "La baranda circular, el hubba que baja a la zona amateur y tres stalls en el bowlsito de la Paloma.",
+    description: "El cajón, la baranda circular, el hubba que baja a la zona amateur y tres stalls en el bowlsito de la Paloma.",
     offer: [
       `Hora de sacar chispas. Prestá atención: según cómo encares el obstáculo y para dónde lleves ${finger}, cambia el truco.`,
       `De frente o de costado, ${finger} para un lado o para el otro: cada combinación es un grind, un slide o un stall distinto. Probá.`,
-      "Deslizá la baranda circular, el hubba que baja a la zona amateur, y haceme tres stalls distintos en el bowlsito de la Paloma.",
+      "Arrancá por el cajón (los escalones al lado de la Paloma): saltale de un ollie, grindá o slideá uno de sus bordes y salí con un truco, el que quieras.",
+      "Después deslizá la baranda circular, el hubba que baja a la zona amateur, y haceme tres stalls distintos en el bowlsito de la Paloma.",
     ],
     done: ["¿Escuchaste ese ruidito? Eso es música, loco."],
     rewardText: "$5",
     objectives: [
+      how(at(once("box-grind", "Ollie, grind o slide y un truco de salida en el cajón", grindOutOfTheBox, [BOX_MARK]), BOX_MARK), {
+        text: `Llegá al cajón con velocidad, saltá hacia uno de sus bordes con un ollie y, en el aire, ${hook}: la tabla se engancha. Antes de que se termine, saltá con un truco (un ollie también vale) y caé sin caerte.`,
+        moves: [OLLIE, TAP, OLLIE],
+      }),
       how(at(onLine("circular", "Deslizá la baranda circular", (line) => line === "barra-circular"), lineMid((l) => l === "barra-circular")), {
         text: `Saltá hacia la baranda y, en el aire, ${hook}: la tabla se engancha sola. Cambiá cómo llegás y para dónde movés ${finger} y vas a ver otros grinds.`,
         moves: [OLLIE, TAP],
@@ -324,7 +317,7 @@ export const QUESTS: readonly QuestDef[] = [
     name: "Hablale al park",
     description: "Abrir tu menú y escribir en el chat.",
     offer: [
-      `Eh, vos, el nuevo. ${OPEN_MENU} y se abre tu menú. Ahí tenés todo a mano.`,
+      `Eh, vos, el nuevo. ¿Ya viste tu menú? ${OPEN_MENU} y se abre. Ahí tenés todo a mano.`,
       "De izquierda a derecha: caminar, el aerosol, las competencias, el play para grabar clips, la cámara de fotos, la percha con tu ropa y tus tablas, tu crew, el micrófono y el chat.",
       "Arranquemos por saludar: abrí tu menú y escribí algo en el chat.",
     ],

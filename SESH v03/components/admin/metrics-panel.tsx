@@ -302,7 +302,7 @@ export function MetricsPanel({ onLoggedOut }: { onLoggedOut: () => void }) {
 
 /**
  * Where people leave the tutorial: of those who skated in those days, how many got to each step (different players, each step once per
- * browser), in the tutorial's order: talked to each regular, Christian's offer, each quest taken, each of its objectives, done.
+ * browser), in the tutorial's order: talked to each regular, each quest taken, each of its objectives, done.
  */
 function TutorialFunnel({ data, th, td }: { data: MetricsTutorial | undefined; th: string; td: string }) {
   if (!data) return <p className="text-sm text-muted-foreground">Sin datos.</p>;
@@ -312,10 +312,6 @@ function TutorialFunnel({ data, th, td }: { data: MetricsTutorial | undefined; t
   const rows: { label: string; players: number; indent?: number }[] = [{ label: "Patinaron", players: data.skaters }];
   for (const t of TUTORIAL) {
     rows.push({ label: `Habló con ${TUTOR_NAME[t.npc] ?? t.npc}`, players: find("talk", { npc: t.npc }) });
-    if (t.npc === "christian") {
-      rows.push({ label: "Le dijo que sí a los tips", players: find("tips", { yes: "1" }), indent: 1 });
-      rows.push({ label: "Le dijo que no", players: find("tips", { yes: "0" }), indent: 1 });
-    }
     for (const q of t.quests) {
       const def = QUEST_BY_ID.get(q);
       rows.push({ label: `Aceptó ${def?.name ?? q}`, players: find("accept", { quest: q }), indent: 1 });

@@ -1,6 +1,7 @@
 import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
-import { QUESTS, QUEST_BY_ID } from "./quests";
+import { FIRST_QUEST, QUESTS, QUEST_BY_ID } from "./quests";
+import { seen } from "../seen";
 import { dailyQuest, dailyQuests } from "./daily";
 import { DAILY_POOL, dayNumber, parseDailyQuest } from "./daily-picks";
 import { QUEST_REWARDS } from "./rewards";
@@ -240,6 +241,15 @@ class QuestTracker {
     this.emit();
   }
 
+  /** The first mission, taken on its own the first time you ride (Julián, 29-dic): half of those who talked to Christian didn't take it. */
+  private takeFirst(): void {
+    // (signed in, what's done elsewhere comes with the profile: not before it)
+    if (this.status(FIRST_QUEST) !== "available" || !seen.known()) return;
+    const { active } = this.saved;
+    this.accept(FIRST_QUEST);
+    if (active) this.follow(active);
+  }
+
   /** The day's challenges, taken on their own as you start riding (nobody has to find Diógenes for them), all at once. */
   private takeDaily(): void {
     const today = dayNumber();
@@ -288,6 +298,7 @@ class QuestTracker {
   // --- Fed by the engine ---------------------------------------------------------
 
   step(s: QuestSample, dt: number): void {
+    this.takeFirst();
     this.takeDaily();
     // Combos are banked by the score keeper: pick them up here, in step with everything else.
     const banked = hud.getSnapshot().banked;

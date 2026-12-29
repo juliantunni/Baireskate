@@ -57,7 +57,7 @@ export function AchievementNotice() {
   // (one unlocked while painting waits until you're back on the board; one as you come in, for the goals
   // to come up and be put away: one thing at a time)
   const competing = useCompeting();
-  const goalsUp = useSyncExternalStore(goalsPanel.subscribe, () => goalsPanel.isOpen() || goalsPanel.pending(), () => false);
+  const goalsUp = useSyncExternalStore(goalsPanel.subscribe, () => goalsPanel.isOpen() || goalsPanel.coming(), () => false);
   const fresh = view.fresh;
   if (fresh && fresh.key !== shown && phase === "playing" && (competing || !goalsUp)) {
     setShown(fresh.key);

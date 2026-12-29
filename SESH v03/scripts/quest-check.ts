@@ -5,10 +5,11 @@
  */
 import assert from "node:assert/strict";
 import { spendPaint, applyProfileOp } from "../lib/server/park-rules";
-import { QUESTS, flatLine } from "../lib/quests/quests";
+import { FIRST_QUEST, QUESTS, downTheStairs, flatLine } from "../lib/quests/quests";
 import { PROFE_BOARD, QUEST_REWARDS } from "../lib/quests/rewards";
 import { quests } from "../lib/quests/tracker";
 import type { QuestSample } from "../lib/quests/types";
+import { seen } from "../lib/seen";
 import { hud } from "../lib/skate/hud-store";
 import { controls } from "../lib/skate/input";
 import { SkaterSim, horizontalSpeed, type SkateEvent } from "../lib/skate/physics";
@@ -65,66 +66,56 @@ const POP: SkateEvent = { type: "pop", nose: false };
 /** A flat spot (the open floor by the entrance). */
 const FLAT = { x: 1200 + O, y: 330 + O };
 
-console.log("Christian 1: ollie");
-check("it's the first one offered", () => assert.equal(quests.next("christian")?.id, "c1-ollie"));
-quests.accept("c1-ollie");
-check("an ollie on the flat (a kickflip, or a bail, doesn't count)", () => {
+console.log("Christian 1: primeros pasos (arranca sola)");
+check("it starts by itself as you ride, once what you've done is known", () => {
+  assert.equal(quests.next("christian")?.id, FIRST_QUEST);
+  const { known } = seen;
+  seen.known = () => false;
+  quests.step(sample(), STEP);
+  assert.equal(quests.get().active, null, "taken before the profile's in");
+  seen.known = () => true;
+  quests.step(sample(), STEP);
+  seen.known = known;
+  assert.equal(quests.get().active?.def.id, FIRST_QUEST);
+});
+check("any ollie (not one you fall off), another trick, and your menu", () => {
   const at = { ...FLAT, z: terrainAt(FLAT.x, FLAT.y) };
-  ev(POP, at);
-  ev(trick("kickflip", "Kickflip"), at);
-  ev(LAND, at);
-  assert.equal(progress("c1-ollie", "flat"), 0, "a kickflip counted");
   ev(POP, at);
   ev({ type: "bail", reason: "x" }, at);
   ev(LAND, at);
-  assert.equal(progress("c1-ollie", "flat"), 0, "a bail counted");
+  assert.equal(progress(FIRST_QUEST, "flat"), 0, "a bail counted");
   ev(POP, at);
   ev(trick("ollie", "Ollie"), at);
   ev(LAND, at);
-  assert.equal(progress("c1-ollie", "flat"), 1);
+  assert.equal(progress(FIRST_QUEST, "flat"), 1);
+  assert.equal(progress(FIRST_QUEST, "trick"), 0, "the ollie counted as another trick");
+  ev(POP, at);
+  ev(trick("pop_shuvit", "Pop Shuvit"), at);
+  ev(LAND, at);
+  assert.equal(progress(FIRST_QUEST, "trick"), 1);
+  assert.equal(quests.highlight(), "skater");
+  quests.action("menu");
+  assert.ok(quests.get().done.includes(FIRST_QUEST));
+  assert.equal(quests.next("christian")?.id, "c2-flat");
 });
-check("an ollie off the deck down the stairs (real physics)", () => {
-  let landedAt: { x: number; y: number; z: number } | null = null;
+check("an ollie off the deck down the stairs (real physics: the day's challenge and the achievement)", () => {
+  let done = false;
   for (const speed of [70, 85, 100, 120]) {
+    const mem = {};
     place(1003 + O, 72 + O, Math.PI, speed);
     run(0.12);
     controls.queueTrick("ollie");
     controls.keyUp("Space");
-    run(1.6, () => undefined);
-    landedAt = { x: sim.s.x, y: sim.s.y, z: sim.s.z };
-    if (progress("c1-ollie", "stairs") >= 1) break;
+    for (let t = 0; t < 1.6 && !done; t += STEP) {
+      sim.step(STEP, true);
+      clock += STEP;
+      for (const e of sim.drain()) done ||= downTheStairs({ kind: "event", e, s: sample() }, mem);
+    }
+    if (done) break;
   }
-  assert.equal(progress("c1-ollie", "stairs"), 1, `stairs not counted (ended at ${JSON.stringify(landedAt)})`);
+  assert.ok(done, "stairs not counted");
 });
-check("the box: a grind or slide on its edge, out of it with a trick, landed (a stall, or rolling off, doesn't count)", () => {
-  const on = (style: string, time: number) =>
-    quests.step({ ...sample(), mode: "grind", x: 650, y: 368, z: 9, grind: { style, time: 0.4, line: "step-high-s", at: 50 }, time }, STEP);
-  // A stall on it, an ollie out: no.
-  on("stall", 3000);
-  ev({ type: "grindEnd" }, { time: 3000.1 });
-  ev(trick("ollie", "Ollie"), { time: 3000.2 });
-  ev(LAND, { time: 3000.6 });
-  assert.equal(progress("c1-ollie", "box-grind"), 0, "a stall counted");
-  // A grind, rolling off its end without a trick: no.
-  on("grind", 3010);
-  ev({ type: "grindEnd" }, { time: 3010.1 });
-  ev(LAND, { time: 3010.5 });
-  assert.equal(progress("c1-ollie", "box-grind"), 0, "rolling off counted");
-  // A slide, a kickflip out, a fall: no.
-  on("slide", 3020);
-  ev({ type: "grindEnd" }, { time: 3020.1 });
-  ev(trick("kickflip", "Kickflip"), { time: 3020.15 });
-  ev({ type: "bail", reason: "x" }, { time: 3020.5 });
-  ev(LAND, { time: 3021 });
-  assert.equal(progress("c1-ollie", "box-grind"), 0, "a fall counted");
-  // A grind on it, a kickflip out, landed: yes.
-  on("grind", 3030);
-  ev({ type: "grindEnd" }, { time: 3030.1 });
-  ev(trick("kickflip", "Kickflip"), { time: 3030.15 });
-  ev(LAND, { time: 3030.6 });
-  assert.ok(quests.get().done.includes("c1-ollie"));
-  assert.equal(quests.next("christian")?.id, "c2-flat");
-});
+check("no stairs in any mission", () => assert.ok(!QUESTS.some((q) => /escalera/i.test(JSON.stringify([q.description, q.offer, q.objectives.map((o) => [o.label, o.tip])])))));
 
 console.log("Christian 2: trucos en flat");
 quests.accept("c2-flat");
@@ -147,6 +138,34 @@ check("shove-it, kickflip and no comply, each landed", () => {
 
 console.log("Christian 3: grinds, slides y stalls");
 quests.accept("c3-grinds");
+check("the box: a grind or slide on its edge, out of it with a trick, landed (a stall, or rolling off, doesn't count)", () => {
+  const on = (style: string, time: number) =>
+    quests.step({ ...sample(), mode: "grind", x: 650, y: 368, z: 9, grind: { style, time: 0.4, line: "step-high-s", at: 50 }, time }, STEP);
+  // A stall on it, an ollie out: no.
+  on("stall", 3000);
+  ev({ type: "grindEnd" }, { time: 3000.1 });
+  ev(trick("ollie", "Ollie"), { time: 3000.2 });
+  ev(LAND, { time: 3000.6 });
+  assert.equal(progress("c3-grinds", "box-grind"), 0, "a stall counted");
+  // A grind, rolling off its end without a trick: no.
+  on("grind", 3010);
+  ev({ type: "grindEnd" }, { time: 3010.1 });
+  ev(LAND, { time: 3010.5 });
+  assert.equal(progress("c3-grinds", "box-grind"), 0, "rolling off counted");
+  // A slide, a kickflip out, a fall: no.
+  on("slide", 3020);
+  ev({ type: "grindEnd" }, { time: 3020.1 });
+  ev(trick("kickflip", "Kickflip"), { time: 3020.15 });
+  ev({ type: "bail", reason: "x" }, { time: 3020.5 });
+  ev(LAND, { time: 3021 });
+  assert.equal(progress("c3-grinds", "box-grind"), 0, "a fall counted");
+  // A grind on it, a kickflip out, landed: yes.
+  on("grind", 3030);
+  ev({ type: "grindEnd" }, { time: 3030.1 });
+  ev(trick("kickflip", "Kickflip"), { time: 3030.15 });
+  ev(LAND, { time: 3030.6 });
+  assert.equal(progress("c3-grinds", "box-grind"), 1);
+});
 check("the round rail, the hubba down to the amateur zone, three different stalls in the Paloma's bowl", () => {
   const grind = (line: string, time: number) => quests.step({ ...sample(), mode: "grind", grind: { style: "grind", time, line } }, STEP);
   grind("barra-cuadrada", 1);

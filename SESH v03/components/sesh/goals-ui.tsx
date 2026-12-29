@@ -8,12 +8,14 @@ import { INVITE_COINS, INVITE_TRICKS } from "@/lib/invite";
 import { legacy } from "@/lib/legacy/client";
 import { goalsPanel } from "@/lib/quests/goals-panel";
 import { npc } from "@/lib/quests/npc";
+import { FIRST_QUEST } from "@/lib/quests/quests";
 import { QUEST_DONE, questDef, quests } from "@/lib/quests/tracker";
 import { TUTOR_NAME } from "@/lib/quests/tutorial";
 import type { QuestDef } from "@/lib/quests/types";
 import { seshBoard } from "@/lib/sesh-board";
 import { forDevice, useDevice } from "@/lib/skate/input-device";
 import { menuView } from "@/lib/skate/menu-view";
+import { radialMenu } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { Terms } from "./glossary-ui";
 import { useCompeting } from "./quest-ui";
@@ -24,6 +26,8 @@ import { useHud } from "./use-hud";
 /** The park's on screen this long before the panel comes up (ms), and it doesn't go with a tap for this long (the one that got you in). */
 const GREET_MS = 700;
 const HOLD_MS = 600;
+/** After the first mission: once its "Misión cumplida" is gone (ms). */
+const AFTER_FIRST_MS = 5_000;
 /** The panel shrinking into its button (ms). */
 const SHRINK_MS = 420;
 
@@ -168,15 +172,23 @@ export function GoalsPanel() {
   const drawn = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
   const riding = phase === "playing" && drawn && !competing;
 
-  // By itself, once: unless today's are all done, or somebody's talking to you.
+  // By itself, once: unless today's are all done, or somebody's talking to you. Someone new does the first
+  // mission before (it starts by itself), and closes the menu it ends on.
+  const learning = useSyncExternalStore(quests.subscribe, () => quests.status(FIRST_QUEST) !== "completed", () => false);
+  const menu = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   useEffect(() => {
     if (!riding || !goalsPanel.pending()) return;
+    if (learning) {
+      const timer = setTimeout(() => goalsPanel.postpone(), GREET_MS);
+      return () => clearTimeout(timer);
+    }
+    if (menu) return;
     const timer = setTimeout(() => {
       if (npc.talking || quests.dailyStatus().every((d) => d.status === "completed")) goalsPanel.skip();
       else goalsPanel.open();
-    }, GREET_MS);
+    }, goalsPanel.postponed() ? AFTER_FIRST_MS : GREET_MS);
     return () => clearTimeout(timer);
-  }, [riding]);
+  }, [riding, learning, menu]);
 
   useEffect(() => {
     if (!riding) return;

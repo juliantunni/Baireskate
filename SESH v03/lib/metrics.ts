@@ -46,7 +46,7 @@ export type MetricKind =
   | "invite_open"
   | "invite_paid"
   /**
-   * A step of the tutorial, once per browser each (tutorialStep): `talk` (`npc`), `tips` (`yes` 1/0, Christian's offer), `accept`
+   * A step of the tutorial, once per browser each (tutorialStep): `talk` (`npc`), `accept`
    * (`quest`) and `objective` (`quest`, `id`), for the park's quests only. Its end is `quest`.
    */
   | "tutorial"
@@ -78,10 +78,10 @@ export function track(kind: MetricKind, data?: Record<string, string | number>):
 
 /** The tutorial's steps already sent from this browser (so each counts people, and doesn't eat the hourly cap). */
 const STEPS_KEY = "sesh-tutorial-steps";
-export function tutorialStep(step: "talk" | "tips" | "accept" | "objective", data: Record<string, string | number> = {}): void {
+export function tutorialStep(step: "talk" | "accept" | "objective", data: Record<string, string | number> = {}): void {
   if (typeof window === "undefined") return;
   // (Christian's offer: the first answer only)
-  const key = step === "tips" ? step : [step, ...Object.values(data)].join(":");
+  const key = [step, ...Object.values(data)].join(":");
   try {
     const sent: string[] = JSON.parse(localStorage.getItem(STEPS_KEY) ?? "[]");
     if (sent.includes(key)) return;

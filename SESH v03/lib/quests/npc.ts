@@ -2,7 +2,7 @@ import { seen } from "../seen";
 import { account } from "../account";
 import { achievements } from "./achievements";
 import { diogenesToday } from "./diogenes";
-import { QUESTS, QUEST_BY_ID } from "./quests";
+import { QUEST_BY_ID } from "./quests";
 import { quests } from "./tracker";
 import { legacy } from "../legacy/client";
 import { track, tutorialStep } from "../metrics";
@@ -68,7 +68,7 @@ export const npcName = (id: NpcId) => NPC_BY_ID.get(id)?.name ?? id;
 const TALK_RANGE = 26;
 
 export interface DialogOption {
-  id: "accept" | "how" | "later" | "close" | "learn" | "shop" | "tips" | "nope";
+  id: "accept" | "how" | "later" | "close" | "learn" | "shop";
   label: string;
 }
 
@@ -88,15 +88,6 @@ const say = (text: string): DialogLine => ({ text });
 const tips = (def: QuestDef, only?: (id: string) => boolean): DialogLine[] =>
   def.objectives.filter((o) => o.tip && (!only || only(o.id))).map((o) => ({ text: `${o.label}: ${o.tip!.text}`, tip: o.tip }));
 
-/** Christian's first words, until you take his tips. */
-const CHRISTIAN_HELLO = "¡Qué hacés, che! Yo hace como 40 años que ando en skate, te puedo tirar unos tips para tu sesh si querés…";
-/** His summary of how to play (the main menu's), before the first lesson. */
-const HOW_TO_PLAY = [
-  `Mirá, es así: ${by("con el dedo izquierdo te movés y con el derecho hacés los trucos", "con WASD o las flechas te movés, y con el click izquierdo apretado arrastrás el mouse para hacer los trucos", "con el stick izquierdo te movés y con el derecho hacés los trucos")}.`,
-  `Para empujar, ${by("tocá la zona derecha", "apretá W o hacé click", "apretá %push%")}. Encadenás trucos con grinds, slides y manuals y armás combos: eso te da monedas y te sube en el top semanal.`,
-  "Con las monedas te comprás ropa, tablas y aerosoles para dejar tu marca. Y si te querés medir, desafiás a los demás en competencias y subís de nivel.",
-  "Divertite y respetá al resto, que el park es de todos y todas. Bueno, arranquemos por el principio.",
-];
 /** Once he's taught you everything: a tip, any of them. */
 const CHRISTIAN_TIPS = [
   "Un truco repetido vale la mitad cada vez. Variá, que el multiplicador lo agradece.",
@@ -121,9 +112,6 @@ const CREWS = [
 /** Kept with who you've met: the rat told you about the crews. */
 const CREWS_TOLD = "rata:crews";
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
-/** Took his tips already (a lesson of his under way or done). */
-const christianStarted = () => QUESTS.some((q) => q.giver === "christian" && (quests.status(q.id) === "active" || quests.status(q.id) === "completed"));
-
 export interface NpcView {
   /** Who you're standing next to. */
   near: NpcId | null;
@@ -137,8 +125,7 @@ export interface NpcView {
 }
 
 const GREETING: Record<NpcId, readonly string[]> = {
-  // (his first words are his offer: see christianHello)
-  christian: [],
+  christian: ["¡Qué hacés, che! Yo hace como 40 años que ando en skate."],
   rata: ["Shhh… no hagas ruido. Soy la Rata. De noche este park es mi lienzo."],
   mosca: ["Bzzz. Qué tal, soy la Mosca. Yo de este park sé todo, me meto en todos lados. Y en todos los menús."],
   paloma: ["Gru gru. Soy la Paloma. Desde los techos se ve todo."],
@@ -257,23 +244,6 @@ class Npcs {
       this.set({ dialog: { npc: id, lines, index: 0, options: [{ id: "close", label: "Mmm…" }], offer: null } });
       return;
     }
-    if (id === "christian" && !christianStarted()) {
-      // Until you say yes: his offer of tips.
-      lines.push(say(CHRISTIAN_HELLO));
-      this.set({
-        dialog: {
-          npc: id,
-          lines,
-          index: 0,
-          options: [
-            { id: "tips", label: "¡Dale de una!" },
-            { id: "nope", label: "No, gracias igual" },
-          ],
-          offer: null,
-        },
-      });
-      return;
-    }
     // The Rata teaches graffiti, and guests don't paint.
     if (id === "rata" && !account.earns()) {
       lines.push(say("¿Querés dejar tu marca en el park? Primero entrá con Google, si no tus graffitis no quedan."), say("Volvé cuando tengas cuenta y te enseño a pintar."));
@@ -360,24 +330,6 @@ class Npcs {
     if (!d) return;
     if (option === "learn") {
       this.quest(d.npc, []);
-      return;
-    }
-    if (option === "nope") {
-      tutorialStep("tips", { yes: 0 });
-      this.set({ dialog: { npc: d.npc, lines: [say("Tranqui, yo ando por acá cualquier cosa. ¡Divertite!")], index: 0, options: [{ id: "close", label: "Dale" }], offer: null } });
-      return;
-    }
-    if (option === "tips") {
-      tutorialStep("tips", { yes: 1 });
-      // How to play, and then his first lesson.
-      const first = quests.next("christian");
-      const lines = HOW_TO_PLAY.map(say);
-      if (!first) {
-        this.set({ dialog: { npc: d.npc, lines, index: 0, options: [{ id: "close", label: "Gracias" }], offer: null } });
-        return;
-      }
-      lines.push(...first.offer.map(say), say(`Si lo hacés, te llevás ${first.rewardText}.`));
-      this.offer(d.npc, lines, first.id, true);
       return;
     }
     if (option === "shop") {

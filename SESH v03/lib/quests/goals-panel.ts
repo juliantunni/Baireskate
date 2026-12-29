@@ -4,6 +4,7 @@
  */
 let open = false;
 let greeted = false;
+let waiting = false;
 let quietUntil = Infinity;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -11,6 +12,15 @@ const emit = () => listeners.forEach((l) => l());
 
 /** After putting it away, this long before any other notice comes up (ms). */
 const QUIET_MS = 10_000;
+/** On the first mission, the other notices leave it alone this long (ms). */
+const FIRST_QUIET_MS = 90_000;
+
+const quiet = (ms: number) => {
+  quietUntil = Date.now() + ms;
+  clearTimeout(timer);
+  timer = setTimeout(emit, ms + 20);
+  emit();
+};
 
 export const goalsPanel = {
   isOpen: (): boolean => open,
@@ -20,6 +30,15 @@ export const goalsPanel = {
   },
   /** Whether it still has to come up by itself this visit. */
   pending: (): boolean => !greeted,
+  /** About to come up by itself: anything else holds on a moment. */
+  coming: (): boolean => !greeted && !waiting,
+  /** Someone new: it comes up after the first mission, not over it. */
+  postponed: (): boolean => waiting,
+  postpone(): void {
+    if (greeted || waiting) return;
+    waiting = true;
+    quiet(FIRST_QUIET_MS);
+  },
   /** Its turn went by (nothing left to do today, or you came for something else). */
   skip(): void {
     if (greeted) return;
@@ -39,10 +58,7 @@ export const goalsPanel = {
   },
   /** Starts the pause before the other notices. */
   rest(): void {
-    quietUntil = Date.now() + QUIET_MS;
-    clearTimeout(timer);
-    timer = setTimeout(emit, QUIET_MS + 20);
-    emit();
+    quiet(QUIET_MS);
   },
   /** The other notices of the park (the present, the week's news) can come up now: one thing at a time. */
   clear: (): boolean => !open && Date.now() >= quietUntil,

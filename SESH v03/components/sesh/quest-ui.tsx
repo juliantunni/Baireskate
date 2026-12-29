@@ -15,6 +15,7 @@ import { diagFlag } from "@/lib/skate/diag";
 import { comp } from "@/lib/multiplayer/comp";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
 import type { QuestHighlight } from "@/lib/quests/types";
+import { pushHint } from "@/lib/skate/push-hint";
 import { anchors, questGuide, radialMenu, tutorGuide } from "@/lib/skate/screen-anchor";
 import { BoardTuner } from "./board-tuner";
 import { StickDrawing, StickTip, goofyMove, moveLabel } from "./stick-tip";
@@ -287,7 +288,9 @@ export function QuestGesture() {
   const moves = (current?.tip?.moves ?? []).map((m) => (goofy ? goofyMove(m) : m));
   // (in a competition you have something else to do; S.K.A.T.E draws its own trick)
   const competing = useCompeting();
-  const on = phase === "playing" && !talk.dialog && moves.length > 0 && !competing;
+  // (pushing off comes first)
+  const pushing = useSyncExternalStore(pushHint.subscribe, pushHint.get, () => false);
+  const on = phase === "playing" && !talk.dialog && moves.length > 0 && !competing && !pushing;
   useEffect(() => {
     if (!on) return;
     const timer = setInterval(() => setBeat((b) => b + 1), GESTURE_EACH_S * 1000);

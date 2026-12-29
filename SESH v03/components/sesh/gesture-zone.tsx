@@ -7,6 +7,7 @@ import { quests } from "@/lib/quests/tracker";
 import type { StickMove } from "@/lib/quests/types";
 import { sfx } from "@/lib/skate/audio/sfx";
 import { controls } from "@/lib/skate/input";
+import { pushHint } from "@/lib/skate/push-hint";
 import { isTap } from "@/lib/skate/double-tap";
 import { radialMenu, tapTargets } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
@@ -131,6 +132,10 @@ export function GestureZone({ active }: { active: boolean }) {
   const half = TRAVEL + 10;
   const path = trail.map((p) => `${(half + p.x).toFixed(1)},${(half + p.y).toFixed(1)}`).join(" ");
   const hint = active && phase === "playing" && taps < HINT_TAPS;
+  useEffect(() => {
+    pushHint.set(hint);
+    return () => pushHint.set(false);
+  }, [hint]);
   const trickHint = active && phase === "playing" && !hint && !origin && !onFoot && !following && !talking && tricks.length === 0;
 
   return (
