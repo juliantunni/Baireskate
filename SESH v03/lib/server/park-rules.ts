@@ -455,10 +455,10 @@ export interface ProfileResult {
 }
 
 /** The name on the Tabla Pro after a save: a new one is a print; the same with another drawing is the player's own work (no name then). */
-function proNameAfter(was: BoardDesign, now: BoardDesign, bottom: string | null): { proName?: string } {
-  if (was.proName === undefined || typeof now.proName !== "string") return {};
-  const proName = cleanName(now.proName.slice(0, 16));
-  return proName !== was.proName ? (proName ? { proName } : {}) : bottom === was.bottom ? { proName } : {};
+function proNameAfter(was: BoardDesign, now: BoardDesign, bottom: string | null): { model?: string } {
+  if (was.model === undefined || typeof now.model !== "string") return {};
+  const model = cleanName(now.model.slice(0, 16));
+  return model !== was.model ? (model ? { model } : {}) : bottom === was.bottom ? { model } : {};
 }
 
 /** Applies a profile operation to the saved profile (or a new one); throws a reason when refused. */
