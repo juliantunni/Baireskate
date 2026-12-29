@@ -564,6 +564,11 @@ class LegacyClient {
     return this.boardOp({ op: "boardSave", player: this.player, board });
   }
 
+  /** The Tabla Pro with the player's name on it (pro-print.ts): saved like any other, without counting as having edited one. */
+  async printBoard(board: BoardDesign): Promise<string | null> {
+    return this.boardOp({ op: "boardSave", player: this.player, board });
+  }
+
   async selectBoard(id: string): Promise<string | null> {
     this.set({ activeBoard: id });
     this.cacheBoards();

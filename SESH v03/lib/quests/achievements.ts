@@ -6,6 +6,7 @@ import { news } from "../news";
 import { learned } from "../progress/learned";
 import { AchievementWatch, DIOGENES_DAYS, nextStreak, streakNow, type AchievementCounts, type Streak } from "./achievements-watch";
 import { dayNumber } from "./diogenes";
+import { printProBoard } from "./pro-print";
 import type { QuestInput } from "./types";
 
 /**
@@ -72,6 +73,7 @@ class Achievements {
   feed(input: QuestInput): void {
     for (const id of this.watch.feed(input)) this.unlock(id);
     this.categories();
+    printProBoard();
     if (this.watch.changed) {
       this.watch.changed = false;
       this.save(COUNTS, this.watch.counts);
@@ -129,6 +131,8 @@ class Achievements {
 
   private claim(id: string): void {
     if (this.claiming.has(id) || legacy.get().coins === null) return;
+    // (a category: once the server has heard of the tricks, learned.ts sends them a moment later)
+    if (legacy.get().learned.length < (ACHIEVEMENT_BY_ID.get(id)?.tricks ?? 0)) return;
     this.claiming.add(id);
     void legacy.claimAchievement(id).finally(() => this.claiming.delete(id));
   }

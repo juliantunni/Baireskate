@@ -121,6 +121,8 @@ export interface BoardDesign {
   trucks?: string;
   top: string | null;
   bottom: string | null;
+  /** The Tabla Pro: the player's name it's printed with ("" not yet; gone once they draw over it). */
+  model?: string;
 }
 
 export const BOARD_ART_W = 512;
