@@ -79,6 +79,32 @@ await check("bots don't ride nor count for the two it takes to start", async () 
   assert.deepEqual([...rode].sort(), ["s1", "s2"]);
 });
 
+await check("hosts don't ride nor count, whether they give the start or are just in", async () => {
+  const wed = Date.UTC(2026, 11, 30, 22, 0);
+  const w = world(2, wed, true);
+  const host = w.players.get("s1");
+  await w.sesh.message(host, { op: "here", token: "good-token-123" });
+  w.run(WAIT_MS + 60_000);
+  assert.equal(w.state().phase, 0, "a host and one more: still waiting");
+  w.add(3);
+  w.add(4);
+  const rode = new Set();
+  for (let id = w.turn(); id; id = w.turn()) rode.add(id);
+  assert.deepEqual([...rode].sort(), ["s2", "s3", "s4"]);
+  // By hand, one rider is enough; a host known in the middle of their countdown loses it.
+  const v = world(2);
+  await v.sesh.message(v.players.get("s1"), { op: "start", token: "good-token-123" });
+  assert.equal(v.turn(), "s2");
+  const z = world(1);
+  z.sesh.start();
+  z.run(5500);
+  assert.equal(z.state().countdown.id, "s1");
+  await z.sesh.message(z.players.get("s1"), { op: "here", token: "good-token-123" });
+  z.run(500);
+  assert.equal(z.state().countdown, null);
+  assert.equal(z.turn(), null);
+});
+
 await check("schedule: Wednesday 19 h and Saturday 12 h, Buenos Aires, 30 minutes", () => {
   // 2026-12-30 is a Wednesday: 19 h there is 22 h UTC.
   const wed = Date.UTC(2026, 11, 30, 22, 0);

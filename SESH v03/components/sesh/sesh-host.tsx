@@ -37,6 +37,7 @@ export function SeshHost() {
         </span>
       </span>
       {view.on && view.phase === 0 ? <p className="text-xs leading-snug text-muted-foreground">La gente ya puede entrar. Si nadie da la largada, arranca sola a los 10 minutos.</p> : null}
+      {view.on ? <p className="text-xs leading-snug text-muted-foreground">Sos host: no te toca turno.</p> : null}
       {view.on ? (
         <form
           className="flex gap-1.5"

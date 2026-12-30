@@ -10,7 +10,7 @@
  * starts by itself after WAIT_MS, once there are MIN_PLAYERS. SESH_MS after the start of the turns, it ends with the phase it's in. Whoever can't ride now (in a duel or a competition, the tab in the background, only watching) is passed over.
  *
  * What happens goes out as "feed" lines (the game's one sign, top middle), and a host (a moderator, signed in at the game's /admin: the
- * game's server vouches for their token) can add their own lines, and start or end a sesh by hand. Bots don't take part. The server
+ * game's server vouches for their token) can add their own lines, and start or end a sesh by hand. Neither bots nor hosts take part. The server
  * owns it all: who's next, the clock, the scores.
  *
  * Messages, all { t: "sesh", op }:
@@ -126,7 +126,7 @@ export function createSesh(io, timing = {}) {
   };
   const push = () => everyone(stateMsg());
 
-  const riders = () => [...io.players.values()].filter((p) => !p.bot && !io.otherBusy?.(p.id) && (io.canRide?.(p) ?? true));
+  const riders = () => [...io.players.values()].filter((p) => !p.bot && !p.seshHost && !io.otherBusy?.(p.id) && (io.canRide?.(p) ?? true));
 
   /** Who rides next: anyone who hasn't this phase (null: everyone who can has). */
   function candidate() {
@@ -209,8 +209,8 @@ export function createSesh(io, timing = {}) {
       s.pause = null;
       nextPhase();
     }
-    // (gone: whoever it was, the next one)
-    if (s.countdown && !io.players.has(s.countdown.id)) {
+    // (gone, or it's a host's: the next one)
+    if (s.countdown && (!io.players.has(s.countdown.id) || io.players.get(s.countdown.id).seshHost)) {
       s.done.add(s.countdown.tag);
       s.countdown = null;
       push();
@@ -280,11 +280,15 @@ export function createSesh(io, timing = {}) {
           s.turn.best = Math.max(s.turn.best, check.points);
           return;
         }
+        case "here":
         case "start":
         case "stop":
         case "say": {
           const name = await asHost(p, msg.token);
           if (!name) return tell(p.id, { op: "nohost" });
+          // (whoever hosts doesn't ride: Julián 30-dic)
+          p.seshHost = true;
+          if (msg.op === "here") return;
           host = p.name || name;
           if (msg.op === "start") return start(null);
           if (msg.op === "stop") return stop();

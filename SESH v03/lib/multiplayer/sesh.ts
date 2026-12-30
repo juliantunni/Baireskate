@@ -1,3 +1,4 @@
+import { legacy } from "@/lib/legacy/client";
 import { hud } from "../skate/hud-store";
 import { seshPodium, type SeshPodium } from "./sesh-podium";
 
@@ -54,6 +55,8 @@ class Sesh {
   private lastBank = 0;
   private feedKey = 0;
   private token: string | null = null;
+  /** The live server knows this one hosts (on this connection): hosts don't ride. */
+  private told = false;
 
   get = (): SeshView => this.view;
   subscribe = (listener: () => void): (() => void) => {
@@ -83,6 +86,7 @@ class Sesh {
     this.sender = send;
     this.self = self;
     this.lastBank = hud.getSnapshot().banked?.id ?? 0;
+    legacy.subscribe(() => this.tell());
     hud.subscribe(() => {
       const banked = hud.getSnapshot().banked;
       if (!banked || banked.id === this.lastBank) return;
@@ -116,6 +120,7 @@ class Sesh {
           rank: rankOf(msg.rank),
           ended: null,
         });
+        this.tell();
         return;
       }
       case "end": {
@@ -144,7 +149,7 @@ class Sesh {
   }
 
   /** Hosts (moderators, signed in at /admin): start or end a sesh, or say something in the broadcast. */
-  async host(op: "start" | "stop" | "say", text = ""): Promise<boolean> {
+  async host(op: "here" | "start" | "stop" | "say", text = ""): Promise<boolean> {
     if (!this.token) {
       try {
         const res = await fetch("/api/admin/host", { method: "POST" });
@@ -160,8 +165,18 @@ class Sesh {
     return true;
   }
 
+  /** A moderator is in with a sesh on: they host, so the turns pass them over. */
+  private tell(): void {
+    if (this.told || !this.view.on || !legacy.get().admin) return;
+    this.told = true;
+    void this.host("here").then((sent) => {
+      if (!sent) setTimeout(() => ((this.told = false), this.tell()), 5000);
+    });
+  }
+
   /** The connection dropped: the live server will tell how it stands again. */
   reset(): void {
+    this.told = false;
     this.set({ ...OFF, ended: this.view.ended });
   }
 }
