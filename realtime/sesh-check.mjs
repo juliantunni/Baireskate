@@ -1,6 +1,6 @@
 /** The SESH (sesh.mjs), on a fake clock: `node sesh-check.mjs`. */
 import assert from "node:assert/strict";
-import { createSesh, scheduledAt, SESH_MS } from "./sesh.mjs";
+import { createSesh, scheduledAt, PAUSE_MS, SESH_MS } from "./sesh.mjs";
 
 let fails = 0;
 const check = async (label, fn) => {
@@ -13,8 +13,8 @@ const check = async (label, fn) => {
   }
 };
 
-function world(n) {
-  let t = 1_000_000;
+function world(n, start = 1_000_000, auto = false) {
+  let t = start;
   const players = new Map();
   const inbox = new Map();
   const all = [];
@@ -36,9 +36,11 @@ function world(n) {
       },
       now: () => t,
       random: () => (seed = (seed * 16807) % 2147483647) / 2147483647,
+      canRide: (p) => !p.away,
+      look: (p) => ({ char: `cat-${p.id}` }),
       verifyHost: async (token) => (token === "good-token-123" ? "Host" : null),
     },
-    { auto: false },
+    { auto },
   );
   const run = (ms) => {
     for (let k = 0; k < ms; k += 250) {
@@ -46,14 +48,23 @@ function world(n) {
       sesh.tick();
     }
   };
-  const asked = () => [...inbox.entries()].filter(([, box]) => box.some((m) => m.op === "ask")).map(([id]) => id);
   const take = (id, op) => {
     const box = inbox.get(id);
     const i = box.findIndex((m) => m.op === op);
     return i >= 0 ? box.splice(i, 1)[0] : null;
   };
+  const state = () => all.filter((m) => m.op === "state").at(-1);
+  /** Runs to the next turn (or the end) and whose it is. */
+  const turn = () => {
+    for (let k = 0; k < 400 && sesh.live; k++) {
+      const was = sesh.live.turn;
+      run(250);
+      if (sesh.live?.turn && sesh.live.turn !== was) return sesh.live.turn.id;
+    }
+    return null;
+  };
   const feeds = () => all.filter((m) => m.op === "feed").map((m) => m.text);
-  return { sesh, players, inbox, run, asked, take, feeds, add, all, clock: () => t };
+  return { sesh, players, inbox, run, state, turn, take, feeds, add, all, clock: () => t };
 }
 
 await check("schedule: Wednesday 19 h and Saturday 12 h, Buenos Aires, 30 minutes", () => {
@@ -68,66 +79,108 @@ await check("schedule: Wednesday 19 h and Saturday 12 h, Buenos Aires, 30 minute
   assert.equal(scheduledAt(Date.UTC(2026, 11, 31, 22, 0)), null, "not on Thursday");
 });
 
-await check("a turn: asked, yes, countdown, go, best combo, its result in the feed", () => {
+const trick = (w, id, base) => w.sesh.message(w.players.get(id), { op: "combo", names: ["Kickflip"], base, multiplier: 1 });
+
+await check("a turn: countdown of 5, to the start, another of 4 there, 20 seconds, best combo, and the next one with no question", () => {
   const w = world(3);
   w.sesh.start();
-  assert.ok(w.feeds()[0].startsWith("¡Arrancó la SESH!"));
-  const [first] = w.asked();
-  assert.ok(first, "nobody asked");
-  w.take(first, "ask");
-  w.sesh.message(w.players.get(first), { op: "yes" });
-  w.run(250);
-  assert.ok(w.feeds().some((f) => f.startsWith(`El turno de ${w.players.get(first).name} empieza`)));
+  assert.ok(w.feeds()[0].startsWith("¡Arrancó la SESH! 3 fases"));
   w.run(5000);
-  assert.ok(w.take(first, "go"), "not sent to the entrance");
-  // While they ride, the next one is asked.
-  const others = w.asked().filter((id) => id !== first);
-  assert.equal(others.length, 1, "the next one isn't asked during the turn");
-  // Two combos: the best counts; one from someone else doesn't.
-  w.sesh.message(w.players.get(first), { op: "combo", names: ["Kickflip", "50-50 Grind"], base: 600, multiplier: 2 });
-  w.sesh.message(w.players.get(first), { op: "combo", names: ["Ollie"], base: 100, multiplier: 1 });
-  w.sesh.message(w.players.get(others[0]), { op: "combo", names: ["Ollie"], base: 100, multiplier: 1 });
-  w.run(20_000 + 2250);
-  assert.ok(w.feeds().some((f) => f === `${w.players.get(first).name} hizo 1.200 puntos. Va 1.º en la sesh.`), w.feeds().join(" | "));
-  const state = w.all.filter((m) => m.op === "state").at(-1);
-  assert.deepEqual(state.rank, [{ name: w.players.get(first).name, best: 1200 }]);
+  const first = w.state().countdown;
+  assert.equal(first.in, 5000);
+  assert.equal(w.feeds().at(-1), `Empieza ${first.name}.`);
+  assert.equal(first.ready, false);
+  w.run(5000);
+  assert.deepEqual([w.state().countdown.ready, w.state().countdown.in, w.state().turn], [true, 4000, null]);
+  w.run(4000);
+  assert.equal(w.state().countdown, null);
+  assert.equal(w.state().turn.left, 20_000);
+  trick(w, first.id, 1200);
+  trick(w, first.id, 100);
+  const other = [...w.players.keys()].find((id) => id !== first.id);
+  trick(w, other, 9000);
+  w.run(22_000);
+  const next = w.state().countdown;
+  assert.ok(next && next.id !== first.id);
+  assert.equal(w.feeds().at(-1), `${first.name} hizo 1.200 puntos. Sigue ${next.name}.`);
+  assert.deepEqual(w.state().rank.map((r) => [r.name, r.best]), [[first.name, 1200]]);
+  assert.equal(w.all.filter((m) => m.op === "ask").length, 0);
 });
 
-await check("a no, or no answer, and the next one is asked; nobody goes twice in a round", () => {
-  const w = world(3);
+await check("three phases: everyone once in each, a 10 s pause with the ranking between them, and the end with its podium", () => {
+  const w = world(4);
   w.sesh.start();
-  const [a] = w.asked();
-  w.take(a, "ask");
-  w.sesh.message(w.players.get(a), { op: "no" });
-  const [b] = w.asked();
-  assert.ok(b && b !== a, "a no didn't pass it on");
-  w.take(b, "ask");
-  w.run(10_250);
-  const [c] = w.asked();
-  assert.ok(c && c !== a && c !== b, "no answer didn't pass it on");
-  w.take(c, "ask");
-  w.sesh.message(w.players.get(c), { op: "yes" });
-  w.run(5500);
-  assert.ok(w.take(c, "go"));
-  // Everyone's had a go or passed: a new round, and anyone can be asked again.
-  const [d] = w.asked();
-  assert.ok(d && d !== c, "the one riding was asked");
+  for (let phase = 1; phase <= 3; phase++) {
+    const went = new Set();
+    for (let i = 1; i <= 4; i++) {
+      const id = w.turn();
+      assert.equal(w.sesh.live.phase, phase);
+      went.add(id);
+      trick(w, id, Number(id.slice(1)) * 100);
+    }
+    assert.equal(went.size, 4, `someone went twice in phase ${phase}`);
+    w.run(22_000);
+    if (phase < 3) {
+      assert.equal(w.state().pause.left, PAUSE_MS);
+      assert.equal(w.state().rank.length, 4);
+    }
+  }
+  assert.equal(w.sesh.live, null);
+  assert.equal(w.state().on, false);
+  const end = w.all.find((m) => m.op === "end");
+  assert.deepEqual(end.rank.map((r) => r.name), ["P4", "P3", "P2", "P1"]);
+  assert.equal(w.take("s4", "podium").place, 1);
+  assert.equal(w.take("s2", "podium").place, 3);
+  assert.equal(w.take("s1", "podium"), null, "the fourth gets no podium");
+  const kept = w.sesh.podium(end.id);
+  assert.deepEqual(kept.takers.sort(), ["tag2", "tag3", "tag4"]);
+  assert.equal(kept.top[0].char, "cat-s4");
 });
 
-await check("whoever leaves mid-turn: the turn ends; the sesh ends at its time, with its podium", () => {
+await check("someone who comes in mid-phase rides in it; who's away or leaves doesn't hold it up", () => {
   const w = world(2);
   w.sesh.start();
-  const [a] = w.asked();
-  w.take(a, "ask");
-  w.sesh.message(w.players.get(a), { op: "yes" });
-  w.run(5500);
-  w.sesh.message(w.players.get(a), { op: "combo", names: ["Kickflip"], base: 300, multiplier: 1 });
+  const a = w.turn();
+  w.add(3);
+  w.players.get("s3").away = true;
+  w.add(4);
+  trick(w, a, 300);
   w.players.delete(a);
   w.run(500);
-  assert.ok(w.feeds().some((f) => f.startsWith("P") && f.includes("300 puntos")));
+  assert.ok(w.feeds().at(-1).includes("hizo 300 puntos. Sigue"));
+  const rest = [w.turn(), w.turn()];
+  assert.ok(rest.includes("s4") && !rest.includes("s3"));
+  w.run(22_000);
+  assert.ok(w.state().pause, "the phase didn't close");
+});
+
+await check("nobody of the podium is left: someone else's game takes the picture", () => {
+  const w = world(1);
+  w.sesh.start();
+  const a = w.turn();
+  trick(w, a, 500);
+  w.players.delete(a);
+  w.add(2);
+  w.run(500);
+  w.sesh.stop();
+  assert.equal(w.take("s2", "podium").place, 0);
+});
+
+await check("a scheduled one waits for two, and gives up at its time; past it, the phase it's in is the last", () => {
+  const wed = Date.UTC(2026, 11, 30, 22, 0);
+  const w = world(1, wed, true);
+  w.run(60_000);
+  assert.equal(w.sesh.live.phase, 0);
+  assert.ok(w.feeds()[0].includes("Falta un skater"));
   w.run(SESH_MS);
-  assert.ok(w.feeds().at(-1).startsWith("Terminó la SESH. 1.º"), w.feeds().at(-1));
   assert.equal(w.sesh.live, null);
+  const late = world(1, wed, true);
+  late.run(SESH_MS - 60_000);
+  late.add(2);
+  late.run(250);
+  assert.equal(late.sesh.live.phase, 1);
+  late.run(120_000);
+  assert.equal(late.sesh.live, null, "it went on to another phase");
 });
 
 await check("hosts: only with a token the game vouches for; their lines go in the feed", async () => {

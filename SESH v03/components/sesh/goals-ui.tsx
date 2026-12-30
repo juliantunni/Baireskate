@@ -19,6 +19,7 @@ import { radialMenu } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { Terms } from "./glossary-ui";
 import { useCompeting } from "./quest-ui";
+import { useSeshBusy } from "./use-sesh";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle } from "./ui/pixel";
 import { useHud } from "./use-hud";
@@ -33,11 +34,12 @@ const SHRINK_MS = 420;
 
 const useGoalsOpen = () => useSyncExternalStore(goalsPanel.subscribe, goalsPanel.isOpen, () => false);
 
-/** A notice can come up in the park: the goals are put away, and have been for a moment, and you're not reading the board. */
+/** A notice can come up in the park: the goals are put away, and have been for a moment, you're not reading the board and no SESH is on. */
 export const useNoticeTurn = () => {
+  const event = useSeshBusy();
   const clear = useSyncExternalStore(goalsPanel.subscribe, goalsPanel.clear, () => false);
   const reading = useSyncExternalStore(seshBoard.subscribe, () => seshBoard.get().open, () => false);
-  return clear && !reading;
+  return clear && !reading && !event;
 };
 
 /** The HUD's button the panel comes out of and goes back into. */
@@ -176,19 +178,20 @@ export function GoalsPanel() {
   // mission before (it starts by itself), and closes the menu it ends on.
   const learning = useSyncExternalStore(quests.subscribe, () => quests.status(FIRST_QUEST) !== "completed", () => false);
   const menu = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
+  const event = useSeshBusy();
   useEffect(() => {
     if (!riding || !goalsPanel.pending()) return;
     if (learning) {
       const timer = setTimeout(() => goalsPanel.postpone(), GREET_MS);
       return () => clearTimeout(timer);
     }
-    if (menu) return;
+    if (menu || event) return;
     const timer = setTimeout(() => {
       if (npc.talking || quests.dailyStatus().every((d) => d.status === "completed")) goalsPanel.skip();
       else goalsPanel.open();
     }, goalsPanel.postponed() ? AFTER_FIRST_MS : GREET_MS);
     return () => clearTimeout(timer);
-  }, [riding, learning, menu]);
+  }, [riding, learning, menu, event]);
 
   useEffect(() => {
     if (!riding) return;

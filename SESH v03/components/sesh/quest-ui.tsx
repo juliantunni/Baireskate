@@ -22,6 +22,7 @@ import { StickDrawing, StickTip, goofyMove, moveLabel } from "./stick-tip";
 import { TapAway } from "./ui/tap-away";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
+import { useSeshBusy } from "./use-sesh";
 import { by } from "@/lib/skate/device-words";
 import { forDevice, useDevice } from "@/lib/skate/input-device";
 
@@ -132,10 +133,11 @@ export function QuestTracker() {
 export function MissionNotice() {
   const view = useSyncExternalStore(quests.subscribe, quests.get, () => QUEST_IDLE);
   const { phase } = useHud();
+  const event = useSeshBusy();
   const [notice, setNotice] = useState<QuestView["finished"]>(null);
   const [shown, setShown] = useState(0);
   const fresh = view.finished;
-  if (fresh && fresh.id !== shown && phase === "playing") {
+  if (fresh && fresh.id !== shown && phase === "playing" && !event) {
     setShown(fresh.id);
     setNotice(fresh);
   }
@@ -186,6 +188,7 @@ export function MissionNotice() {
 export function TaskNotice() {
   const { phase } = useHud();
   const device = useDevice();
+  const event = useSeshBusy();
   const [notice, setNotice] = useState<{ key: number; label: string } | null>(null);
   useEffect(() => {
     let n = 0;
@@ -209,7 +212,7 @@ export function TaskNotice() {
     const timer = setTimeout(() => setNotice(null), 2300);
     return () => clearTimeout(timer);
   }, [notice]);
-  if (!notice || phase !== "playing") return null;
+  if (!notice || phase !== "playing" || event) return null;
   return (
     <div key={notice.key} role="status" className="task-out flex max-w-[min(86vw,26rem)] justify-center text-center text-[clamp(18px,6.6vmin,38px)]">
       <p className="combo-pop text-white italic leading-[1.05] [font-family:var(--font-display)] [font-weight:900] [paint-order:stroke_fill] [-webkit-text-stroke:0.12em_var(--ink)] [text-shadow:0.07em_0.07em_0_var(--ink)]">

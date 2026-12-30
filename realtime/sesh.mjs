@@ -1,19 +1,26 @@
 /**
- * The SESH (Julián 30-dic): the park's event, Wednesdays 19 h and Saturdays 12 h (Buenos Aires), 30 minutes. Everyone online takes
- * turns of TURN_MS to land the best combo they can: in a random order, nobody twice until everyone's had a go (then another round).
- * While someone rides, the next one (picked at random) is asked whether they want to go next; a no, or no answer in ASK_MS, and the
- * one after is asked. Each turn has a COUNTDOWN_MS countdown ("El turno de X comienza en…"), and at its end the rider is sent to the
- * park's entrance to start their run. A turn's score is its best combo (checked as a duel's); the sesh's ranking keeps each one's best.
+ * The SESH (Julián 30-dic): the park's event, Wednesdays 19 h and Saturdays 12 h (Buenos Aires). PHASES phases: in each one everyone
+ * in the park has a turn of TURN_MS to land the best combo they can, in a random order (nobody's asked: when it's your turn, you ride).
+ * Each turn has a COUNTDOWN_MS countdown, at its end the rider is sent to the start of the run (the game knows where) and held there for
+ * another of READY_MS, and then their TURN_MS start. Once everyone's
+ * had theirs, a "pausa de deshidratación" of PAUSE_MS with the ranking; after the last phase the sesh ends with it. A turn's score is
+ * its best combo (checked as a duel's); the ranking keeps each one's best of the whole sesh.
  *
- * Everything that happens goes out as "feed" lines (the game shows them in its broadcast and in the chat), and a host (a moderator,
- * signed in at the game's /admin: the game's server vouches for their token) can add their own lines, and start or end a sesh by hand.
- * Bots don't take part. The server owns it all: who's next, the clock, the scores.
+ * A scheduled one waits for MIN_PLAYERS (a host's starts with whoever's there), up to SESH_MS; a sesh still going after SESH_MS ends
+ * with the phase it's in. Whoever can't ride now (in a duel or a competition, the tab in the background, only watching) is passed over.
+ *
+ * What happens goes out as "feed" lines (the game's one sign, top middle), and a host (a moderator, signed in at the game's /admin: the
+ * game's server vouches for their token) can add their own lines, and start or end a sesh by hand. Bots don't take part. The server
+ * owns it all: who's next, the clock, the scores.
  *
  * Messages, all { t: "sesh", op }:
- *   to everyone  state { on, id, endsIn, turn: { id, name, left } | null, countdown: { id, name, in } | null, next, rank, host } (ms from now)
+ *   to everyone  state { on, id, phase (0: waiting for people), phases, turn: { id, name, left } | null, countdown: { id, name, in, ready } | null (`ready`: the second one),
+ *                        pause: { left } | null, rank: [{ tag, name, best }], host } (ms from now)
  *                feed { kind: "auto" | "host", name?, text }
- *   to one       ask { in } (go next?), asked (too late), go { left } (your turn: to the entrance), nohost
- *   from players yes / no (the ask), combo { names, base, multiplier }, start / stop / say { text } (hosts, with `token`)
+ *                end { id, rank }
+ *   to one       nohost,
+ *                podium { id, at, place, top } (its first three, and whoever takes the picture if none of them is left: place 0)
+ *   from players combo { names, base, multiplier }, start / stop / say { text } (hosts, with `token`)
  */
 import { checkCombo } from "./duel.mjs";
 
@@ -25,11 +32,18 @@ export const SESH_TIMES = [
 export const SESH_MS = 30 * 60_000;
 export const TURN_MS = 20_000;
 export const COUNTDOWN_MS = 5000;
-export const ASK_MS = 10_000;
+/** Then, already at the start of the run and held there. */
+export const READY_MS = 4000;
+export const PHASES = 3;
+export const PAUSE_MS = 10_000;
+/** From the start's line to the first countdown. */
+export const OPEN_MS = 5000;
+/** A scheduled sesh waits for this many. */
+export const MIN_PLAYERS = 2;
 /** A combo landed just after the bell still counts (its last trick was in time). */
 export const LATE_MS = 2000;
-/** How many of the ranking go out with the state. */
-export const RANK_SHOWN = 5;
+/** Finished seshes whose podium is kept, for the game's server to check a photo of it. */
+const KEPT = 5;
 const AR_OFFSET_MS = 3 * 3_600_000;
 const DAY_MS = 86_400_000;
 const HOST_MAX = 160;
@@ -51,12 +65,11 @@ export function scheduledAt(now, times = SESH_TIMES) {
 }
 
 const fmt = (n) => Math.round(n).toLocaleString("es-AR");
-const place = (n) => `${n}.º`;
 
 /**
  * @param {{ players: Map<string, any>, send: (ws: any, msg: object) => void, broadcast: (msg: object) => void, now?: () => number,
  *   random?: () => number, otherBusy?: (id: string) => boolean, verifyHost?: (token: string) => Promise<string | null>,
- *   clean?: (text: string) => string }} io
+ *   clean?: (text: string) => string, canRide?: (p: any) => boolean, look?: (p: any) => object }} io
  */
 export function createSesh(io, timing = {}) {
   const now = io.now ?? Date.now;
@@ -64,15 +77,18 @@ export function createSesh(io, timing = {}) {
   const LENGTH = timing.seshMs ?? SESH_MS;
   const TURN = timing.turnMs ?? TURN_MS;
   const COUNT = timing.countdownMs ?? COUNTDOWN_MS;
-  const ASK = timing.askMs ?? ASK_MS;
+  const READY = timing.readyMs ?? READY_MS;
+  const PAUSE = timing.pauseMs ?? PAUSE_MS;
+  const OPEN = timing.openMs ?? OPEN_MS;
   const LATE = timing.lateMs ?? LATE_MS;
   const auto = timing.auto ?? true;
 
-  /** @type {null | { id: string, startAt: number, endAt: number, slot: number | null, best: Map<string, { name: string, best: number }>, done: Set<string>, declined: Set<string>, turn: null | { id: string, tag: string, name: string, startAt: number, endAt: number, best: number }, countdown: null | { id: string, tag: string, name: string, at: number }, next: null | { id: string, tag: string, name: string }, asking: null | { id: string, tag: string, until: number } }} */
+  /** @type {null | { id: string, startAt: number, endAt: number, needs: number, phase: number, last: string, best: Map<string, { name: string, best: number, look: object }>, done: Set<string>, turn: null | { id: string, tag: string, name: string, startAt: number, endAt: number, best: number, look: object }, countdown: null | { id: string, tag: string, name: string, at: number, ready: boolean }, pause: null | { until: number } }} */
   let s = null;
+  /** The last finished ones' podiums, by id. */
+  const podiums = new Map();
   /** The scheduled slots already run (their start), so ending one by hand doesn't start it again. */
   const ran = new Set();
-  let nextId = 1;
   /** Hosts' tokens already vouched for, with their name. */
   const hosts = new Map();
   let host = null;
@@ -96,62 +112,34 @@ export function createSesh(io, timing = {}) {
       op: "state",
       on: true,
       id: s.id,
-      endsIn: s.endAt - t,
+      phase: s.phase,
+      phases: PHASES,
       turn: s.turn ? { id: s.turn.id, name: s.turn.name, left: s.turn.endAt - t } : null,
-      countdown: s.countdown ? { id: s.countdown.id, name: s.countdown.name, in: s.countdown.at - t } : null,
-      next: s.next ? { id: s.next.id, name: s.next.name } : null,
-      rank: rank().slice(0, RANK_SHOWN).map(({ name, best }) => ({ name, best })),
+      countdown: s.countdown ? { id: s.countdown.id, name: s.countdown.name, in: s.countdown.at - t, ready: s.countdown.ready } : null,
+      pause: s.pause ? { left: s.pause.until - t } : null,
+      rank: rank(),
       host,
     };
   };
   const push = () => everyone(stateMsg());
 
-  const humans = () => [...io.players.values()].filter((p) => !p.bot);
-  const inUse = (id) => s && (s.turn?.id === id || s.countdown?.id === id || s.next?.id === id || s.asking?.id === id);
+  const riders = () => [...io.players.values()].filter((p) => !p.bot && !io.otherBusy?.(p.id) && (io.canRide?.(p) ?? true));
 
-  /** Whom to ask next: someone who hasn't gone this round nor said no to it; a new round once everyone has. */
+  /** Who rides next: anyone who hasn't this phase (null: everyone who can has). */
   function candidate() {
-    if (!s) return null;
-    const free = (p) => !inUse(p.id) && !io.otherBusy?.(p.id);
-    let pool = humans().filter((p) => free(p) && !s.done.has(p.tag) && !s.declined.has(p.tag));
-    if (pool.length === 0 && humans().some((p) => free(p) && (s.done.has(p.tag) || s.declined.has(p.tag)))) {
-      // Everyone's had their go (or passed): another round.
-      s.done.clear();
-      s.declined.clear();
-      pool = humans().filter(free);
-    }
-    if (pool.length === 0) return null;
+    const pool = riders().filter((p) => !s.done.has(p.tag));
     return pool[Math.floor(random() * pool.length)] ?? null;
-  }
-
-  function ask() {
-    if (!s || s.asking || s.next) return;
-    const p = candidate();
-    if (!p) return;
-    s.asking = { id: p.id, tag: p.tag, until: now() + ASK };
-    tell(p.id, { op: "ask", in: ASK });
-  }
-
-  function answer(p, yes) {
-    if (!s?.asking || s.asking.id !== p.id) return;
-    s.asking = null;
-    if (yes) {
-      s.next = { id: p.id, tag: p.tag, name: p.name };
-      push();
-    } else {
-      s.declined.add(p.tag);
-      ask();
-    }
   }
 
   function start(slot = null) {
     if (s) return;
     const t = now();
-    s = { id: `sesh${nextId++}`, startAt: t, endAt: (slot ?? t) + LENGTH, slot, best: new Map(), done: new Set(), declined: new Set(), turn: null, countdown: null, next: null, asking: null };
+    const needs = slot === null ? 1 : MIN_PLAYERS;
+    const id = `sesh-${t.toString(36)}-${Math.floor(random() * 46656).toString(36)}`;
+    s = { id, startAt: t, endAt: (slot ?? t) + LENGTH, needs, phase: 0, last: "", best: new Map(), done: new Set(), turn: null, countdown: null, pause: null };
     if (slot !== null) ran.add(slot);
-    feed(`¡Arrancó la SESH! ${Math.round((s.endAt - t) / 60_000)} minutos de turnos de ${TURN / 1000} segundos: el mejor combo gana.`);
+    feed(riders().length < needs ? "¡Arrancó la SESH! Falta un skater más para empezar los turnos." : `¡Arrancó la SESH! ${PHASES} fases, ${Math.round(TURN / 1000)} segundos por turno: gana el mejor combo.`);
     push();
-    ask();
   }
 
   function endTurn() {
@@ -160,23 +148,34 @@ export function createSesh(io, timing = {}) {
     s.turn = null;
     s.done.add(t.tag);
     const had = s.best.get(t.tag);
-    if (t.best > 0 && (!had || t.best > had.best)) s.best.set(t.tag, { name: t.name, best: t.best });
-    else if (had) had.name = t.name;
-    if (t.best > 0) {
-      const at = rank().findIndex((r) => r.tag === t.tag) + 1;
-      feed(`${t.name} hizo ${fmt(t.best)} puntos. Va ${place(at)} en la sesh.`);
-    } else {
-      feed(`${t.name} no cayó ningún combo en su turno.`);
-    }
+    if (t.best > 0 && (!had || t.best > had.best)) s.best.set(t.tag, { name: t.name, best: t.best, look: t.look });
+    s.last = t.best > 0 ? `${t.name} hizo ${fmt(t.best)} puntos.` : `${t.name} no cayó ningún combo.`;
   }
 
   function stop() {
     if (!s) return;
     if (s.turn) endTurn();
-    if (s.asking) tell(s.asking.id, { op: "asked" });
-    const top = rank().slice(0, 3);
-    feed(top.length ? `Terminó la SESH. ${top.map((r, i) => `${place(i + 1)} ${r.name} (${fmt(r.best)})`).join(" · ")}` : "Terminó la SESH. Nadie cayó un combo esta vez.");
+    const all = rank();
+    const { id, best } = s;
+    const at = now();
     s = null;
+    push();
+    everyone({ op: "end", id, rank: all });
+    if (!all.length) return feed("Terminó la SESH. Nadie cayó un combo esta vez.");
+    const top = all.slice(0, 3).map((r, i) => ({ place: i + 1, ...r, ...best.get(r.tag).look }));
+    // The picture: each of the three gets theirs; with none of them here any more, someone else's game takes it for /admin.
+    const present = [...io.players.values()].filter((p) => !p.bot);
+    const theirs = present.filter((p) => top.some((r) => r.tag === p.tag));
+    const takers = theirs.length ? theirs : present.slice(0, 1);
+    podiums.set(id, { id, at, top, takers: takers.map((p) => p.tag) });
+    if (podiums.size > KEPT) podiums.delete(podiums.keys().next().value);
+    for (const p of takers) tell(p.id, { op: "podium", id, at, place: top.find((r) => r.tag === p.tag)?.place ?? 0, top });
+  }
+
+  function nextPhase() {
+    s.phase += 1;
+    s.done.clear();
+    s.last = s.phase === 1 ? "" : `Fase ${s.phase} de ${PHASES}.`;
     push();
   }
 
@@ -187,18 +186,17 @@ export function createSesh(io, timing = {}) {
       if (slot !== null && !ran.has(slot)) start(slot);
     }
     if (!s) return;
-    if (t >= s.endAt) return stop();
-    // (gone, or busy elsewhere: whoever it was, the next one)
-    if (s.asking && (t >= s.asking.until || !io.players.has(s.asking.id))) {
-      const p = io.players.get(s.asking.id);
-      s.declined.add(s.asking.tag);
-      if (p) tell(p.id, { op: "asked" });
-      s.asking = null;
+    if (s.phase === 0) {
+      if (t >= s.endAt) return stop();
+      if (t < s.startAt + OPEN || riders().length < s.needs) return;
+      nextPhase();
     }
-    if (s.next && !io.players.has(s.next.id)) {
-      s.next = null;
-      push();
+    if (s.pause) {
+      if (t < s.pause.until) return;
+      s.pause = null;
+      nextPhase();
     }
+    // (gone: whoever it was, the next one)
     if (s.countdown && !io.players.has(s.countdown.id)) {
       s.done.add(s.countdown.tag);
       s.countdown = null;
@@ -208,21 +206,30 @@ export function createSesh(io, timing = {}) {
       endTurn();
       push();
     }
-    // Nobody riding nor counting down: the one who said yes gets their countdown.
-    if (!s.turn && !s.countdown && s.next) {
-      s.countdown = { ...s.next, at: t + COUNT };
-      s.next = null;
-      feed(`El turno de ${s.countdown.name} empieza en ${COUNT / 1000} segundos.`);
+    if (s.countdown && !s.countdown.ready && t >= s.countdown.at) {
+      s.countdown = { ...s.countdown, at: t + READY, ready: true };
       push();
     }
     if (s.countdown && t >= s.countdown.at) {
       const c = s.countdown;
+      const p = io.players.get(c.id);
       s.countdown = null;
-      s.turn = { id: c.id, tag: c.tag, name: c.name, startAt: t, endAt: t + TURN, best: 0 };
-      tell(c.id, { op: "go", left: TURN });
+      s.turn = { id: c.id, tag: c.tag, name: p.name, startAt: t, endAt: t + TURN, best: 0, look: io.look?.(p) ?? {} };
       push();
     }
-    ask();
+    if (s.turn || s.countdown) return;
+    const p = candidate();
+    if (p) {
+      s.countdown = { id: p.id, tag: p.tag, name: p.name, at: t + COUNT, ready: false };
+      feed(s.last ? `${s.last} Sigue ${p.name}.` : `Empieza ${p.name}.`);
+      s.last = "";
+      push();
+    } else if (s.done.size > 0) {
+      // Everyone's had their go: the ranking, and the next phase (or that was the last one).
+      if (s.phase >= PHASES || t >= s.endAt) return stop();
+      s.pause = { until: t + PAUSE };
+      push();
+    } else if (t >= s.endAt) stop();
   }
 
   async function asHost(p, token) {
@@ -247,15 +254,11 @@ export function createSesh(io, timing = {}) {
     hello(p) {
       tell(p.id, stateMsg());
     },
-    leave() {
-      // (tick sees who's gone)
-    },
+    /** A finished one's podium and who may send its picture (public tags), or null. */
+    podium: (id) => podiums.get(id) ?? null,
     isBusy: (id) => !!s && (s.turn?.id === id || s.countdown?.id === id),
     async message(p, msg) {
       switch (msg.op) {
-        case "yes":
-        case "no":
-          return answer(p, msg.op === "yes");
         case "combo": {
           if (!s?.turn || s.turn.id !== p.id || now() > s.turn.endAt + LATE) return;
           const check = checkCombo(msg);

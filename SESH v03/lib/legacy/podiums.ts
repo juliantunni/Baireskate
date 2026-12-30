@@ -16,6 +16,8 @@ export interface PodiumsView {
 interface Pose {
   podium: Podium;
   boards: PodiumBoards;
+  /** Not for the gallery (a SESH's): taken whether it's open or not. */
+  apart: boolean;
   done: (photo: PodiumPhoto) => void;
   failed: (error: unknown) => void;
 }
@@ -66,7 +68,7 @@ class PodiumStore {
   }
 
   close(): void {
-    this.posing = [];
+    this.posing = this.posing.filter((p) => p.apart);
     if (this.view.open) this.set({ open: false });
   }
 
@@ -81,8 +83,12 @@ class PodiumStore {
   }
 
   /** Has the game take a podium's photo (never answers if the gallery closes first). */
-  photograph(podium: Podium, boards: PodiumBoards): Promise<PodiumPhoto> {
-    return new Promise((done, failed) => this.posing.push({ podium, boards, done, failed }));
+  photograph(podium: Podium, boards: PodiumBoards, apart = false): Promise<PodiumPhoto> {
+    return new Promise((done, failed) => this.posing.push({ podium, boards, apart, done, failed }));
+  }
+  /** Some photo to take. */
+  get wanted(): boolean {
+    return this.view.open || this.posing.length > 0;
   }
   /** The next photo to take, if any (the game asks every frame). */
   nextPose(): Pose | undefined {

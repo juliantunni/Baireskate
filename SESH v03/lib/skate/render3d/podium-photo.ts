@@ -16,7 +16,8 @@ const INK = "#1d1830";
 /** The marker the podium and the Polaroid are written with (Permanent Marker). */
 export const markerFont = (): string => getComputedStyle(document.documentElement).getPropertyValue("--font-marker").trim() || "cursive";
 
-export function composePodium(podium: Podium, { picture, heads }: PodiumPhoto): HTMLCanvasElement {
+/** `caption`: what's written on it (the month, unless told); `small`: a line under it. */
+export function composePodium(podium: Podium, { picture, heads }: PodiumPhoto, caption = monthName(podium.month), small = ""): HTMLCanvasElement {
   const hand = markerFont();
   const film = picture.getContext("2d")!;
   instantFilm(film, PHOTO_SIDE, PHOTO_SIDE);
@@ -42,7 +43,11 @@ export function composePodium(podium: Podium, { picture, heads }: PodiumPhoto): 
 
   ctx.fillStyle = INK;
   ctx.font = `64px ${hand}`;
-  ctx.fillText(monthName(podium.month), POLAROID_W / 2, EDGE + PHOTO_SIDE + 132, PHOTO_SIDE);
+  ctx.fillText(caption, POLAROID_W / 2, EDGE + PHOTO_SIDE + (small ? 104 : 132), PHOTO_SIDE);
+  if (small) {
+    ctx.font = `34px ${hand}`;
+    ctx.fillText(small, POLAROID_W / 2, EDGE + PHOTO_SIDE + 170, PHOTO_SIDE);
+  }
   return card;
 }
 

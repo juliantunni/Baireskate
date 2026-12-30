@@ -306,7 +306,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   /** The monthly podiums' photos, one a frame while their gallery is open. */
   const takePodiumPhoto = () => {
-    if (!podiums.get().open) {
+    if (!podiums.wanted) {
       studio?.dispose();
       studio = null;
       return;
@@ -1754,7 +1754,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       if (ghostRun.busy) ghostRun.close();
     }
     if (tanda.takeFresh()) combo.discard();
-    const hold = playing ? ghostRun.held : null;
+    const hold = playing ? (ghostRun.held ?? sesh.held) : null;
     if (hold) {
       if (!holding) {
         sim.reset();

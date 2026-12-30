@@ -388,6 +388,25 @@ class SfxEngine {
     };
   }
 
+  /** A clock's peep (the last seconds of a SESH turn); `last`: the one at zero, higher and longer. */
+  peep(last = false): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.mix || ctx.state !== "running") return;
+    const t = ctx.currentTime;
+    const length = last ? 0.45 : 0.12;
+    const osc = ctx.createOscillator();
+    osc.type = "square";
+    osc.frequency.value = last ? 1320 : 880;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.09, t + 0.005);
+    gain.gain.setValueAtTime(0.09, t + length - 0.03);
+    gain.gain.linearRampToValueAtTime(0, t + length);
+    osc.connect(gain).connect(this.mix);
+    osc.start(t);
+    osc.stop(t + length + 0.02);
+  }
+
   private distant: AudioNode | null = null;
 
   /**

@@ -76,8 +76,24 @@ export interface ParkStore {
    * to their Google account, all gone. Reports stay for the moderators.
    */
   deleteAccount(player: string): Promise<void>;
+  /** The Polaroids of the SESHes' podiums (app/api/sesh/podium), newest first, without the picture. */
+  seshPhotos(): Promise<Omit<SeshPhoto, "photo">[]>;
+  /** One's picture (a JPEG's data URL). */
+  seshPhoto(id: string): Promise<string | null>;
+  /** Keeps a sesh's; the first one to arrive stays. */
+  addSeshPhoto(photo: SeshPhoto): Promise<void>;
+  dropSeshPhoto(id: string): Promise<void>;
   /** Crews (lib/server/crew-rules.ts): one request, as that player. */
   crew(op: CrewOp): Promise<CrewState>;
+}
+
+/** A SESH's podium as /admin keeps it, for the game's own posts. */
+export interface SeshPhoto {
+  id: string;
+  at: number;
+  top: { place: number; tag: string; name: string; best: number }[];
+  /** data:image/jpeg;base64,… */
+  photo: string;
 }
 
 export interface StoredReport extends ParkReport {
@@ -109,6 +125,8 @@ interface Saved {
   monthAwards?: string[];
   /** Each closed month's podium. */
   podiums?: Record<string, StoredPodium>;
+  /** The SESHes' podium Polaroids. */
+  seshPhotos?: SeshPhoto[];
   /** Crews by id. */
   crews?: Record<string, StoredCrew>;
 }
@@ -261,6 +279,31 @@ class FileParkStore implements ParkStore {
     return (await this.load()).podiums?.[month]?.boards ?? {};
   }
 
+  async seshPhotos(): Promise<Omit<SeshPhoto, "photo">[]> {
+    return ((await this.load()).seshPhotos ?? []).map(({ id, at, top }) => ({ id, at, top })).sort((a, b) => b.at - a.at);
+  }
+
+  async seshPhoto(id: string): Promise<string | null> {
+    return (await this.load()).seshPhotos?.find((p) => p.id === id)?.photo ?? null;
+  }
+
+  addSeshPhoto(photo: SeshPhoto): Promise<void> {
+    return this.serial(async () => {
+      const s = await this.load();
+      if (s.seshPhotos?.some((p) => p.id === photo.id)) return;
+      s.seshPhotos = [...(s.seshPhotos ?? []), photo].slice(-20);
+      this.scheduleSave();
+    });
+  }
+
+  dropSeshPhoto(id: string): Promise<void> {
+    return this.serial(async () => {
+      const s = await this.load();
+      s.seshPhotos = s.seshPhotos?.filter((p) => p.id !== id);
+      this.scheduleSave();
+    });
+  }
+
   async publicBoard(tag: string): Promise<BoardDesign | null> {
     const s = await this.load();
     return publicBoardOf(Object.entries(s.profiles).find(([id]) => authorTag(id) === tag)?.[1]);
@@ -399,6 +442,7 @@ class FileParkStore implements ParkStore {
         if (left) s.podiums![podium.month] = left;
         else delete s.podiums![podium.month];
       }
+      s.seshPhotos = s.seshPhotos?.filter((p) => !p.top.some((r) => r.tag === authorTag(player)));
       for (const [sub, a] of Object.entries(s.accounts ?? {})) if (a.player === player) delete s.accounts![sub];
       s.strokes = s.strokes.filter((k) => k.author !== player);
       s.rev += 1;

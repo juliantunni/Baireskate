@@ -15,6 +15,7 @@ import { ShareLink } from "./share-link";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { useHud } from "./use-hud";
+import { useSeshBusy } from "./use-sesh";
 
 const SHOWN_MS = 9000;
 
@@ -122,6 +123,7 @@ export function InviteNotice() {
   const count = useSyncExternalStore(seen.subscribe, () => untoldNow().length, () => 0);
   const { phase } = useHud();
   const competing = useCompeting();
+  const event = useSeshBusy();
   const [closed, setClosed] = useState(0);
   const came = view.invitePaid > closed;
   const text = came
@@ -129,7 +131,7 @@ export function InviteNotice() {
     : count
       ? `${count > 1 ? `${count} personas que invitaste ya patinan` : "Alguien que invitaste ya patina"}: +$${count * INVITE_COINS}.`
       : null;
-  const shown = text !== null && phase === "playing" && !competing;
+  const shown = text !== null && phase === "playing" && !competing && !event;
   const close = () => {
     if (came) setClosed(view.invitePaid);
     else for (const id of untoldNow()) seen.add(id);

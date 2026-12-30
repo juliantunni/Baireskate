@@ -25,6 +25,7 @@ import { tanda } from "@/lib/skate/tanda";
 import { DailyCard } from "./goals-ui";
 import { glossary } from "@/lib/glossary/store";
 import { glossaryEditor } from "@/lib/glossary/editor";
+import { SeshHost } from "./sesh-host";
 import { WeeklyCard } from "./weekly-card";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -265,6 +266,7 @@ export function PauseMenu() {
             <PixelButton tone="paper" onClick={() => setGfx(true)}>
               Gráficos
             </PixelButton>
+            {admin ? <SeshHost /> : null}
             {admin ? (
               // Moderators: the park's light by hand (it follows the clock where you are otherwise).
               <div className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2 col-span-2" role="group" aria-label="Momento del día (moderación)">

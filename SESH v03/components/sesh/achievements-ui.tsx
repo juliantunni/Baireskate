@@ -20,6 +20,7 @@ import { GbcPanel, PanelTitle } from "./ui/pixel";
 import { news } from "@/lib/news";
 import { RedDot } from "./news-dot";
 import { useHud } from "./use-hud";
+import { useSeshBusy } from "./use-sesh";
 
 const IDLE: AchievementView = { done: {}, fresh: null, diogenes: 0, diogenesDay: -10 };
 
@@ -57,9 +58,10 @@ export function AchievementNotice() {
   // (one unlocked while painting waits until you're back on the board; one as you come in, for the goals
   // to come up and be put away: one thing at a time)
   const competing = useCompeting();
+  const event = useSeshBusy();
   const goalsUp = useSyncExternalStore(goalsPanel.subscribe, () => goalsPanel.isOpen() || goalsPanel.coming(), () => false);
   const fresh = view.fresh;
-  if (fresh && fresh.key !== shown && phase === "playing" && (competing || !goalsUp)) {
+  if (fresh && fresh.key !== shown && phase === "playing" && !event && (competing || !goalsUp)) {
     setShown(fresh.key);
     setNotice(fresh);
   }

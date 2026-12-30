@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { MetricsPanel } from "./metrics-panel";
 import { ReportsPanel } from "./reports-panel";
 import { RenamesPanel } from "./renames-panel";
+import { SeshPhotosPanel } from "./sesh-photos-panel";
 import { RiderTestPanel } from "./rider-test-panel";
 import { OutfitTryPanel } from "./outfit-try-panel";
 import { PoseEditorPanel } from "./pose-editor-panel";
@@ -367,6 +368,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
           </>
         ) : null}
         <ReportsPanel onLoggedOut={() => setStatus("login")} erase={erase} />
+        <SeshPhotosPanel onLoggedOut={() => setStatus("login")} />
         <RenamesPanel onLoggedOut={() => setStatus("login")} />
         <MetricsPanel onLoggedOut={() => setStatus("login")} />
         <p className="text-base leading-snug text-muted-foreground">

@@ -291,6 +291,9 @@ const sesh = createSesh(
     broadcast: (msg) => broadcast(msg),
     otherBusy: (id) => duels.isBusy(id) || comps.isBusy(id),
     clean: (text) => censor(text),
+    // (in the park, not just watching nor with the game in the background: it stops telling where it is)
+    canRide: (p) => shownAt(p) !== null && Date.now() - (p.pAt ?? 0) < 8000,
+    look: (p) => ({ char: p.char, fit: p.fit, board: p.board, pub: p.pub }),
     verifyHost: async (token) => {
       try {
         const res = await fetch(`${GAME_URL}/api/admin/host?token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(8000), headers: { "user-agent": "sesh-realtime" } });
@@ -302,7 +305,7 @@ const sesh = createSesh(
       }
     },
   },
-  { seshMs: env("SESH_MS"), turnMs: env("SESH_TURN_MS"), countdownMs: env("SESH_COUNTDOWN_MS"), askMs: env("SESH_ASK_MS"), auto: process.env.SESH_AUTO !== "0" },
+  { seshMs: env("SESH_MS"), turnMs: env("SESH_TURN_MS"), countdownMs: env("SESH_COUNTDOWN_MS"), readyMs: env("SESH_READY_MS"), pauseMs: env("SESH_PAUSE_MS"), openMs: env("SESH_OPEN_MS"), auto: process.env.SESH_AUTO !== "0" },
 );
 setInterval(() => sesh.tick(), 250);
 
@@ -376,6 +379,14 @@ const http = createServer((req, res) => {
   const comp = /^\/comp\/([\w-]{1,40})$/.exec(req.url ?? "");
   if (comp && req.method === "GET") {
     const result = comps.result(comp[1]);
+    res.writeHead(result ? 200 : 404, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(result ?? { error: "no existe" }));
+    return;
+  }
+  // A finished sesh's podium (public tags and looks), for the game's server to check whose picture it's sent.
+  const event = /^\/sesh\/([\w-]{1,40})$/.exec(req.url ?? "");
+  if (event && req.method === "GET") {
+    const result = sesh.podium(event[1]);
     res.writeHead(result ? 200 : 404, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify(result ?? { error: "no existe" }));
     return;

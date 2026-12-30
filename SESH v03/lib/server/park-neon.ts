@@ -5,7 +5,7 @@ import { CAN_INK } from "@/lib/legacy/paint";
 import { PARK_SHIFT, shiftsPark } from "./park-shift";
 import { simplifyStroke } from "@/lib/legacy/simplify";
 import { MAX_STROKES, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type PlayerProfile, type ParkOp, type ParkReport, type ParkSync, type WearBase, type WeeklyTop, type MonthlyTop, type PodiumBoards, type Podiums } from "@/lib/legacy/types";
-import type { ApplyResult, ParkStore, StoredReport } from "./park-db";
+import type { ApplyResult, ParkStore, SeshPhoto, StoredReport } from "./park-db";
 import { muteOn, type Mute, type Rename } from "./mutes";
 import type { CrewOp, CrewState } from "@/lib/crew/types";
 import { INVITE_CODE, INVITE_COINS, INVITE_MAX } from "@/lib/invite";
@@ -386,6 +386,39 @@ export class NeonParkStore implements ParkStore {
     return (rows[0]?.boards as PodiumBoards | undefined) ?? {};
   }
 
+  private seshReady: Promise<unknown> | null = null;
+  private seshTable(): Promise<unknown> {
+    this.seshReady ??= this.db
+      .execute(sql`create table if not exists park_sesh_photos (id text primary key, at bigint not null, top jsonb not null, photo text not null)`)
+      .catch((error: unknown) => {
+        this.seshReady = null;
+        throw error;
+      });
+    return this.seshReady;
+  }
+
+  async seshPhotos(): Promise<Omit<SeshPhoto, "photo">[]> {
+    await this.seshTable();
+    const { rows } = await this.db.execute(sql`select id, at, top from park_sesh_photos order by at desc limit 200`);
+    return rows.map((r) => ({ id: String(r.id), at: Number(r.at), top: r.top as SeshPhoto["top"] }));
+  }
+
+  async seshPhoto(id: string): Promise<string | null> {
+    await this.seshTable();
+    const { rows } = await this.db.execute(sql`select photo from park_sesh_photos where id = ${id}`);
+    return (rows[0]?.photo as string | undefined) ?? null;
+  }
+
+  async addSeshPhoto({ id, at, top, photo }: SeshPhoto): Promise<void> {
+    await this.seshTable();
+    await this.db.execute(sql`insert into park_sesh_photos (id, at, top, photo) values (${id}, ${at}, ${JSON.stringify(top)}::jsonb, ${photo}) on conflict do nothing`);
+  }
+
+  async dropSeshPhoto(id: string): Promise<void> {
+    await this.seshTable();
+    await this.db.execute(sql`delete from park_sesh_photos where id = ${id}`);
+  }
+
   async apply(op: ParkOp): Promise<ApplyResult> {
     await this.ensure();
     if (PROFILE_OPS.has(op.op)) {
@@ -644,7 +677,9 @@ export class NeonParkStore implements ParkStore {
     await this.apply({ op: "clearGraffiti", player });
     await this.accountsTable();
     await this.podiumsTable();
+    await this.seshTable();
     await this.db.transaction(async (tx) => {
+      await tx.execute(sql`delete from park_sesh_photos where top @> ${JSON.stringify([{ tag: authorTag(player) }])}::jsonb`);
       // Off the podium Polaroids they're in.
       const { rows } = await tx.execute(sql`select month, top, boards from park_podiums where top @> ${JSON.stringify([{ player }])}::jsonb for update`);
       for (const row of rows as unknown as StoredPodium[]) {

@@ -43,7 +43,8 @@ import { GiftNotice } from "./gift-notice";
 import { GraphicsNotice } from "./graphics-notice";
 import { WhereAdmin } from "./where-admin";
 import { ModeNotice } from "./mode-notice";
-import { SeshBroadcast } from "./sesh-broadcast";
+import { SeshCountdown, SeshLine, SeshPolaroid, SeshRanking, SeshTimer } from "./sesh-event";
+import { useSeshBusy } from "./use-sesh";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
@@ -67,6 +68,8 @@ export function SeshApp() {
   // Photo mode: its own controls over the still park.
   const photoing = phase === "photo";
   const stage = useHudStage();
+  // (a SESH: nothing on the screen but its own)
+  const event = useSeshBusy();
   // Watching: no skater of your own, so no kick or trick stick (the left stick flies the free camera).
   const watching = phase === "watching";
   // Playing with a joystick: the on-screen sticks and buttons step aside (they come back at a touch).
@@ -94,7 +97,7 @@ export function SeshApp() {
           </div>
         </div>
         {/* (over the gesture zone, under the cards) */}
-        <SkaterNewsBubble />
+        {event ? null : <SkaterNewsBubble />}
         <RadialMenu />
         <SkaterHint />
 
@@ -105,7 +108,7 @@ export function SeshApp() {
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex flex-col items-start gap-2">
           <HudClock />
           {botTool ? <BotRecorder /> : null}
-          <QuestTracker />
+          {event ? null : <QuestTracker />}
           {/* (photo mode shows them itself, over its own controls) */}
           {photoing ? null : (
             <>
@@ -122,7 +125,6 @@ export function SeshApp() {
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
         <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+6.25rem)] z-20 flex flex-col items-center gap-4">
-          <SeshBroadcast />
           <MissionNotice />
           <TaskNotice />
           <AchievementNotice />
@@ -130,9 +132,11 @@ export function SeshApp() {
         {/* (over the gesture zone: on a short screen, a phone on its side, they reach down into it) */}
         <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20">
           <HudButtons />
+          <SeshTimer />
         </div>
         <GlossaryShoot />
         <div className="absolute inset-x-24 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex flex-col items-center gap-3">
+          <SeshLine />
           <ComboDisplay />
           <WatchPanel />
           <DuelPanel />
@@ -146,9 +150,11 @@ export function SeshApp() {
         </div>
 
         <GoalsPanel />
+        <SeshCountdown stick={touch && !pad} />
+        <SeshRanking />
 
         {/* (with a joystick too: the same moves, as a reference) */}
-        {watching ? null : <QuestGesture />}
+        {watching || event ? null : <QuestGesture />}
       </div>
 
       {phase === "intro" ? (
@@ -167,9 +173,10 @@ export function SeshApp() {
       <CrewPanel />
       <ClipEditor />
       {photoing ? <PhotoUI /> : null}
-      {painting || photoing ? null : <QuestGuide />}
+      {painting || photoing || event ? null : <QuestGuide />}
       <NpcShop />
       <PodiumGallery />
+      <SeshPolaroid />
       <GlossaryPanels />
       {phase === "paused" ? <GlossaryEditor /> : null}
       <GamepadBadge />

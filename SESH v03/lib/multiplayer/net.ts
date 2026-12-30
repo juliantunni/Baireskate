@@ -72,8 +72,6 @@ export interface ChatLine {
   ghost?: string;
   /** Said by the park itself (a new best skater…), not a player. */
   system: boolean;
-  /** The SESH's broadcast: its automatic lines ("sesh", in its own colour), or its host's ("host", their name in theirs). */
-  kind?: "sesh" | "host";
   at: number;
 }
 
@@ -556,15 +554,10 @@ class Net {
         comp.receive(msg);
         return;
       }
-      case "sesh": {
-        const line = sesh.receive(msg);
-        if (line) {
-          this.lineKey += 1;
-          const chat: ChatLine = { key: this.lineKey, tag: "", name: line.name ?? "SESH", text: line.text, self: false, system: line.kind === "auto", kind: line.kind === "host" ? "host" : "sesh", at: Date.now() };
-          this.set({ log: [...this.view.log, chat].slice(-LOG_LINES) });
-        }
+      case "sesh":
+        // (only its sign shows it: not in the chat too)
+        sesh.receive(msg);
         return;
-      }
       case "stroke":
         if (msg.stroke && typeof msg.stroke === "object") legacy.receiveStroke(msg.stroke as GraffitiStroke);
         return;

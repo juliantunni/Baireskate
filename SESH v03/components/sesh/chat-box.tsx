@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, Crown, Flag, Mail, MessagesSquare, Radio } from "lucide-react";
+import { ChevronDown, Crown, Flag, Mail, MessagesSquare } from "lucide-react";
 import type { Phase } from "@/lib/skate/hud-store";
 import { controls } from "@/lib/skate/input";
 import { legacy } from "@/lib/legacy/client";
@@ -62,7 +62,7 @@ function useChatLines(): { ch: ChatChannel; parkLog: ChatLine[]; log: ChatLine[]
   const blockedList = useSyncExternalStore(blocked.subscribe, blocked.get, blocked.get);
   const ch = useChannel();
   // (the park muted: only your crew's lines, yours and the park's own news)
-  const parkLog = view.log.filter((line) => (!line.tag || !blockedList.includes(line.tag)) && (!net.parkMuted || line.self || line.system || !!line.kind || crew.isMate(line.tag)));
+  const parkLog = view.log.filter((line) => (!line.tag || !blockedList.includes(line.tag)) && (!net.parkMuted || line.self || line.system || crew.isMate(line.tag)));
   if (ch === "park") return { ch, parkLog, log: parkLog };
   return { ch, parkLog, log: cv.log.filter((line) => !line.tag || !blockedList.includes(line.tag)).map((line) => ({ ...line, system: false })) };
 }
@@ -155,22 +155,15 @@ function Sender({ line, tappable }: { line: ChatLine; tappable: boolean }) {
   );
 }
 
-/** The SESH's colours (Julián 30-dic): its broadcast's lines, and its host's name. */
-export const SESH_BLUE = "#55d3f0";
-export const HOST_PINK = "#f0466e";
-
 /** One chat line (in the history, a player's line can be reported). */
 function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
   const [reporting, setReporting] = useState(false);
   if (line.system) {
-    // (the SESH's broadcast: as the competitions' lines, in its own blue)
-    const sesh = line.kind === "sesh";
     return (
       <li
-        className={`flex items-center gap-1.5 rounded-lg border-2 border-ink px-2 py-1 text-xs font-bold leading-snug ${sesh ? "text-ink" : "bg-accent text-accent-foreground"}`}
-        style={sesh ? { background: SESH_BLUE } : undefined}
+        className="flex items-center gap-1.5 rounded-lg border-2 border-ink bg-accent px-2 py-1 text-xs font-bold leading-snug text-accent-foreground"
       >
-        {sesh ? <Radio className="size-3.5 shrink-0" aria-hidden="true" /> : <Crown className="size-3.5 shrink-0" aria-hidden="true" />}
+        <Crown className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1">{line.text}</span>
         {reportable ? (
           <time dateTime={new Date(line.at).toISOString()} className="shrink-0 text-[10px] font-normal opacity-70">
@@ -184,13 +177,7 @@ function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
     <li className="flex flex-col gap-0.5 rounded-lg bg-ink/75 px-2 py-1 text-xs leading-snug text-card">
       <span className="flex items-start gap-1">
         <span className="min-w-0 flex-1 break-words">
-          {line.kind === "host" ? (
-            <span className="font-bold" style={{ color: HOST_PINK }}>
-              {line.name}:
-            </span>
-          ) : (
-            <Sender line={line} tappable={reportable} />
-          )}{" "}
+          <Sender line={line} tappable={reportable} />{" "}
           {line.text}
         </span>
         {reportable ? (
