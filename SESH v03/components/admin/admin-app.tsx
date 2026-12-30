@@ -10,6 +10,7 @@ import { RenamesPanel } from "./renames-panel";
 import { RiderTestPanel } from "./rider-test-panel";
 import { OutfitTryPanel } from "./outfit-try-panel";
 import { PoseEditorPanel } from "./pose-editor-panel";
+import { SeshBoardPanel } from "./sesh-board-panel";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
 
 /**
@@ -360,6 +361,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
         </header>
         {tools ? (
           <>
+            <SeshBoardPanel />
             <BotsLink />
             <RiderTestPanel />
               <OutfitTryPanel />

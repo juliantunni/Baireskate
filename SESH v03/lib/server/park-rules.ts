@@ -480,7 +480,8 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
 
 function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
   if (!ID.test(op.player)) throw new Error("jugador inválido");
-  const boards = saved?.boards?.length ? saved.boards.map((b) => (isOldProBoard(b) ? { ...PRO_BOARD } : b)) : [{ ...DEFAULT_BOARD }];
+  // (the SESH's board always has its shape, whatever saved it last)
+  const boards = saved?.boards?.length ? saved.boards.map((b) => (isOldProBoard(b) ? { ...PRO_BOARD } : b.id === SESH_BOARD.id ? { ...b, shape: SESH_BOARD.shape } : b)) : [{ ...DEFAULT_BOARD }];
   const profile: PlayerProfile = {
     id: op.player,
     coins: saved?.coins ?? 0,

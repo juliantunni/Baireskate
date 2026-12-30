@@ -1,3 +1,4 @@
+import { SESH_BOARD } from "@/lib/quests/rewards";
 import { after } from "next/server";
 import { withShownNames } from "@/lib/server/names";
 import { checkLater, checkOn, paintBanned } from "@/lib/server/graffiti-check";
@@ -88,7 +89,17 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ ok: true });
     }
     // Only this server grants prestige, after checking with the live server who won.
-    if (op.op === "prestigeGrant" || op.op === "seshBoard") return Response.json({ error: "no" }, { status: 400 });
+    if (op.op === "prestigeGrant") return Response.json({ error: "no" }, { status: 400 });
+    // The SESH winner's board: only a moderator signed in at /admin may ask for it, for their own account, to try it.
+    if (op.op === "seshBoard") {
+      if (!isAdmin(request)) return Response.json({ error: "no" }, { status: 400 });
+      const player = authConfigured() ? accountOf(request)?.player : op.player;
+      if (!player) return Response.json({ error: "Entrá con Google en el juego, en esta misma dirección, y volvé a probar" }, { status: 400 });
+      await parkStore.apply({ op: "seshBoard", player });
+      // (and under their feet, ready to try)
+      await parkStore.apply({ op: "boardSelect", player, id: SESH_BOARD.id });
+      return Response.json({ ok: true });
+    }
     if (authConfigured() && ACCOUNT_OPS.has(op.op)) {
       const account = accountOf(request);
       if (!account) return Response.json({ error: "Entrá con Google para ganar monedas y guardar tu progreso" }, { status: 400 });
