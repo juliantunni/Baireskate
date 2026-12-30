@@ -105,6 +105,17 @@ await check("hosts don't ride nor count, whether they give the start or are just
   assert.equal(z.turn(), null);
 });
 
+await check("nobody rides twice in a row from one phase to the next", () => {
+  for (let n = 2; n <= 6; n++) {
+    const w = world(n);
+    w.sesh.start();
+    const order = [];
+    for (let id = w.turn(); id; id = w.turn()) order.push(id);
+    assert.equal(order.length, n * 3);
+    for (let i = 1; i < order.length; i++) assert.notEqual(order[i], order[i - 1]);
+  }
+});
+
 await check("schedule: Wednesday 19 h and Saturday 12 h, Buenos Aires, 30 minutes", () => {
   // 2026-12-30 is a Wednesday: 19 h there is 22 h UTC.
   const wed = Date.UTC(2026, 11, 30, 22, 0);

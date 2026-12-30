@@ -86,7 +86,7 @@ export function createSesh(io, timing = {}) {
   const LATE = timing.lateMs ?? LATE_MS;
   const auto = timing.auto ?? true;
 
-  /** @type {null | { id: string, startAt: number, endAt: number, byHand: boolean, phase: number, last: string, best: Map<string, { name: string, best: number, look: object }>, done: Set<string>, turn: null | { id: string, tag: string, name: string, startAt: number, endAt: number, best: number, look: object }, countdown: null | { id: string, tag: string, name: string, at: number, ready: boolean }, pause: null | { until: number } }} */
+  /** @type {null | { id: string, startAt: number, endAt: number, byHand: boolean, phase: number, last: string, lastTag: string, best: Map<string, { name: string, best: number, look: object }>, done: Set<string>, turn: null | { id: string, tag: string, name: string, startAt: number, endAt: number, best: number, look: object }, countdown: null | { id: string, tag: string, name: string, at: number, ready: boolean }, pause: null | { until: number } }} */
   let s = null;
   /** The last finished ones' podiums, by id. */
   const podiums = new Map();
@@ -130,7 +130,10 @@ export function createSesh(io, timing = {}) {
 
   /** Who rides next: anyone who hasn't this phase (null: everyone who can has). */
   function candidate() {
-    const pool = riders().filter((p) => !s.done.has(p.tag));
+    const left = riders().filter((p) => !s.done.has(p.tag));
+    // (the last of a phase doesn't open the next one, unless there's no one else)
+    const others = left.filter((p) => p.tag !== s.lastTag);
+    const pool = others.length ? others : left;
     return pool[Math.floor(random() * pool.length)] ?? null;
   }
 
@@ -148,7 +151,7 @@ export function createSesh(io, timing = {}) {
     if (s) return;
     const t = now();
     const id = `sesh-${t.toString(36)}-${Math.floor(random() * 46656).toString(36)}`;
-    s = { id, startAt: t, endAt: (slot ?? t) + LENGTH, byHand: slot === null, phase: 0, last: "", best: new Map(), done: new Set(), turn: null, countdown: null, pause: null };
+    s = { id, startAt: t, endAt: (slot ?? t) + LENGTH, byHand: slot === null, phase: 0, last: "", lastTag: "", best: new Map(), done: new Set(), turn: null, countdown: null, pause: null };
     if (slot !== null) ran.add(slot);
     feed(slot === null ? RULES : WAITING);
     push();
@@ -159,6 +162,7 @@ export function createSesh(io, timing = {}) {
     const t = s.turn;
     s.turn = null;
     s.done.add(t.tag);
+    s.lastTag = t.tag;
     const had = s.best.get(t.tag);
     if (t.best > 0 && (!had || t.best > had.best)) s.best.set(t.tag, { name: t.name, best: t.best, look: t.look });
     s.last = t.best > 0 ? `${t.name} hizo ${fmt(t.best)} puntos.` : `${t.name} no cayó ningún combo.`;
