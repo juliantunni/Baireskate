@@ -41,6 +41,7 @@ import { ParkLoading } from "./park-loading";
 import { PodiumGallery } from "./podium-ui";
 import { GiftNotice } from "./gift-notice";
 import { GraphicsNotice } from "./graphics-notice";
+import { WhereAdmin } from "./where-admin";
 import { ModeNotice } from "./mode-notice";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
@@ -96,6 +97,10 @@ export function SeshApp() {
         <RadialMenu />
         <SkaterHint />
 
+        {/* Moderators: the coordinates and the teleporter, top middle. */}
+        <div className="absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 -translate-x-1/2">
+          <WhereAdmin />
+        </div>
         <div className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex flex-col items-start gap-2">
           <HudClock />
           {botTool ? <BotRecorder /> : null}
