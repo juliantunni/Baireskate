@@ -307,7 +307,7 @@ const sesh = createSesh(
       }
     },
   },
-  { seshMs: env("SESH_MS"), turnMs: env("SESH_TURN_MS"), countdownMs: env("SESH_COUNTDOWN_MS"), readyMs: env("SESH_READY_MS"), pauseMs: env("SESH_PAUSE_MS"), openMs: env("SESH_OPEN_MS"), auto: process.env.SESH_AUTO !== "0" },
+  { seshMs: env("SESH_MS"), turnMs: env("SESH_TURN_MS"), countdownMs: env("SESH_COUNTDOWN_MS"), readyMs: env("SESH_READY_MS"), pauseMs: env("SESH_PAUSE_MS"), waitMs: env("SESH_WAIT_MS"), openMs: env("SESH_OPEN_MS"), auto: process.env.SESH_AUTO !== "0" },
 );
 setInterval(() => sesh.tick(), 250);
 

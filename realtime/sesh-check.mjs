@@ -1,6 +1,6 @@
 /** The SESH (sesh.mjs), on a fake clock: `node sesh-check.mjs`. */
 import assert from "node:assert/strict";
-import { createSesh, scheduledAt, PAUSE_MS, SESH_MS } from "./sesh.mjs";
+import { createSesh, scheduledAt, PAUSE_MS, SESH_MS, WAIT_MS } from "./sesh.mjs";
 
 let fails = 0;
 const check = async (label, fn) => {
@@ -84,7 +84,7 @@ const trick = (w, id, base) => w.sesh.message(w.players.get(id), { op: "combo", 
 await check("a turn: countdown of 5, to the start, another of 4 there, 20 seconds, best combo, and the next one with no question", () => {
   const w = world(3);
   w.sesh.start();
-  assert.ok(w.feeds()[0].startsWith("¡Arrancó la SESH! 3 fases"));
+  assert.ok(w.feeds()[0].startsWith("¡Arranca la SESH! 3 fases"));
   w.run(5000);
   const first = w.state().countdown;
   assert.equal(first.in, 5000);
@@ -166,21 +166,41 @@ await check("nobody of the podium is left: someone else's game takes the picture
   assert.equal(w.take("s2", "podium").place, 0);
 });
 
-await check("a scheduled one waits for two, and gives up at its time; past it, the phase it's in is the last", () => {
-  const wed = Date.UTC(2026, 11, 30, 22, 0);
-  const w = world(1, wed, true);
-  w.run(60_000);
+const WED = Date.UTC(2026, 11, 30, 22, 0);
+await check("a scheduled one opens and waits for its host's start", async () => {
+  const w = world(3, WED, true);
+  w.run(4 * 60_000);
   assert.equal(w.sesh.live.phase, 0);
-  assert.ok(w.feeds()[0].includes("Falta un skater"));
-  w.run(SESH_MS);
+  assert.equal(w.state().on, true);
+  assert.ok(w.feeds()[0].startsWith("¡Se viene la SESH!"));
+  await w.sesh.message(w.players.get("s1"), { op: "start", token: "good-token-123" });
+  assert.ok(w.feeds().at(-1).startsWith("¡Arranca la SESH!"));
+  w.run(5250);
+  assert.equal(w.sesh.live.phase, 1);
+  assert.ok(w.state().countdown);
+  await w.sesh.message(w.players.get("s1"), { op: "start", token: "good-token-123" });
+  assert.equal(w.sesh.live.phase, 1, "a second start changed something");
+});
+
+await check("with no host it starts by itself after ten minutes, with two; alone, it gives up at its time", () => {
+  const w = world(2, WED, true);
+  w.run(WAIT_MS - 1000);
+  assert.equal(w.sesh.live.phase, 0);
+  w.run(2000);
+  assert.equal(w.sesh.live.phase, 1);
+  const alone = world(1, WED, true);
+  alone.run(SESH_MS + 1000);
+  assert.equal(alone.sesh.live, null);
+  assert.equal(alone.all.filter((m) => m.countdown).length, 0);
+});
+
+await check("SESH_MS after the start of the turns, the phase it's in is the last", () => {
+  const w = world(70);
+  w.sesh.start();
+  w.run(SESH_MS + 60_000);
+  assert.equal(w.sesh.live.phase, 1);
+  w.run(70 * 32_000 - SESH_MS);
   assert.equal(w.sesh.live, null);
-  const late = world(1, wed, true);
-  late.run(SESH_MS - 60_000);
-  late.add(2);
-  late.run(250);
-  assert.equal(late.sesh.live.phase, 1);
-  late.run(120_000);
-  assert.equal(late.sesh.live, null, "it went on to another phase");
 });
 
 await check("hosts: only with a token the game vouches for; their lines go in the feed", async () => {

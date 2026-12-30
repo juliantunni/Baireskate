@@ -23,10 +23,20 @@ export function SeshHost() {
     <div className="col-span-2 flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2" role="group" aria-label="Host de la SESH (moderación)">
       <span className="flex items-center justify-between gap-2 font-display text-[11px] uppercase leading-none text-muted-foreground">
         Host de la SESH
-        <button type="button" className={cn(SMALL, "text-ink", !view.on && "bg-primary")} onClick={() => void order(view.on ? "stop" : "start")}>
-          {view.on ? "Terminar" : "Arrancar ahora"}
-        </button>
+        <span className="flex gap-1.5">
+          {!view.on || view.phase === 0 ? (
+            <button type="button" className={cn(SMALL, "bg-primary text-ink")} onClick={() => void order("start")}>
+              {view.on ? "Dar la largada" : "Arrancar ahora"}
+            </button>
+          ) : null}
+          {view.on ? (
+            <button type="button" className={cn(SMALL, "text-ink")} onClick={() => void order("stop")}>
+              Terminar
+            </button>
+          ) : null}
+        </span>
       </span>
+      {view.on && view.phase === 0 ? <p className="text-xs leading-snug text-muted-foreground">La gente ya puede entrar. Si nadie da la largada, arranca sola a los 10 minutos.</p> : null}
       {view.on ? (
         <form
           className="flex gap-1.5"

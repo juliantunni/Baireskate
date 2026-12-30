@@ -551,7 +551,7 @@ class LegacyClient {
 
   /** The board you ride. */
   activeBoard(): BoardDesign {
-    return this.view.boards.find((b) => b.id === this.view.activeBoard) ?? this.view.boards[0] ?? DEFAULT_BOARD;
+    return this.trying ?? this.view.boards.find((b) => b.id === this.view.activeBoard) ?? this.view.boards[0] ?? DEFAULT_BOARD;
   }
 
   /** Kept on the device too, so the board shows right away next time (before the server answers). */
@@ -586,10 +586,18 @@ class LegacyClient {
   }
 
   async selectBoard(id: string): Promise<string | null> {
+    this.trying = null;
     this.set({ activeBoard: id });
     this.cacheBoards();
     return this.boardOp({ op: "boardSelect", player: this.player, id });
   }
+
+  /** Rides this board on this device alone, till the page loads again (trying a prize out: ?diag&tabla). */
+  tryBoard(board: BoardDesign): void {
+    this.trying = board;
+    this.set({});
+  }
+  private trying: BoardDesign | null = null;
 
   /** Show your board to the others, or not. */
   async setBoardPublic(on: boolean): Promise<string | null> {

@@ -6,15 +6,15 @@
  * had theirs, a "pausa de deshidratación" of PAUSE_MS with the ranking; after the last phase the sesh ends with it. A turn's score is
  * its best combo (checked as a duel's); the ranking keeps each one's best of the whole sesh.
  *
- * A scheduled one waits for MIN_PLAYERS (a host's starts with whoever's there), up to SESH_MS; a sesh still going after SESH_MS ends
- * with the phase it's in. Whoever can't ride now (in a duel or a competition, the tab in the background, only watching) is passed over.
+ * A scheduled one opens at its time and waits for a host to give the start, so people can get in (Julián 30-dic); with no host around it
+ * starts by itself after WAIT_MS, once there are MIN_PLAYERS. SESH_MS after the start of the turns, it ends with the phase it's in. Whoever can't ride now (in a duel or a competition, the tab in the background, only watching) is passed over.
  *
  * What happens goes out as "feed" lines (the game's one sign, top middle), and a host (a moderator, signed in at the game's /admin: the
  * game's server vouches for their token) can add their own lines, and start or end a sesh by hand. Bots don't take part. The server
  * owns it all: who's next, the clock, the scores.
  *
  * Messages, all { t: "sesh", op }:
- *   to everyone  state { on, id, phase (0: waiting for people), phases, turn: { id, name, left } | null, countdown: { id, name, in, ready } | null (`ready`: the second one),
+ *   to everyone  state { on, id, phase (0: waiting for the start), phases, turn: { id, name, left } | null, countdown: { id, name, in, ready } | null (`ready`: the second one),
  *                        pause: { left } | null, rank: [{ tag, name, best }], host } (ms from now)
  *                feed { kind: "auto" | "host", name?, text }
  *                end { id, rank }
@@ -38,7 +38,9 @@ export const PHASES = 3;
 export const PAUSE_MS = 10_000;
 /** From the start's line to the first countdown. */
 export const OPEN_MS = 5000;
-/** A scheduled sesh waits for this many. */
+/** A scheduled sesh waits this long for its host. */
+export const WAIT_MS = 10 * 60_000;
+/** What starts with no host needs this many. */
 export const MIN_PLAYERS = 2;
 /** A combo landed just after the bell still counts (its last trick was in time). */
 export const LATE_MS = 2000;
@@ -79,11 +81,12 @@ export function createSesh(io, timing = {}) {
   const COUNT = timing.countdownMs ?? COUNTDOWN_MS;
   const READY = timing.readyMs ?? READY_MS;
   const PAUSE = timing.pauseMs ?? PAUSE_MS;
+  const WAIT = timing.waitMs ?? WAIT_MS;
   const OPEN = timing.openMs ?? OPEN_MS;
   const LATE = timing.lateMs ?? LATE_MS;
   const auto = timing.auto ?? true;
 
-  /** @type {null | { id: string, startAt: number, endAt: number, needs: number, phase: number, last: string, best: Map<string, { name: string, best: number, look: object }>, done: Set<string>, turn: null | { id: string, tag: string, name: string, startAt: number, endAt: number, best: number, look: object }, countdown: null | { id: string, tag: string, name: string, at: number, ready: boolean }, pause: null | { until: number } }} */
+  /** @type {null | { id: string, startAt: number, endAt: number, byHand: boolean, phase: number, last: string, best: Map<string, { name: string, best: number, look: object }>, done: Set<string>, turn: null | { id: string, tag: string, name: string, startAt: number, endAt: number, best: number, look: object }, countdown: null | { id: string, tag: string, name: string, at: number, ready: boolean }, pause: null | { until: number } }} */
   let s = null;
   /** The last finished ones' podiums, by id. */
   const podiums = new Map();
@@ -131,14 +134,23 @@ export function createSesh(io, timing = {}) {
     return pool[Math.floor(random() * pool.length)] ?? null;
   }
 
+  const RULES = `¡Arranca la SESH! ${PHASES} fases, ${Math.round(TURN / 1000)} segundos por turno: gana el mejor combo.`;
+  const WAITING = "¡Se viene la SESH! Quedate en el park, arranca en unos minutos.";
+
+  /** A host gives the start: of the one that's waiting, or of a new one. */
   function start(slot = null) {
+    if (s?.phase === 0 && !s.byHand && slot === null) {
+      s.byHand = true;
+      s.startAt = now();
+      feed(RULES);
+      return push();
+    }
     if (s) return;
     const t = now();
-    const needs = slot === null ? 1 : MIN_PLAYERS;
     const id = `sesh-${t.toString(36)}-${Math.floor(random() * 46656).toString(36)}`;
-    s = { id, startAt: t, endAt: (slot ?? t) + LENGTH, needs, phase: 0, last: "", best: new Map(), done: new Set(), turn: null, countdown: null, pause: null };
+    s = { id, startAt: t, endAt: (slot ?? t) + LENGTH, byHand: slot === null, phase: 0, last: "", best: new Map(), done: new Set(), turn: null, countdown: null, pause: null };
     if (slot !== null) ran.add(slot);
-    feed(riders().length < needs ? "¡Arrancó la SESH! Falta un skater más para empezar los turnos." : `¡Arrancó la SESH! ${PHASES} fases, ${Math.round(TURN / 1000)} segundos por turno: gana el mejor combo.`);
+    feed(slot === null ? RULES : WAITING);
     push();
   }
 
@@ -188,7 +200,8 @@ export function createSesh(io, timing = {}) {
     if (!s) return;
     if (s.phase === 0) {
       if (t >= s.endAt) return stop();
-      if (t < s.startAt + OPEN || riders().length < s.needs) return;
+      if (t < s.startAt + (s.byHand ? OPEN : WAIT) || riders().length < (s.byHand ? 1 : MIN_PLAYERS)) return;
+      s.endAt = t + LENGTH;
       nextPhase();
     }
     if (s.pause) {
@@ -253,6 +266,7 @@ export function createSesh(io, timing = {}) {
     /** Someone just came in: how it stands. */
     hello(p) {
       tell(p.id, stateMsg());
+      if (s?.phase === 0 && !s.byHand) tell(p.id, { op: "feed", kind: "auto", text: WAITING });
     },
     /** A finished one's podium and who may send its picture (public tags), or null. */
     podium: (id) => podiums.get(id) ?? null,

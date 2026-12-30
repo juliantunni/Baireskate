@@ -223,7 +223,10 @@ export function SeshPrize() {
     seshPodium.prizeSeen();
   };
   const ride = async () => {
-    if (!prize) return close();
+    if (!prize) {
+      legacy.tryBoard(SESH_BOARD);
+      return close();
+    }
     const error = await legacy.selectBoard(SESH_BOARD.id);
     if (error) setNote(error);
     else close();
