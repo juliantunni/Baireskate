@@ -43,7 +43,7 @@ import { GiftNotice } from "./gift-notice";
 import { GraphicsNotice } from "./graphics-notice";
 import { WhereAdmin } from "./where-admin";
 import { ModeNotice } from "./mode-notice";
-import { SeshCountdown, SeshLine, SeshPolaroid, SeshRanking, SeshTimer } from "./sesh-event";
+import { SeshCountdown, SeshLine, SeshPolaroid, SeshPrize, SeshRanking, SeshTimer } from "./sesh-event";
 import { useSeshBusy } from "./use-sesh";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
@@ -177,6 +177,7 @@ export function SeshApp() {
       <NpcShop />
       <PodiumGallery />
       <SeshPolaroid />
+      <SeshPrize />
       <GlossaryPanels />
       {phase === "paused" ? <GlossaryEditor /> : null}
       <GamepadBadge />

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Download, Share2, Trash2 } from "lucide-react";
 import { legacy } from "@/lib/legacy/client";
 import { track } from "@/lib/metrics";
+import { SESH_BOARD } from "@/lib/quests/rewards";
+import { diagFlag } from "@/lib/skate/diag";
 import { sesh, type SeshRank } from "@/lib/multiplayer/sesh";
 import { seshDay, seshPodium } from "@/lib/multiplayer/sesh-podium";
 import { goalsPanel } from "@/lib/quests/goals-panel";
@@ -15,6 +17,7 @@ import { radialMenu } from "@/lib/skate/screen-anchor";
 import { session } from "@/lib/skate/session";
 import { cn } from "@/lib/utils";
 import { chatPanel } from "./chat-box";
+import { RiderPreview } from "./rider-preview";
 import { CloseButton } from "./ui/close-button";
 import { GbcPanel, PixelButton } from "./ui/pixel";
 import { formatPoints, useHud } from "./use-hud";
@@ -155,7 +158,7 @@ function Rows({ rank }: { rank: readonly SeshRank[] }) {
 /** The ranking: in the "pausa de deshidratación", and at the end (with the podium's sign for its three). */
 export function SeshRanking() {
   const { pause, phase: stage, phases, rank, ended } = useSesh();
-  const { podium, photo, failed, board, open } = usePodium();
+  const { podium, photo, failed, open } = usePodium();
   const { phase } = useHud();
   const now = useTicker(pause !== null);
   const won = podium !== null;
@@ -195,12 +198,51 @@ export function SeshRanking() {
           <CloseButton onClick={close} className="size-7" />
         </div>
         {ended ? <Rows rank={ended.rank} /> : null}
-        {board ? <p className="w-full text-base font-semibold leading-snug">Ganaste la Tabla SESH. Está en Tus cosas, Tablas.</p> : null}
         {podium ? (
           <PixelButton className="w-full px-3 py-2.5" disabled={!photo} onClick={() => seshPodium.open()}>
             {failed ? "La foto no salió" : photo ? "Ver foto del podio" : "Revelando la foto…"}
           </PixelButton>
         ) : null}
+      </GbcPanel>
+    </div>
+  );
+}
+
+/** The winner's board, once the podium's sign and photo are put away: turning, and a button to ride it right away. */
+export function SeshPrize() {
+  const { podium, prize } = usePodium();
+  const { ended } = useSesh();
+  const { phase } = useHud();
+  // Preview (?diag&tabla, local and preview only): the sign, without winning.
+  const [demo, setDemo] = useState(false);
+  useEffect(() => setDemo(diagFlag("tabla")), []);
+  const [note, setNote] = useState<string | null>(null);
+  if (!(prize || demo) || podium || ended || phase !== "playing") return null;
+  const close = () => {
+    setDemo(false);
+    seshPodium.prizeSeen();
+  };
+  const ride = async () => {
+    if (!prize) return close();
+    const error = await legacy.selectBoard(SESH_BOARD.id);
+    if (error) setNote(error);
+    else close();
+  };
+  return (
+    <div data-pad-menu className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-ink/70 p-4 short:p-2">
+      <GbcPanel role="dialog" aria-modal="true" aria-labelledby="sesh-prize" className="flex max-h-full w-full max-w-xs flex-col items-center gap-3 overflow-y-auto p-4 text-center short:grid short:max-w-lg short:grid-cols-[1fr_1.2fr] short:gap-x-4">
+        <div className="flex w-full items-start gap-2 short:order-2">
+          <h2 id="sesh-prize" className="min-w-0 flex-1 text-balance font-display text-xl uppercase leading-tight">
+            ¡Ganaste la Tabla SESH!
+          </h2>
+          <CloseButton onClick={close} />
+        </div>
+        <RiderPreview character={null} board={SESH_BOARD} spinBoard label="La Tabla SESH" className="h-[min(18rem,42dvh)] w-full short:order-1 short:row-span-3 short:h-[70dvh]" />
+        <p className="text-pretty text-base leading-snug short:order-3">Solo la tienen los que salieron primeros en una Sesh. Queda en Tus cosas, Tablas, y ahí le cambiás los colores.</p>
+        <PixelButton autoFocus className="w-full short:order-4" onClick={() => void ride()}>
+          Usarla ahora
+        </PixelButton>
+        {note ? <p className="text-sm text-destructive short:order-5">{note}</p> : null}
       </GbcPanel>
     </div>
   );

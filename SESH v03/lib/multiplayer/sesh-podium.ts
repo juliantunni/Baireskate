@@ -19,12 +19,12 @@ export interface SeshPodiumView {
   podium: SeshPodium | null;
   photo: HTMLCanvasElement | null;
   failed: boolean;
-  /** You won, and the Tabla SESH is yours from now on. */
-  board: boolean;
+  /** You won, and the Tabla SESH is yours from now on: told on its own, once the podium's put away. */
+  prize: boolean;
   open: boolean;
 }
 
-const NONE: SeshPodiumView = { podium: null, photo: null, failed: false, board: false, open: false };
+const NONE: SeshPodiumView = { podium: null, photo: null, failed: false, prize: false, open: false };
 
 export const seshDay = (at: number): string => new Date(at).toLocaleDateString("es-AR", { day: "numeric", month: "long", timeZone: "America/Argentina/Buenos_Aires" });
 
@@ -44,8 +44,8 @@ class SeshPodiumStore {
   receive(podium: SeshPodium): void {
     if (!Array.isArray(podium.top) || !podium.top.length) return;
     const mine = podium.place > 0;
-    if (mine) this.set({ ...NONE, podium });
-    if (podium.place === 1) void legacy.claimSeshBoard(podium.id).then((board) => board && this.view.podium?.id === podium.id && this.set({ board }));
+    if (mine) this.set({ ...NONE, prize: this.view.prize, podium });
+    if (podium.place === 1) void legacy.claimSeshBoard(podium.id).then((prize) => prize && this.set({ prize }));
     this.take(podium)
       .then((photo) => {
         if (mine && this.view.podium?.id === podium.id) this.set({ photo });
@@ -87,7 +87,10 @@ class SeshPodiumStore {
     if (this.view.podium) this.set({ open: true });
   }
   discard(): void {
-    this.set(NONE);
+    this.set({ ...NONE, prize: this.view.prize });
+  }
+  prizeSeen(): void {
+    this.set({ prize: false });
   }
 }
 
