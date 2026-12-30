@@ -67,6 +67,18 @@ function world(n, start = 1_000_000, auto = false) {
   return { sesh, players, inbox, run, state, turn, take, feeds, add, all, clock: () => t };
 }
 
+await check("bots don't ride nor count for the two it takes to start", async () => {
+  const wed = Date.UTC(2026, 11, 30, 22, 0);
+  const w = world(1, wed - 1000, true);
+  for (const i of [8, 9]) w.add(i).bot = true;
+  w.run(2000 + WAIT_MS + 60_000);
+  assert.equal(w.state().phase, 0, "one person and two bots: still waiting");
+  w.add(2);
+  const rode = new Set();
+  for (let id = w.turn(); id; id = w.turn()) rode.add(id);
+  assert.deepEqual([...rode].sort(), ["s1", "s2"]);
+});
+
 await check("schedule: Wednesday 19 h and Saturday 12 h, Buenos Aires, 30 minutes", () => {
   // 2026-12-30 is a Wednesday: 19 h there is 22 h UTC.
   const wed = Date.UTC(2026, 11, 30, 22, 0);
