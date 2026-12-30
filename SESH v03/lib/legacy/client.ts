@@ -10,6 +10,7 @@ import { DAILY_COIN_CAP, coinDayKey, coinsFor } from "./unlocks";
 import { dayNumber } from "../quests/daily-picks";
 import { questAction } from "../quests/action-event";
 import { DEFAULT_BOARD, WEAR_MAX_MARKS, type BoardDesign, type PublicCard, type GraffitiStroke, type ParkOp, type ParkReport, type ParkSync, type PlayerProfile, type WearBase, type WearMark } from "./types";
+import { SESH_BOARD } from "../quests/rewards";
 
 /**
  * The game's side of Legacy: keeps the park's graffiti and floor wear in step
@@ -817,6 +818,22 @@ class LegacyClient {
         if (!(error instanceof Refused)) return;
       }
     }
+  }
+
+  /** A SESH won: its board, once the server has checked. Whether it's new (winning again leaves the one you have). */
+  async claimSeshBoard(sesh: string): Promise<boolean> {
+    if (!account.earns() || this.view.boards.some((b) => b.id === SESH_BOARD.id)) return false;
+    for (const wait of [300, 2000, 5000]) {
+      await new Promise((r) => setTimeout(r, wait));
+      try {
+        const { profile } = await post<{ profile?: PlayerProfile }>({ op: "seshWin", player: this.player, sesh });
+        this.takeProfile(profile);
+        return true;
+      } catch {
+        // Once more in a moment.
+      }
+    }
+    return false;
   }
 
   /** `hex`: your own colour's can (legacy/paint.ts: CUSTOM_COLOR) in this colour. */

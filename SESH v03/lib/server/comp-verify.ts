@@ -20,6 +20,22 @@ export function liveServer(): string | null {
   return process.env.NODE_ENV === "development" ? "http://127.0.0.1:2567" : null;
 }
 
+/** A finished SESH's podium and who may send its picture, as the live server has it (realtime/sesh.mjs); null if it doesn't. */
+export async function seshPodium(id: string): Promise<{ at: number; top: { place: number; tag: string; name: string; best: number }[]; takers: string[] } | null> {
+  const base = liveServer();
+  if (!base || !COMP_ID.test(id)) return null;
+  try {
+    const res = await fetch(`${base}/sesh/${id}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const got = (await res.json()) as { at?: unknown; top?: unknown; takers?: unknown };
+    if (!Array.isArray(got.top) || !Array.isArray(got.takers)) return null;
+    const top = (got.top as Record<string, unknown>[]).map((r) => ({ place: Number(r.place), tag: String(r.tag), name: String(r.name), best: Number(r.best) }));
+    return { at: Number(got.at) || Date.now(), top, takers: got.takers.map(String) };
+  } catch {
+    return null;
+  }
+}
+
 /** The prestige this player (by public tag) earned in that competition (and its mode), or null if none. */
 export async function verifyWin(comp: string, tag: string): Promise<{ points: number; mode: string | null } | null> {
   const base = liveServer();

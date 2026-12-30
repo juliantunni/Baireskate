@@ -263,6 +263,8 @@ export type ParkOp =
   | { op: "outfit"; player: string; outfit: Outfit }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
   | { op: "prestige"; player: string; comp: string }
+  /** A SESH won: the server checks with the live server, then gives its board (as seshBoard). */
+  | { op: "seshWin"; player: string; sesh: string }
   /** The SESH event's winner's board (rewards.ts SESH_BOARD): only the server sends it, once it has checked they won. */
   | { op: "seshBoard"; player: string }
   | { op: "prestigeGrant"; player: string; comp: string; points: number; mode?: string };

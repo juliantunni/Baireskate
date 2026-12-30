@@ -5,12 +5,12 @@ import { autoMute } from "@/lib/server/mutes";
 import { parkStore } from "@/lib/server/park-db";
 import { ID, MONTH_ID, PROFILE_OPS, authorTag, cleanReport } from "@/lib/server/park-rules";
 import type { ParkOp } from "@/lib/legacy/types";
-import { verifyWin } from "@/lib/server/comp-verify";
+import { seshPodium, verifyWin } from "@/lib/server/comp-verify";
 import { isAdmin } from "@/lib/server/admin";
 import { accountOf, authConfigured } from "@/lib/server/account";
 
 /** What earns or spends: with the login on, only for a logged-in player and their own id (guests earn nothing). */
-const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "daily", "quest", "achievement", "learn", "seen", "outfit", "prestige", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
+const ACCOUNT_OPS = new Set<ParkOp["op"]>(["combo", "daily", "quest", "achievement", "learn", "seen", "outfit", "prestige", "seshWin", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic"]);
 
 /** One report per player every so often (kept in this server's memory). */
 const REPORT_GAP_MS = 8000;
@@ -98,6 +98,12 @@ export async function POST(request: Request): Promise<Response> {
       const won = await verifyWin(String(op.comp ?? ""), authorTag(String(op.player ?? "")));
       if (won === null) return Response.json({ error: "esa competencia no la ganaste" }, { status: 400 });
       return Response.json(await parkStore.apply({ op: "prestigeGrant", player: op.player, comp: op.comp, points: won.points, ...(won.mode ? { mode: won.mode } : {}) }));
+    }
+    if (op.op === "seshWin") {
+      const player = String(op.player ?? "");
+      const podium = await seshPodium(String(op.sesh ?? ""));
+      if (!podium?.top.some((r) => r.place === 1 && r.tag === authorTag(player))) return Response.json({ error: "esa sesh no la ganaste" }, { status: 400 });
+      return Response.json(await parkStore.apply({ op: "seshBoard", player }));
     }
     // Graffiti stays in the park: with the login on, only logged-in players paint, as themselves (moderators too).
     if (op.op === "stroke" && authConfigured() && !isAdmin(request)) {

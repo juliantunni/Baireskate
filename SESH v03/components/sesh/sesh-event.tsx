@@ -155,7 +155,7 @@ function Rows({ rank }: { rank: readonly SeshRank[] }) {
 /** The ranking: in the "pausa de deshidratación", and at the end (with the podium's sign for its three). */
 export function SeshRanking() {
   const { pause, phase: stage, phases, rank, ended } = useSesh();
-  const { podium, photo, failed, open } = usePodium();
+  const { podium, photo, failed, board, open } = usePodium();
   const { phase } = useHud();
   const now = useTicker(pause !== null);
   const won = podium !== null;
@@ -195,6 +195,7 @@ export function SeshRanking() {
           <CloseButton onClick={close} className="size-7" />
         </div>
         {ended ? <Rows rank={ended.rank} /> : null}
+        {board ? <p className="w-full text-base font-semibold leading-snug">Ganaste la Tabla SESH. Está en Tus cosas, Tablas.</p> : null}
         {podium ? (
           <PixelButton className="w-full px-3 py-2.5" disabled={!photo} onClick={() => seshPodium.open()}>
             {failed ? "La foto no salió" : photo ? "Ver foto del podio" : "Revelando la foto…"}
