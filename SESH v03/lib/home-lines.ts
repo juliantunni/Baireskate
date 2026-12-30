@@ -52,7 +52,7 @@ export function cleanLine(raw: unknown): Omit<HomeLine, "id"> | null {
     spot: v.spot,
     look: {
       char,
-      board: { deck: board.deck, grip: board.grip, wheels: board.wheels, ...(board.trucks ? { trucks: board.trucks } : {}) },
+      board: { deck: board.deck, grip: board.grip, wheels: board.wheels, ...(board.trucks ? { trucks: board.trucks } : {}), ...(board.shape === "vieja" ? { shape: board.shape } : {}) },
       ...(typeof fit === "string" && fit.length <= 200 ? { fit } : {}),
     },
     t: t.map((at) => Math.round(at)),

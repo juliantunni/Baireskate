@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { applyProfileOp, movePending, GUEST_PENDING_MAX } from "../lib/server/park-rules";
 import { DAILY_COINS, DAILY_POOL, STREAK_BONUS, dailyPicks, dailyQuestId, dailyReward, dayNumber } from "../lib/quests/daily-picks";
 import { CHALLENGE_IDS, dailyQuest, dailyQuests } from "../lib/quests/daily";
-import { DIOGENES_BOARD } from "../lib/quests/rewards";
-import type { PlayerProfile } from "../lib/legacy/types";
+import { DIOGENES_BOARD, SESH_BOARD } from "../lib/quests/rewards";
+import { DEFAULT_BOARD, MAX_BOARDS, type BoardDesign, type PlayerProfile } from "../lib/legacy/types";
 
 /** Diógenes' daily coins and streak, the day's challenges, and a guest's coins (npx tsx scripts/daily-check.ts). */
 let failures = 0;
@@ -46,6 +46,23 @@ check(`día 7: $${STREAK_BONUS} más y la tabla del tonel (una vez)`, () => {
   const day14: PlayerProfile = { ...r.profile, daily: { day: today - 1, streak: 13, best: 13 } };
   const r2 = applyProfileOp(day14, { op: "daily", player: P });
   assert.equal(r2.profile.boards.filter((b) => b.id === DIOGENES_BOARD.id).length, 1);
+});
+
+console.log("Tabla SESH");
+check("se da una sola vez, aun con la colección llena, y no cambia la que usás", () => {
+  const full: PlayerProfile = { ...fresh(), boards: Array.from({ length: MAX_BOARDS }, (_, i) => ({ ...DEFAULT_BOARD, id: `b-${i + 1}` })) };
+  const won = applyProfileOp(full, { op: "seshBoard", player: P }).profile;
+  assert.deepEqual(won.boards.at(-1), SESH_BOARD);
+  assert.equal(won.activeBoard, full.activeBoard);
+  assert.equal(applyProfileOp(won, { op: "seshBoard", player: P }).profile.boards.length, MAX_BOARDS + 1);
+});
+check("se le cambian los colores como a cualquiera; la forma queda, y no se le puede poner a otra", () => {
+  const won = applyProfileOp(fresh(), { op: "seshBoard", player: P }).profile;
+  const save = (board: BoardDesign) => applyProfileOp(won, { op: "boardSave", player: P, board }).profile.boards.find((b) => b.id === board.id)!;
+  const pink = save({ ...SESH_BOARD, deck: "#ff2f9e", shape: undefined });
+  assert.equal(pink.deck, "#ff2f9e");
+  assert.equal(pink.shape, "vieja");
+  assert.equal(save({ ...DEFAULT_BOARD, shape: "vieja" }).shape, undefined);
 });
 
 console.log("Retos del día");

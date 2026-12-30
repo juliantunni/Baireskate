@@ -88,7 +88,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ ok: true });
     }
     // Only this server grants prestige, after checking with the live server who won.
-    if (op.op === "prestigeGrant") return Response.json({ error: "no" }, { status: 400 });
+    if (op.op === "prestigeGrant" || op.op === "seshBoard") return Response.json({ error: "no" }, { status: 400 });
     if (authConfigured() && ACCOUNT_OPS.has(op.op)) {
       const account = accountOf(request);
       if (!account) return Response.json({ error: "Entrá con Google para ganar monedas y guardar tu progreso" }, { status: 400 });

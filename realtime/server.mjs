@@ -62,6 +62,8 @@ const cleanLook = (msg) => ({
     grip: HEX.test(msg.board?.grip) ? msg.board.grip : "#34303e",
     wheels: HEX.test(msg.board?.wheels) ? msg.board.wheels : "#f8f0d0",
     trucks: HEX.test(msg.board?.trucks) ? msg.board.trucks : "#a8b0c8",
+    // (the deck's outline: the SESH winner's board has its own)
+    ...(msg.board?.shape === "vieja" ? { shape: "vieja" } : {}),
   },
 });
 

@@ -8,7 +8,7 @@ import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { DAILY_COIN_CAP, NEW_TRICK_COINS, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { PRO_BOARD, isOldProBoard } from "@/lib/quests/pro-board";
-import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS } from "@/lib/quests/rewards";
+import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS, SESH_BOARD } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS, CATEGORY_ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { TRICK_BY_ID, pieceKey } from "@/lib/progress/catalog";
@@ -260,8 +260,8 @@ export const comboPoints = (points: unknown): number => Math.min(2_000_000, Math
 /** Seconds a line may run over the time since the previous one (requests take a moment to arrive). */
 const LINE_CLOCK_SLACK_S = 4;
 
-export type ProfileOp = Extract<ParkOp, { op: "combo" | "guestCombo" | "daily" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "learn" | "seen" | "outfit" | "prestigeGrant" }>;
-export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "guestCombo", "daily", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "learn", "seen", "outfit", "prestigeGrant"]);
+export type ProfileOp = Extract<ParkOp, { op: "combo" | "guestCombo" | "daily" | "buy" | "boardSave" | "boardSelect" | "boardBuy" | "boardPublic" | "profile" | "quest" | "achievement" | "learn" | "seen" | "outfit" | "prestigeGrant" | "seshBoard" }>;
+export const PROFILE_OPS = new Set<ParkOp["op"]>(["combo", "guestCombo", "daily", "buy", "boardSave", "boardSelect", "boardBuy", "boardPublic", "profile", "quest", "achievement", "learn", "seen", "outfit", "prestigeGrant", "seshBoard"]);
 
 /** The most a guest can have waiting for their account (playing without signing in). */
 export const GUEST_PENDING_MAX = 150;
@@ -638,6 +638,12 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
       profile.outfit = outfit;
       return { profile, reply: { profile: { ...profile, boards: [] } }, dirty: true };
     }
+    case "seshBoard": {
+      // The SESH's winner's board: once (winning again leaves the one they have), even with the collection full.
+      if (profile.boards.some((b) => b.id === SESH_BOARD.id)) return { profile, reply: { profile }, dirty };
+      profile.boards = [...profile.boards, { ...SESH_BOARD }];
+      return { profile, reply: { profile }, dirty: true };
+    }
     case "prestigeGrant": {
       // (checked against the live server's result by the route; paid once per competition)
       const comp = String(op.comp).slice(0, 40);
@@ -688,6 +694,8 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
               ...(b.trucks ? { trucks: b.trucks.toLowerCase() } : {}),
               top: art(b.top),
               bottom: art(b.bottom),
+              // (a board's shape comes with it: it isn't something to change)
+              ...(o.shape ? { shape: o.shape } : {}),
               ...proNameAfter(o, b, art(b.bottom)),
             }
           : o,
