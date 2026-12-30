@@ -84,6 +84,8 @@ jobs:
         run: npx tsx scripts/stall-check.ts
       - name: account-check (borrar mi cuenta y filtro de insultos)
         run: npx tsx scripts/account-check.mts
+      - name: graffiti-check (revisión automática de graffitis)
+        run: npx tsx scripts/graffiti-check.mts
       - name: podium-check (polaroid del podio del mes)
         run: npx tsx scripts/podium-check.mts
       - name: home-lines-check (bots de la home)

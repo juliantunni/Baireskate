@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { withShownNames } from "@/lib/server/names";
+import { checkLater, checkOn, paintBanned } from "@/lib/server/graffiti-check";
 import { autoMute } from "@/lib/server/mutes";
 import { parkStore } from "@/lib/server/park-db";
 import { ID, MONTH_ID, PROFILE_OPS, authorTag, cleanReport } from "@/lib/server/park-rules";
@@ -105,9 +107,17 @@ export async function POST(request: Request): Promise<Response> {
     }
     // A stroke painted anywhere only for a logged-in moderator (the game never sets it).
     if (op.op === "stroke") op.free = isAdmin(request);
+    // Out of line too often (lib/server/graffiti-check.ts): no can for now.
+    if (op.op === "stroke" && !op.free && checkOn() && ID.test(String(op.stroke?.author ?? "")) && (await paintBanned(authorTag(op.stroke.author))))
+      return Response.json({ error: "Hoy no pintás más: borramos varios graffitis tuyos que no van con las normas del park." }, { status: 400 });
     // A moderator signed in at /admin buys everything free (park-rules.ts applyProfileOp; the game never sets it).
     if (PROFILE_OPS.has(op.op)) (op as { rich?: boolean }).rich = isAdmin(request);
     const result = await parkStore.apply(op);
+    // Once they stop painting, the piece gets looked at (moderators' own paint isn't).
+    if (op.op === "stroke" && !op.free && checkOn()) {
+      const stroke = op.stroke;
+      after(() => checkLater(stroke));
+    }
     // Loading the profile also tells the game how others see it as an author.
     return Response.json(op.op === "profile" ? { ...result, tag: authorTag(op.player) } : result);
   } catch (error) {

@@ -221,6 +221,11 @@ export interface ParkReport {
   ids?: string[];
   /** Where (graffiti): park x, y. */
   spot?: { x: number; y: number };
+  /**
+   * Filed by the automatic graffiti check (lib/server/graffiti-check.ts), never by the game: `bad` (it erased the
+   * piece) or `unsure` (left for a moderator), and why, with the picture it looked at (a data: URL).
+   */
+  auto?: { verdict: "bad" | "unsure"; reason: string; png?: string };
 }
 
 /** Requests to the park server (POST /api/park). */

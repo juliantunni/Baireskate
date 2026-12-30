@@ -155,6 +155,8 @@ class LegacyClient {
     erase?: (ids: string[]) => void;
     /** Is it up? */
     live?: () => boolean;
+    /** A line from the park in the chat (only you see it). */
+    notice?: (text: string) => void;
   } = {};
 
   /** How the others (and the weekly ranking) see you; empty until the server answers. */
@@ -448,7 +450,20 @@ class LegacyClient {
         if (!this.strokes.has(k.id)) changed = true;
         this.strokes.set(k.id, k);
       }
-      for (const id of sync.erased) if (!this.unsentStrokes.has(id)) changed = this.strokes.delete(id) || changed;
+      let moderated = false;
+      for (const id of sync.erased) {
+        if (this.unsentStrokes.has(id)) continue;
+        // (yours, fresh, and gone without you erasing it: a moderator or the automatic check took it)
+        const k = this.strokes.get(id);
+        if (k && this.isMine(k) && Date.now() - k.at < 30 * 60 * 1000) moderated = true;
+        changed = this.strokes.delete(id) || changed;
+      }
+      if (moderated) {
+        this.refusedId += 1;
+        const text = "Borramos tu graffiti: no va con las normas del park (en el park hay chicos).";
+        this.set({ outOfPaint: { id: this.refusedId, text } });
+        this.relay.notice?.(text);
+      }
     }
     if (changed) this.emitStrokes();
 

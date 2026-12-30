@@ -129,6 +129,12 @@ export default function LegalPage() {
                 nombre y el id del jugador reportado) y un código que te identifica como quien reportó. Se guardan los últimos
                 500 reportes; los que ya se revisaron se borran.
               </li>
+              <li>
+                Revisar graffitis automáticamente: cuando terminás de pintar, armamos una imagen en blanco y negro de esa pieza (solo
+                los trazos, sin tu nombre ni tu id) y se la mandamos a Anthropic, que la mira con su IA para ver si tiene dibujos
+                sexuales, símbolos de odio, insultos o datos personales. Si los tiene, la borramos y queda un reporte con la imagen para
+                los moderadores.
+              </li>
             </ul>
             <p>No vendemos tus datos, no mostramos publicidad y no los usamos para perfilarte.</p>
           </Item>
@@ -136,7 +142,7 @@ export default function LegalPage() {
           <Item title="Con quién se comparten">
             <p>
               Solo con los servicios que hacen andar el juego: Vercel (la web), Render (el servidor multijugador), Neon (la base de
-              datos) y Google (el login). Están en Estados Unidos, así que tus datos pueden guardarse allá, bajo sus propias
+              datos), Google (el login) y Anthropic (la revisión automática de graffitis, que recibe solo la imagen de la pieza). Están en Estados Unidos, así que tus datos pueden guardarse allá, bajo sus propias
               medidas de seguridad. Estos servicios pueden registrar datos técnicos de cada conexión, como la IP, por seguridad.
             </p>
           </Item>
@@ -221,7 +227,8 @@ export default function LegalPage() {
             <p>
               Como en el park hay chicos, el juego tapa automáticamente los insultos y las malas palabras del chat, los mensajes
               privados y el chat de crew, y no acepta nombres de jugador, de tabla ni de crew con insultos o contenido sexual. Un
-              moderador puede cambiarle el nombre a un jugador cuando el suyo rompe estas reglas. Podemos borrar contenido y
+              moderador puede cambiarle el nombre a un jugador cuando el suyo rompe estas reglas. Los graffitis también se revisan solos:
+              si uno no va, se borra, y si te borramos tres en un día, no podés pintar por 24 horas. Podemos borrar contenido y
               suspender o bloquear jugadores que rompan estas reglas, sin aviso previo. Para reportar un
               mensaje o un graffiti usá el botón de reportar del juego; para cualquier otra cosa escribí a {contact}. Si alguien te
               molesta, podés bloquearlo desde su menú.

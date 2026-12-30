@@ -9,6 +9,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@phosphor-icons/react": "^2.1.10",
     "@vercel/analytics": "1.6.1",
     "clsx": "^2.1.1",

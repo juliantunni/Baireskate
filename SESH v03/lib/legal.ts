@@ -14,7 +14,7 @@ export const CONTACT_EMAIL = "hola@seshplay.com";
 export const MIN_AGE = 13;
 
 /** Last change to the texts (shown at the top of the page). */
-export const UPDATED = "28 de diciembre de 2026";
+export const UPDATED = "30 de diciembre de 2026";
 
 /** What the game sends to /api/account to delete everything, so a stray request can't. */
 export const DELETE_CONFIRM = "BORRAR";

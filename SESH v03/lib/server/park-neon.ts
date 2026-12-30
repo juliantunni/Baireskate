@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { parkErased, parkMeta, parkProfiles, parkStrokes, parkWearMarks, parkWeekly } from "@/lib/db/schema";
 import { CAN_INK } from "@/lib/legacy/paint";
@@ -226,6 +226,17 @@ export class NeonParkStore implements ParkStore {
     if (!m) throw new Error("parque sin inicializar");
     const marks = await this.db.select().from(parkWearMarks).where(gt(parkWearMarks.seq, m.upto)).orderBy(asc(parkWearMarks.seq)).limit(WEAR_MAX_MARKS);
     return { epoch: m.epoch, upto: m.upto, base: null, marks: marks.map((r) => ({ ...r.data, seq: r.seq })) };
+  }
+
+  async strokesBy(author: string, since: number): Promise<GraffitiStroke[]> {
+    await this.ensure();
+    const rows = await this.db
+      .select({ data: parkStrokes.data })
+      .from(parkStrokes)
+      .where(and(eq(parkStrokes.author, author), gte(parkStrokes.at, since)))
+      .orderBy(asc(parkStrokes.at))
+      .limit(200);
+    return rows.map((r) => r.data);
   }
 
   /** Moderation: these strokes go, whoever painted them (clients drop them at their next sync). */

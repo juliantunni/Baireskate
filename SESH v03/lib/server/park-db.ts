@@ -48,6 +48,8 @@ export interface ParkStore {
   claimPending(device: string, player: string): Promise<number>;
   /** Moderation (the admin page, lib/server/admin.ts): erases these strokes whoever painted them. */
   moderate(ids: string[]): Promise<{ rev: number; erased: number }>;
+  /** This player's strokes painted since then (ms), oldest first (the automatic graffiti check). */
+  strokesBy(author: string, since: number): Promise<GraffitiStroke[]>;
   /** The board someone rides, by their public tag, if they show it. */
   publicBoard(tag: string): Promise<BoardDesign | null>;
   /** Someone's public card ("Chusmear"), by their public tag. */
@@ -327,6 +329,11 @@ class FileParkStore implements ParkStore {
       s.mutes = (s.mutes ?? []).filter((m) => m.tag !== tag && muteOn(m));
       this.scheduleSave();
     });
+  }
+
+  async strokesBy(author: string, since: number): Promise<GraffitiStroke[]> {
+    const s = await this.load();
+    return s.strokes.filter((k) => k.author === author && k.at >= since).sort((a, b) => a.at - b.at);
   }
 
   moderate(ids: string[]): Promise<{ rev: number; erased: number }> {

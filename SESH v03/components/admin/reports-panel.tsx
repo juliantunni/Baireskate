@@ -101,8 +101,17 @@ export function ReportsPanel({ onLoggedOut, erase }: { onLoggedOut: () => void; 
                   Pieza de <code>{r.target}</code> ({r.ids?.length ?? 0} trazos){r.spot ? ` en x${r.spot.x} y${r.spot.y}` : ""}
                 </>
               )}
+              {r.auto ? (
+                <span className="block text-xs font-bold">
+                  {r.auto.verdict === "bad" ? "La IA lo borró sola" : "La IA no está segura: miralo vos"}: {r.auto.reason}
+                </span>
+              ) : null}
+              {r.auto?.png?.startsWith("data:image/png;base64,") ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={r.auto.png} alt="La pieza como la vio la IA" className="mt-1 block max-h-40 rounded border border-ink bg-white" />
+              ) : null}
               <span className="block text-xs text-muted-foreground">
-                {when(r.at)} · reportó <code>{r.by}</code>
+                {when(r.at)} · {r.auto ? "revisión automática" : <>reportó <code>{r.by}</code></>}
                 {r.kind === "chat" && (people.get(r.target)?.size ?? 0) > 1 ? ` · lo reportaron ${people.get(r.target)?.size} personas` : ""}
               </span>
               {r.kind === "chat" && mutedOf(r.target) ? (
@@ -122,7 +131,7 @@ export function ReportsPanel({ onLoggedOut, erase }: { onLoggedOut: () => void; 
                 Cambiar nombre…
               </PixelButton>
             ) : null}
-            {r.kind === "graffiti" && r.ids?.length ? (
+            {r.kind === "graffiti" && r.ids?.length && r.auto?.verdict !== "bad" ? (
               <PixelButton
                 className="px-2.5 py-2 text-[12px]"
                 disabled={busy}
