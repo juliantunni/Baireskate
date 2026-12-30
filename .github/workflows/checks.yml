@@ -131,6 +131,8 @@ jobs:
       - run: node duel-check.mjs
       - run: node dm-check.mjs
       - run: node crew-check.mjs
+      - name: "sesh-check (el evento SESH: turnos, puntajes y host)"
+        run: node sesh-check.mjs
       - name: "mute-check (silenciar y banear desde /admin)"
         run: node mute-check.mjs
       - name: "bots-check (bots: horario, líneas, caídas, fotos y server)"

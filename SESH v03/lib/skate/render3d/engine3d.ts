@@ -78,6 +78,9 @@ import { Puddles } from "./puddles";
 import { ComicImpacts } from "./comic-impact";
 import { blendFromSnapshot, Ragdoll, snapshotRig } from "./ragdoll";
 import { animateNpc, animateProfe, watchFrom } from "./npc3d";
+import { buildSeshNight } from "./sesh-night";
+import { sesh } from "../../multiplayer/sesh";
+import { seshFireOn } from "../../weekly";
 import { buildNpc, loadNpcModel, npcReady } from "./npc-models";
 
 const STEP = 1 / 120;
@@ -222,6 +225,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const lights = addToonLights(scene);
   const lamps = buildParkLamps();
   scene.add(lamps);
+  // The SESH's night (sesh-night.ts): its stage while it's on, and its fire (the ring, the barrels) until dawn.
+  const night = buildSeshNight();
+  scene.add(night.group);
+  let seshLit = false;
   const fog = scene.fog as THREE.Fog;
   const background = scene.background as THREE.Color;
 
@@ -230,7 +237,21 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const applyTime = (picked: TimeOfDay) => {
     // (the menu's park is always at sunset: the logo reads on it at any hour)
     const time = menuLight ? "atardecer" : picked;
-    if (time === "atardecer") {
+    // The SESH on: the park goes dark whatever the time, its stage's lights in place of the lamps.
+    seshLit = !menuLight && sesh.get().on;
+    night.stage(seshLit);
+    if (seshLit) {
+      background.setHex(0x0a0716);
+      fog.color.setHex(0x140b26);
+      lights.ambient.color.setHex(0x4a3c7c);
+      lights.ambient.intensity = Math.PI * 0.16;
+      lights.fill.color.setHex(0x6a2cc0);
+      lights.fill.intensity = Math.PI * 0.1;
+      lights.sun.color.setHex(0x8f7aff);
+      lights.sun.intensity = Math.PI * 0.07;
+      lights.sunDir.set(0.4, 0.9, -0.3).normalize();
+      lamps.visible = false;
+    } else if (time === "atardecer") {
       background.setHex(0xf2a77a);
       fog.color.setHex(0xe9b08e);
       lights.ambient.color.setHex(0xb79ec8);
@@ -1093,6 +1114,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let trickTimes: number[] = [];
   /** This combo's nitro got going (so landing it gives the last boost). */
   let nitroOn = false;
+  // (the SESH starting or ending: its light)
+  const unsubscribeSesh = sesh.subscribe(() => {
+    if (sesh.get().on !== seshLit && !menuLight) applyTime(prefs.get().time);
+  });
+  /** Flames off the board after the SESH's ring, until then (elapsed s). */
+  let flamesUntil = -1;
+  let fireCheckAt = -10;
+  const ringFrom = { x: 0, y: 0, z: 0 };
   const unsubscribeBoost = hud.subscribe(() => {
     const n = hud.getSnapshot().combo?.names.length ?? 0;
     if (n === 0 && comboTricks > 0) {
@@ -1614,6 +1643,23 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const trip = whereStore.takeTrip();
     if (trip) placeAt({ ...trip, heading: trip.heading ?? sim.s.heading });
     whereStore.set(sim.s.x, sim.s.y, sim.s.z);
+    // The SESH's fire: on (or off) every few seconds; through the ring, the nitro's top speed and flames off the board.
+    if (elapsed - fireCheckAt > 3) {
+      fireCheckAt = elapsed;
+      night.fire(!menuLight && (sesh.get().on || seshFireOn()));
+    }
+    if (night.crossed(ringFrom.x, ringFrom.y, ringFrom.z, sim.s.x, sim.s.y, sim.s.z) && sim.s.mode !== "bail" && hud.getSnapshot().phase === "playing") {
+      sim.comboBoost(1.4, PHYS.nitroTopSpeed - PHYS.pushTopSpeed, 220, PHYS.nitroTopSpeed);
+      boostFx = { at: elapsed, k: 1 };
+      flamesUntil = elapsed + 3;
+      haptics.play("bigCombo");
+      hit("comboDone", { gain: 1 });
+    }
+    ringFrom.x = sim.s.x;
+    ringFrom.y = sim.s.y;
+    ringFrom.z = sim.s.z;
+    if (elapsed < flamesUntil && sim.s.mode !== "bail") night.trail(sim.s.x, sim.s.y, sim.s.z, Math.cos(sim.s.heading), Math.sin(sim.s.heading), dtMs / 1000);
+    night.tick(dtMs / 1000, elapsed, renderer.domElement.height);
     // Camera picked in the HUD: the high view, or the chase cam through a fisheye. Down in the deep end the
     // chase cam would be inside its walls, so there it eases up to a view of its own (the look's "Deep end")
     // and back down once you're out of it, flying out or rolling back into the next bowl.
@@ -2215,6 +2261,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       unsubscribeBoard();
       unsubscribeCheer();
       unsubscribeBoost();
+      unsubscribeSesh();
       boardModel.dispose();
       unsubscribePrefs();
       unsubscribeModels();

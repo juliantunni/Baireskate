@@ -107,3 +107,25 @@ export function pastSeshes(days: number, now = Date.now(), times = SESH_TIMES): 
   }
   return all.filter((at) => at <= now).sort((a, b) => b - a);
 }
+
+/** The SESH event itself (realtime/sesh.mjs) lasts this long from its start. */
+export const SESH_EVENT_MS = 30 * 60_000;
+/** The fire's dawn (the ring and the barrels the SESH lights burn until then: Julián 30-dic), Buenos Aires time. */
+const DAWN_HOUR = 6;
+
+/** Is the SESH's fire still burning? From a sesh's start until the next dawn (06:00 in Buenos Aires). */
+export function seshFireOn(now = Date.now(), times = SESH_TIMES): boolean {
+  const local = now - AR_OFFSET_MS;
+  const today = Math.floor(local / DAY_MS) * DAY_MS;
+  for (const back of [0, 1]) {
+    const day = today - back * DAY_MS;
+    const weekday = new Date(day).getUTCDay();
+    for (const t of times) {
+      if (t.weekday !== weekday) continue;
+      const at = day + t.hour * 3_600_000 + (t.minute ?? 0) * 60_000;
+      const dawn = day + (t.hour >= DAWN_HOUR ? DAY_MS : 0) + DAWN_HOUR * 3_600_000;
+      if (local >= at && local < dawn) return true;
+    }
+  }
+  return false;
+}

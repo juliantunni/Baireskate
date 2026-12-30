@@ -26,14 +26,15 @@ export function SeshBroadcast() {
   const view = useSyncExternalStore(sesh.subscribe, sesh.get, sesh.get);
   const { admin } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   const live = useSyncExternalStore(net.subscribe, net.get, net.get);
-  const [now, setNow] = useState(() => Date.now());
+  const [, setTick] = useState(0);
   const ticking = view.on || view.ask !== null || view.feed.some((f) => Date.now() - f.at < LINE_MS);
   useEffect(() => {
     if (!ticking) return;
-    const id = window.setInterval(() => setNow(Date.now()), 250);
+    const id = window.setInterval(() => setTick((n) => n + 1), 250);
     return () => window.clearInterval(id);
   }, [ticking]);
   if (phase !== "playing" && phase !== "paused") return null;
+  const now = Date.now();
   const self = sesh.me();
   const line = [...view.feed].reverse().find((f) => now - f.at < LINE_MS);
   const hosting = admin && live.status === "online" && net.features.includes("sesh");
@@ -83,8 +84,9 @@ export function SeshBroadcast() {
           </ol>
         ) : null}
       </div>
+      {/* (the question first: nothing above it comes and goes, so its buttons stay put) */}
+      {view.ask !== null && !mineCount && !mineTurn && view.next?.id !== self ? <Ask until={view.ask} now={now} /> : null}
       {line ? <FeedLine line={line} /> : null}
-      {view.ask !== null ? <Ask until={view.ask} now={now} /> : null}
       {hosting ? <HostSay nohost={view.nohost} /> : null}
     </div>
   );

@@ -14,6 +14,7 @@ import { createComps } from "./comp.mjs";
 import { createDuels } from "./duel.mjs";
 import { createMutes, loadModeration } from "./mutes.mjs";
 import { censor, cleanName } from "./profanity.mjs";
+import { createSesh } from "./sesh.mjs";
 import { packStates } from "./state-codec.mjs";
 
 const PORT = Number(process.env.PORT ?? 2567);
