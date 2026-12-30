@@ -243,12 +243,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (seshLit) {
       background.setHex(0x0a0716);
       fog.color.setHex(0x140b26);
-      lights.ambient.color.setHex(0x4a3c7c);
-      lights.ambient.intensity = Math.PI * 0.16;
-      lights.fill.color.setHex(0x6a2cc0);
-      lights.fill.intensity = Math.PI * 0.1;
-      lights.sun.color.setHex(0x8f7aff);
-      lights.sun.intensity = Math.PI * 0.07;
+      // (dark, but you still see the park: Julián 30-dic)
+      lights.ambient.color.setHex(0x6a5c9c);
+      lights.ambient.intensity = Math.PI * 0.3;
+      lights.fill.color.setHex(0x7a44d0);
+      lights.fill.intensity = Math.PI * 0.16;
+      lights.sun.color.setHex(0x9f8cff);
+      lights.sun.intensity = Math.PI * 0.12;
       lights.sunDir.set(0.4, 0.9, -0.3).normalize();
       lamps.visible = false;
     } else if (time === "atardecer") {
