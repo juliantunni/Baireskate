@@ -1612,7 +1612,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (go) placeAt(go);
     // The moderators' teleporter (lib/skate/where.ts), and where you are for its readout.
     const trip = whereStore.takeTrip();
-    if (trip) placeAt({ ...trip, heading: sim.s.heading });
+    if (trip) placeAt({ ...trip, heading: trip.heading ?? sim.s.heading });
     whereStore.set(sim.s.x, sim.s.y, sim.s.z);
     // Camera picked in the HUD: the high view, or the chase cam through a fisheye. Down in the deep end the
     // chase cam would be inside its walls, so there it eases up to a view of its own (the look's "Deep end")

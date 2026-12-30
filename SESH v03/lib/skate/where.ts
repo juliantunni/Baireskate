@@ -9,7 +9,7 @@ export interface Where {
 }
 
 let where: Where = { x: 0, y: 0, z: 0 };
-let trip: { x: number; y: number; z?: number } | null = null;
+let trip: { x: number; y: number; z?: number; heading?: number } | null = null;
 const listeners = new Set<() => void>();
 
 export const whereStore = {
@@ -24,12 +24,12 @@ export const whereStore = {
     where = next;
     listeners.forEach((l) => l());
   },
-  /** Go there (z left out: on the ground); the engine takes it on its next frame. */
-  go(x: number, y: number, z?: number): void {
-    trip = { x, y, ...(z === undefined ? {} : { z }) };
+  /** Go there (z left out: on the ground; heading left out: as you were); the engine takes it on its next frame. */
+  go(x: number, y: number, z?: number, heading?: number): void {
+    trip = { x, y, ...(z === undefined ? {} : { z }), ...(heading === undefined ? {} : { heading }) };
   },
   /** The trip asked for, once. */
-  takeTrip(): { x: number; y: number; z?: number } | null {
+  takeTrip(): { x: number; y: number; z?: number; heading?: number } | null {
     const t = trip;
     trip = null;
     return t;

@@ -269,15 +269,41 @@ const leader = () => {
 
 // (DUEL_MS / DUEL_COUNTDOWN_MS only shorten a duel for testing)
 const duels = createDuels(
-  { players, send, broadcast, otherBusy: (id) => comps.isBusy(id), botName: (id) => bots.online.get(id)?.name },
+  { players, send, broadcast, otherBusy: (id) => comps.isBusy(id) || sesh.isBusy(id), botName: (id) => bots.online.get(id)?.name },
   { durationMs: Number(process.env.DUEL_MS) || undefined, countdownMs: Number(process.env.DUEL_COUNTDOWN_MS) || undefined },
 );
 // (COMP_* only shorten competitions for testing)
 const env = (name) => Number(process.env[name]) || undefined;
 const comps = createComps(
-  { players, send, broadcast, otherBusy: (id) => duels.isBusy(id), botName: (id) => bots.online.get(id)?.name },
+  { players, send, broadcast, otherBusy: (id) => duels.isBusy(id) || sesh.isBusy(id), botName: (id) => bots.online.get(id)?.name },
   { lobbyMs: env("COMP_LOBBY_MS"), countdownMs: env("COMP_COUNTDOWN_MS"), raceMs: env("COMP_RACE_MS"), zombieMs: env("COMP_ZOMBIE_MS"), comboMs: env("COMP_COMBO_MS"), skateMs: env("COMP_SKATE_MS"), skateTurnMs: env("COMP_SKATE_TURN_MS"), tailMs: env("COMP_TAIL_MS") },
 );
+
+/**
+ * The SESH (sesh.mjs): the park's event on its days, or started by a host. A host's token is the game's (its /admin), and the game's
+ * server says whose it is. SESH_* only shorten it for testing; SESH_AUTO=0 keeps the schedule out (tests).
+ */
+const sesh = createSesh(
+  {
+    players,
+    send,
+    broadcast: (msg) => broadcast(msg),
+    otherBusy: (id) => duels.isBusy(id) || comps.isBusy(id),
+    clean: (text) => censor(text),
+    verifyHost: async (token) => {
+      try {
+        const res = await fetch(`${GAME_URL}/api/admin/host?token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(8000), headers: { "user-agent": "sesh-realtime" } });
+        if (!res.ok) return null;
+        const body = await res.json();
+        return body?.ok === true ? String(body.name ?? "Host").slice(0, 24) : null;
+      } catch {
+        return null;
+      }
+    },
+  },
+  { seshMs: env("SESH_MS"), turnMs: env("SESH_TURN_MS"), countdownMs: env("SESH_COUNTDOWN_MS"), askMs: env("SESH_ASK_MS"), auto: process.env.SESH_AUTO !== "0" },
+);
+setInterval(() => sesh.tick(), 250);
 
 /**
  * Private messages between two players. The first one is a request: it only
@@ -426,7 +452,7 @@ wss.on("connection", (ws, req) => {
         rtcBudget: RTC_BUDGET,
       };
       // `features`: what this server can do that older ones couldn't (the game hides what isn't there).
-      send(ws, { t: "welcome", id: me.id, players: [...everyone()].map((p) => ({ ...publicPlayer(p), voice: p.bot ? false : voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin", "wave"] });
+      send(ws, { t: "welcome", id: me.id, players: [...everyone()].map((p) => ({ ...publicPlayer(p), voice: p.bot ? false : voiceFor(p, me) })), features: ["dm", "challenge", "art", "skate", "crew", "bin", "wave", "sesh"] });
       // (renamed from /admin: that name, and they're told)
       const forced = forcedNames.get(tag);
       if (forced) {
@@ -436,6 +462,7 @@ wss.on("connection", (ws, req) => {
       players.set(me.id, me);
       broadcast({ t: "join", ...publicPlayer(me) }, me.id);
       comps.hello(me);
+      sesh.hello(me);
       return;
     }
 
@@ -544,6 +571,9 @@ wss.on("connection", (ws, req) => {
         return;
       case "comp":
         comps.message(me, msg);
+        return;
+      case "sesh":
+        void sesh.message(me, msg);
         return;
       case "rtc": {
         // Voice is peer to peer; this only passes the handshake between two players who both have it on.

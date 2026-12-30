@@ -43,6 +43,7 @@ import { GiftNotice } from "./gift-notice";
 import { GraphicsNotice } from "./graphics-notice";
 import { WhereAdmin } from "./where-admin";
 import { ModeNotice } from "./mode-notice";
+import { SeshBroadcast } from "./sesh-broadcast";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
 import { WatchPanel } from "./watch-ui";
@@ -121,6 +122,7 @@ export function SeshApp() {
         </div>
         {/* Under the combo's line, centred on the whole screen. */}
         <div className="absolute inset-x-0 top-[calc(max(0.75rem,env(safe-area-inset-top))+6.25rem)] z-20 flex flex-col items-center gap-4">
+          <SeshBroadcast />
           <MissionNotice />
           <TaskNotice />
           <AchievementNotice />

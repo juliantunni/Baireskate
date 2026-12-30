@@ -161,3 +161,22 @@ export async function checkLogin(request: Request, attempt: string, store: Tries
   }
   return (await store.wrong(at)) >= TRIES ? "locked" : "wrong";
 }
+
+/**
+ * A host's token for the SESH (the live server's event, realtime/sesh.mjs): a moderator's game asks for one here and hands it to the
+ * live server, which asks back (GET /api/admin/host?token=) whether it's good. Signed apart from the cookie, so one can't stand for the
+ * other; it lasts as the session does.
+ */
+const HOST_S = SESSION_S;
+const signHost = (exp: number) => createHmac("sha256", key()).update(`host:${exp}`).digest("hex");
+export function hostToken(): string {
+  const exp = Math.floor(Date.now() / 1000) + HOST_S;
+  return `h${exp}.${signHost(exp)}`;
+}
+export function hostTokenOk(token: string): boolean {
+  if (!adminConfigured()) return false;
+  const m = /^h(\d{8,12})\.([0-9a-f]{64})$/.exec(token);
+  if (!m) return false;
+  const exp = Number(m[1]);
+  return exp * 1000 > Date.now() && same(m[2]!, signHost(exp));
+}
