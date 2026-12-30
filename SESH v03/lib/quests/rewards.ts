@@ -1,4 +1,4 @@
-import type { BoardDesign } from "../legacy/types";
+import { DEFAULT_BOARD, type BoardDesign } from "../legacy/types";
 
 /**
  * What each quest needs first and what it pays: the part of the quests the
@@ -20,6 +20,9 @@ export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla de Christi
 
 /** Diógenes' board: the first time a streak of visits reaches 7 days. */
 export const DIOGENES_BOARD: BoardDesign = { id: "b-diogenes", name: "Tabla del Tonel", deck: "#8b5a2b", grip: "#2b2420", wheels: "#d4a72c", top: null, bottom: null };
+
+/** The SESH event's winner's: an old-school deck (its own shape) in plain wood; trucks, wheels and grip, the stock ones. */
+export const SESH_BOARD: BoardDesign = { ...DEFAULT_BOARD, id: "b-sesh", name: "Tabla SESH", deck: "#cda36c", shape: "vieja" };
 
 /** The park's quests now (quests.ts), for "Misión cumplida": the retired ones and the day's challenges don't count. */
 export const CURRENT_QUESTS: readonly string[] = ["c1-ollie", "c2-flat", "c3-grinds", "c4-combos", "r1-graffiti", "m1-chat", "m2-tabla", "m3-comp", "p1-camara", "p2-foto"];

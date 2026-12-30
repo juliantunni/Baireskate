@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD, type BoardDesign } from "../../legacy/types";
+import { deckProfile, deckWidth } from "../board-art";
 import { toonMaterial } from "./toon";
 
 /**
@@ -135,17 +136,34 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
   const graphic = toonMaterial(0xffffff, { side: THREE.DoubleSide, map: deckMap });
   // Where a point of the board falls on its picture: along the board (tail 0 → nose 1), across it.
   // From below, the picture is seen mirrored across the board, so the bottom flips across.
-  const top = (bx: number, z: number): [number, number] => [bx / BOARD_LENGTH + 0.5, 1 - (z / BOARD_WIDTH + 0.5)];
-  const bottom = (bx: number, z: number): [number, number] => [bx / BOARD_LENGTH + 0.5, z / BOARD_WIDTH + 0.5];
+  const width = BOARD_WIDTH * deckWidth(design.shape);
+  const top = (bx: number, z: number): [number, number] => [bx / BOARD_LENGTH + 0.5, 1 - (z / width + 0.5)];
+  const bottom = (bx: number, z: number): [number, number] => [bx / BOARD_LENGTH + 0.5, z / width + 0.5];
 
   // Flat middle, plus nose and tail kicked up: three pieces, each with grip on top and the graphic below.
   const middleLen = BOARD_LENGTH - KICK_LEN * 2;
-  const middle = new THREE.Shape();
-  middle.moveTo(-middleLen / 2, -BOARD_WIDTH / 2);
-  middle.lineTo(middleLen / 2, -BOARD_WIDTH / 2);
-  middle.lineTo(middleLen / 2, BOARD_WIDTH / 2);
-  middle.lineTo(-middleLen / 2, BOARD_WIDTH / 2);
-  middle.closePath();
+  const profile = deckProfile(design.shape);
+  // A shaped deck, from one point of the board to another (its x from `from`): cut straight where the kicks bend.
+  const cut = (from: number, to: number, x: (bx: number) => number): THREE.Shape => {
+    const points = profile!.map(([u, half]) => [(u - 0.5) * BOARD_LENGTH, (half * width) / 2] as const);
+    const halfAt = (bx: number) => {
+      const i = Math.max(1, points.findIndex(([px]) => px >= bx));
+      const [a, b] = [points[i - 1]!, points[i]!];
+      return a[1] + ((b[1] - a[1]) * (bx - a[0])) / (b[0] - a[0]);
+    };
+    const side: (readonly [number, number])[] = [[from, halfAt(from)], ...points.filter(([px]) => px > from && px < to), [to, halfAt(to)]];
+    const shape = new THREE.Shape();
+    shape.setFromPoints([...side.map(([px, z]) => new THREE.Vector2(x(px), -z)), ...side.filter(([, z]) => z > 0.001).reverse().map(([px, z]) => new THREE.Vector2(x(px), z))]);
+    return shape;
+  };
+  const middle = profile ? cut(-middleLen / 2, middleLen / 2, (bx) => bx) : new THREE.Shape();
+  if (!profile) {
+    middle.moveTo(-middleLen / 2, -BOARD_WIDTH / 2);
+    middle.lineTo(middleLen / 2, -BOARD_WIDTH / 2);
+    middle.lineTo(middleLen / 2, BOARD_WIDTH / 2);
+    middle.lineTo(-middleLen / 2, BOARD_WIDTH / 2);
+    middle.closePath();
+  }
   const piece = (shape: THREE.Shape, toBoard: (x: number) => number) => {
     const g = new THREE.Group();
     // The grip: a thin sheet laid on the deck (Julián's model, skate.glb: 0.18 thick, on the deck's top at 0.05).
@@ -172,7 +190,8 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
     hinge.position.set((side * middleLen) / 2, -DECK_BOTTOM, 0);
     hinge.rotation.z = side * KICK;
     // Mirrored for the tail; its x along the board runs the other way.
-    const p = piece(end, (x) => side * (middleLen / 2 + x));
+    const tip = profile ? (side > 0 ? cut(middleLen / 2, BOARD_LENGTH / 2, (bx) => bx - middleLen / 2) : cut(-BOARD_LENGTH / 2, -middleLen / 2, (bx) => -bx - middleLen / 2)) : end;
+    const p = piece(tip, (x) => side * (middleLen / 2 + x));
     p.scale.x = side;
     p.position.y = DECK_BOTTOM;
     hinge.add(p);
@@ -208,16 +227,4 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
       deckMap.dispose();
     },
   };
-}
-
-/** The deck's outline seen from above, in picture pixels (for the editor: drawing stays on the board). */
-export function boardOutline(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  const r = h / 2;
-  ctx.beginPath();
-  ctx.moveTo(r, 0);
-  ctx.lineTo(w - r, 0);
-  ctx.arc(w - r, r, r, -Math.PI / 2, Math.PI / 2);
-  ctx.lineTo(r, h);
-  ctx.arc(r, r, r, Math.PI / 2, (Math.PI * 3) / 2);
-  ctx.closePath();
 }

@@ -123,7 +123,10 @@ export interface BoardDesign {
   bottom: string | null;
   /** The Tabla Pro: the player's name it's printed with ("" not yet; gone once they draw over it). */
   model?: string;
+  /** The deck's outline: none is the stock popsicle; "vieja", the old-school one the SESH's winner gets (board-art.ts). */
+  shape?: BoardShape;
 }
+export type BoardShape = "vieja";
 
 export const BOARD_ART_W = 512;
 export const BOARD_ART_H = 146;
@@ -260,6 +263,8 @@ export type ParkOp =
   | { op: "outfit"; player: string; outfit: Outfit }
   /** A competition won: the server checks with the live server before paying (as prestigeGrant, which only it sends). */
   | { op: "prestige"; player: string; comp: string }
+  /** The SESH event's winner's board (rewards.ts SESH_BOARD): only the server sends it, once it has checked they won. */
+  | { op: "seshBoard"; player: string }
   | { op: "prestigeGrant"; player: string; comp: string; points: number; mode?: string };
 
 /** One row of the weekly ranking (GET /api/park?top=1). `tag` is the player's public tag, never their id. */

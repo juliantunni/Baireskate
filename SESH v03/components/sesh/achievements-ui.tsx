@@ -31,16 +31,16 @@ function GripDeck() {
   useEffect(() => {
     const ctx = ref.current?.getContext("2d");
     if (!ctx) return;
-    paintDeck(ctx, BOARD_ART_W, BOARD_ART_H, board.grip, null);
+    paintDeck(ctx, BOARD_ART_W, BOARD_ART_H, board.grip, null, board.shape);
     if (!board.top) return;
     let live = true;
     const img = new Image();
-    img.onload = () => live && paintDeck(ctx, BOARD_ART_W, BOARD_ART_H, board.grip, img);
+    img.onload = () => live && paintDeck(ctx, BOARD_ART_W, BOARD_ART_H, board.grip, img, board.shape);
     img.src = board.top;
     return () => {
       live = false;
     };
-  }, [board.grip, board.top]);
+  }, [board.grip, board.top, board.shape]);
   return <canvas ref={ref} width={BOARD_ART_W} height={BOARD_ART_H} aria-hidden="true" className="absolute inset-0 size-full" />;
 }
 

@@ -47,7 +47,7 @@ function getStage() {
   return stage;
 }
 
-const keyOf = (d: BoardDesign) => [d.deck, d.grip, d.wheels, d.trucks ?? "", d.top?.length ?? 0, d.top?.slice(-24) ?? "", d.bottom?.length ?? 0, d.bottom?.slice(-24) ?? ""].join("|");
+const keyOf = (d: BoardDesign) => [d.deck, d.grip, d.wheels, d.trucks ?? "", d.shape ?? "", d.top?.length ?? 0, d.top?.slice(-24) ?? "", d.bottom?.length ?? 0, d.bottom?.slice(-24) ?? ""].join("|");
 
 function frame(now: number) {
   const { renderer, scene, camera } = getStage();
