@@ -189,7 +189,7 @@ export function createPreview(canvas: HTMLCanvasElement, options: { character: C
   const setCharacter = (next: CharacterId | null) => {
     kind = next;
     if (rig) rig.root.parent?.remove(rig.root);
-    // (a Blender rider still loading: nobody yet, not the old code-built one)
+    // (a Blender rider still loading: nobody yet)
     rig = kind && (riderModelsReady() || !hasRiderModel(kind)) ? buildSkater(kind) : null;
     if (rig && kind) applyOutfit(rig, kind, outfit, options.alone);
     if (rig) {

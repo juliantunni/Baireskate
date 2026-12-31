@@ -68,9 +68,6 @@ export const BRUSHES: readonly { id: string; tool: GraffitiTool; width: number; 
  */
 export const SKINS: readonly { id: string; character: string; price: number }[] = [
   { id: "skin:cucaracha", character: "cucaracha", price: 0 },
-  { id: "skin:rata", character: "rata", price: 60 },
-  { id: "skin:gato", character: "gato", price: 120 },
-  { id: "skin:ardilla", character: "ardilla", price: 200 },
 ];
 
 export const skinOf = (character: string) => SKINS.find((s) => s.character === character);

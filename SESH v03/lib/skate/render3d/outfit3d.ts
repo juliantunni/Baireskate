@@ -30,11 +30,11 @@ export interface Fit {
 }
 
 const FIT: Partial<Record<CharacterId, Fit>> = {
-  ardilla: { torso: { r: 2.35, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 3, x: 0, y: 0, sy: 0.94 }, leg: 0.75, arm: 0.5 },
-  rata: { torso: { r: 2.25, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 2.6, x: 0, y: 0.15, sy: 0.92 }, leg: 0.7, arm: 0.45 },
-  gato: { torso: { r: 2.3, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 2.85, x: 0, y: 0.25, sy: 0.9 }, leg: 0.7, arm: 0.45 },
   cucaracha: { torso: { r: 2.3, y: 5, s: [1, 1.45, 0.9] }, skull: { r: 2.4, x: -0.35, y: 0.6, sy: 0.82 }, leg: 0.7, arm: 0.45 },
 };
+
+/** A rider that gives no fit of its own (every model measures its own: custom-rider.ts). */
+const DEFAULT_FIT: Fit = { torso: { r: 2.3, y: 4.6, s: [1, 1.12, 0.92] }, skull: { r: 2.85, x: 0, y: 0.25, sy: 0.9 }, leg: 0.7, arm: 0.45 };
 
 /** What applyOutfit put on a rig (and what it hid), so the next call can take it off. */
 interface Worn {
@@ -312,7 +312,7 @@ export function applyOutfit(rig: SkaterRig, kind: CharacterId, outfit: Outfit, t
     o.visible = false;
     next.hidden.push(o);
   };
-  const fit = (rig.root.userData.fit as Fit | undefined) ?? FIT[kind] ?? FIT.ardilla!;
+  const fit = (rig.root.userData.fit as Fit | undefined) ?? FIT[kind] ?? DEFAULT_FIT;
   // A model rider's limbs and head: the frames measured on it (custom-rider fitClothes).
   const frames = rig.root.userData.fitFrames as Partial<Record<"frontLeg" | "backLeg" | "frontArm" | "backArm" | "head", THREE.Group>> | undefined;
   const own = rig;

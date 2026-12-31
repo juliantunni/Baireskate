@@ -7,7 +7,8 @@ import { loadOutfitModels } from "./outfit-models";
  * The riders made in Blender (Julián's cats), loaded once from public/models/riders and registered
  * with skater3d's buildSkater. The engine waits only for the ones it needs to start (loadFirstRiders:
  * the guests' cockroach, and your own cat) and brings the rest in after the park's up; the previews wait
- * for them all (loadRiderModels). Until its model is in, a cat comes out as the code-built one.
+ * for them all (loadRiderModels). Until its model is in, a rider is unseen (skater3d buildSkater): there
+ * are no code-built riders. One that fails is asked for again, a few times, a while after.
  */
 const FILES: Partial<Record<CharacterId, string>> = {
   gato_negro: "/models/riders/gato_negro.glb",
@@ -22,18 +23,21 @@ const FILES: Partial<Record<CharacterId, string>> = {
 };
 
 const loads = new Map<CharacterId, Promise<void>>();
-/** In, or not coming (it failed: the code-built one stands in). */
+/** In, or not coming for now (it failed: it's asked again, RETRIES times). */
 const settled = new Set<CharacterId>();
 const listeners = new Set<(kind: CharacterId) => void>();
 let all: Promise<void> | null = null;
 let ready = false;
 let failed = 0;
+const RETRIES = 4;
+const RETRY_MS = 8000;
+const tries = new Map<CharacterId, number>();
 
 /** Riders whose model didn't come (the metrics: a slow or broken download). */
 export const riderModelFailures = () => failed;
 
 export const riderModelsReady = () => ready;
-/** A rider made in Blender (shown only once its model is in, never the code-built stand-in). */
+/** A rider made in Blender (shown only once its model is in). */
 export const hasRiderModel = (kind: CharacterId) => kind in FILES;
 /** Whether this rider can be built as it should look (nothing on its way). */
 export const riderReady = (kind: CharacterId) => !hasRiderModel(kind) || settled.has(kind);
@@ -58,8 +62,15 @@ function load(kind: CharacterId): Promise<void> {
         const rider = await parseRider(await res.arrayBuffer(), { springyTail: kind !== "cucaracha", insect: kind === "cucaracha" });
         if (!rider.report.error) registerModelRider(kind, rider.build);
       } catch {
-        // That one stays the code-built cat.
+        // Unseen for now: asked again in a while.
         failed += 1;
+        const n = (tries.get(kind) ?? 0) + 1;
+        tries.set(kind, n);
+        if (n <= RETRIES)
+          setTimeout(() => {
+            loads.delete(kind);
+            void load(kind);
+          }, RETRY_MS * n);
       }
       settled.add(kind);
       listeners.forEach((l) => l(kind));

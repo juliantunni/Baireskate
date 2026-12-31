@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { buildSkater, poseSkater } from "./skater3d";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { NO_INK_LAYER, toonMaterial } from "./toon";
 
@@ -70,37 +69,6 @@ export function moscaBackpack(): THREE.Group {
   strap.position.set(1.4, 0.1, 0.3);
   pack.add(strap);
   prop.add(pack);
-  finishNpc(prop);
-  return prop;
-}
-
-/** The rat's spray cans: three on the floor by its side, one knocked over. */
-function rataCans(): THREE.Group {
-  const prop = new THREE.Group();
-  const can = (color: number, cap: number) => {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 2.3, 16), mat(color));
-    body.position.y = 1.15;
-    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xc9ccd2));
-    shoulder.position.y = 2.3;
-    shoulder.scale.y = 0.45;
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.45, 12), mat(cap));
-    top.position.y = 2.7;
-    const nozzle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), mat(INK));
-    nozzle.position.set(0.28, 2.82, 0);
-    g.add(body, shoulder, top, nozzle);
-    return g;
-  };
-  const a = can(0x2f8fd6, 0x2f8fd6);
-  a.position.set(1.6, 0, -3.4);
-  const b = can(0x6db33f, 0xf4f2ec);
-  b.position.set(2.7, 0, -4.0);
-  b.rotation.y = 1.1;
-  // Knocked over: on its side, rolled off a little.
-  const c = can(0xf2c230, 0x141418);
-  c.rotation.set(0, 0.7, Math.PI / 2);
-  c.position.set(1.2, 0.55, -5.1);
-  prop.add(a, b, c);
   finishNpc(prop);
   return prop;
 }
@@ -244,63 +212,6 @@ export function finishNpc(root: THREE.Group): void {
     child.castShadow = true;
     child.receiveShadow = true;
   });
-}
-
-/**
- * The rat at the back: the riders' rat, standing, in a purple beanie and baggy
- * black pants. Faces +x.
- */
-export function buildRataNpc(): NpcRig & { prop: THREE.Group } {
-  const PURPLE = 0x6b3fa0;
-  const PURPLE_DARK = 0x4e2c78;
-  const PANTS = 0x1b1b21;
-  const rig = buildSkater("rata");
-  // Standing, nothing under the feet, legs side by side.
-  poseSkater(rig, { x: 0, y: 0, z: 0, heading: 0, switchStance: false, crouch: 0, pushing: false, pushClock: 0, lean: 0, grabbing: false, airborne: false, bail: null, lift: 0, speed: 0, ticTac: false, stall: null, time: 0 }, 0, 1);
-  rig.frontLeg.position.set(1.05, 2.9, 0.2);
-  rig.backLeg.position.set(-1.05, 2.9, 0.2);
-  rig.frontArm.rotation.z = 0.35;
-  rig.backArm.rotation.z = -0.35;
-  // Looking where the chest faces.
-  rig.head.rotation.y = -Math.PI / 2 + 0.25;
-  // Baggy pants: wide legs hanging over the feet, and the seat.
-  for (const leg of [rig.frontLeg, rig.backLeg]) {
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 2.5, 12), mat(PANTS));
-    cuff.position.y = -1.15;
-    leg.add(cuff);
-  }
-  const seat = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.25, 1.7, 16), mat(PANTS));
-  seat.position.set(0, 2.85, 0.1);
-  seat.scale.z = 0.9;
-  rig.body.add(seat);
-  // The beanie: a dome over the top of the head, a rolled band and a pompom.
-  const beanie = new THREE.Group();
-  beanie.position.set(-0.2, 0.75, 0);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(PURPLE));
-  dome.scale.y = 1.15;
-  beanie.add(dome);
-  const roll = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.42, 8, 24), mat(PURPLE_DARK));
-  roll.rotation.x = Math.PI / 2;
-  beanie.add(roll);
-  beanie.add(ball(0.6, PURPLE_DARK, 0, 3.05, 0));
-  rig.head.add(beanie);
-  // The whole rat turned to look along +x (the rig's chest faces +z).
-  const root = new THREE.Group();
-  const turn = new THREE.Group();
-  turn.rotation.y = Math.PI / 2;
-  turn.add(rig.root);
-  root.add(turn);
-  finishNpc(root);
-  return {
-    prop: rataCans(),
-    root,
-    body: rig.body,
-    head: rig.head,
-    joints: [rig.tail],
-    tick: (t) => {
-      rig.tail.rotation.x = 0.15 + Math.sin(t * 2.4) * 0.12;
-    },
-  };
 }
 
 /**

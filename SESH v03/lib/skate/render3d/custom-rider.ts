@@ -268,7 +268,7 @@ function mergeByMaterial(own: THREE.Group): THREE.Group {
 
 // ---- Where the clothes go on a model rider.
 
-/** The code-built riders' limbs (skater3d frame): radius, and length from the joint to the foot's or paw's end. */
+/** The clothes' reference limb: radius, and length from the joint to the foot's or paw's end. */
 const REF = { leg: { r: 0.7, len: 3.05 }, arm: { r: 0.45, len: 2.75 } };
 
 /** A piece's own vertices (not the pieces hung under it), in its frame. */

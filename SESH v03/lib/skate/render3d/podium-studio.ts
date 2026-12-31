@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { DEFAULT_BOARD, type Podium, type PodiumBoards } from "../../legacy/types";
-import type { CharacterId } from "../prefs";
+import { toCharacter } from "../prefs";
 import { heightAt } from "../world";
 import { buildBoardModel, type BoardModel } from "./board-model";
 import { applyOutfit } from "./outfit3d";
-import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater, type SkaterRig } from "./skater3d";
+import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, isUnseenRider, poseSkater, type SkaterRig } from "./skater3d";
 import { NO_INK_LAYER, ToonPost, shadows, toonMaterial } from "./toon";
 
 /**
@@ -178,8 +178,11 @@ export class PodiumStudio {
     for (const step of STEPS) {
       const entry = podium.top.find((e) => e.place === step.place);
       if (!entry) continue;
-      const kind = entry.char as CharacterId;
+      // (an old id, as saved or sent: the cat it stands for)
+      const kind = toCharacter(entry.char);
       const rig = buildSkater(kind);
+      // Never anyone but their own model: no photo rather than a stand-in.
+      if (isUnseenRider(rig)) throw new Error(`rider model missing: ${kind}`);
       applyOutfit(rig, kind, entry.outfit);
       const board = buildBoardModel(boards[step.place] ?? DEFAULT_BOARD);
       board.group.scale.setScalar(0.85);

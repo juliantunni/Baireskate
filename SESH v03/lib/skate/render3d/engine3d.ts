@@ -41,7 +41,7 @@ import { markerFont } from "./podium-photo";
 import { podiums } from "../../legacy/podiums";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, ceilingVisible, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { TRICKS } from "../tricks";
-import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, poseSkater } from "./skater3d";
+import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, isUnseenRider, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { loadFirstRiders, loadRiderModels, onRiderModel, riderModelsReady, riderReady } from "./rider-models";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
@@ -158,7 +158,7 @@ const BACK_IN_S = 0.7;
 /**
  * The 3D engine, toon version (v03): same game (physics, input, score, HUD,
  * sound), cel-shaded at full resolution with hard sun shadows and ink lines,
- * a 3D squirrel, and the high Ragnarena-style camera.
+ * Julián's riders, and the high Ragnarena-style camera.
  */
 /** When each part of the start was done (ms since the page opened), for the load metric. */
 export const loadTimes = { riders: 0, light: 0 };
@@ -2115,7 +2115,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     painter.group.visible = !hides.graffiti && !diagFlag("nopaint");
     // Watching, or the menu's empty park: no skater of your own.
     const nobody = watching || (menu && menuView.stage() === "park");
-    rig.root.visible = !nobody && (testRider !== null || riderReady(riderKind)) && !(photoing && photo.camera.view === "first") && !hides.me;
+    rig.root.visible = !nobody && (testRider !== null || (riderReady(riderKind) && !isUnseenRider(rig))) && !(photoing && photo.camera.view === "first") && !hides.me;
     board.visible = !nobody && !hides.me;
     // You, for the others (hidden on the start screen and while watching); then them.
     const shown = phase !== "intro" && !watching;

@@ -65,6 +65,8 @@ export function RiderTestPanel() {
         import("@/lib/skate/render3d/board-model"),
         import("@/lib/skate/render3d/toon"),
       ]);
+      // (the black cat beside it, as in the park)
+      await (await import("@/lib/skate/render3d/rider-models")).loadRiderModels();
       if (stop) return;
       THREE.ColorManagement.enabled = false;
       const renderer = new THREE.WebGLRenderer({ canvas: c, antialias: false });
@@ -96,7 +98,7 @@ export function RiderTestPanel() {
       const boards: { dispose(): void }[] = [];
       for (const [x, rig] of [
         [-9, rider.parsed.build()],
-        [9, buildSkater("gato")],
+        [9, buildSkater("gato_negro")],
       ] as const) {
         const stand = new THREE.Group();
         stand.position.x = x;

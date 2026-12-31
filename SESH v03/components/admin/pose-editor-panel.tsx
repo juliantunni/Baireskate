@@ -412,7 +412,7 @@ export function PoseEditorPanel() {
         import("@/lib/skate/render3d/custom-rider"),
       ]);
       await (await import("@/lib/skate/render3d/rider-models")).loadRiderModels();
-      let rig: SkaterRig = buildSkater(kind === "pj" ? "gato" : kind);
+      let rig: SkaterRig = buildSkater(kind === "pj" ? "gato_negro" : kind);
       rigRef.current = rig;
       if (kind === "pj") {
         const stored = await custom.loadTestRider();

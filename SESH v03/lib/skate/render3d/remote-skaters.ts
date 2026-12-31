@@ -5,7 +5,7 @@ import type { RemotePlayer } from "../../multiplayer/net";
 import { GRAB_NAMES, GRIND_FAMILIES, TRICK_IDS } from "../poses";
 import type { RemoteSound } from "../audio/remote-audio";
 import { buildBoardModel, type BoardModel } from "./board-model";
-import { buildSkater, poseSkater, type SkaterPoseInput, type SkaterRig } from "./skater3d";
+import { buildSkater, isUnseenRider, poseSkater, riderBuilt, type SkaterPoseInput, type SkaterRig } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
 import { riderReady } from "./rider-models";
 import { decodeOutfit } from "../../outfit/types";
@@ -171,7 +171,8 @@ export class RemoteSkaters {
     const wall = Date.now();
     for (const player of players.values()) {
       let r = this.remotes.get(player.id);
-      if (r && r.lookRev !== player.lookRev) {
+      // (built before their model was in: again, now that it is)
+      if (r && (r.lookRev !== player.lookRev || (isUnseenRider(r.rig) && riderBuilt(player.char)))) {
         this.remove(player.id);
         r = undefined;
       }
@@ -183,7 +184,7 @@ export class RemoteSkaters {
       const samples = player.samples;
       const latest = samples.at(-1);
       const shown = latest !== undefined && ((latest.p[17] ?? 0) & FLAG.visible) !== 0 && now - latest.at < STALE_MS;
-      r.rig.root.visible = shown && !this.hidden;
+      r.rig.root.visible = shown && !this.hidden && !isUnseenRider(r.rig);
       r.board.group.visible = shown && !this.hidden;
       if (!shown || !latest) continue;
 

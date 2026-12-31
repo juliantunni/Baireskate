@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { NpcId } from "../../quests/types";
 import { colorOf } from "./custom-rider";
-import { buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, buildRataNpc, finishNpc, lightUp, moscaBackpack, type NpcRig } from "./npc3d";
+import { buildDiogenes, buildMoscaNpc, buildPalomaNpc, buildProfe, finishNpc, lightUp, moscaBackpack, type NpcRig } from "./npc3d";
 import { RIDER_SIZE } from "./rider-size";
 import { toonMaterial } from "./toon";
 
@@ -19,7 +19,19 @@ const UNITS_PER_METER = 15;
 const FILES: Partial<Record<NpcId, string>> = { christian: "/models/npc/christian.glb", mosca: "/models/npc/mosca.glb", rata: "/models/npc/rata.glb", diogenes: "/models/npc/diogenes.glb" };
 /** As big as the cats (Julián, 28-dic): built at their height, drawn at their size. */
 const CAT_SIZED: ReadonlySet<NpcId> = new Set(["rata", "mosca"]);
-const CODE: Record<NpcId, () => Built> = { christian: buildProfe, rata: buildRataNpc, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
+// (the rat is only Julián's model: no code-built one, ever; until it's in, nothing is seen)
+const CODE: Partial<Record<NpcId, () => Built>> = { christian: buildProfe, mosca: buildMoscaNpc, paloma: buildPalomaNpc, diogenes: buildDiogenes };
+
+/** Nothing seen: one whose model isn't in (and has no other). */
+function unseenNpc(): Built {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  const head = new THREE.Group();
+  body.add(head);
+  root.add(body);
+  root.visible = false;
+  return { root, body, head, still: true };
+}
 
 /** A piece of the model: "body", or with its name after it ("body_mosca"). */
 function pieceOf(model: THREE.Object3D, piece: string): THREE.Group | undefined {
@@ -61,7 +73,7 @@ export function loadNpcModel(id: NpcId): Promise<void> {
 export function buildNpc(id: NpcId): Built {
   const scene = scenes.get(id);
   const size = CAT_SIZED.has(id) ? RIDER_SIZE : 1;
-  if (!scene) return { ...CODE[id](), size };
+  if (!scene) return { ...(CODE[id] ?? unseenNpc)(), size };
   // (the regulars face +x; the file, +z)
   const model = scene.clone(true);
   model.rotation.y = Math.PI / 2;

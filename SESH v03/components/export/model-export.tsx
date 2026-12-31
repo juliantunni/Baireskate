@@ -1,5 +1,7 @@
 "use client";
 
+import type { CharacterId } from "@/lib/skate/prefs";
+import { loadRiderModels } from "@/lib/skate/render3d/rider-models";
 import { useEffect, useState } from "react";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
@@ -47,7 +49,7 @@ interface Model {
   build: () => THREE.Object3D;
 }
 
-const rider = (kind: "ardilla" | "rata" | "gato" | "cucaracha") => () => {
+const rider = (kind: CharacterId) => () => {
   const rig = buildSkater(kind);
   poseSkater(rig, STILL, 0, 1);
   return rig.root;
@@ -72,9 +74,6 @@ const park = () => {
 const MODELS: readonly Model[] = [
   { id: "park", name: "Park completo (Villa Luro)", build: park },
   { id: "cucaracha", name: "Cucaracha", build: rider("cucaracha") },
-  { id: "rata", name: "Rata", build: rider("rata") },
-  { id: "gato", name: "Gato", build: rider("gato") },
-  { id: "ardilla", name: "Ardilla", build: rider("ardilla") },
   {
     id: "tabla",
     name: "Tabla",
@@ -153,7 +152,7 @@ async function exportGlb(model: Model): Promise<Blob> {
   holder.name = model.name;
   holder.scale.setScalar(1 / UNITS_PER_METER);
   // (the regulars that come from a file)
-  await Promise.all([loadNpcModel("christian"), loadNpcModel("mosca"), loadNpcModel("rata"), loadNpcModel("diogenes")]);
+  await Promise.all([loadNpcModel("christian"), loadNpcModel("mosca"), loadNpcModel("rata"), loadNpcModel("diogenes"), loadRiderModels()]);
   const object = model.build();
   object.name = object.name || model.id;
   holder.add(object);

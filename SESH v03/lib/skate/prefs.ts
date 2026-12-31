@@ -10,7 +10,8 @@ import { AREAS } from "./world";
  * Google, the cockroach for guests. The squirrel, the rat and the old cat are only NPCs and older
  * saves now.
  */
-export type CharacterId = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia" | "gato_brunito" | "gato_garfield" | "gato_vaca" | "cucaracha" | "ardilla" | "rata" | "gato";
+/** The riders there are: Julián's models (public/models/riders), nothing else. */
+export type CharacterId = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia" | "gato_brunito" | "gato_garfield" | "gato_vaca" | "cucaracha";
 export type PlayerCat = "gato_negro" | "gato_gris" | "gato_blanco" | "gato_bru" | "gato_persia" | "gato_brunito" | "gato_garfield" | "gato_vaca";
 export type NaturalStance = "regular" | "goofy";
 export type TimeOfDay = "manana" | "atardecer" | "noche";
@@ -40,9 +41,6 @@ export const CHARACTERS: readonly { id: CharacterId; name: string }[] = [
   { id: "gato_garfield", name: "Gato naranja" },
   { id: "gato_vaca", name: "Gato vaca" },
   { id: "cucaracha", name: "Cucaracha" },
-  { id: "rata", name: "Rata" },
-  { id: "gato", name: "Gato" },
-  { id: "ardilla", name: "Ardilla" },
 ];
 /** What a player signed in with Google picks from, in the start screen's order (the guest rides the cockroach). */
 export const PLAYER_CATS: readonly { id: PlayerCat; name: string }[] = CHARACTERS.filter((c): c is { id: PlayerCat; name: string } => c.id.startsWith("gato_"));
@@ -54,6 +52,10 @@ export const isPlayerCat = (id: string): id is PlayerCat => PLAYER_CATS.some((c)
  */
 const WIRE: Record<string, string> = { gato_negro: "gato", gato_gris: "rata", gato_blanco: "ardilla" };
 export const toWire = (id: CharacterId): string => WIRE[id] ?? id;
+/** Any id, as kept or sent anywhere (old saves, the server, an old game): the rider it is now. */
+export function toCharacter(v: unknown): CharacterId {
+  return CHARACTERS.some((c) => c.id === v) ? (v as CharacterId) : fromWire(v);
+}
 export function fromWire(v: unknown): CharacterId {
   const back = Object.entries(WIRE).find(([, w]) => w === v)?.[0] as CharacterId | undefined;
   return back ?? (v === "cucaracha" || v === "gato_bru" || v === "gato_persia" || v === "gato_brunito" || v === "gato_garfield" || v === "gato_vaca" ? v : "gato_negro");
