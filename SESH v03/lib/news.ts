@@ -5,7 +5,6 @@
  * the way to it, and a short explanation where it is, until you've read it (lib/seen.ts: with your account).
  */
 
-import { CREW_FOUND_TRICKS } from "./crew/types";
 import { seen } from "./seen";
 
 export type NewsKind = "logro" | "truco";
@@ -19,18 +18,8 @@ export interface GameUpdate {
   text: readonly string[];
 }
 
-export const UPDATES: readonly GameUpdate[] = [
-  {
-    id: "crew-2",
-    where: "crew",
-    title: "Nuevo: las crews",
-    text: [
-      "Una crew es tu grupo de amigos en el park: tienen su propio chat de texto y de voz, privado, y pueden filmarse clips entre ustedes.",
-      `Para armar una crew alcanza con aprender ${CREW_FOUND_TRICKS} trucos. Para que te inviten, no hace falta ninguno.`,
-      "Se entra con Google: las invitaciones y tu crew quedan guardadas en tu cuenta.",
-    ],
-  },
-];
+/** (the crews' one, "crew-2", came out on Julián's word on 31-dic: it kept coming back) */
+export const UPDATES: readonly GameUpdate[] = [];
 
 const NEW_KEY = "sesh-news";
 
