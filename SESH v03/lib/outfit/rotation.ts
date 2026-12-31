@@ -43,15 +43,15 @@ export function seasonPresent(now = Date.now()): OutfitItem | undefined {
   return OUTFIT_ITEMS.find((i) => i.season && !seasonOver(i, now));
 }
 
-/** Yours: bought, or free (a holiday's free piece, after its days, only if you put it on then: it's in `owned`). */
+/** Yours: bought, won, or free (a holiday's free piece, after its days, only if you put it on then: it's in `owned`). */
 export function isYours(item: OutfitItem, owned: readonly string[], now = Date.now()): boolean {
-  return owned.includes(item.id) || (item.price === 0 && !seasonOver(item, now));
+  return owned.includes(item.id) || (item.price === 0 && !item.prize && !seasonOver(item, now));
 }
 
-/** On sale now: any piece that isn't a weekly one, or one of this week's; a holiday's, in its days. */
+/** On sale now (a prize never is): any piece that isn't a weekly one, or one of this week's; a holiday's, in its days. */
 export function onSale(id: string, now = Date.now()): boolean {
   const item = OUTFIT_ITEMS.find((i) => i.id === id);
-  if (!item || seasonOver(item, now)) return false;
+  if (!item || item.prize || seasonOver(item, now)) return false;
   return !item.weekly || weeklyItems(now).some((i) => i.id === id);
 }
 

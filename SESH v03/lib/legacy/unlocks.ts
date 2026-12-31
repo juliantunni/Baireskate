@@ -96,7 +96,7 @@ export function priceOf(item: string): number | null {
     COLORS.find((c) => c.id === item)?.price ??
     BRUSHES.find((b) => b.id === item)?.price ??
     SKINS.find((s) => s.id === item)?.price ??
-    OUTFIT_ITEMS.find((o) => o.id === item)?.price ??
+    OUTFIT_ITEMS.find((o) => o.id === item && !o.prize)?.price ??
     null
   );
 }
