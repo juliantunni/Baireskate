@@ -90,6 +90,9 @@ interface Remote {
   delay: number;
 }
 
+/** (scratch, for the heading) */
+const facing = new THREE.Vector3();
+
 export interface RemoteTag {
   /** The player's id in the live room (to challenge them). */
   id: string;
@@ -102,6 +105,8 @@ export interface RemoteTag {
   color?: string;
   /** Last month's champion (a crown by the name). */
   champ?: boolean;
+  /** The way they face (radians, like the sim's heading): for /camara's player's view. */
+  heading?: number;
 }
 
 const qa = new THREE.Quaternion();
@@ -270,6 +275,7 @@ export class RemoteSkaters {
         chat: player.chat && player.chat.until > wall ? player.chat.text : null,
         lvl: player.lvl,
         champ: !!player.tag && player.tag === champion.tag(),
+        heading: Math.atan2(facing.set(1, 0, 0).applyQuaternion(r.rig.root.quaternion).z, facing.x),
       });
     }
     return tags;
