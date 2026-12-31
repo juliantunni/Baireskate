@@ -673,6 +673,115 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     camera3.updateMatrixWorld();
   };
 
+  /**
+   * /camara's filmer (Julián 31-dic, "Skate Filmer / Flow Cam"): rolling beside and behind the rider like someone
+   * filming on a board. Each axis eases on its own (the height slower), the look eases apart from the body (the
+   * filmer's wrist) to a bit ahead of them, and a faint sway with speed. Three heights: low (on the floor: ollies
+   * don't lift it, only a big drop or a ramp does), normal, and in the air (up after them, a little late). The park's
+   * height map keeps it out of the concrete, and lifts it where a wall would come between them.
+   */
+  const FILM = (() => {
+    const tall = SKATER_HEIGHT * SKATER_SCALE + STANDOFF;
+    // (Gemini's (-1.6, 0.7, -2.4) m for someone 1.8 m tall, as the rider's height here)
+    return { side: tall * 0.9, up: tall * 0.4, back: tall * 1.35, low: tall * 0.25, lift: tall * 4, fov: 70, fisheye: 0.12, tall };
+  })();
+  const film = {
+    on: false,
+    id: "",
+    pos: new THREE.Vector3(),
+    look: new THREE.Vector3(),
+    yaw: 0,
+    side: 1,
+    floor: 0,
+    prev: { x: 0, y: 0 },
+    vel: { x: 0, y: 0 },
+    clock: 0,
+  };
+  const placeFilmerCamera = (dt: number): boolean => {
+    const v = spectate.get();
+    const them = lastTags.find((t) => t.id === v.target);
+    if (!them || dt <= 0) return false;
+    const damp = (from: number, to: number, rate: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
+    const feet = them.h - FILM.tall;
+    const ground = heightAt(them.x, them.y);
+    const air = feet > ground + 4;
+    const fresh = !film.on || film.id !== them.id;
+    // Their speed, smoothed (positions come in steps).
+    const vx = fresh ? 0 : (them.x - film.prev.x) / dt;
+    const vy = fresh ? 0 : (them.y - film.prev.y) / dt;
+    film.vel.x = fresh ? 0 : damp(film.vel.x, vx, 5);
+    film.vel.y = fresh ? 0 : damp(film.vel.y, vy, 5);
+    film.prev = { x: them.x, y: them.y };
+    const speed = Math.hypot(film.vel.x, film.vel.y);
+    // Behind where they go (the way they face when slow), turning smoothly.
+    const going = speed > 25 ? Math.atan2(film.vel.y, film.vel.x) : (them.heading ?? film.yaw);
+    if (fresh) film.yaw = going;
+    else film.yaw += Math.atan2(Math.sin(going - film.yaw), Math.cos(going - film.yaw)) * (1 - Math.exp(-(air ? 0.8 : 2.6) * dt));
+    film.side = fresh ? spectate.side() : damp(film.side, spectate.side(), 1.6);
+    const fx = Math.cos(film.yaw);
+    const fy = Math.sin(film.yaw);
+    // (right of the way they go, in the park's x, y)
+    const rx = -fy;
+    const ry = fx;
+    // The floor it films from: low, it stays on the ground under them unless they go well up or down.
+    if (fresh) film.floor = ground;
+    else if (!spectate.low()) film.floor = air ? damp(film.floor, feet, 2.2) : damp(film.floor, feet, 4);
+    else if (Math.abs(ground - film.floor) > FILM.lift || (!air && Math.abs(feet - film.floor) > FILM.lift)) film.floor = damp(film.floor, air ? ground : feet, 1.2);
+    const up = spectate.low() ? FILM.low : FILM.up;
+    // Where it would stand, that far out (1 = all the way): on a floor not much higher than theirs, with
+    // nothing between them and it. Against a wall or a ramp it comes in closer, rather than up over it.
+    const spot = (k: number, side = film.side) => {
+      const x = them.x + (-fx * FILM.back + rx * FILM.side * side) * k;
+      const y = them.y + (-fy * FILM.back + ry * FILM.side * side) * k;
+      const z = Math.max(film.floor, heightAt(x, y)) + up;
+      let clear = heightAt(x, y) <= Math.max(film.floor, feet) + FILM.tall * 0.5;
+      for (let i = 1; i <= 6 && clear; i++) {
+        const t = i / 7;
+        const line = feet + FILM.tall * 0.6 + (z - feet - FILM.tall * 0.6) * t;
+        if (heightAt(them.x + (x - them.x) * t, them.y + (y - them.y) * t) + 2 > line) clear = false;
+      }
+      return { x, y, z, clear };
+    };
+    let at = spot(1);
+    for (const k of [0.8, 0.6, 0.45, 0.32]) {
+      if (at.clear) break;
+      at = spot(k);
+    }
+    // (right behind them, if that's clear where the side isn't)
+    if (!at.clear) {
+      const behind = spot(1, 0);
+      if (behind.clear) at = behind;
+    }
+    // (still nothing: right up close, a bit higher)
+    if (!at.clear) at = { ...spot(0.25), clear: true };
+    const { x, y } = at;
+    let z = at.z;
+    // Rolling: the wheels' faint sway, more the faster.
+    film.clock += dt * (1 + speed / 60);
+    const rolling = air ? 0 : Math.min(1, speed / 140);
+    z += Math.sin(film.clock * 3.7) * 0.35 * rolling;
+    // Three is (x, height, y).
+    if (fresh) film.pos.set(x, z, y);
+    else film.pos.set(damp(film.pos.x, x, 5), damp(film.pos.y, z, air ? 2.5 : spectate.low() ? 3 : 4), damp(film.pos.z, y, 5));
+    film.pos.y = Math.max(film.pos.y, heightAt(film.pos.x, film.pos.z) + 1.5);
+    // The look: a little ahead of them, at the chest, on its own easing (the wrist).
+    const ax = them.x + film.vel.x * 0.3;
+    const ay = them.y + film.vel.y * 0.3;
+    const az = feet + FILM.tall * 0.55;
+    if (fresh) film.look.set(ax, az, ay);
+    else film.look.set(damp(film.look.x, ax, 7), damp(film.look.y, az, air ? 4 : 6), damp(film.look.z, ay, 7));
+    camera3.position.copy(film.pos);
+    camera3.lookAt(film.look);
+    camera3.rotateZ(Math.sin(film.clock * 2.1) * 0.006 * rolling);
+    camera3.fov = FILM.fov;
+    camera3.updateProjectionMatrix();
+    camera3.updateMatrixWorld();
+    post.setFisheye(FILM.fisheye);
+    film.on = true;
+    film.id = them.id;
+    return true;
+  };
+
   const photoPivot = new THREE.Vector3();
   /** The picture shifted for the Polaroid's window (cleared when it isn't). */
   let photoShifted = false;
@@ -929,6 +1038,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     else if (event.code === "Digit2") spectate.fixed();
     else if (event.code === "Digit3") spectate.turn();
     else if (event.code === "Digit4") spectate.follow();
+    else if (event.code === "Digit5") spectate.filmer();
+    else if (event.code === "KeyX" && spectate.get().mode === "filmer") spectate.switchSide();
+    else if (event.code === "KeyG" && spectate.get().mode === "filmer") spectate.toggleLow();
     else if (event.code === "KeyH") spectate.toggleClean();
     else if (event.code === "KeyL") spectate.toggleLock();
     else if (DRONE_KEYS.has(event.code) && spectate.get().mode === "drone") droneKeys.add(event.code);
@@ -1856,6 +1968,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     holding = hold !== null;
     const watching = phase === "watching";
+    const filming = watching && spectate.get().mode === "filmer";
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.
     const clipKind = clips.get().kind;
     const reviewing = clipKind !== "idle" && clipKind !== "recording";
@@ -2069,7 +2182,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     speedFxHigh = ease(smooth01((fastHigh - L.speedFromHigh) / SPEED_SPAN), speedFxHigh);
     linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
     linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
-    if (!menu && !painting && !photoing) {
+    // (/camara's filmer places itself last: its own lens)
+    if (filming && placeFilmerCamera(dtMs / 1000)) setCeilingVisible(camera3.position.y < CEILING_VIEW);
+    else if (!menu && !painting && !photoing) {
       const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh) + L.cradleFov * cradleCam;
       if (Math.abs(camera3.fov - fov) > 0.01) {
         camera3.fov = fov;
@@ -2101,6 +2216,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       placePhotoCamera();
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
     }
+    if (!filming) film.on = false;
     if (watching && (spectate.get().mode === "drone" || spectate.get().mode === "fixed")) {
       placeRigCamera(dtMs / 1000);
       setCeilingVisible(camera3.position.y < CEILING_VIEW);

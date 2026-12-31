@@ -3,7 +3,7 @@
  * camera follows another player, or flies free over the park (left stick or
  * WASD to move, drag to turn). Who to follow is picked from who's online.
  */
-export type SpectateMode = "follow" | "free" | "drone" | "fixed" | "turn";
+export type SpectateMode = "follow" | "free" | "drone" | "fixed" | "turn" | "filmer";
 
 /**
  * /camara (moderators, to film a SESH; Julián 31-dic): a drone that flies anywhere, a camera that stays put, and
@@ -43,6 +43,19 @@ class Spectate {
   /** Following someone (or the turn), the view as they see it with the default camera (Julián 31-dic); off, drag turns it round them. */
   private locked = true;
   lockedView = (): boolean => this.locked;
+  /** The filmer (Julián 31-dic, "Skate Filmer / Flow Cam"): which side of the rider (1 right, -1 left), and low on the floor. */
+  private filmerSide: 1 | -1 = 1;
+  private filmerLow = false;
+  side = (): 1 | -1 => this.filmerSide;
+  low = (): boolean => this.filmerLow;
+  switchSide(): void {
+    this.filmerSide = this.filmerSide === 1 ? -1 : 1;
+    this.listeners.forEach((l) => l());
+  }
+  toggleLow(): void {
+    this.filmerLow = !this.filmerLow;
+    this.listeners.forEach((l) => l());
+  }
   toggleLock(): void {
     this.locked = !this.locked;
     this.listeners.forEach((l) => l());
@@ -75,6 +88,12 @@ class Spectate {
   setRiders(riders: { id: string; name: string }[], turn: string | null = null): void {
     this.riders = riders;
     const v = this.view;
+    if (v.mode === "filmer") {
+      // (the SESH's rider on turn, when there's one; otherwise whoever it was on, or the first)
+      const now = (turn ? riders.find((r) => r.id === turn) : undefined) ?? riders.find((r) => r.id === v.target) ?? riders[0];
+      this.set(now ? { mode: "filmer", target: now.id, name: now.name } : { mode: "filmer", target: null, name: "" });
+      return;
+    }
     if (v.mode === "turn") {
       // (between turns it stays on the last one)
       const now = turn ? riders.find((r) => r.id === turn) : undefined;
@@ -92,7 +111,7 @@ class Spectate {
     if (this.riders.length === 0) return;
     const i = this.riders.findIndex((r) => r.id === this.view.target);
     const next = this.riders[(((i < 0 ? 0 : i + step) % this.riders.length) + this.riders.length) % this.riders.length]!;
-    this.set({ mode: "follow", target: next.id, name: next.name });
+    this.set({ mode: this.view.mode === "filmer" ? "filmer" : "follow", target: next.id, name: next.name });
   }
 
   /** /camara: flying free from where the view is now. */
@@ -105,6 +124,11 @@ class Spectate {
   fixed(): void {
     if (this.view.mode !== "drone") this.rig.at = null;
     this.set({ mode: "fixed", target: null, name: "" });
+  }
+
+  /** /camara: the filmer, rolling beside the rider. */
+  filmer(): void {
+    this.set({ mode: "filmer", target: this.view.target, name: this.view.name });
   }
 
   /** /camara: whoever's on turn in the SESH. */

@@ -79,18 +79,21 @@ const DRONE_HELP = L(
   by("movete con el stick, mirá arrastrando y subí o bajá con las flechas", "WASD para moverte, arrastrá para mirar, E y Q para subir y bajar, R y F para inclinar, Shift para ir rápido", "stick izquierdo para moverte, derecho para girar, y subí o bajá con las flechas de la pantalla"),
   by("move with the stick, drag to look and go up or down with the arrows", "WASD to move, drag to look, E and Q to go up and down, R and F to tilt, Shift to go fast", "left stick to move, right stick to turn, and the on-screen arrows to go up or down"),
 );
-const KEYS = { drone: "1", fixed: "2", turn: "3", follow: "4" } as const;
+const KEYS = { drone: "1", fixed: "2", turn: "3", follow: "4", filmer: "5" } as const;
 
 /** /camara (moderators, to film a SESH): drone, fixed, the rider on turn, or following someone; and the screen clean. */
 function CameraPanel({ view }: { view: SpectateView }) {
   const clean = useSyncExternalStore(spectate.subscribe, spectate.clean, () => false);
   const locked = useSyncExternalStore(spectate.subscribe, spectate.lockedView, () => true);
+  const side = useSyncExternalStore(spectate.subscribe, spectate.side, () => 1 as const);
+  const low = useSyncExternalStore(spectate.subscribe, spectate.low, () => false);
   const touch = useTouch();
   const modes: { id: keyof typeof KEYS; label: string; go: () => void }[] = [
     { id: "drone", label: "Drone", go: () => spectate.drone() },
     { id: "fixed", label: L("Fija", "Fixed"), go: () => spectate.fixed() },
     { id: "turn", label: L("Turno", "Turn"), go: () => spectate.turn() },
     { id: "follow", label: L("Seguir", "Follow"), go: () => spectate.follow() },
+    { id: "filmer", label: "Filmer", go: () => spectate.filmer() },
   ];
   const hold = (lift: number) => ({
     onPointerDown: () => (spectate.lift = lift),
@@ -106,7 +109,7 @@ function CameraPanel({ view }: { view: SpectateView }) {
     <>
       <GbcPanel className="pointer-events-auto flex w-[min(26rem,92vw)] flex-col items-center gap-2 p-2.5 text-center" role="region" aria-label={L("Cámara", "Camera")}>
         <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{L("Cámara", "Camera")}</p>
-        <div className="grid w-full grid-cols-4 gap-1.5">
+        <div className="grid w-full grid-cols-5 gap-1.5">
           {modes.map((m) => (
             <PixelButton key={m.id} tone={view.mode === m.id ? undefined : "paper"} className="px-1 py-1.5 text-[13px]" onClick={m.go} aria-pressed={view.mode === m.id}>
               {m.label}
@@ -118,10 +121,11 @@ function CameraPanel({ view }: { view: SpectateView }) {
           {view.mode === "drone" ? <DeviceText>{DRONE_HELP}</DeviceText> : null}
           {view.mode === "fixed" ? L("La cámara queda quieta donde está. Para moverla, volvé al drone y elegí Fija de nuevo.", "The camera stays where it is. To move it, go back to the drone and pick Fixed again.") : null}
           {view.mode === "turn" ? (view.name ? <>{L("Turno de", "On turn:")} <strong>{view.name}</strong></> : L("Esperando el próximo turno de la sesh.", "Waiting for the sesh's next turn.")) : null}
+          {view.mode === "filmer" ? (view.target ? <>{L("Filmando a", "Filming")} <strong>{view.name}</strong>{L(" (en la sesh, el de turno)", " (in a sesh, whoever's on turn)")}</> : L("No hay nadie patinando ahora.", "Nobody is skating now.")) : null}
           {view.mode === "follow" || view.mode === "free" ? (view.target ? <>{L("Siguiendo a", "Following")} <strong>{view.name}</strong> · <DeviceText>{L(by("cambiá con las flechas", "Tab para el siguiente", "cambiá con las flechas"), by("switch with the arrows", "Tab for the next one", "switch with the arrows"))}</DeviceText></> : L("No hay nadie patinando ahora.", "Nobody is skating now.")) : null}
         </p>
         <div className="flex flex-wrap justify-center gap-2">
-          {view.mode === "follow" && spectate.count > 1 ? (
+          {(view.mode === "follow" || view.mode === "filmer") && spectate.count > 1 ? (
             <>
               <button type="button" className={ARROW} onClick={() => spectate.cycle(-1)} aria-label={L("Jugador anterior", "Previous player")}>
                 <ChevronLeft className="size-5" aria-hidden="true" />
@@ -129,6 +133,18 @@ function CameraPanel({ view }: { view: SpectateView }) {
               <button type="button" className={ARROW} onClick={() => spectate.cycle(1)} aria-label={L("Jugador siguiente", "Next player")}>
                 <ChevronRight className="size-5" aria-hidden="true" />
               </button>
+            </>
+          ) : null}
+          {view.mode === "filmer" ? (
+            <>
+              <PixelButton tone="paper" className="px-3 py-2" onClick={() => spectate.switchSide()}>
+                {side === 1 ? L("Lado derecho", "Right side") : L("Lado izquierdo", "Left side")}
+                {touch ? null : <span className="ml-1 opacity-60">X</span>}
+              </PixelButton>
+              <PixelButton tone="paper" className="px-3 py-2" onClick={() => spectate.toggleLow()} aria-pressed={low}>
+                {low ? L("Al ras del piso", "Low on the floor") : L("Altura normal", "Normal height")}
+                {touch ? null : <span className="ml-1 opacity-60">G</span>}
+              </PixelButton>
             </>
           ) : null}
           {view.mode === "follow" || view.mode === "turn" ? (
