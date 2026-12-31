@@ -257,7 +257,8 @@ export function SkaterHint() {
   const device = useDevice();
   const ref = useRef<HTMLDivElement>(null);
   // (anything in your menu: open it first)
-  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("board") || pending.has("clip") || pending.has("chat") || pending.has("comp") || pending.has("photo")) && !open && phase === "playing";
+  // (not for the photo: its button is on screen, on the right, and that one pulses)
+  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("board") || pending.has("clip") || pending.has("chat") || pending.has("comp")) && !open && phase === "playing";
   useEffect(() => {
     if (!on) return;
     const place = () => {
