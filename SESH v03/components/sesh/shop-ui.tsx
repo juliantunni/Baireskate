@@ -16,6 +16,7 @@ import { CategoryIcon, HangerIcon } from "./outfit-icons";
 import { ItemThumb } from "./outfit-thumb";
 import { OutfitPreview } from "./outfit-preview";
 import { BoardTuner } from "./board-tuner";
+import { usePendingHighlights } from "./quest-ui";
 import { BoardSpinner } from "./board-spinner";
 import { RiderPreview } from "./rider-preview";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
@@ -41,6 +42,8 @@ export function ShopPanel() {
   // A guest going to buy: the way in with Google.
   const [signIn, setSignIn] = useState(false);
   const [editing, setEditing] = useState(false);
+  // (the rat sent you to your board: its tab, then the pencil)
+  const toBoard = usePendingHighlights().has("board");
   const [boardMessage, setBoardMessage] = useState<string | null>(null);
   // In "Esta semana" (pieces of every kind): the last one picked, for the button below.
   const [weekPick, setWeekPick] = useState<string | null>(null);
@@ -165,6 +168,7 @@ export function ShopPanel() {
                   className={cn(
                     "flex aspect-square flex-1 items-center justify-center rounded-lg border-[3px] border-ink p-1.5 landscape:size-14 landscape:flex-none short:size-11",
                     on ? "bg-primary text-ink" : "bg-card text-ink",
+                    toBoard && c.id === "tabla" && !on && "quest-pulse",
                   )}
                 >
                   <CategoryIcon category={c.id} />
@@ -185,7 +189,7 @@ export function ShopPanel() {
                 onClick={() => setEditing(true)}
                 aria-label="Editar esta tabla"
                 title="Editar esta tabla"
-                className="absolute right-2 top-2 flex size-10 items-center justify-center rounded-lg border-[3px] border-ink bg-primary text-ink shadow-[2px_3px_0_0_var(--ink)]"
+                className={cn("absolute right-2 top-2 flex size-10 items-center justify-center rounded-lg border-[3px] border-ink bg-primary text-ink shadow-[2px_3px_0_0_var(--ink)]", toBoard && "quest-pulse")}
               >
                 <Pencil className="size-5" aria-hidden="true" />
               </button>

@@ -59,6 +59,10 @@ for (const [id, word] of Object.entries(NEED)) assert.ok(ids(labels.get(id) ?? "
 
 // The day's three: taken as you start riding, none followed, and all of them moving forward at once.
 const s: QuestSample = { x: 1200, y: 330, z: 0, speed: 60, heading: 0, mode: "ride", braking: false, manual: null, grind: null, time: 0 };
+// (not in the tutorial: then, the first lesson and nothing else)
+quests.step(s, 1 / 120);
+assert.equal(quests.dailyStatus().filter((d) => d.status === "active").length, 0, "no challenges in the tutorial");
+quests.tutorialOver = () => true;
 quests.step(s, 1 / 120);
 assert.equal(quests.dailyStatus().filter((d) => d.status === "active").length, 3, "the three, taken");
 assert.equal(quests.get().active, null, "none followed by itself");

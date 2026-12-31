@@ -8,7 +8,7 @@ import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { DAILY_COIN_CAP, NEW_TRICK_COINS, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { PRO_BOARD, isOldProBoard } from "@/lib/quests/pro-board";
-import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS, SESH_BOARD } from "@/lib/quests/rewards";
+import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS, SESH_BOARD, questDone } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS, CATEGORY_ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { TRICK_BY_ID, pieceKey } from "@/lib/progress/catalog";
@@ -275,7 +275,7 @@ const ACHIEVEMENT_PROOF: Readonly<Record<string, (p: PlayerProfile) => boolean>>
   compe: (p) => (p.compWins ?? 0) > 0,
   skate: (p) => p.wonModes?.includes("skate") ?? false,
   "pro-combo": (p) => p.bestCombo >= 2000,
-  misiones: (p) => CURRENT_QUESTS.every((q) => p.quests?.[q] !== undefined),
+  misiones: (p) => CURRENT_QUESTS.every((q) => questDone(q, (id) => p.quests?.[id] !== undefined)),
   "diogenes-30": (p) => (p.daily?.best ?? 0) >= DIOGENES_DAYS,
   ...Object.fromEntries(CATEGORY_ACHIEVEMENTS.map((a) => [a.id, (p: PlayerProfile) => (p.learned?.length ?? 0) >= a.tricks!])),
 };
@@ -579,7 +579,7 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
       const reward = QUEST_REWARDS[quest];
       if (!reward) throw new Error("no existe esa misión");
       if (done[quest]) return { profile, reply: { profile }, dirty };
-      if (reward.requires.some((r) => !done[r])) throw new Error("todavía no");
+      if (reward.requires.some((r) => !questDone(r, (id) => !!done[id]))) throw new Error("todavía no");
       profile.quests = { ...done, [quest]: Date.now() };
       if (reward.coins) profile.coins += reward.coins;
       if (reward.board && !profile.boards.some((b) => b.id === reward.board!.id)) profile.boards = [...profile.boards, { ...reward.board }];

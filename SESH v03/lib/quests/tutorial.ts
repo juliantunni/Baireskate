@@ -1,37 +1,17 @@
+import { L } from "../i18n";
 import type { NpcId } from "./types";
 
 /**
- * The tutorial: the park's regulars, one after the other. Until you're done with one, the next ones send
- * you back to them. Being done with one is having done the quests listed here (Christian's Combos is
- * optional: it's for those who already ride well); the Rata's also takes going back to her: she closes
- * it, telling you about the crews.
+ * The tutorial (Julián 31-dic): these missions, one after the other, each taken on its own as the last one's done (tracker.ts takeNext),
+ * wherever you are: nobody has to find anybody for them. Once through, the day's challenges start and Christian has something for you.
+ * What the regulars ask for apart from it starts when you talk to them (npc.ts).
  */
-export const TUTORIAL: readonly { npc: NpcId; quests: readonly string[] }[] = [
-  { npc: "christian", quests: ["c1-ollie", "c2-flat", "c3-grinds"] },
-  { npc: "mosca", quests: ["m1-chat", "m2-tabla", "m3-comp"] },
-  { npc: "paloma", quests: ["p1-camara", "p2-foto"] },
-  { npc: "rata", quests: ["r1-graffiti"] },
-];
+export const TUTORIAL: readonly string[] = ["c1-ollie", "c2-flat", "t3-manual", "t4-grind", "m1-chat", "t5-clip"];
+/** Any of these means they went through the lessons there were before: they aren't sent back to school. */
+const VETERAN: readonly string[] = ["c3-grinds", "c4-combos", "q4-grinds", "q5-combos"];
 
-/** Who the tutorial is at (null: finished). `done`: a quest done, and its reward handed over. */
-export function tutorialAt(done: (quest: string) => boolean, closed: boolean): NpcId | null {
-  const next = TUTORIAL.find((t) => !t.quests.every(done));
-  return next ? next.npc : closed ? null : TUTORIAL[TUTORIAL.length - 1]!.npc;
-}
-
-/** Whether the tutorial hasn't got to this one yet (Diógenes isn't in it: never). */
-export function tutorialWaits(npc: NpcId, at: NpcId | null): boolean {
-  if (!at) return false;
-  const order = (id: NpcId) => TUTORIAL.findIndex((t) => t.npc === id);
-  return order(npc) > order(at);
-}
+/** Finished? `done`: a quest done. */
+export const tutorialOver = (done: (quest: string) => boolean): boolean => TUTORIAL.every(done) || VETERAN.some(done);
 
 /** Their name with its article: "Hablar con la Mosca". */
-export const TUTOR_NAME: Partial<Record<NpcId, string>> = { christian: "Christian", mosca: "la Mosca", paloma: "la Paloma", rata: "la Rata" };
-
-/** What the ones further on say meanwhile (each NPC says one, then the other). */
-export function waitLines(at: NpcId): readonly [string, string] {
-  const who = TUTOR_NAME[at] ?? "";
-  const where: Partial<Record<NpcId, string>> = { christian: "Te espera en la entrada", mosca: "Seguí la flecha celeste", paloma: "Te espera en el bebedero" };
-  return [`¿Buscás a ${who}? ${where[at] ?? "Seguí la flecha celeste"}.`, `Andá a hablar con ${who}, después nos vemos…`];
-}
+export const TUTOR_NAME: Partial<Record<NpcId, string>> = { christian: "Christian", mosca: L("la Mosca", "the Fly"), paloma: L("la Paloma", "the Pigeon"), rata: L("la Rata", "the Rat") };

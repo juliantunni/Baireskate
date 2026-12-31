@@ -6,7 +6,7 @@ import { BIGSPINS, COMBO_BASES, DOUBLES, TRICKS, lateName } from "../lib/skate/t
 import { trickMoves } from "../lib/progress/trick-moves";
 import { QUESTS } from "../lib/quests/quests";
 import { CURRENT_QUESTS } from "../lib/quests/rewards";
-import { TUTORIAL, tutorialAt, tutorialWaits, waitLines } from "../lib/quests/tutorial";
+import { TUTORIAL, tutorialOver } from "../lib/quests/tutorial";
 
 let failures = 0;
 const check = (label: string, fn: () => void) => {
@@ -20,25 +20,14 @@ const check = (label: string, fn: () => void) => {
 };
 
 console.log("Tutorial");
-check("Christian, Mosca, Paloma, Rata, con todas las misiones del park menos Combos (opcional), cada una de quien la da", () => {
-  assert.deepEqual(TUTORIAL.map((t) => t.npc), ["christian", "mosca", "paloma", "rata"]);
-  assert.deepEqual(TUTORIAL.flatMap((t) => t.quests).sort(), CURRENT_QUESTS.filter((q) => q !== "c4-combos").sort());
-  for (const t of TUTORIAL) for (const q of t.quests) assert.equal(QUESTS.find((x) => x.id === q)?.giver, t.npc);
+check("todas las misiones del tutorial existen y cuentan para Misión cumplida", () => {
+  for (const q of TUTORIAL) assert.ok(QUESTS.some((x) => x.id === q) && CURRENT_QUESTS.includes(q), q);
 });
-check("de a uno, y la Rata lo cierra cuando cuenta lo de las crews", () => {
-  const done = new Set<string>();
-  const at = (closed = false) => tutorialAt((q) => done.has(q), closed);
-  for (const t of TUTORIAL) {
-    assert.equal(at(), t.npc);
-    for (const q of t.quests) done.add(q);
-  }
-  assert.equal(at(), "rata");
-  assert.equal(at(true), null);
-});
-check("los que siguen te mandan con el que toca; Diógenes no", () => {
-  assert.ok(tutorialWaits("mosca", "christian") && tutorialWaits("rata", "paloma"));
-  assert.ok(!tutorialWaits("christian", "mosca") && !tutorialWaits("mosca", "mosca") && !tutorialWaits("diogenes", "christian") && !tutorialWaits("rata", null));
-  assert.deepEqual(waitLines("christian"), ["¿Buscás a Christian? Te espera en la entrada.", "Andá a hablar con Christian, después nos vemos…"]);
+check("termina con las seis hechas, o si ya habían hecho las lecciones de antes", () => {
+  const over = (...ids: string[]) => tutorialOver((q) => ids.includes(q));
+  assert.ok(over(...TUTORIAL));
+  for (const q of TUTORIAL) assert.ok(!over(...TUTORIAL.filter((x) => x !== q)), q);
+  assert.ok(over("c3-grinds") && over("q5-combos") && !over() && !over("c1-ollie", "c2-flat", "m1-chat"));
 });
 
 console.log("S.K.A.T.E: cómo se hace");

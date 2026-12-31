@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MetricsSummary, MetricsTutorial } from "@/lib/server/metrics";
-import { QUEST_BY_ID } from "@/lib/quests/quests";
+import { QUESTS, QUEST_BY_ID } from "@/lib/quests/quests";
 import { TUTORIAL, TUTOR_NAME } from "@/lib/quests/tutorial";
 import { cn } from "@/lib/utils";
 import { GbcPanel, PixelButton } from "@/components/sesh/ui/pixel";
@@ -310,14 +310,17 @@ function TutorialFunnel({ data, th, td }: { data: MetricsTutorial | undefined; t
     data.steps.find((r) => r.step === step && Object.entries(f).every(([k, v]) => r[k as "npc"] === v))?.players ?? 0;
   const done = (quest: string) => data.done.find((d) => d.quest === quest)?.players ?? 0;
   const rows: { label: string; players: number; indent?: number }[] = [{ label: "Patinaron", players: data.skaters }];
-  for (const t of TUTORIAL) {
-    rows.push({ label: `Habló con ${TUTOR_NAME[t.npc] ?? t.npc}`, players: find("talk", { npc: t.npc }) });
-    for (const q of t.quests) {
-      const def = QUEST_BY_ID.get(q);
-      rows.push({ label: `Aceptó ${def?.name ?? q}`, players: find("accept", { quest: q }), indent: 1 });
-      for (const o of def?.objectives ?? []) rows.push({ label: o.label, players: find("objective", { quest: q, id: o.id }), indent: 2 });
-      rows.push({ label: `Terminó ${def?.name ?? q}`, players: done(q), indent: 1 });
-    }
+  const quest = (q: string) => {
+    const def = QUEST_BY_ID.get(q);
+    rows.push({ label: `Empezó ${def?.name ?? q}`, players: find("accept", { quest: q }) });
+    for (const o of def?.objectives ?? []) rows.push({ label: o.label, players: find("objective", { quest: q, id: o.id }), indent: 1 });
+    rows.push({ label: `Terminó ${def?.name ?? q}`, players: done(q), indent: 1 });
+  };
+  for (const q of TUTORIAL) quest(q);
+  // (what the regulars ask for, apart from it)
+  for (const id of ["christian", "mosca", "paloma", "rata"] as const) {
+    rows.push({ label: `Habló con ${TUTOR_NAME[id] ?? id}`, players: find("talk", { npc: id }) });
+    for (const def of QUESTS) if (def.giver === id && !TUTORIAL.includes(def.id)) quest(def.id);
   }
   return (
     <table className="w-full text-sm">

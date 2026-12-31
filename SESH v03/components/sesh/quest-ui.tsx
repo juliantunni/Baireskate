@@ -6,6 +6,7 @@ import { glossary } from "@/lib/glossary/store";
 import { Terms } from "./glossary-ui";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
+import { goalsPanel } from "@/lib/quests/goals-panel";
 import { TUTOR_NAME } from "@/lib/quests/tutorial";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
 import { OBJECTIVE_DONE, QUEST_DONE, quests, type ObjectiveDoneEvent, type QuestView } from "@/lib/quests/tracker";
@@ -27,7 +28,7 @@ import { useSeshBusy } from "./use-sesh";
 import { by } from "@/lib/skate/device-words";
 import { forDevice, useDevice } from "@/lib/skate/input-device";
 
-const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false };
+const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false, chillHint: false };
 const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
 
 /** In a competition (or skating a ghost): the quests and the tutorial step aside till it's over. */
@@ -38,8 +39,7 @@ export const useCompeting = () => {
 };
 
 /**
- * What a regular says: one line at a time (with the moves drawn when they explain
- * one); on the last, the choices. (To start talking: tap the bubble over their
+ * What a regular says: one line at a time; on the last, the way out. (To start talking: tap the bubble over their
  * head, E, or a gamepad's B.) Christian's boards open from here too.
  */
 export function NpcDialog() {
@@ -60,7 +60,6 @@ export function NpcDialog() {
         <Terms>{forDevice(d.lines[d.index]?.text ?? "", device)}</Terms>
       </p>
       {d.lines[d.index]?.by ? <p className="-mt-1 text-sm italic leading-snug text-muted-foreground">— {d.lines[d.index]!.by}</p> : null}
-      {d.lines[d.index]?.tip ? <StickTip tip={d.lines[d.index]!.tip!} /> : null}
       <div className="flex flex-wrap justify-end gap-2">
         {last ? (
           d.options.map((o, i) => (
@@ -126,6 +125,9 @@ export function QuestTracker() {
   );
 }
 
+/** How long it stays up (ms). */
+const MISSION_MS = 4600;
+
 /**
  * "Misión cumplida" over the game when a quest is done: lettered like "Logro completado" (white, black
  * italic, outlined), without the board behind; the quest, its reward and who to see underneath.
@@ -146,7 +148,8 @@ export function MissionNotice() {
   }
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 4600);
+    goalsPanel.hold(MISSION_MS);
+    const timer = setTimeout(() => setNotice(null), MISSION_MS);
     return () => clearTimeout(timer);
   }, [notice]);
   // Preview (?diag&mision): a sample every 8 s, right after the demo task is struck.
@@ -176,7 +179,7 @@ export function MissionNotice() {
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">{notice.quest}</p>
         <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">
-          {!notice.talk && !notice.next && !account.earns() ? L("Con Google, los retos pagan monedas.", "Signed in with Google, challenges pay coins.") : L(`Ganaste ${notice.reward}.`, `You got ${notice.reward}.`)}{notice.talk ? L(` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.`, ` Go talk to ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.`) : notice.next ? L(` Ahora: ${notice.next}.`, ` Next: ${notice.next}.`) : ""}
+          {!notice.talk && !notice.next && !account.earns() ? L("Con Google, los retos pagan monedas.", "Signed in with Google, challenges pay coins.") : notice.reward ? L(`Ganaste ${notice.reward}.`, `You got ${notice.reward}.`) : ""}{notice.talk ? L(` Andá a hablar con ${TUTOR_NAME[notice.giver] ?? npcName(notice.giver)}.`, ` Go talk to ${TUTOR_NAME[notice.giver] ?? npcName(notice.giver)}.`) : notice.next ? L(` Ahora: ${notice.next}.`, ` Next: ${notice.next}.`) : ""}
         </p>
       </div>
     </div>
@@ -254,7 +257,7 @@ export function SkaterHint() {
   const device = useDevice();
   const ref = useRef<HTMLDivElement>(null);
   // (anything in your menu: open it first)
-  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("chat") || pending.has("comp") || pending.has("photo")) && !open && phase === "playing";
+  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("board") || pending.has("clip") || pending.has("chat") || pending.has("comp") || pending.has("photo")) && !open && phase === "playing";
   useEffect(() => {
     if (!on) return;
     const place = () => {

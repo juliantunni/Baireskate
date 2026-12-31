@@ -1,3 +1,4 @@
+import { questAction } from "../quests/action-event";
 import { VhsFilter } from "./vhs";
 import { sfx } from "./audio/sfx";
 import { hud } from "./hud-store";
@@ -83,6 +84,9 @@ class Clips {
     const mime = pickMime();
     if (!mime || !this.supported) {
       this.set({ kind: "error", text: "Este navegador no puede grabar clips." });
+      // (the tutorial doesn't wait for what this browser can't do)
+      questAction("clip");
+      questAction("clipShare");
       return;
     }
     track("clip_rec");
@@ -102,6 +106,7 @@ class Clips {
       sfx.stopRecordingStream();
       const url = URL.createObjectURL(blob);
       this.set({ kind: "editing", blob, url, duration, mime });
+      questAction("clip");
     });
     const startedAt = performance.now();
     this.recordedAt = Date.now();

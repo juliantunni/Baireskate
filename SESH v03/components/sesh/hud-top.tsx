@@ -7,6 +7,7 @@ import { CoinIcon } from "./coin-icon";
 import { Footprints, Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
 import { account } from "@/lib/account";
 import { quests } from "@/lib/quests/tracker";
+import { npc } from "@/lib/quests/npc";
 import { questAction } from "@/lib/quests/action-event";
 import type { QuestHighlight } from "@/lib/quests/types";
 import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
@@ -170,10 +171,13 @@ export function HudButtons() {
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
   const pending = usePendingHighlights();
   const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
+  // (the fly said where the chill mode is: this way)
+  const chillHint = useSyncExternalStore(npc.subscribe, () => npc.get().chillHint, () => false);
   return (
     <div className="flex flex-col items-end gap-2" {...secondFinger}>
-      <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label={L("Pausa y menú", "Pause and menu")} title={L("Pausa", "Pause")} disabled={phase !== "playing"}>
+      <button type="button" className={cn(SQUARE_BUTTON, "relative", chillHint && "quest-pulse")} onClick={() => session.pause()} aria-label={L("Pausa y menú", "Pause and menu")} title={L("Pausa", "Pause")} disabled={phase !== "playing"}>
         <Menu className="size-5" aria-hidden="true" />
+        {chillHint ? <span className="hud-ink pointer-events-none absolute right-full top-1/2 mr-2 -translate-y-1/2 whitespace-nowrap font-display text-[12px] uppercase leading-none text-accent">{L("Pausa: Modo Chill", "Pause: Chill mode")}</span> : null}
         <NewsDot spot="pause" />
       </button>
       {/* (the camera and photos, once you've landed something: hud-stage.ts) */}
@@ -311,7 +315,7 @@ export function RadialMenu() {
     },
     ...(online ? [{ key: "comp", node: <CompButton className={cn(ROUND_BUTTON, pending.has("comp") && "quest-pulse")} onPick={() => radialMenu.set(false)} /> }] : []),
     // Record a clip (it's yours: nothing is uploaded).
-    { key: "clip", node: <ClipButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
+    { key: "clip", node: <ClipButton className={cn(ROUND_BUTTON, pending.has("clip") && "quest-pulse")} onPick={() => radialMenu.set(false)} /> },
     // Photo mode: the park stands still and the camera is yours.
     {
       key: "photo",
@@ -339,7 +343,7 @@ export function RadialMenu() {
       node: (
         <button
           type="button"
-          className={cn(ROUND_BUTTON, pending.has("shop") && "quest-pulse")}
+          className={cn(ROUND_BUTTON, (pending.has("shop") || pending.has("board")) && "quest-pulse")}
           onClick={() => {
             radialMenu.set(false);
             shop.openShop();

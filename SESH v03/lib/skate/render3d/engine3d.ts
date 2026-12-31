@@ -352,7 +352,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
   // Christian at the entrance (no collision: he never gets in the way), and the quest markers.
   quests.start();
-  npc.start();
   // The park's regulars (lib/quests/npc.ts): Christian, the rat, the fly, the pigeon.
   const settle = (def: (typeof NPCS)[number]) => {
     const rig = buildNpc(def.id);
@@ -2120,7 +2119,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (podiums.get().near && !podiums.get().open) npcTags.push({ id: "npc:podium", npc: true, x: PODIUM_WALL.x, y: PODIUM_WALL.y, h: PODIUM_WALL.h + WALL_BUBBLE, name: "", chat: forDevice(TO_LOOK) });
     if (seshSign && playing && !seshBoard.get().open && !comp.playing && toBoard < SESH_BOARD_SEEN) {
       const chat = seshBoard.get().near ? forDevice(TO_LOOK) : seshNow ? "¡SESH AHORA!" : "!";
-      npcTags.push({ id: "npc:sesh", npc: true, x: SESH_BOARD.x, y: SESH_BOARD.y, h: heightAt(SESH_BOARD.x, SESH_BOARD.y) + SESH_BOARD.height, name: "", chat });
+      // (the bare "!" not under the arrow to whoever you have to talk to: Christian's right behind it)
+      if (chat !== "!" || !npcView.tutor) npcTags.push({ id: "npc:sesh", npc: true, x: SESH_BOARD.x, y: SESH_BOARD.y, h: heightAt(SESH_BOARD.x, SESH_BOARD.y) + SESH_BOARD.height, name: "", chat });
     }
     showMarkers(elapsed);
     takePodiumPhoto();

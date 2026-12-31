@@ -1,10 +1,11 @@
 import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
-import { AUTO_QUESTS, QUESTS, QUEST_BY_ID } from "./quests";
+import { QUESTS, QUEST_BY_ID } from "./quests";
 import { seen } from "../seen";
 import { dailyQuest, dailyQuests } from "./daily";
 import { DAILY_POOL, dayNumber, parseDailyQuest } from "./daily-picks";
-import { QUEST_REWARDS } from "./rewards";
+import { QUEST_REWARDS, questDone } from "./rewards";
+import { TUTORIAL, tutorialOver } from "./tutorial";
 import { track, tutorialStep } from "../metrics";
 import { achievements } from "./achievements";
 import { learned } from "../progress/learned";
@@ -46,7 +47,7 @@ export interface QuestView {
   /** Every quest taken and not done yet (the active one among them). */
   ongoing: readonly { id: string; name: string }[];
   done: readonly string[];
-  /** Just finished: for the HUD's notice (`id` changes each time). */
+  /** Just finished: for the HUD's notice (`id` changes each time; `reward` empty: they hand it over when you talk). */
   finished: { id: number; quest: string; reward: string; giver: NpcId; talk: boolean; next?: string } | null;
 }
 
@@ -74,6 +75,8 @@ class QuestTracker {
   private lastBank = 0;
   private finishedId = 0;
   private claiming = new Set<string>();
+  /** Done this visit, and whoever gave it hasn't heard yet. */
+  private untold = new Set<string>();
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -198,7 +201,7 @@ class QuestTracker {
 
   /** Every quest done: "Misión cumplida" (the achievement). */
   private checkAll(): void {
-    if (QUESTS.every((q) => this.saved.done.includes(q.id))) achievements.unlock("misiones");
+    if (QUESTS.every((q) => this.isDone(q.id))) achievements.unlock("misiones");
   }
 
   /** Done but not handed over yet (payOnTalk: you have to go back and talk to them). */
@@ -215,18 +218,38 @@ class QuestTracker {
     void legacy.claimQuest(id).finally(() => this.claiming.delete(id));
   }
 
+  /** Done, by itself or by the old one that covers it (rewards.ts SAME_AS). */
+  private isDone(id: string): boolean {
+    return questDone(id, (q) => this.saved.done.includes(q));
+  }
+
+  /** The tutorial's behind you: the day's challenges are on, and Christian has something for you. */
+  tutorialOver(): boolean {
+    return tutorialOver((q) => this.isDone(q));
+  }
+
+  /** Whoever gave it still has to hear it's done (and hand over what they owe you). */
+  toTell(id: string): boolean {
+    return this.saved.done.includes(id) && (this.untold.has(id) || this.isHeld(id));
+  }
+  /** They heard. */
+  told(id: string): void {
+    this.untold.delete(id);
+    this.release(id);
+  }
+
   status(id: string): QuestStatus {
-    if (this.saved.done.includes(id)) return "completed";
+    if (this.isDone(id)) return "completed";
     if (this.saved.active === id || this.saved.ongoing?.includes(id)) return "active";
     const daily = parseDailyQuest(id);
     if (daily) return daily.day === dayNumber() && dailyQuest(id) ? "available" : "locked";
     const reward = QUEST_REWARDS[id];
-    return reward && reward.requires.every((r) => this.saved.done.includes(r)) ? "available" : "locked";
+    return reward && reward.requires.every((r) => this.isDone(r)) ? "available" : "locked";
   }
 
-  /** The next quest this one has for you (in order), if any. */
+  /** The next quest this one has for you apart from the tutorial (in order), if any. */
   next(giver: NpcId): QuestDef | null {
-    return QUESTS.find((q) => q.giver === giver && this.status(q.id) === "available") ?? null;
+    return QUESTS.find((q) => q.giver === giver && !TUTORIAL.includes(q.id) && this.status(q.id) === "available") ?? null;
   }
 
   /** Taken: it joins the ones in progress and becomes the one followed (the others wait, paused). */
@@ -241,23 +264,26 @@ class QuestTracker {
     this.emit();
   }
 
-  /**
-   * The first mission, taken on its own the first time you ride (Julián, 29-dic): half of those who talked to Christian didn't take it.
-   * And the second one right after (31-dic): hardly anyone who'd done the first went to him for it.
-   */
-  private takeFirst(): void {
+  /** What the tutorial's at: its first mission not done. */
+  private nextLesson(): string | undefined {
+    return TUTORIAL.find((q) => this.status(q) === "available");
+  }
+
+  /** The tutorial, taken on its own from the first time you ride, one after the other (Julián 31-dic): hardly anyone went looking for who gave them. */
+  private takeNext(): void {
     // (signed in, what's done elsewhere comes with the profile: not before it)
-    const id = AUTO_QUESTS.find((q) => this.status(q) === "available");
-    if (!id || !seen.known()) return;
+    if (TUTORIAL.some((q) => this.status(q) === "active") || !seen.known()) return;
+    const id = this.nextLesson();
+    if (!id) return;
     const { active } = this.saved;
     this.accept(id);
     if (active) this.follow(active);
   }
 
-  /** The day's challenges, taken on their own as you start riding (nobody has to find Diógenes for them), all at once. */
+  /** The day's challenges, taken on their own as you start riding (nobody has to find Diógenes for them), all at once, once the tutorial's over (Julián 31-dic). */
   private takeDaily(): void {
     const today = dayNumber();
-    if (this.saved.dailyDay === today) return;
+    if (this.saved.dailyDay === today || !this.tutorialOver()) return;
     this.saved.dailyDay = today;
     const offer = dailyQuests().filter((q) => this.status(q.id) === "available").map((q) => q.id);
     this.saved.ongoing = [...(this.saved.ongoing ?? []), ...offer];
@@ -302,7 +328,7 @@ class QuestTracker {
   // --- Fed by the engine ---------------------------------------------------------
 
   step(s: QuestSample, dt: number): void {
-    this.takeFirst();
+    this.takeNext();
     this.takeDaily();
     // Combos are banked by the score keeper: pick them up here, in step with everything else.
     const banked = hud.getSnapshot().banked;
@@ -339,7 +365,8 @@ class QuestTracker {
   private feedAll(input: QuestInput): void {
     const { active } = this.saved;
     if (active) this.feed(active, input);
-    for (const id of [...(this.saved.ongoing ?? [])]) if (id !== active && parseDailyQuest(id)) this.feed(id, input);
+    // (any left from before the tutorial was asked for wait for it too)
+    if (this.tutorialOver()) for (const id of [...(this.saved.ongoing ?? [])]) if (id !== active && parseDailyQuest(id)) this.feed(id, input);
   }
 
   private feed(id: string, input: QuestInput): void {
@@ -381,8 +408,10 @@ class QuestTracker {
     if (!this.saved.done.includes(def.id)) this.saved.done.push(def.id);
     this.persist();
     this.finishedId += 1;
-    const next = AUTO_QUESTS.find((q) => this.status(q) === "available");
-    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver, talk: !def.daily && !next, ...(next && !def.daily ? { next: questDef(next)?.name } : {}) } };
+    // (in the tutorial: straight on to the next one; the rest, and its end, back to whoever's waiting to hear)
+    const next = TUTORIAL.includes(def.id) ? this.nextLesson() : undefined;
+    if (!def.daily && !TUTORIAL.includes(def.id)) this.untold.add(def.id);
+    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.payOnTalk ? "" : def.rewardText, giver: def.giver, talk: !def.daily && !next && !(TUTORIAL.includes(def.id) && this.status("c4-combos") !== "available"), ...(next && !def.daily ? { next: questDef(next)?.name } : {}) } };
     this.emit();
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<QuestDoneEvent>(QUEST_DONE, { detail: { quest: def.id, name: def.name } }));
     // (the day's challenges apart: they'd swamp the park's quests in the numbers)
