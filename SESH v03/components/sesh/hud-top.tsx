@@ -210,7 +210,7 @@ export function HudButtons() {
         </>
       ) : null}
       <GoalsButton className={SQUARE_BUTTON} />
-      <ClipRecording />
+      <ClipRecording pulse={pending.has("clip")} />
     </div>
   );
 }

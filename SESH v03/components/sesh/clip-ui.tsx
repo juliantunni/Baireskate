@@ -14,6 +14,8 @@ import { CassetteTape, VideoCamera } from "@phosphor-icons/react";
 import { FilterBuy, useDiscardGuard } from "./filter-buy";
 
 const IDLE: ClipState = { kind: "idle" };
+/** Filming right now: what ends it is the stop button on the right, not your menu. */
+export const useFilming = () => useSyncExternalStore(clips.subscribe, () => clips.get().kind === "recording", () => false);
 const useClip = () => useSyncExternalStore(clips.subscribe, clips.get, () => IDLE);
 const useVhsPaid = () => useSyncExternalStore(clips.subscribe, () => clips.vhsPaid, () => false);
 
@@ -44,9 +46,9 @@ export function ClipButton({ className, onPick }: { className: string; onPick: (
 
 /**
  * While recording, under the ☰ on the right: a little camera with a blinking
- * red light, and below it a round stop button.
+ * red light, and below it a round stop button (`pulse`: the tutorial's waiting for it).
  */
-export function ClipRecording() {
+export function ClipRecording({ pulse }: { pulse: boolean }) {
   const state = useClip();
   if (state.kind !== "recording") return null;
   return (
@@ -61,7 +63,7 @@ export function ClipRecording() {
       <button
         type="button"
         onClick={() => clips.stop()}
-        className="pointer-events-auto flex size-10 items-center justify-center rounded-full border-[3px] border-ink bg-[#f6f4ea] active:scale-95"
+        className={cn("pointer-events-auto flex size-12 items-center justify-center rounded-full border-[3px] border-ink bg-primary shadow-[3px_3px_0_0_var(--ink)] active:scale-95", pulse && "quest-pulse")}
         aria-label="Terminar el clip"
         title="Terminar el clip"
       >

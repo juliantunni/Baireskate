@@ -232,7 +232,7 @@ export const QUESTS: readonly QuestDef[] = [
     done: [],
     rewardText: "$5",
     objectives: [
-      did("clip", L("Filmá un clip", "Film a clip"), "clip", "clip", L(`${OPEN_MENU} y ${press} la filmadora. Patiná y, cuando tengas lo tuyo, ${press} el cuadrado para terminar.`, `${OPEN_MENU} and ${press} the video camera. Skate and, once you've got it, ${press} the square to stop.`)),
+      did("clip", L("Filmá un clip", "Film a clip"), "clip", "clip", L(`${OPEN_MENU} y ${press} la filmadora. Patiná y, cuando tengas lo tuyo, ${by("tocá el botón naranja de la derecha", "hacé click en el botón naranja de la derecha", "volvé a tu menú y elegí el cuadrado")} para terminar.`, `${OPEN_MENU} and ${press} the video camera. Skate and, once you've got it, ${by("tap the orange button on the right", "click the orange button on the right", "go back to your menu and pick the square")} to stop.`)),
       did("share", L("Compartilo o bajalo", "Share it or download it"), "clipShare", "clip", L("Con el clip listo: recortalo si querés, seguí, y compartilo o descargalo. Si lo descartaste, filmá otro.", "With the clip ready: trim it if you like, go on, and share it or download it. If you threw it away, film another.")),
     ],
   },

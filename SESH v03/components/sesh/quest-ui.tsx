@@ -6,6 +6,7 @@ import { glossary } from "@/lib/glossary/store";
 import { Terms } from "./glossary-ui";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
+import { useFilming } from "./clip-ui";
 import { goalsPanel } from "@/lib/quests/goals-panel";
 import { TUTOR_NAME } from "@/lib/quests/tutorial";
 import { npc, npcName, type NpcView } from "@/lib/quests/npc";
@@ -255,10 +256,13 @@ export function SkaterHint() {
   const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   const { phase } = useHud();
   const device = useDevice();
+  const filming = useFilming();
   const ref = useRef<HTMLDivElement>(null);
+  // (filming: the stop button is on screen, and pulses. A pad can only get to it from the menu)
+  const clip = pending.has("clip") && (!filming || device === "pad");
   // (anything in your menu: open it first)
   // (not for the photo: its button is on screen, on the right, and that one pulses)
-  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("board") || pending.has("clip") || pending.has("chat") || pending.has("comp")) && !open && phase === "playing";
+  const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("board") || clip || pending.has("chat") || pending.has("comp")) && !open && phase === "playing";
   useEffect(() => {
     if (!on) return;
     const place = () => {
