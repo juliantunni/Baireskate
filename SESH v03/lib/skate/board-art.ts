@@ -21,6 +21,9 @@ const SEVENTIES: readonly (readonly [number, number])[] = [
 /** How wide each shape is at its widest, the stock one being 1. */
 export const deckWidth = (shape?: BoardShape): number => (shape === "vieja" ? 1.156 : shape === "setentera" ? 0.915 : 1);
 
+/** No nose or tail kicked up: the board is flat from end to end (Julián, 31-dic: "va toda recta, es una tabla vieja escuela"). */
+export const deckFlat = (shape?: BoardShape): boolean => shape === "setentera";
+
 /** The outline as half widths (of its widest) along the board, 0 the tail's tip and 1 the nose's; null for the stock one (straight, round ends). */
 export function deckProfile(shape?: BoardShape): readonly (readonly [number, number])[] | null {
   return shape ? PROFILES[shape] : null;

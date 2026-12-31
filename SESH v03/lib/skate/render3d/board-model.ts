@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD, type BoardDesign } from "../../legacy/types";
-import { deckProfile, deckWidth } from "../board-art";
+import { deckFlat, deckProfile, deckWidth } from "../board-art";
 import { toonMaterial } from "./toon";
 
 /**
@@ -156,7 +156,10 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
     shape.setFromPoints([...side.map(([px, z]) => new THREE.Vector2(x(px), -z)), ...side.filter(([, z]) => z > 0.001).reverse().map(([px, z]) => new THREE.Vector2(x(px), z))]);
     return shape;
   };
-  const middle = profile ? cut(-middleLen / 2, middleLen / 2, (bx) => bx) : new THREE.Shape();
+  // (the seventies' has no nose or tail: the whole deck is the middle, flat from end to end)
+  const flat = deckFlat(design.shape);
+  const half = flat ? BOARD_LENGTH / 2 : middleLen / 2;
+  const middle = profile ? cut(-half, half, (bx) => bx) : new THREE.Shape();
   if (!profile) {
     middle.moveTo(-middleLen / 2, -BOARD_WIDTH / 2);
     middle.lineTo(middleLen / 2, -BOARD_WIDTH / 2);
@@ -183,7 +186,7 @@ export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel
   end.absarc(KICK_LEN - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
   end.lineTo(0, r);
   end.closePath();
-  for (const side of [1, -1]) {
+  for (const side of flat ? [] : [1, -1]) {
     // Hinged on the deck's underside, so the bottom and the edges stay joined where the kick bends up
     // (hinged at mid-thickness it opened a notch in the edge); on top the kick laps over the middle.
     const hinge = new THREE.Group();
