@@ -624,6 +624,56 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     photo.flare = { x, y, k, color: `#${lights.sun.color.getHexString()}` };
   };
 
+  /** /camara's drone and fixed camera (lib/skate/spectate.ts): they start where the view is. */
+  const DRONE_SPEED = 70;
+  const placeRigCamera = (dt: number) => {
+    const rig = spectate.rig;
+    if (!rig.at) {
+      const dir = new THREE.Vector3();
+      camera3.getWorldDirection(dir);
+      rig.at = { x: camera3.position.x, y: camera3.position.y, z: camera3.position.z };
+      rig.yaw = rig.aimYaw = Math.atan2(dir.z, dir.x);
+      rig.pitch = rig.aimPitch = Math.asin(clamp(dir.y, -1, 1));
+      rig.vel = { x: 0, y: 0, z: 0 };
+    }
+    const at = rig.at;
+    if (spectate.get().mode === "drone") {
+      const k = (n: string) => (droneKeys.has(n) ? 1 : 0);
+      // (the right stick turns it too)
+      rig.aimYaw += gamepad.look() * 1.2 * dt;
+      rig.aimPitch = clamp(rig.aimPitch + (k("KeyR") - k("KeyF")) * 0.9 * dt, -1.4, 1.4);
+      // The look eases to where it's aimed, and the speed to what's held: no jerks on the footage.
+      const ease = (rate: number) => 1 - Math.exp(-rate * dt);
+      rig.yaw += (rig.aimYaw - rig.yaw) * ease(6);
+      rig.pitch += (rig.aimPitch - rig.pitch) * ease(6);
+      const move = controls.moveVector();
+      const top = DRONE_SPEED * (k("ShiftLeft") || k("ShiftRight") ? 3 : 1);
+      // On the level, square to where it looks: forward doesn't dive, up is up.
+      const fx = Math.cos(rig.yaw);
+      const fz = Math.sin(rig.yaw);
+      const want = {
+        x: (fx * -move.y - fz * move.x) * top,
+        z: (fz * -move.y + fx * move.x) * top,
+        y: clamp(Math.max(k("KeyE"), k("Space")) - Math.max(k("KeyQ"), k("KeyC")) + spectate.lift, -1, 1) * top,
+      };
+      const v = rig.vel;
+      v.x += (want.x - v.x) * ease(2.2);
+      v.y += (want.y - v.y) * ease(2.2);
+      v.z += (want.z - v.z) * ease(2.2);
+      at.x += v.x * dt;
+      at.y += v.y * dt;
+      at.z += v.z * dt;
+      at.x = clamp(at.x, -200, WORLD_W + 200);
+      at.z = clamp(at.z, -200, WORLD_H + 200);
+      at.y = Math.min(600, Math.max(at.y, heightAt(at.x, at.z) + 1.5));
+    }
+    camera3.position.set(at.x, at.y, at.z);
+    const cp = Math.cos(rig.pitch);
+    camera3.lookAt(at.x + Math.cos(rig.yaw) * cp, at.y + Math.sin(rig.pitch), at.z + Math.sin(rig.yaw) * cp);
+    camera3.updateProjectionMatrix();
+    camera3.updateMatrixWorld();
+  };
+
   const photoPivot = new THREE.Vector3();
   /** The picture shifted for the Polaroid's window (cleared when it isn't). */
   let photoShifted = false;
@@ -843,7 +893,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       else if ((event.code === "Tab" || event.code === "KeyN") && !event.repeat) {
         event.preventDefault();
         spectate.cycle(event.shiftKey ? -1 : 1);
-      } else if (event.code === "KeyQ" || event.code === "KeyE") watchTurn = event.code === "KeyQ" ? -1 : 1;
+      } else if (spectate.operator && cameraKey(event)) event.preventDefault();
+      else if (event.code === "KeyQ" || event.code === "KeyE") watchTurn = event.code === "KeyQ" ? -1 : 1;
       else if (WATCH_KEYS.has(event.code) && controls.keyDown(event.code)) event.preventDefault();
       return;
     }
@@ -867,19 +918,46 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const onKeyUp = (event: KeyboardEvent) => {
     controls.keyUp(event.code);
     if (event.code === "KeyQ" || event.code === "KeyE") watchTurn = 0;
+    droneKeys.delete(event.code);
+  };
+  // /camara: 1 drone, 2 fixed, 3 the SESH's turn, 4 following someone; H the screen with nothing on it;
+  // flying, E / Q (or Space / C) up and down, R / F tilt, Shift fast.
+  const droneKeys = new Set<string>();
+  const DRONE_KEYS = new Set(["KeyE", "KeyQ", "Space", "KeyC", "KeyR", "KeyF", "ShiftLeft", "ShiftRight"]);
+  const cameraKey = (event: KeyboardEvent): boolean => {
+    if (event.repeat && !DRONE_KEYS.has(event.code)) return true;
+    if (event.code === "Digit1") spectate.drone();
+    else if (event.code === "Digit2") spectate.fixed();
+    else if (event.code === "Digit3") spectate.turn();
+    else if (event.code === "Digit4") spectate.follow();
+    else if (event.code === "KeyH") spectate.toggleClean();
+    else if (event.code === "KeyL") spectate.toggleLock();
+    else if (DRONE_KEYS.has(event.code) && spectate.get().mode === "drone") droneKeys.add(event.code);
+    else return false;
+    return true;
   };
   // Watching with a free camera: drag on the park to turn it.
   let watchTurn = 0;
-  let watchDrag: { x: number; id: number } | null = null;
+  let watchDrag: { x: number; y: number; id: number } | null = null;
   const watchingFree = () => hud.getSnapshot().phase === "watching" && spectate.get().mode === "free";
+  const watchingDrone = () => hud.getSnapshot().phase === "watching" && spectate.get().mode === "drone";
+  // (/camara following someone with the view unlocked: drag turns it round them)
+  const watchingLoose = () => hud.getSnapshot().phase === "watching" && spectate.operator && !spectate.lockedView() && (spectate.get().mode === "follow" || spectate.get().mode === "turn");
   const onWatchDown = (event: PointerEvent) => {
-    if (!watchingFree()) return;
-    watchDrag = { x: event.clientX, id: event.pointerId };
+    if (!watchingFree() && !watchingDrone() && !watchingLoose()) return;
+    watchDrag = { x: event.clientX, y: event.clientY, id: event.pointerId };
   };
   const onWatchMove = (event: PointerEvent) => {
-    if (!watchDrag || watchDrag.id !== event.pointerId || !watchingFree()) return;
-    camera.snapYaw(camera.yaw + (event.clientX - watchDrag.x) * 0.006);
+    if (!watchDrag || watchDrag.id !== event.pointerId) return;
+    if (watchingDrone()) {
+      // (drag the park the way you want to look; slow, for steady shots)
+      const rig = spectate.rig;
+      rig.aimYaw += (event.clientX - watchDrag.x) * 0.004;
+      rig.aimPitch = clamp(rig.aimPitch - (event.clientY - watchDrag.y) * 0.004, -1.4, 1.4);
+    } else if (watchingFree() || watchingLoose()) camera.snapYaw(camera.yaw + (event.clientX - watchDrag.x) * 0.006);
+    else return;
     watchDrag.x = event.clientX;
+    watchDrag.y = event.clientY;
   };
   const onWatchUp = (event: PointerEvent) => {
     if (watchDrag?.id === event.pointerId) watchDrag = null;
@@ -1578,11 +1656,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const CEILING_VIEW = 100;
   let wasShown = false;
   /** Watching: where the camera's point is (the free camera flies it; following, it's the player's). */
-  const watchPoint = { x: AREAS[0]!.x, y: AREAS[0]!.y, z: 0, vx: 0, vy: 0, air: false, steer: false };
+  const watchPoint: { x: number; y: number; z: number; vx: number; vy: number; air: boolean; steer: boolean; facing?: number } = { x: AREAS[0]!.x, y: AREAS[0]!.y, z: 0, vx: 0, vy: 0, air: false, steer: false };
   let watchPrev: { id: string; x: number; y: number } | null = null;
   const watchSubject = (dt: number) => {
     const v = spectate.get();
-    const target = v.mode === "follow" ? lastTags.find((t) => t.id === v.target) : undefined;
+    const target = v.mode === "follow" || v.mode === "turn" ? lastTags.find((t) => t.id === v.target) : undefined;
     if (target) {
       const feet = target.h - SKATER_HEIGHT * SKATER_SCALE - STANDOFF;
       const same = watchPrev?.id === target.id;
@@ -1592,11 +1670,18 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       watchPoint.vx += (vx - watchPoint.vx) * Math.min(1, dt * 6);
       watchPoint.vy += (vy - watchPoint.vy) * Math.min(1, dt * 6);
       watchPrev = { id: target.id, x: target.x, y: target.y };
-      Object.assign(watchPoint, { x: target.x, y: target.y, air: feet > heightAt(target.x, target.y) + 4, steer: true });
+      Object.assign(watchPoint, { x: target.x, y: target.y, air: feet > heightAt(target.x, target.y) + 4, steer: !spectate.operator || spectate.lockedView(), facing: spectate.operator ? target.heading : undefined });
       watchPoint.z = feet;
       return watchPoint;
     }
     watchPrev = null;
+    // (the drone and the fixed camera place themselves; between turns, it stays where it was)
+    if (v.mode !== "free") {
+      watchPoint.vx = 0;
+      watchPoint.vy = 0;
+      watchPoint.steer = false;
+      return watchPoint;
+    }
     // Free: the stick (or WASD) moves the point along the floor, relative to where the camera looks.
     const move = controls.moveVector();
     const turn = clamp(watchTurn + gamepad.look(), -1, 1);
@@ -1900,7 +1985,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (watching) {
       // Spectating: the camera goes after someone else, or flies free.
       const w = watchSubject(dtMs / 1000);
-      if (w.steer) camera.steer(w.vx, w.vy, w.air, false);
+      // (/camara, the view locked: as the default camera does for the one riding, round behind the way they face)
+      if (w.steer) camera.steer(w.vx, w.vy, w.air, false, w.facing);
       camera.follow(w.x + w.vx * LOOK_AHEAD_S, w.y + w.vy * LOOK_AHEAD_S, w.z, w.air);
     } else if (menu) {
       // (waiting where you'll start, whatever the menu shows)
@@ -2016,6 +2102,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       placePhotoCamera();
       setCeilingVisible(camera3.position.y < CEILING_VIEW);
     }
+    if (watching && (spectate.get().mode === "drone" || spectate.get().mode === "fixed")) {
+      placeRigCamera(dtMs / 1000);
+      setCeilingVisible(camera3.position.y < CEILING_VIEW);
+    }
 
     if (menu) placeMenuCamera();
 
@@ -2063,7 +2153,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       sfx.setListener(lx, lz, ly, listenDir.x, listenDir.y, listenDir.z);
       remoteAudio.update(remotes.sounds, { x: lx, y: lz, z: ly });
     }
-    spectate.setRiders(tags.map((t) => ({ id: t.id, name: t.name })));
+    spectate.setRiders(
+      tags.map((t) => ({ id: t.id, name: t.name })),
+      sesh.get().turn?.id ?? null,
+    );
     {
       const v = comp.get();
       race.update({ on: (v.phase === "countdown" || v.phase === "live") && v.mode === "race" && v.in, pass: v.phase === "countdown" ? 0 : comp.racePass }, elapsed);
@@ -2198,7 +2291,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       project,
       { x: s.x, y: s.y, z: s.z, name: SKATER_NAME, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF, balance: grindBalance ?? manualBalance, chat: ownChat, speed },
       trail.map((p) => ({ x: p.x, y: p.y, age: elapsed - p.t })),
-      [...tags, ...ghostTags, ...npcTags],
+      // (/camara with the screen clean: not even the names)
+      watching && spectate.clean() ? [] : [...tags, ...ghostTags, ...npcTags],
     );
     // Recording a clip: this frame, while the WebGL picture is still there to copy.
     if (clips.recording) clips.frame(canvas, overlay.canvas);

@@ -47,7 +47,8 @@ import { SeshCountdown, SeshLine, SeshPolaroid, SeshPrize, SeshRanking, SeshTime
 import { useSeshBusy } from "./use-sesh";
 import { WeeklyNotice } from "./weekly-card";
 import { useTouch } from "./use-touch";
-import { WatchPanel } from "./watch-ui";
+import { CameraGate, WatchPanel } from "./watch-ui";
+import { spectate } from "@/lib/skate/spectate";
 
 const BotRecorder = dynamic(() => import("./bot-recorder").then((m) => m.BotRecorder), { ssr: false });
 const BotPreview = dynamic(() => import("./bot-recorder").then((m) => m.BotPreview), { ssr: false });
@@ -60,7 +61,7 @@ const noChange = () => () => undefined;
  * from the edges, and the kick button with the board (feet position) above the
  * right stick.
  */
-export function SeshApp() {
+export function SeshApp({ camera = false }: { camera?: boolean } = {}) {
   const { phase } = useHud();
   const playing = phase === "playing";
   // Graffiti mode has its own panel; the riding HUD steps aside.
@@ -81,12 +82,20 @@ export function SeshApp() {
   // Internal tool, ?diag&bots (previews and local only).
   const botTool = useSyncExternalStore(noChange, homeBots.tool, () => false);
   const previewing = useSyncExternalStore(homeBots.subscribe, homeBots.previewing, () => false);
+  // /camara with the screen clean: nothing over the park but the camera's own way back.
+  const clean = useSyncExternalStore(spectate.subscribe, spectate.clean, () => false) && watching;
 
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink">
       <GameCanvas />
 
-      <div className={painting || photoing || phase === "intro" ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
+      {camera ? <CameraGate /> : null}
+      {clean ? (
+        <div className="pointer-events-none absolute inset-0 z-10">
+          <WatchPanel />
+        </div>
+      ) : null}
+      <div className={painting || photoing || phase === "intro" || clean ? "hidden" : "pointer-events-none absolute inset-0 z-10"}>
         {/* What's touched to play goes first, under everything else: where a card is over your skater, a tap is the card's. */}
         {/* (with a joystick, for its hints: how to push, the first trick) */}
         {watching ? null : <GestureZone active={playing} />}
