@@ -698,6 +698,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     floor: 0,
     /** The floor they last rolled on: in the air it stays down there and looks up at them. */
     base: 0,
+    /** Which of the spots it's using (see `spots`), and for how long the first one's been clear again. */
+    pick: 0,
+    backFor: 0,
+    /** Where it's headed (as an offset from them), eased itself: switching spots glides, it doesn't jump (Julián 31-dic). */
+    goal: new THREE.Vector3(),
+    /** 0 rolling … 1 in the air, eased (going over a lip flickers between the two). */
+    airK: 0,
     prev: { x: 0, y: 0 },
     vel: { x: 0, y: 0 },
     clock: 0,
@@ -747,8 +754,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const speed = Math.hypot(film.vel.x, film.vel.y);
     // Behind where they go (the way they face when slow), turning smoothly.
     const going = speed > 25 ? Math.atan2(film.vel.y, film.vel.x) : (them.heading ?? film.yaw);
+    film.airK = fresh ? (air ? 1 : 0) : damp(film.airK, air ? 1 : 0, 4);
     if (fresh) film.yaw = going;
-    else film.yaw += Math.atan2(Math.sin(going - film.yaw), Math.cos(going - film.yaw)) * (1 - Math.exp(-(air ? 0.8 : 2.6) * dt));
+    else film.yaw += Math.atan2(Math.sin(going - film.yaw), Math.cos(going - film.yaw)) * (1 - Math.exp(-(2.6 - 1.8 * film.airK) * dt));
     film.side = fresh ? spectate.side() : damp(film.side, spectate.side(), 1.6);
     const fx = Math.cos(film.yaw);
     const fy = Math.sin(film.yaw);
@@ -788,30 +796,53 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const z = Math.max(highAround(x, y), feet - FILM.tall) + up + FILM.tall * 0.6;
       return { x, y, z, clear: filmSees(x, z, y, them.x, them.y, feet + FILM.tall * 0.6) && highAround(x, y) <= feet + FILM.tall * 0.5 };
     };
-    // (in and out of a bowl: first a bit higher, looking down over the lip, then out over the bowl, then closer)
-    let at = spot(1);
-    for (const [k, raise] of [[1, FILM.tall * 0.8], [0.8, FILM.tall * 0.8]] as const) {
-      if (at.clear) break;
-      at = spot(k, film.side, raise);
+    // The spots, best first: out to the side; a bit higher, looking down over a lip; out over the bowl; closer;
+    // right behind. It keeps the one it has while that one stays clear, and goes back to the first only once
+    // that's been clear for a moment: no flicking between them on a bowl's lip.
+    const spots: (() => { x: number; y: number; z: number; clear: boolean } | null)[] = [
+      () => spot(1),
+      () => spot(1, film.side, FILM.tall * 0.8),
+      () => spot(0.8, film.side, FILM.tall * 0.8),
+      () => downhill(1.2),
+      () => downhill(0.9),
+      () => spot(0.6, film.side, FILM.tall * 1.2),
+      () => spot(1, 0, FILM.tall * 0.5),
+      () => spot(0.45),
+      () => spot(0.32, film.side, FILM.tall * 0.5),
+    ];
+    if (fresh) film.pick = 0;
+    let at = spots[film.pick]?.() ?? null;
+    if (film.pick > 0) {
+      const first = spots[0]!();
+      film.backFor = first?.clear ? film.backFor + dt : 0;
+      if (film.backFor > 0.7) {
+        film.pick = 0;
+        at = first;
+      }
     }
-    for (const k of [1.2, 0.9]) {
-      if (at.clear) break;
-      const out = downhill(k);
-      if (out?.clear) at = out;
-    }
-    for (const [k, raise] of [[0.6, FILM.tall * 1.2], [0.45, 0], [0.32, 0]] as const) {
-      if (at.clear) break;
-      at = spot(k, film.side, raise);
-    }
-    // (right behind them, if that's clear where the side isn't)
-    if (!at.clear) {
-      const behind = spot(1, 0);
-      if (behind.clear) at = behind;
+    if (!at?.clear) {
+      at = null;
+      for (let i = 0; i < spots.length; i++) {
+        const c = spots[i]!();
+        if (c?.clear) {
+          at = c;
+          film.pick = i;
+          film.backFor = 0;
+          break;
+        }
+      }
     }
     // (still nothing: right up close, a bit higher)
-    if (!at.clear) at = { ...spot(0.25), clear: true };
-    const { x, y } = at;
-    let z = at.z;
+    if (!at) at = { ...spot(0.25, film.side, FILM.tall * 0.6), clear: true };
+    // (the offset from them is what's eased: following stays tight, a change of spot glides)
+    const ox = at.x - them.x;
+    const oy = at.y - them.y;
+    const oz = at.z - feet;
+    if (fresh) film.goal.set(ox, oz, oy);
+    else film.goal.set(damp(film.goal.x, ox, 2.6), damp(film.goal.y, oz, 2.6), damp(film.goal.z, oy, 2.6));
+    const x = them.x + film.goal.x;
+    const y = them.y + film.goal.z;
+    let z = Math.max(feet + film.goal.y, at.z - FILM.tall);
     // Rolling: the wheels' faint sway, more the faster.
     film.clock += dt * (1 + speed / 60);
     const rolling = air ? 0 : Math.min(1, speed / 140);
@@ -821,16 +852,20 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     else {
       // (with a wall come between them, it hurries to the clear spot instead of drifting through the concrete)
       const blocked = !filmSees(film.pos.x, film.pos.y, film.pos.z, them.x, them.y, feet + FILM.tall * 0.6);
-      const k = blocked ? 3 : 1;
-      film.pos.set(damp(film.pos.x, x, 5 * k), damp(film.pos.y, z, (air ? 2.5 : spectate.low() ? 3 : 4) * k), damp(film.pos.z, y, 5 * k));
+      const k = blocked ? 1.6 : 1;
+      const zRate = (spectate.low() ? 3 : 4) + (2.5 - (spectate.low() ? 3 : 4)) * film.airK;
+      film.pos.set(damp(film.pos.x, x, 5 * k), damp(film.pos.y, z, zRate * k), damp(film.pos.z, y, 5 * k));
     }
-    film.pos.y = Math.max(film.pos.y, highAround(film.pos.x, film.pos.z) + 2.5);
+    // Clear of the concrete round it: eased up to it (a hard step read as a jolt), and never right into it.
+    const clearOf = highAround(film.pos.x, film.pos.z) + 2.5;
+    if (film.pos.y < clearOf) film.pos.y = fresh ? clearOf : damp(film.pos.y, clearOf, 12);
+    film.pos.y = Math.max(film.pos.y, heightAt(film.pos.x, film.pos.z) + 0.8);
     // The look: a little ahead of them, at the chest, on its own easing (the wrist).
     const ax = them.x + film.vel.x * 0.3;
     const ay = them.y + film.vel.y * 0.3;
     const az = feet + FILM.tall * 0.55;
     if (fresh) film.look.set(ax, az, ay);
-    else film.look.set(damp(film.look.x, ax, 7), damp(film.look.y, az, air ? 4 : 6), damp(film.look.z, ay, 7));
+    else film.look.set(damp(film.look.x, ax, 7), damp(film.look.y, az, 6 - 2 * film.airK), damp(film.look.z, ay, 7));
     camera3.position.copy(film.pos);
     camera3.lookAt(film.look);
     camera3.rotateZ(Math.sin(film.clock * 2.1) * 0.006 * rolling);
