@@ -3,7 +3,7 @@
 import { L } from "@/lib/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { account } from "@/lib/account";
-import type { OutfitItem } from "@/lib/outfit/catalog";
+import { CROWN, OUTFIT_BY_ID, type OutfitItem } from "@/lib/outfit/catalog";
 import { seasonPresent } from "@/lib/outfit/rotation";
 import { shop } from "@/lib/outfit/shop";
 import { news } from "@/lib/news";
@@ -24,11 +24,13 @@ const useCanWear = () => useSyncExternalStore(prefs.subscribe, prefs.get, () => 
 
 const readId = (item: OutfitItem, canWear: boolean) => `regalo-${item.id.replace("fit:", "")}${canWear ? "" : "-invitado"}`;
 
-/** The holidays' present (catalog.ts `season`), while it's there, you haven't got it and haven't been told. */
+/** The month's champion's crown, till they've been told it's theirs; or the holidays' present (catalog.ts `season`), while it's there, you haven't got it and haven't been told. */
 export function usePresent(): OutfitItem | null {
   useSyncExternalStore(news.subscribe, news.get, () => 0);
   const { owned, worn } = useSyncExternalStore(shop.subscribe, shop.get, shop.get);
   const canWear = useCanWear();
+  const crown = OUTFIT_BY_ID.get(CROWN)!;
+  if (canWear && owned.includes(CROWN) && worn.gorra !== CROWN && !news.isRead(readId(crown, true))) return crown;
   const item = seasonPresent();
   if (!item || (canWear && (owned.includes(item.id) || worn[item.category] === item.id)) || news.isRead(readId(item, canWear))) return null;
   return item;
@@ -81,14 +83,14 @@ function GiftCard({ item, canWear, close }: { item: OutfitItem; canWear: boolean
     };
   }, [item, character]);
   return (
-    <section role="status" aria-label={L("Regalo de las fiestas", "Holiday gift")} className="flex items-stretch gap-2.5 rounded-lg border-[3px] border-ink bg-card p-2 text-ink shadow-[3px_3px_0_0_var(--ink)]">
+    <section role="status" aria-label={item.prize ? L("Premio del mes", "The month's prize") : L("Regalo de las fiestas", "Holiday gift")} className="flex items-stretch gap-2.5 rounded-lg border-[3px] border-ink bg-card p-2 text-ink shadow-[3px_3px_0_0_var(--ink)]">
       <span className="size-20 shrink-0 overflow-hidden rounded-md border-2 border-ink bg-[#f8f8f0]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {picture ? <img src={picture} alt={item.name} className="gift-wiggle size-full object-cover" /> : null}
       </span>
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
         <div className="flex items-start gap-1.5">
-          <p className="min-w-0 flex-1 font-display text-[13px] uppercase leading-tight">{L("¡Felices fiestas, tenés un regalo!", "Happy holidays, you got a gift!")}</p>
+          <p className="min-w-0 flex-1 font-display text-[13px] uppercase leading-tight">{item.prize ? L("¡Ganaste el mes! La coronita es tuya", "You won the month! The crown is yours") : L("¡Felices fiestas, tenés un regalo!", "Happy holidays, you got a gift!")}</p>
           <CloseButton onClick={close} label={L("Cerrar el regalo", "Close the gift")} className="size-8" />
         </div>
         <PixelButton
@@ -101,7 +103,7 @@ function GiftCard({ item, canWear, close }: { item: OutfitItem; canWear: boolean
             close();
           }}
         >
-          {canWear ? L("Ponérmelo", "Wear it") : L("Entrar con Google", "Sign in with Google")}
+          {canWear ? (item.prize ? L("Ponérmela", "Wear it") : L("Ponérmelo", "Wear it")) : L("Entrar con Google", "Sign in with Google")}
         </PixelButton>
       </div>
     </section>

@@ -12,14 +12,21 @@ const OLD_SCHOOL: readonly (readonly [number, number])[] = [
   [0.24, 0.965], [0.28, 0.995], [0.32, 1], [0.38, 0.995], [0.44, 0.98], [0.5, 0.945], [0.56, 0.9], [0.62, 0.857], [0.68, 0.825], [0.74, 0.81],
   [0.8, 0.822], [0.84, 0.848], [0.88, 0.885], [0.91, 0.9], [0.94, 0.89], [0.957, 0.855], [0.972, 0.76], [0.985, 0.6], [0.994, 0.39], [0.999, 0.17], [1, 0],
 ];
+/** The seventies' one, Christian's (Julián's reference, 31-dic): narrow, a round pointy nose, tapering to an almost straight tail. */
+const SEVENTIES: readonly (readonly [number, number])[] = [
+  [0, 0], [0.002, 0.1], [0.008, 0.21], [0.018, 0.32], [0.034, 0.43], [0.052, 0.515], [0.072, 0.59], [0.1, 0.675], [0.13, 0.75], [0.163, 0.815],
+  [0.2, 0.868], [0.24, 0.912], [0.29, 0.952], [0.34, 0.98], [0.42, 1], [0.5, 0.985], [0.57, 0.955], [0.64, 0.918], [0.7, 0.878], [0.76, 0.835],
+  [0.82, 0.795], [0.87, 0.763], [0.91, 0.733], [0.94, 0.7], [0.962, 0.645], [0.979, 0.55], [0.991, 0.4], [0.998, 0.2], [1, 0],
+];
 /** How wide each shape is at its widest, the stock one being 1. */
-export const deckWidth = (shape?: BoardShape): number => (shape === "vieja" ? 1.156 : 1);
+export const deckWidth = (shape?: BoardShape): number => (shape === "vieja" ? 1.156 : shape === "setentera" ? 0.915 : 1);
 
 /** The outline as half widths (of its widest) along the board, 0 the tail's tip and 1 the nose's; null for the stock one (straight, round ends). */
 export function deckProfile(shape?: BoardShape): readonly (readonly [number, number])[] | null {
-  return shape === "vieja" ? OLD_PROFILE : null;
+  return shape ? PROFILES[shape] : null;
 }
-const OLD_PROFILE = OLD_SCHOOL.map(([t, w]) => [1 - t, w] as const).reverse();
+const fromTail = (outline: typeof OLD_SCHOOL) => outline.map(([t, w]) => [1 - t, w] as const).reverse();
+const PROFILES: Record<BoardShape, readonly (readonly [number, number])[]> = { vieja: fromTail(OLD_SCHOOL), setentera: fromTail(SEVENTIES) };
 
 /** The deck's outline, in picture pixels (nose on the right): the stock one, a rectangle with round ends. */
 export function deckOutline(ctx: CanvasRenderingContext2D, w: number, h: number, shape?: BoardShape): void {

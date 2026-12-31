@@ -15,8 +15,17 @@ export interface QuestReward {
   customCan?: boolean;
 }
 
-/** The board the last of the first quests gives: Christian's colours. */
-export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla de Christian", deck: "#2b2420", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null };
+/** The board the last of the first quests gives: Christian's, a seventies' deck (its own shape) in plain wood; his black grip and yellow wheels. */
+export const PROFE_BOARD: BoardDesign = { id: "b-profe", name: "Tabla de Christian", deck: "#e2bf8e", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null, shape: "setentera" };
+/** Its first colour underneath (till 31-dic-2026): whoever left it as it came gets the wood. */
+const OLD_PROFE_DECK = "#2b2420";
+/** A board as it's kept, with its prize's shape (whatever saved it last, or from before it had one). */
+export const withShape = (b: BoardDesign): BoardDesign =>
+  b.id === SESH_BOARD.id
+    ? { ...b, shape: SESH_BOARD.shape }
+    : b.id === PROFE_BOARD.id
+      ? { ...b, shape: PROFE_BOARD.shape, ...(!b.shape && b.deck === OLD_PROFE_DECK && !b.bottom ? { deck: PROFE_BOARD.deck } : {}) }
+      : b;
 
 /** Diógenes' board: the first time a streak of visits reaches 7 days. */
 export const DIOGENES_BOARD: BoardDesign = { id: "b-diogenes", name: "Tabla del Tonel", deck: "#8b5a2b", grip: "#2b2420", wheels: "#d4a72c", top: null, bottom: null };

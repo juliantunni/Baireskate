@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { applyProfileOp, movePending, GUEST_PENDING_MAX } from "../lib/server/park-rules";
+import { applyProfileOp, movePending, payMonthPrize, GUEST_PENDING_MAX } from "../lib/server/park-rules";
 import { DAILY_COINS, DAILY_POOL, STREAK_BONUS, dailyPicks, dailyQuestId, dailyReward, dayNumber } from "../lib/quests/daily-picks";
 import { CHALLENGE_IDS, dailyQuest, dailyQuests } from "../lib/quests/daily";
-import { DIOGENES_BOARD, SESH_BOARD } from "../lib/quests/rewards";
+import { DIOGENES_BOARD, PROFE_BOARD, SESH_BOARD } from "../lib/quests/rewards";
+import { CROWN } from "../lib/outfit/catalog";
 import { DEFAULT_BOARD, MAX_BOARDS, type BoardDesign, type PlayerProfile } from "../lib/legacy/types";
 
 /** Diógenes' daily coins and streak, the day's challenges, and a guest's coins (npx tsx scripts/daily-check.ts). */
@@ -63,6 +64,27 @@ check("se le cambian los colores como a cualquiera; la forma queda, y no se le p
   assert.equal(pink.deck, "#ff2f9e");
   assert.equal(pink.shape, "vieja");
   assert.equal(save({ ...DEFAULT_BOARD, shape: "vieja" }).shape, undefined);
+});
+
+console.log("Tabla de Christian y coronita del mes");
+check("la de Christian toma su forma; la madera, solo si seguía como vino", () => {
+  const old: BoardDesign = { id: "b-profe", name: "Tabla de Christian", deck: "#2b2420", grip: "#141418", wheels: "#ffd23f", top: null, bottom: null };
+  const now = (b: BoardDesign) => applyProfileOp({ ...fresh(), boards: [DEFAULT_BOARD, b] }, { op: "profile", player: P }).profile.boards[1]!;
+  assert.deepEqual(now(old), PROFE_BOARD);
+  assert.equal(now({ ...old, deck: "#ff0000" }).deck, "#ff0000");
+  assert.equal(now({ ...old, deck: "#ff0000" }).shape, "setentera");
+  assert.equal(now({ ...PROFE_BOARD, deck: "#2b2420" }).deck, "#2b2420");
+});
+check("la coronita: del 1º del mes para siempre, aunque el mes lo haya pagado la versión anterior; no se compra ni se pone sin ganarla", () => {
+  const first = fresh();
+  assert.ok(payMonthPrize(first, "2026-12", 1));
+  const won = applyProfileOp(first, { op: "outfit", player: P, outfit: { gorra: CROWN } }).profile;
+  assert.equal(won.outfit?.gorra, CROWN);
+  assert.equal(applyProfileOp(won, { op: "profile", player: P }).profile.owned.filter((o) => o === CROWN).length, 1);
+  const second = fresh();
+  payMonthPrize(second, "2026-12", 2);
+  assert.throws(() => applyProfileOp(second, { op: "outfit", player: P, outfit: { gorra: CROWN } }), /campeón/);
+  assert.throws(() => applyProfileOp({ ...fresh(), coins: 9999 }, { op: "buy", player: P, item: CROWN }), /no existe/);
 });
 
 console.log("Retos del día");

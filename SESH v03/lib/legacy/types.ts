@@ -123,10 +123,12 @@ export interface BoardDesign {
   bottom: string | null;
   /** The Tabla Pro: the player's name it's printed with ("" not yet; gone once they draw over it). */
   model?: string;
-  /** The deck's outline: none is the stock popsicle; "vieja", the old-school one the SESH's winner gets (board-art.ts). */
+  /** The deck's outline: none is the stock popsicle; "vieja", the old-school one the SESH's winner gets; "setentera", Christian's (board-art.ts). */
   shape?: BoardShape;
 }
-export type BoardShape = "vieja";
+export const BOARD_SHAPES = ["vieja", "setentera"] as const;
+export type BoardShape = (typeof BOARD_SHAPES)[number];
+export const isBoardShape = (v: unknown): v is BoardShape => BOARD_SHAPES.includes(v as BoardShape);
 
 export const BOARD_ART_W = 512;
 export const BOARD_ART_H = 146;

@@ -4,7 +4,7 @@ import { decodeOutfit, encodeOutfit } from "../outfit/types";
 import { account } from "../account";
 import { questAction } from "../quests/action-event";
 import { legacy } from "../legacy/client";
-import { DEFAULT_BOARD, type BoardShape, type GraffitiStroke } from "../legacy/types";
+import { DEFAULT_BOARD, isBoardShape, type BoardShape, type GraffitiStroke } from "../legacy/types";
 import { hud } from "../skate/hud-store";
 import { levelOf } from "../comp/prestige";
 import { blocked } from "./block";
@@ -399,7 +399,7 @@ class Net {
     return {
       name: String(data.name ?? "Skater").slice(0, 16),
       char: fromWire(data.char),
-      board: { deck: board.deck ?? "#f0662a", grip: board.grip ?? "#34303e", wheels: board.wheels ?? "#f8f0d0", ...(typeof board.trucks === "string" && /^#[0-9a-f]{6}$/i.test(board.trucks) ? { trucks: board.trucks } : {}), ...(board.shape === "vieja" ? { shape: board.shape } : {}) },
+      board: { deck: board.deck ?? "#f0662a", grip: board.grip ?? "#34303e", wheels: board.wheels ?? "#f8f0d0", ...(typeof board.trucks === "string" && /^#[0-9a-f]{6}$/i.test(board.trucks) ? { trucks: board.trucks } : {}), ...(isBoardShape(board.shape) ? { shape: board.shape } : {}) },
       lvl: Math.max(1, Math.floor(Number(data.lvl) || 1)),
       ...(typeof data.pub === "boolean" ? { pub: data.pub } : {}),
       ...(typeof data.art === "string" ? { art: data.art.slice(0, 32) } : {}),

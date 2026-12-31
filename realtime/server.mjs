@@ -46,6 +46,8 @@ const cleanText = (value, max) =>
 const ART = /^[\w-]{1,32}$/;
 /** What they wear: "g=fit:x,r=fit:y,…" (the game checks each piece; here only its shape). */
 const FIT = /^([grpz]=fit:[a-z0-9-]{1,32})(,[grpz]=fit:[a-z0-9-]{1,32}){0,3}$/;
+/** The prize boards' outlines (the game's lib/legacy/types.ts BOARD_SHAPES). */
+const SHAPES = new Set(["vieja", "setentera"]);
 const cleanLook = (msg) => ({
   // A name with an insult isn't shown: they ride as "Skater".
   name: cleanName(cleanText(msg.name, 16)) || "Skater",
@@ -62,8 +64,8 @@ const cleanLook = (msg) => ({
     grip: HEX.test(msg.board?.grip) ? msg.board.grip : "#34303e",
     wheels: HEX.test(msg.board?.wheels) ? msg.board.wheels : "#f8f0d0",
     trucks: HEX.test(msg.board?.trucks) ? msg.board.trucks : "#a8b0c8",
-    // (the deck's outline: the SESH winner's board has its own)
-    ...(msg.board?.shape === "vieja" ? { shape: "vieja" } : {}),
+    // (the deck's outline: some prize boards have their own)
+    ...(SHAPES.has(msg.board?.shape) ? { shape: msg.board.shape } : {}),
   },
 });
 

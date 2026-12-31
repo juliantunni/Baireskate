@@ -28,8 +28,8 @@ export const WEEKLY: readonly (WeeklyNews & { from: string })[] = [
     from: "2027-01-01",
     title: L("Salió el podio de diciembre", "December's podium is out"),
     text: english
-      ? ["The top 3's polaroid is hanging on the fence at the entrance.", "Each week's 5 best combos count for January's podium.", "Next seshes: Saturday at 3 pm and Wednesday at 7 pm."]
-      : ["La polaroid de los 3 primeros está colgada en la reja de la entrada.", "Los 5 mejores combos de cada semana suman para el podio de enero.", "Próximas seshes: sábado 15 h y miércoles 19 h."],
+      ? ["The top 3's polaroid is hanging on the fence at the entrance, and 1st place takes a crown.", "Each week's 5 best combos count for January's podium.", "Next seshes: Saturday at 3 pm and Wednesday at 7 pm."]
+      : ["La polaroid de los 3 primeros está colgada en la reja de la entrada, y el 1.º se lleva una coronita.", "Los 5 mejores combos de cada semana suman para el podio de enero.", "Próximas seshes: sábado 15 h y miércoles 19 h."],
   },
 ];
 /** The one to show now. */

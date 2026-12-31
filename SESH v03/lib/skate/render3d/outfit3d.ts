@@ -155,6 +155,18 @@ function headwear(item: OutfitItem, fit: Fit): THREE.Group {
     const pom = mesh(new THREE.SphereGeometry(r * 0.22, 12, 10), item.accent);
     pom.position.y = r * 1.85;
     g.add(pom);
+  } else if (item.style === "crown") {
+    const crown = mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.52, r * 0.36, 20, 1, true), item.color);
+    crown.position.y = r * 1.02;
+    g.add(crown);
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2;
+      const point = mesh(new THREE.ConeGeometry(r * 0.17, r * 0.4, 4), item.color);
+      point.position.set(Math.cos(a) * r * 0.58, r * 1.36, Math.sin(a) * r * 0.58);
+      const stone = mesh(new THREE.IcosahedronGeometry(r * 0.09, 0), item.accent);
+      stone.position.set(Math.cos(a) * r * 0.6, r * 1.03, Math.sin(a) * r * 0.6);
+      g.add(point, stone);
+    }
   } else if (item.style === "bucket") {
     g.add(band(r * 1.06, 0, 0.44, item.color));
     // The brim all round, sloping down.

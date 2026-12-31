@@ -7,7 +7,7 @@ import { ArrowLeft, Check, Eraser, Pencil, Plus, SprayCan, Trash2 } from "lucide
 import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, DEFAULT_BOARD, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
-import { SESH_BOARD } from "@/lib/quests/rewards";
+import { PROFE_BOARD, SESH_BOARD } from "@/lib/quests/rewards";
 import { deckOutline as outline, deckWidth, paintDeck } from "@/lib/skate/board-art";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
@@ -365,7 +365,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
           <div className="flex flex-col gap-2">
             <RiderPreview character={null} board={draft} className="h-48 rounded-lg border-[3px] border-ink bg-card shadow-[3px_3px_0_0_var(--ink)]" />
             <Swatches label="Lija" value={draft.grip} stock={DEFAULT_BOARD.grip} onPick={(hex) => save({ ...draft, grip: hex })} />
-            <Swatches label="Abajo (tabla)" value={draft.deck} stock={draft.shape ? SESH_BOARD.deck : DEFAULT_BOARD.deck} onPick={(hex) => save({ ...draft, deck: hex })} />
+            <Swatches label="Abajo (tabla)" value={draft.deck} stock={draft.shape === "vieja" ? SESH_BOARD.deck : draft.shape === "setentera" ? PROFE_BOARD.deck : DEFAULT_BOARD.deck} onPick={(hex) => save({ ...draft, deck: hex })} />
             <Swatches label="Trucks" value={draft.trucks ?? DEFAULT_BOARD.trucks ?? "#a8b0c8"} stock={DEFAULT_BOARD.trucks} onPick={(hex) => save({ ...draft, trucks: hex })} />
             <Swatches label="Ruedas" value={draft.wheels} stock={DEFAULT_BOARD.wheels} onPick={(hex) => save({ ...draft, wheels: hex })} />
           </div>

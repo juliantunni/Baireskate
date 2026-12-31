@@ -25,6 +25,8 @@ import { formatPoints } from "./use-hud";
 
 export { HangerIcon };
 
+/** What goes first in its category: the holidays' present, then what you won (it'd be off the screen, last). */
+const ahead = (item: OutfitItem) => (item.season && onSale(item.id) ? 2 : item.prize ? 1 : 0);
 const owns = (owned: readonly string[], item: OutfitItem) => isYours(item, owned);
 
 /**
@@ -74,7 +76,7 @@ export function ShopPanel() {
       ? []
       : category === "semana"
         ? week
-        : OUTFIT_ITEMS.filter((i) => i.category === category && (owns(view.owned, i) || onSale(i.id))).sort((a, b) => Number(!!b.season && onSale(b.id)) - Number(!!a.season && onSale(a.id)));
+        : OUTFIT_ITEMS.filter((i) => i.category === category && (owns(view.owned, i) || onSale(i.id))).sort((a, b) => ahead(b) - ahead(a));
   // A holiday's present here (first in the grid): said over it.
   const present = category === "semana" ? undefined : pieces.find((i) => i.season && onSale(i.id));
   const picked =

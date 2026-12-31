@@ -1,4 +1,4 @@
-import { OUTFIT_ITEMS } from "@/lib/outfit/catalog";
+import { CROWN, OUTFIT_ITEMS } from "@/lib/outfit/catalog";
 import { INVITE_CODE, INVITE_COINS, INVITE_TRICKS } from "@/lib/invite";
 import { cleanName } from "@/lib/profanity.mjs";
 import { isYours, onSale } from "@/lib/outfit/rotation";
@@ -8,7 +8,7 @@ import { PRESTIGE_MAX_WIN } from "@/lib/comp/prestige";
 import { CAN_INK, CAN_PRICE, CUSTOM_COLOR, CUSTOM_DEFAULT_HEX, PAINT_BELOW, PAINT_HALF, PAINT_UP, colorIdOf, paintOf, strokeInk } from "@/lib/legacy/paint";
 import { DAILY_COIN_CAP, NEW_TRICK_COINS, coinDayKey, coinsFor, priceOf } from "@/lib/legacy/unlocks";
 import { PRO_BOARD, isOldProBoard } from "@/lib/quests/pro-board";
-import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS, SESH_BOARD, questDone } from "@/lib/quests/rewards";
+import { CURRENT_QUESTS, DIOGENES_BOARD, QUEST_REWARDS, SESH_BOARD, withShape, questDone } from "@/lib/quests/rewards";
 import { DIOGENES_DAYS, STREAK_EVERY, dailyPay, dailyReward, dayNumber, parseDailyQuest } from "@/lib/quests/daily-picks";
 import { ACHIEVEMENT_BY_ID, ACHIEVEMENT_COINS, CATEGORY_ACHIEVEMENTS } from "@/lib/achievements-rewards";
 import { TRICK_BY_ID, pieceKey } from "@/lib/progress/catalog";
@@ -480,12 +480,14 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
 
 function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
   if (!ID.test(op.player)) throw new Error("jugador inválido");
-  // (the SESH's board always has its shape, whatever saved it last)
-  const boards = saved?.boards?.length ? saved.boards.map((b) => (isOldProBoard(b) ? { ...PRO_BOARD } : b.id === SESH_BOARD.id ? { ...b, shape: SESH_BOARD.shape } : b)) : [{ ...DEFAULT_BOARD }];
+  const boards = saved?.boards?.length ? saved.boards.map((b) => (isOldProBoard(b) ? { ...PRO_BOARD } : withShape(b))) : [{ ...DEFAULT_BOARD }];
+  // The month's champion's crown: whoever has a plaque has it (since the first podium), however that month was paid.
+  const had = saved?.owned ?? [];
+  const owned = !had.includes(CROWN) && saved?.champion?.some((m) => m >= FIRST_PODIUM) ? [...had, CROWN] : had;
   const profile: PlayerProfile = {
     id: op.player,
     coins: saved?.coins ?? 0,
-    owned: saved?.owned ?? [],
+    owned,
     bestCombo: saved?.bestCombo ?? 0,
     boards,
     activeBoard: boards.some((b) => b.id === saved?.activeBoard) ? saved!.activeBoard! : boards[0]!.id,
@@ -631,7 +633,7 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
         if (id === undefined || id === null || id === "") continue;
         const item = OUTFIT_ITEMS.find((o) => o.id === id);
         if (!item || item.category !== category) throw new Error("esa prenda no existe");
-        if (!isYours(item, profile.owned)) throw new Error(item.price > 0 ? "todavía no tenés esa prenda" : "esa prenda ya no está");
+        if (!isYours(item, profile.owned)) throw new Error(item.prize ? "esa es del campeón del mes" : item.price > 0 ? "todavía no tenés esa prenda" : "esa prenda ya no está");
         // (a holiday's present: kept for good once worn)
         if (item.season && !profile.owned.includes(item.id)) profile.owned = [...profile.owned, item.id];
         outfit[category] = item.id;
