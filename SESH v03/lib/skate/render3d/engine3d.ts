@@ -709,8 +709,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     vel: { x: 0, y: 0 },
     clock: 0,
   };
-  /** Who it films: a rider's id, where they are (their feet's height) and the way they face. */
-  type Filmed = { id: string; x: number; y: number; feet: number; heading?: number };
+  /** Who it films: a rider's id, where they are (their feet's height), the way they face, and the side it goes (you: the side
+   * your chest faces, regular on the right, goofy on the left; Julián 31-dic). */
+  type Filmed = { id: string; x: number; y: number; feet: number; heading?: number; side?: 1 | -1 };
   const filmedRider = (): Filmed | null => {
     const them = lastTags.find((t) => t.id === spectate.get().target);
     return them ? { id: them.id, x: them.x, y: them.y, feet: them.h - FILM.tall, heading: them.heading } : null;
@@ -757,7 +758,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     film.airK = fresh ? (air ? 1 : 0) : damp(film.airK, air ? 1 : 0, 4);
     if (fresh) film.yaw = going;
     else film.yaw += Math.atan2(Math.sin(going - film.yaw), Math.cos(going - film.yaw)) * (1 - Math.exp(-(2.6 - 1.8 * film.airK) * dt));
-    film.side = fresh ? spectate.side() : damp(film.side, spectate.side(), 1.6);
+    const side = them.side ?? spectate.side();
+    film.side = fresh ? side : damp(film.side, side, 1.6);
     const fx = Math.cos(film.yaw);
     const fy = Math.sin(film.yaw);
     // (right of the way they go, in the park's x, y)
@@ -2284,7 +2286,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
     linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
     // (/camara's filmer places itself last: its own lens)
-    if (filming && placeFilmerCamera(dtMs / 1000, clipFilmer ? { id: "self", x: s.x, y: s.y, feet: s.z, heading: s.fakie ? s.heading + Math.PI : s.heading } : filmedRider())) setCeilingVisible(camera3.position.y < CEILING_VIEW);
+    if (filming && placeFilmerCamera(dtMs / 1000, clipFilmer ? { id: "self", x: s.x, y: s.y, feet: s.z, heading: s.fakie ? s.heading + Math.PI : s.heading, side: prefs.goofy() ? -1 : 1 } : filmedRider())) setCeilingVisible(camera3.position.y < CEILING_VIEW);
     else if (!menu && !painting && !photoing) {
       const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh) + L.cradleFov * cradleCam;
       if (Math.abs(camera3.fov - fov) > 0.01) {
