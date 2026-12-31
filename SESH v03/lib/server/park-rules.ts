@@ -379,7 +379,9 @@ export function podiumOf(month: string, ranked: readonly { player: string; name:
     const board = publicBoardOf(profile);
     // (the grip's drawing isn't seen: the board hangs from their hand)
     if (board) boards[i + 1] = { ...board, top: null };
-    return { place: i + 1, player, name, char, outfit: profile?.outfit ?? {} };
+    // (last month's champion may still have the crown on in what was saved)
+    const outfit = profile?.outfit ?? {};
+    return { place: i + 1, player, name, char, outfit: i === 0 ? outfit : withoutCrown(outfit) };
   });
   return { month, top, boards };
 }
@@ -478,12 +480,24 @@ export function applyProfileOp(saved: Partial<PlayerProfile> | undefined, op: Pr
   return { ...result, reply: { ...result.reply, profile: { ...result.reply.profile, coins: ADMIN_COINS } } };
 }
 
+/**
+ * The reigning champion: first in the last month closed. The crown is theirs till the next one closes
+ * (Julián, 31-dic: "es temporal"); the plaque stays. From the first podium on.
+ */
+export const isChampion = (saved: Partial<PlayerProfile> | undefined, prev = monthOf().prev): boolean => prev >= FIRST_PODIUM && !!saved?.champion?.includes(prev);
+const withoutCrown = (outfit: Outfit): Outfit => {
+  if (outfit.gorra !== CROWN) return outfit;
+  const { gorra: _crown, ...rest } = outfit;
+  return rest;
+};
+
 function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: ProfileOp): ProfileResult {
   if (!ID.test(op.player)) throw new Error("jugador inválido");
   const boards = saved?.boards?.length ? saved.boards.map((b) => (isOldProBoard(b) ? { ...PRO_BOARD } : withShape(b))) : [{ ...DEFAULT_BOARD }];
-  // The month's champion's crown: whoever has a plaque has it (since the first podium), however that month was paid.
-  const had = saved?.owned ?? [];
-  const owned = !had.includes(CROWN) && saved?.champion?.some((m) => m >= FIRST_PODIUM) ? [...had, CROWN] : had;
+  // The crown comes and goes with the reigning champion's place, whatever was saved.
+  const reigns = isChampion(saved);
+  const others = (saved?.owned ?? []).filter((id) => id !== CROWN);
+  const owned = reigns ? [...others, CROWN] : others;
   const profile: PlayerProfile = {
     id: op.player,
     coins: saved?.coins ?? 0,
@@ -509,7 +523,7 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
     ...(saved?.seen?.length ? { seen: saved.seen } : {}),
     ...(saved?.invite ? { invite: saved.invite } : {}),
     ...(saved?.invited ? { invited: saved.invited } : {}),
-    ...(saved?.outfit ? { outfit: saved.outfit } : {}),
+    ...(saved?.outfit ? { outfit: reigns ? saved.outfit : withoutCrown(saved.outfit) } : {}),
     ...(saved?.pending ? { pending: saved.pending } : {}),
     ...(saved?.daily ? { daily: saved.daily } : {}),
     ...(saved?.wonModes?.length ? { wonModes: saved.wonModes } : {}),
@@ -633,7 +647,9 @@ function applyProfileOpAs(saved: Partial<PlayerProfile> | undefined, op: Profile
         if (id === undefined || id === null || id === "") continue;
         const item = OUTFIT_ITEMS.find((o) => o.id === id);
         if (!item || item.category !== category) throw new Error("esa prenda no existe");
-        if (!isYours(item, profile.owned)) throw new Error(item.prize ? "esa es del campeón del mes" : item.price > 0 ? "todavía no tenés esa prenda" : "esa prenda ya no está");
+        // (a prize that isn't theirs, or no longer: the rest goes on without it, their game may not know yet)
+        if (item.prize && !profile.owned.includes(item.id)) continue;
+        if (!isYours(item, profile.owned)) throw new Error(item.price > 0 ? "todavía no tenés esa prenda" : "esa prenda ya no está");
         // (a holiday's present: kept for good once worn)
         if (item.season && !profile.owned.includes(item.id)) profile.owned = [...profile.owned, item.id];
         outfit[category] = item.id;

@@ -101,7 +101,7 @@ export function WeeklyTop({ className, variant = "panel", initial = "week", onCl
             ? settled
               ? `Puestos definidos: el podio sale en ${resetsIn(data.endsAt, Date.now())}. Los combos de esta semana ya suman para el mes que viene.`
               : data
-              ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana que termina en el mes. Premio para los 3 primeros; el 1º se lleva la placa de campeón y una coronita para ponerse.`
+              ? `Cierra en ${resetsIn(data.endsAt, Date.now())}. Se suman los puntos del top 5 de cada semana que termina en el mes. Premio para los 3 primeros; el 1º se lleva la placa de campeón y usa la coronita hasta que cierre el mes siguiente.`
               : "Se suman los puntos del top 5 de cada semana."
             : data
               ? `Se reinicia en ${resetsIn(data.endsAt, Date.now())} (lunes 00:00).`

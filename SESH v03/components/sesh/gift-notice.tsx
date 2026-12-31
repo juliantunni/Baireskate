@@ -6,6 +6,7 @@ import { account } from "@/lib/account";
 import { CROWN, OUTFIT_BY_ID, type OutfitItem } from "@/lib/outfit/catalog";
 import { seasonPresent } from "@/lib/outfit/rotation";
 import { shop } from "@/lib/outfit/shop";
+import { legacy } from "@/lib/legacy/client";
 import { news } from "@/lib/news";
 import { npc } from "@/lib/quests/npc";
 import { DEFAULT_PREFS, prefs } from "@/lib/skate/prefs";
@@ -22,7 +23,8 @@ const SEEN_MS = 20_000;
 /** The cockroach (the guests') wears nothing: they're told once, and again when they come in with a cat. */
 const useCanWear = () => useSyncExternalStore(prefs.subscribe, prefs.get, () => DEFAULT_PREFS).character !== "cucaracha";
 
-const readId = (item: OutfitItem, canWear: boolean) => `regalo-${item.id.replace("fit:", "")}${canWear ? "" : "-invitado"}`;
+// (the crown, once per month won)
+const readId = (item: OutfitItem, canWear: boolean) => `regalo-${item.id.replace("fit:", "")}${item.prize ? `-${legacy.get().champion.at(-1) ?? ""}` : ""}${canWear ? "" : "-invitado"}`;
 
 /** The month's champion's crown, till they've been told it's theirs; or the holidays' present (catalog.ts `season`), while it's there, you haven't got it and haven't been told. */
 export function usePresent(): OutfitItem | null {
@@ -90,7 +92,7 @@ function GiftCard({ item, canWear, close }: { item: OutfitItem; canWear: boolean
       </span>
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
         <div className="flex items-start gap-1.5">
-          <p className="min-w-0 flex-1 font-display text-[13px] uppercase leading-tight">{item.prize ? L("¡Ganaste el mes! La coronita es tuya", "You won the month! The crown is yours") : L("¡Felices fiestas, tenés un regalo!", "Happy holidays, you got a gift!")}</p>
+          <p className="min-w-0 flex-1 font-display text-[13px] uppercase leading-tight">{item.prize ? L("¡Ganaste el mes! La coronita es tuya hasta el próximo rank", "You won the month! The crown is yours till the next rank") : L("¡Felices fiestas, tenés un regalo!", "Happy holidays, you got a gift!")}</p>
           <CloseButton onClick={close} label={L("Cerrar el regalo", "Close the gift")} className="size-8" />
         </div>
         <PixelButton

@@ -46,7 +46,7 @@ export interface OutfitItem extends OutfitItemBase {
   /** A holiday's piece: in the shop up to that day (Buenos Aires, included; rotation.ts). Free: it's yours
    * for good if you put it on while it's there. `label`: until when, as the shop says it. */
   season?: { until: string; label: string };
-  /** Not for sale: won (the month's champion's crown). Only whoever has it sees it. */
+  /** Not for sale: won, and kept while you hold the title (the month's champion's crown). Only whoever has it sees it. */
   prize?: true;
   /** Made by hand in Blender: public/models/ropa/<model>.glb (or <model>_gato_negro.glb… per cat),
    * worn instead of the moulded one (render3d/outfit-models.ts says how to make it). */
@@ -90,7 +90,7 @@ export const OUTFIT_ITEMS: readonly OutfitItem[] = [
   // The holidays' present.
   { id: "fit:gorro-navidad", category: "gorra", name: "Gorrito navideño", price: 0, style: "santa", color: 0xc8322e, accent: PAPER, season: { until: "2027-01-06", label: "Hasta Reyes" } },
 
-  // The month's champion's (park-rules.ts gives it to whoever has the plaque).
+  // The month's champion's (park-rules.ts: from their month's close to the next one).
   { id: "fit:coronita", category: "gorra", name: "Coronita del mes", price: 0, style: "crown", color: 0xf2b632, accent: 0xc8322e, prize: true },
 ];
 export const CROWN = "fit:coronita";

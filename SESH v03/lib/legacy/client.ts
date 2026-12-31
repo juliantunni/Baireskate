@@ -545,6 +545,8 @@ class LegacyClient {
       ...(profile.boards?.length ? { boards: profile.boards, activeBoard: profile.activeBoard, boardPublic: profile.boardPublic !== false } : {}),
     });
     if (profile.boards?.length) this.cacheBoards();
+    // (what you wear can change on its own: the crown goes to the next champion)
+    if (profile.outfit) this.cacheOutfit(profile.outfit);
   }
 
   // --- Boards -------------------------------------------------------------------
@@ -852,11 +854,7 @@ class LegacyClient {
   async wearOutfit(outfit: Outfit): Promise<string | null> {
     const before = this.view.outfit;
     this.set({ outfit });
-    try {
-      localStorage.setItem(OUTFIT_STORAGE, encodeOutfit(outfit));
-    } catch {
-      // No storage: the server has it.
-    }
+    this.cacheOutfit(outfit);
     if (!account.earns()) return null;
     try {
       const { profile } = await post<{ profile?: PlayerProfile }>({ op: "outfit", player: this.player, outfit });
@@ -868,6 +866,14 @@ class LegacyClient {
       if (error instanceof Refused) return error.message;
       this.set({ online: false });
       return "Sin conexión con el parque";
+    }
+  }
+
+  private cacheOutfit(outfit: Outfit): void {
+    try {
+      localStorage.setItem(OUTFIT_STORAGE, encodeOutfit(outfit));
+    } catch {
+      // No storage: the server has it.
     }
   }
 

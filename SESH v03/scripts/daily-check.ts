@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyProfileOp, movePending, payMonthPrize, GUEST_PENDING_MAX } from "../lib/server/park-rules";
+import { applyProfileOp, movePending, payMonthPrize, podiumOf, GUEST_PENDING_MAX } from "../lib/server/park-rules";
 import { DAILY_COINS, DAILY_POOL, STREAK_BONUS, dailyPicks, dailyQuestId, dailyReward, dayNumber } from "../lib/quests/daily-picks";
 import { CHALLENGE_IDS, dailyQuest, dailyQuests } from "../lib/quests/daily";
 import { DIOGENES_BOARD, PROFE_BOARD, SESH_BOARD } from "../lib/quests/rewards";
@@ -75,16 +75,47 @@ check("la de Christian toma su forma; la madera, solo si seguía como vino", () 
   assert.equal(now({ ...old, deck: "#ff0000" }).shape, "setentera");
   assert.equal(now({ ...PROFE_BOARD, deck: "#2b2420" }).deck, "#2b2420");
 });
-check("la coronita: del 1º del mes para siempre, aunque el mes lo haya pagado la versión anterior; no se compra ni se pone sin ganarla", () => {
-  const first = fresh();
-  assert.ok(payMonthPrize(first, "2026-12", 1));
-  const won = applyProfileOp(first, { op: "outfit", player: P, outfit: { gorra: CROWN } }).profile;
-  assert.equal(won.outfit?.gorra, CROWN);
-  assert.equal(applyProfileOp(won, { op: "profile", player: P }).profile.owned.filter((o) => o === CROWN).length, 1);
-  const second = fresh();
-  payMonthPrize(second, "2026-12", 2);
-  assert.throws(() => applyProfileOp(second, { op: "outfit", player: P, outfit: { gorra: CROWN } }), /campeón/);
-  assert.throws(() => applyProfileOp({ ...fresh(), coins: 9999 }, { op: "buy", player: P, item: CROWN }), /no existe/);
+check("la coronita: del 1º hasta que cierra el mes siguiente; no se compra ni se pone sin ganarla, y al perderla se saca sola", () => {
+  const realNow = Date.now;
+  const at = (iso: string) => (Date.now = () => Date.parse(iso));
+  const has = (p: PlayerProfile) => p.owned.includes(CROWN);
+  const load = (p: PlayerProfile) => applyProfileOp(p, { op: "profile", player: P }).profile;
+  const wear = (p: PlayerProfile) => applyProfileOp(p, { op: "outfit", player: P, outfit: { gorra: CROWN, zapas: "fit:zapas-negras" } }).profile;
+  try {
+    at("2027-01-01T00:00:01-03:00");
+    const first = fresh();
+    assert.ok(payMonthPrize(first, "2026-12", 1));
+    const won = wear(load(first));
+    assert.equal(won.outfit?.gorra, CROWN);
+    assert.equal(load(won).owned.filter((o) => o === CROWN).length, 1);
+    const second = fresh();
+    payMonthPrize(second, "2026-12", 2);
+    assert.equal(has(load(second)), false);
+    assert.equal(wear(second).outfit?.gorra, undefined);
+    assert.throws(() => applyProfileOp({ ...fresh(), coins: 9999 }, { op: "buy", player: P, item: CROWN }), /no existe/);
+    at("2027-01-31T23:59:59-03:00");
+    assert.ok(has(load(won)));
+    // January closes: off it comes, and only it; the plaque stays.
+    at("2027-02-01T00:00:01-03:00");
+    const lost = load(won);
+    assert.equal(has(lost), false);
+    assert.equal(lost.outfit?.gorra, undefined);
+    assert.equal(lost.outfit?.zapas, won.outfit?.zapas);
+    assert.deepEqual(lost.champion, ["2026-12"]);
+    // (a game that hasn't heard yet can still change the rest)
+    assert.equal(wear(won).outfit?.zapas, won.outfit?.zapas);
+    // The Polaroid: only January's first may have it on.
+    const photo = podiumOf("2027-01", ["x", "y"].map((player) => ({ player, name: player, char: "gato_negro" })), () => won);
+    assert.deepEqual(photo.top.map((e) => e.outfit.gorra), [CROWN, undefined]);
+    // Won again: back, and it stays.
+    payMonthPrize(lost, "2027-01", 1);
+    assert.ok(has(load(lost)));
+    // November's, before there were podiums: no crown.
+    at("2026-12-31T20:00:00-03:00");
+    assert.equal(has(load({ ...fresh(), champion: ["2026-11"] })), false);
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 console.log("Retos del día");
