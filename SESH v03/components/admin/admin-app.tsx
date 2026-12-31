@@ -353,6 +353,9 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
           <a href="/" className="rounded-lg border-[3px] border-ink bg-card px-3 py-2 font-display text-[13px] uppercase text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
             Moderar en el park
           </a>
+          <a href="/camara" className="rounded-lg border-[3px] border-ink bg-card px-3 py-2 font-display text-[13px] uppercase text-card-foreground shadow-[3px_3px_0_0_var(--ink)]">
+            Cámara de la sesh
+          </a>
           <PixelButton tone="paper" className="px-3 py-2" onClick={() => void load()} disabled={busy}>
             Recargar
           </PixelButton>
