@@ -696,6 +696,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     yaw: 0,
     side: 1,
     floor: 0,
+    /** The floor they last rolled on: in the air it stays down there and looks up at them. */
+    base: 0,
     prev: { x: 0, y: 0 },
     vel: { x: 0, y: 0 },
     clock: 0,
@@ -754,8 +756,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const rx = -fy;
     const ry = fx;
     // The floor it films from: low, it stays on the ground under them unless they go well up or down.
+    if (fresh || !air) film.base = air ? ground : feet;
+    // (in the air, out of a bowl: up a little with them, not all the way; it looks up at the air instead. Julián 31-dic)
     if (fresh) film.floor = ground;
-    else if (!spectate.low()) film.floor = air ? damp(film.floor, feet, 2.2) : damp(film.floor, feet, 4);
+    else if (!spectate.low()) film.floor = air ? damp(film.floor, Math.min(feet, film.base + FILM.tall * 0.8), 2.2) : damp(film.floor, feet, 4);
     else if (Math.abs(ground - film.floor) > FILM.lift || (!air && Math.abs(feet - film.floor) > FILM.lift)) film.floor = damp(film.floor, air ? ground : feet, 1.2);
     const up = spectate.low() ? FILM.low : FILM.up;
     // Where it would stand, that far out (1 = all the way): on a floor not much higher than theirs, with
@@ -772,9 +776,30 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
       return { x, y, z, clear };
     };
-    // (in and out of a bowl: first a bit higher, looking down over the lip, then closer)
+    // Up a bowl's wall, the clear side is the one the floor falls away to: out over the bowl, looking back at them.
+    const downhill = (k: number) => {
+      const e = 4;
+      const gx = heightAt(them.x + e, them.y) - heightAt(them.x - e, them.y);
+      const gy = heightAt(them.x, them.y + e) - heightAt(them.x, them.y - e);
+      const g = Math.hypot(gx, gy);
+      if (g < 1) return null;
+      const x = them.x - (gx / g) * FILM.back * k;
+      const y = them.y - (gy / g) * FILM.back * k;
+      const z = Math.max(highAround(x, y), feet - FILM.tall) + up + FILM.tall * 0.6;
+      return { x, y, z, clear: filmSees(x, z, y, them.x, them.y, feet + FILM.tall * 0.6) && highAround(x, y) <= feet + FILM.tall * 0.5 };
+    };
+    // (in and out of a bowl: first a bit higher, looking down over the lip, then out over the bowl, then closer)
     let at = spot(1);
-    for (const [k, raise] of [[1, FILM.tall * 0.8], [0.8, 0], [0.8, FILM.tall * 0.8], [0.6, 0], [0.6, FILM.tall * 1.2], [0.45, 0], [0.32, 0]] as const) {
+    for (const [k, raise] of [[1, FILM.tall * 0.8], [0.8, FILM.tall * 0.8]] as const) {
+      if (at.clear) break;
+      at = spot(k, film.side, raise);
+    }
+    for (const k of [1.2, 0.9]) {
+      if (at.clear) break;
+      const out = downhill(k);
+      if (out?.clear) at = out;
+    }
+    for (const [k, raise] of [[0.6, FILM.tall * 1.2], [0.45, 0], [0.32, 0]] as const) {
       if (at.clear) break;
       at = spot(k, film.side, raise);
     }
