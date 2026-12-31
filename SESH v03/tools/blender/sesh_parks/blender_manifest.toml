@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "sesh_parks"
+version = "1.0.0"
+name = "SESH Parks"
+tagline = "Skateparks modulares para SESH, listos para el juego"
+maintainer = "Art Potions"
+type = "add-on"
+tags = ["Add Mesh", "Game Engine", "Import-Export"]
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Guardar el park (.park.json y .glb) y abrir planos de referencia"

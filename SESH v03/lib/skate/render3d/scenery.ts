@@ -31,7 +31,9 @@ const HUBBA_TONE = 0x8e8c88;
 const GROUND_OUT = new THREE.Color(0xaeadb3);
 /** Ground grid spacing inside the park (world units; 3 is 20 cm). */
 const GROUND_STEP = 3;
-const isConcreteMap = THEME === "underpass";
+const isConcreteMap = THEME !== "kitchen";
+/** How much of the bowls' darker grey the floor takes at this height (in a park from Blender what rises off it too, or it hardly shows). */
+const poolShade = (h: number): number => clamp((THEME === "plaza" ? Math.abs(h) : -h) / 10, 0, 1);
 /** Graffiti on walls, bowls and shells (off: plain concrete reads better). */
 const GRAFFITI = false;
 
@@ -181,7 +183,7 @@ function vertRingMesh(rings: VertRing[], base: number): MeshData {
           out.positions.push(x, h, y);
           const ru = unroll ? (unroll[j] ?? d) : d;
           out.uvs.push(clamp((v.cx + ux * ru) / WORLD_W, 0, 1), clamp((v.cy + uy * ru) / WORLD_H, 0, 1));
-          tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+          tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
           if (isWall) {
             // Steepness from the neighbouring rings (the rim takes the wall's last stretch).
             const d0 = radii[Math.max(0, j - 1)] ?? d;
@@ -288,7 +290,7 @@ function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
         const k = h > 0.5 && d >= z.meet - 0.01 && d < reach ? reach / d : 1;
         out.positions.push(z.cx + Math.cos(a) * d * k, h, z.cy + Math.sin(a) * d * k);
         out.uvs.push(clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1));
-        tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+        tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
         if (!isConcreteMap) tint.setHex(0xe8cba0);
         out.colors.push(tint.r, tint.g, tint.b);
       }
@@ -406,7 +408,7 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
         const h = terrainAt(p.x, p.y);
         out.positions.push(p.x, h, p.y);
         out.uvs.push(clamp(p.x / WORLD_W, 0, 1), clamp(p.y / WORLD_H, 0, 1));
-        tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+        tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
         if (!isConcreteMap) tint.setHex(0xe8cba0);
         out.colors.push(tint.r, tint.g, tint.b);
       }
@@ -632,7 +634,7 @@ export function buildGround(): THREE.Mesh {
       // (past the map the same concrete carries on, mirrored: no seam)
       uvs.set([x / WORLD_W, y / WORLD_H], i * 2);
       if (!inside) tint.copy(GROUND_DECK).lerp(GROUND_OUT, 0.35 * clamp(outsideBy(x, y) / 60, 0, 1));
-      else tint.copy(GROUND_DECK).lerp(GROUND_POOL, clamp(-h / 10, 0, 1));
+      else tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
       // The inside of a slot is in its own shadow.
       if (inside && h < -1 && slotAt(x, y)) tint.multiplyScalar(0.62);
       if (!isConcreteMap) tint.setHex(inside ? 0xe8cba0 : 0xc9b28c);
@@ -2658,8 +2660,8 @@ function buildCeiling(): THREE.Group {
 
 export function buildScenery(): THREE.Group {
   const g = mergeStatic(underpassScenery());
+  if (isConcreteMap) g.add(outskirts());
   if (THEME === "underpass") {
-    g.add(outskirts());
     g.add(underpassWalls());
     g.add(buildCeiling());
   }

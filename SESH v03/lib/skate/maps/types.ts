@@ -277,7 +277,8 @@ export interface Tube {
   cz: number;
 }
 
-export type MapTheme = "kitchen" | "underpass";
+/** "plaza": concrete out in the open, with nothing over it (the parks made in Blender). */
+export type MapTheme = "kitchen" | "underpass" | "plaza";
 
 /** One playable map: its size, obstacles, rails, slow zones, spawn point and the visual theme around it. */
 export interface MapDef {

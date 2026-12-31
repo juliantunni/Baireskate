@@ -1,0 +1,258 @@
+"""Checks the SESH Parks add-on without a window, and writes the demo park scripts/park-file-check.mts rides.
+
+  pip install bpy   (or: blender --background --python this -- out)
+  python tools/blender/test_sesh_parks.py [folder]
+"""
+
+import json
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import bpy  # noqa: E402
+import numpy as np  # noqa: E402
+
+import sesh_parks  # noqa: E402
+from sesh_parks import export, floor, pieces, shapes, ui  # noqa: E402
+
+args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+OUT = args[0] if args else os.path.join(HERE, "..", "..", "scripts", "fixtures")
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sesh_parks.register()
+scene = bpy.context.scene
+park = scene.sesh_park
+
+
+def new(kind, at, yaw=0.0, **m):
+    return pieces.new_piece(scene, kind, at, yaw, **m)
+
+
+def texts(level):
+    bpy.context.view_layer.update()
+    return [(t, o) for lv, t, o in export.check(scene) if lv == level]
+
+
+# --- Starting: only the entrance, nothing wrong ---
+park.name = "Demo Ñandú"
+park.width, park.length = 50, 36
+assert bpy.ops.sesh.new_park() == {"FINISHED"}
+assert park.floor and len(park.floor.data.polygons) > 1000
+start = next(o for o in scene.objects if o.sesh.kind == "START")
+assert texts("ERROR") == [], texts("ERROR")
+
+# --- One of each, through the buttons ---
+for kind in pieces.KINDS:
+    before = set(scene.objects)
+    assert bpy.ops.sesh.add_piece(kind=kind) == {"FINISHED"}
+    made = (set(scene.objects) - before).pop()
+    if made.type == "MESH":
+        assert len(made.data.polygons) > 0 and not made.data.validate(), kind
+    for name in pieces.KINDS[kind][3]:
+        assert hasattr(made.sesh, name), (kind, name)
+    bpy.data.objects.remove(made)
+for combo in pieces.COMBOS:
+    before = set(scene.objects)
+    assert bpy.ops.sesh.add_combo(combo=combo) == {"FINISHED"}
+    for o in set(scene.objects) - before:
+        bpy.data.objects.remove(o)
+
+# --- S and R: into measurements, ramps square ---
+q = new("QUARTER", (0, 0, 0))
+q.scale = (2, 1.5, 0.5)
+q.rotation_euler.z = math.radians(80)
+floor.tidy(scene)
+assert abs(q.sesh.width - 8) < 1e-4 and abs(q.sesh.run - 3) < 1e-4 and abs(q.sesh.height - 0.6) < 1e-4
+assert abs(q.rotation_euler.z - math.pi / 2) < 1e-4 and tuple(q.scale) == (1, 1, 1)
+r = new("RAIL", (0, 0, 0), height=0.3, height_end=0.9)
+r.scale.y = -1
+floor.tidy(scene)
+assert abs(r.rotation_euler.z - math.pi) < 1e-4
+# Alt+D: its own mesh once it has its own measurements.
+twin = q.copy()
+scene.collection.objects.link(twin)
+twin.sesh.width = 3
+assert twin.data != q.data and abs(max(v.co.x for v in q.data.vertices) - 4) < 0.1
+
+# --- What it catches ---
+q.sesh.run = 0.3
+assert any("empinada" in t for t, _ in texts("ERROR"))
+q.sesh.run = 3
+q.location.x = 30
+assert any("Se sale" in t for t, _ in texts("ERROR"))
+q.location.x = 0
+q.rotation_euler.x = 0.4
+assert any("inclinada" in t for t, _ in texts("ERROR"))
+q.rotation_euler.x = 0
+start.location.xy = (0, 0)
+assert any("adentro de otra pieza" in t for t, _ in texts("ERROR"))
+start.location.xy = (0, -15)
+second = new("START", (3, -15, 0))
+assert any("mismo nivel" in t for t, _ in texts("ERROR"))
+second.sesh.start_level = "pro"
+for o in (q, r, twin):
+    bpy.data.objects.remove(o)
+assert texts("ERROR") == [], texts("ERROR")
+
+# --- The demo park ---
+for y, yaw in ((16.3, 0), (-16.3, math.pi)):
+    new("QUARTER", (-14, y, 0), yaw, width=8, height=1.2, run=2.2, deck=1.2, wood=y > 0)
+new("QUARTER", (-23.3, 0, 0), math.pi / 2, width=8, height=1.5, run=2.6, deck=0.8)
+new("KICKER", (-14, -4, 0), 0, width=3, height=0.6, run=2)
+pieces.combo_funbox(scene, (-14, 4, 0))
+pieces.combo_gap(scene, (-5, 8, 0))
+new("LEDGE", (-6, -6, 0), math.radians(30))
+new("PLATFORM", (-6, -12, 0), width=3, length=2, height=0.3)
+new("RAIL", (-2, -4, 0), math.radians(-20), length=5)
+deep = new("BOWL", (9, 7, 0), width=9, length=9, depth=1.8, transition=3.2, level="profesional")
+new("BOWL", (15, 9, 0), math.radians(25), width=7, length=11, depth=1.2, transition=2.4)
+free = new("BOWL_FREE", (12, -9, 0), math.radians(10), depth=1, transition=2.2, profile="bank", coping=False, level="principiante")
+new("PYRAMID", (12, -9, 0), math.radians(40), width=3, length=3, height=0.5, transition=1.2)
+new("BUMP", (2, -13, 0), width=4, height=0.5)
+new("VOLCANO", (0, 0.5, 0), width=5, height=0.8, transition=1.6)
+new("COLUMN", (21, -3, 0), math.radians(15), fillet=1.2)
+new("WALL", (23, 9, 0), math.pi / 2, width=8, height=3, fillet=0)
+new("FENCE", (24.5, -10, 0), 0, length=12)
+new("FENCE", (20, -17.5, 0), math.radians(90), length=9)
+
+# Decoration: a textured solid bench, a mirrored see-through sign, one left out of the render.
+decor = pieces.collection(scene, "SESH Decorado")
+
+
+def cube(name, at, size, rgba, yaw=0.0):
+    b = pieces.Builder()
+    b.box(-size[0] / 2, -size[1] / 2, 0, size[0] / 2, size[1] / 2, size[2])
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(b.verts, [], b.faces)
+    m = bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = rgba
+    me.materials.append(m)
+    o = bpy.data.objects.new(name, me)
+    o.location, o.rotation_euler.z = at, yaw
+    decor.objects.link(o)
+    return o
+
+
+bench = cube("Banco", (-2, -9, 0), (2, 0.5, 0.45), (0.8, 0.1, 0.05, 1), math.radians(35))
+bench.sesh.solid = bench.sesh.grind_top = True
+sign = cube("Cartel", (4, 14, 0), (0.2, 3, 2), (0.05, 0.3, 0.9, 1))
+sign.scale.x = -1
+hidden = cube("No va", (0, 14, 0), (1, 1, 1), (1, 1, 1, 1))
+hidden.hide_render = True
+sign.hide_set(True)
+
+bpy.context.view_layer.update()
+errors, warnings = texts("ERROR"), texts("WARN")
+assert errors == [], errors
+print("warnings:", warnings)
+
+# Grouping: the two bowls that touch are one pool, the pyramid stands in the bank it's in.
+lay = export.Layout(scene)
+pools = {p["id"]: p for p in lay.pools()}
+assert sorted(len(p["lobes"]) for p in pools.values()) == [1, 1, 2, 2], {k: len(p["lobes"]) for k, p in pools.items()}
+
+# --- Files ---
+os.makedirs(OUT, exist_ok=True)
+park.folder = OUT
+sel = [o.name for o in bpy.context.view_layer.objects if o.select_get()]
+assert bpy.ops.sesh.export() == {"FINISHED"}
+assert {"demo-nandu.glb", "demo-nandu.park.json"} <= set(os.listdir(OUT)) and "demo-nandu-completo.glb" not in os.listdir(OUT)
+assert sel == [o.name for o in bpy.context.view_layer.objects if o.select_get()] and sign.hide_get()
+
+# The floor as Blender shows it, for the game to compare: a point every 0.4 m and a bit.
+data = json.load(open(os.path.join(OUT, "demo-nandu.park.json"), encoding="utf-8"))
+gx, gy = np.meshgrid(np.arange(3.3, data["width"], 11.3), np.arange(2.9, data["height"], 11.3))
+z = shapes.terrain(lay.pools(), lay.fillets(), gx, gy)
+with open(os.path.join(OUT, "demo-nandu.floor.json"), "w") as f:
+    json.dump([[round(float(a), 2), round(float(b), 2), round(float(c), 3)] for a, b, c in zip(gx.ravel(), gy.ravel(), z.ravel())], f, separators=(",", ":"))
+
+# --- Live floor: only when the floor itself changes ---
+floor._last.clear()
+floor._tick()
+before = np.empty(len(park.floor.data.vertices) * 3, dtype=np.float32)
+park.floor.data.vertices.foreach_get("co", before)
+deep.sesh.depth = 1.0
+floor._tick()
+after = np.empty_like(before)
+park.floor.data.vertices.foreach_get("co", after)
+assert before.min() < -1.7 and abs(after - before).max() > 0.5
+
+# Whole park in one file, and a saved scene comes back the same.
+import tempfile  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    made = export.save(scene, tmp, whole=True)
+    assert len(made) == 3 and all(os.path.getsize(m) > 500 for m in made)
+    blend = os.path.join(tmp, "x.blend")
+    a = json.dumps(export.Layout(scene).to_dict())
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
+    bpy.ops.wm.open_mainfile(filepath=blend)
+    bpy.context.view_layer.update()
+    assert json.dumps(export.Layout(bpy.context.scene).to_dict()) == a
+
+
+# --- The panels, drawn on paper (no window here): every property and operator they name exists ---
+class Paper:
+    def __init__(self, seen):
+        self.__dict__.update(seen=seen)
+
+    def __setattr__(self, *_):
+        pass
+
+    def _sub(self, *_, **__):
+        return Paper(self.seen)
+
+    column = row = box = grid_flow = _sub
+
+    def label(self, text="", icon="NONE"):
+        assert icon in ICONS, icon
+
+    def separator(self):
+        pass
+
+    def prop(self, data, name, **k):
+        assert name in data.bl_rna.properties, name
+        assert k.get("icon", "NONE") in ICONS
+
+    def operator(self, name, text="", icon="NONE"):
+        assert icon in ICONS, icon
+        mod, fn = name.split(".")
+        rna = getattr(getattr(bpy.ops, mod), fn).get_rna_type()
+        self.seen.add(name)
+
+        class Args:
+            def __setattr__(self, k, v):
+                assert k in rna.properties, (name, k)
+
+        return Args()
+
+
+ICONS = set(bpy.types.UILayout.bl_rna.functions["label"].parameters["icon"].enum_items.keys())
+scene = bpy.context.scene
+seen = set()
+
+
+class Ctx:
+    region = None
+
+    def __init__(self, obj):
+        self.scene, self.object = scene, obj
+
+
+for o in [None, *scene.objects]:
+    if o and not o.hide_get():
+        o.select_set(True)
+    for panel in (ui.SESH_PT_park, ui.SESH_PT_piece, ui.SESH_PT_add, ui.SESH_PT_export):
+        panel.draw(type("P", (), {"layout": Paper(seen)})(), Ctx(o))
+assert {"sesh.add_piece", "sesh.add_combo", "sesh.check", "sesh.export", "sesh.plan"} <= seen, seen
+
+sesh_parks.unregister()
+sesh_parks.register()
+sesh_parks.unregister()
+print("OK", bpy.app.version_string)
