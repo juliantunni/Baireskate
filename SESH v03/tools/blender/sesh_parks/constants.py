@@ -1,0 +1,33 @@
+"""Numbers shared with the game (SESH v03/lib/skate). Change them there first."""
+
+# World units per metre.
+UNITS = 15.0
+FORMAT = "sesh-park"
+VERSION = 1
+
+# Online positions reach 1638 units; the 10 m of open ground round the park and its edge go in there too.
+OUTSIDE_M = 10.0
+MAX_SIDE_M = 95.0
+# Bigger than this and the floor gets heavy on phones (Villa Luro: about 3500 m2).
+BIG_AREA_M2 = 3600.0
+
+# world.ts slopeAt: anything steeper than this reads as a cliff, not as a slope.
+CLIFF = 2.5
+# world.ts WALL_RIDE_MIN_H.
+WALLRIDE_MIN_M = 24 / UNITS
+# constants.ts PHYS.step: what you roll up without an ollie.
+STEP_M = 3 / UNITS
+
+DECOR_TRIS_WARN = 60000
+DECOR_TRIS_MAX = 200000
+TEXTURE_MAX = 1024
+
+LEVEL_PAINT = {"principiante": 0x3BB1F1, "amateur": 0x4DA673, "intermedio": 0xFAD36B, "profesional": 0xE83C3C}
+
+COLLECTION = "SESH Park"
+PIECES = "SESH Piezas"
+DECOR = "SESH Decorado"
+FLOOR = "SESH Piso"
+REFERENCE = "SESH Referencia"
+
+PREVIEW_URL = "https://villaluroskate-git-v04-juliantunni-8085.vercel.app/parks"
