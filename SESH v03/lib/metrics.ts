@@ -50,7 +50,7 @@ export type MetricKind =
    * (`quest`) and `objective` (`quest`, `id`), for the park's quests only. Its end is `quest`.
    */
   | "tutorial"
-  /** Put the next meet-up in their calendar (from the sign on the stairs). */
+  /** Put the next meet-up in their calendar (`from`: the sign on the stairs, or the week's news). */
   | "sesh_agenda";
 
 

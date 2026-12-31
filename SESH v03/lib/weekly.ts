@@ -17,8 +17,8 @@ export const WEEKLY: readonly (WeeklyNews & { from: string })[] = [
   {
     id: "2026-12-28",
     from: "2026-12-28",
-    title: "Sesh: miércoles 19 h",
-    text: ["El miércoles a las 19 h (hora de Buenos Aires) nos juntamos todos en el park.", "Se patina, se charla y salen Compes.", "Enero ya arrancó en el rank: los combos de esta semana suman para su podio."],
+    title: "Seshes: miércoles y sábados",
+    text: ["Nos juntamos todos en el park los miércoles a las 19 h y los sábados a las 12 h (hora de Buenos Aires).", "Se patina, se charla y salen Compes.", "Enero ya arrancó en el rank: los combos de esta semana suman para su podio."],
   },
   {
     id: "2027-01-01",

@@ -11,6 +11,7 @@ import { learned } from "@/lib/progress/learned";
 import { cn } from "@/lib/utils";
 import { weeklyNews } from "@/lib/weekly";
 import { fetchTop, resetsIn } from "./weekly-top";
+import { AgendaButton } from "./agenda-button";
 import { usePresent } from "./gift-notice";
 import { useNoticeTurn } from "./goals-ui";
 import { useCompeting } from "./quest-ui";
@@ -103,6 +104,7 @@ export function WeeklyCard({ className, onOpen, onClose }: { className?: string;
               <li key={t}>{t}</li>
             ))}
           </ul>
+          <AgendaButton from="novedad" named className="min-h-11 w-full px-2 py-1.5 text-[13px]" />
           {won ? (
             <p className="flex items-center gap-1.5 font-semibold">
               <Trophy className="size-4 shrink-0 fill-accent" aria-hidden="true" />
