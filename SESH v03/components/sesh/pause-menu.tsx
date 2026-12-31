@@ -1,8 +1,9 @@
 "use client";
 
 import { L, english, lang, setLang } from "@/lib/i18n";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useEffect, useCallback, useState, useSyncExternalStore } from "react";
 import { account } from "@/lib/account";
+import { npc } from "@/lib/quests/npc";
 import { legacy } from "@/lib/legacy/client";
 import { parkClock } from "@/lib/skate/clock";
 import { TIMES } from "@/lib/skate/prefs";
@@ -73,6 +74,9 @@ export function PauseMenu() {
   const musicLevel = useSyncExternalStore(sfx.subscribe, sfx.musicVolume, () => 1);
   const buzz = useSyncExternalStore(haptics.subscribe, haptics.on, () => true);
   const chilling = useSyncExternalStore(chill.subscribe, chill.on, () => false);
+  const chillHint = useSyncExternalStore(npc.subscribe, () => npc.get().chillHint, () => false);
+  // (seen: the HUD stops pointing here once they go)
+  useEffect(() => () => npc.chillFound(), []);
   const manualTime = useSyncExternalStore(parkClock.subscribe, parkClock.getManual, () => null);
 
   const main = !wipe && !confirm && !cleaning && !gfx;
@@ -119,6 +123,7 @@ export function PauseMenu() {
                   className={cn(
                     "min-h-11 rounded-lg border-[3px] border-ink px-2 py-2 font-display text-[13px] uppercase leading-none",
                     on ? "bg-primary shadow-[2px_2px_0_0_var(--ink)]" : "bg-card text-muted-foreground",
+                    chillHint && mode === "chill" && !on && "quest-pulse",
                   )}
                 >
                   {L(`Modo ${mode}`, `${mode} mode`)}

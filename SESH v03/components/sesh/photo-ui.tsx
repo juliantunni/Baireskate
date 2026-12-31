@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Aperture, ArrowCounterClockwise, CameraRotate, Fish, UserFocus, UserSquare, VideoCamera } from "@phosphor-icons/react";
+import { questAction } from "@/lib/quests/action-event";
 import { Download, Pencil, Share2, Trash2 } from "lucide-react";
 import { DICTIONARY, FOV, ORBIT_DIST, photo, type PhotoCast, type PhotoState } from "@/lib/skate/photo";
 import { drawFlare } from "@/lib/skate/photo-film";
@@ -604,6 +605,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     track("clip_download", { kind: "photo", id: state.at });
+    questAction("photoShare");
   };
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
   const share = async () => {
@@ -615,6 +617,7 @@ function Result({ state }: { state: Extract<PhotoState, { kind: "result" }> }) {
       if (!navigator.canShare({ files: [file] })) throw new Error("no");
       await navigator.share({ files: [file], title: "SESH", text: "Mi foto en SESH" });
       track("clip_share", { kind: "photo", id: state.at });
+      questAction("photoShare");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajala y compartila desde tu galería.");
     }

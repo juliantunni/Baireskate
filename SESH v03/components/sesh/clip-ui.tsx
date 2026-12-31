@@ -7,6 +7,7 @@ import { VhsFilter, vhsSupported } from "@/lib/skate/vhs";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/metrics";
+import { questAction } from "@/lib/quests/action-event";
 import { achievements } from "@/lib/quests/achievements";
 import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 import { CassetteTape, VideoCamera } from "@phosphor-icons/react";
@@ -376,6 +377,7 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
     try {
       await navigator.share({ files: [file()], title: "SESH", text: "Mi clip en SESH" });
       track("clip_share", { kind: "clip", id: shareId(state.url) });
+      questAction("clipShare");
       achievements.unlock("clip");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setNote("No se pudo compartir. Bajalo y compartilo desde tu galería.");
@@ -388,7 +390,10 @@ function TakeAway({ state }: { state: Extract<ClipState, { kind: "ready" }> }) {
         <a
           href={state.url}
           download={state.name}
-          onClick={() => track("clip_download", { kind: "clip", id: shareId(state.url) })}
+          onClick={() => {
+            track("clip_download", { kind: "clip", id: shareId(state.url) });
+            questAction("clipShare");
+          }}
           className="flex items-center justify-center gap-2 rounded-lg border-[3px] border-ink bg-primary px-3 py-2.5 font-display text-[13px] uppercase leading-none shadow-[3px_3px_0_0_var(--ink)]"
         >
           <Download className="size-4" aria-hidden="true" />

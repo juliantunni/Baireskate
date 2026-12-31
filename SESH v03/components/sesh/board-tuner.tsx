@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { quests } from "@/lib/quests/tracker";
+import { questAction } from "@/lib/quests/action-event";
 import { ArrowLeft, Check, Eraser, Pencil, Plus, SprayCan, Trash2 } from "lucide-react";
 import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
@@ -75,6 +77,8 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
   const [size, setSize] = useState<number>(SIZES[1].px);
   const [tool, setTool] = useState<"marcador" | "aerosol" | "borrar">("marcador");
   const erasing = tool === "borrar";
+  // (the rat wants to see the marker on it)
+  const toBoard = useSyncExternalStore(quests.subscribe, () => quests.highlight() === "board", () => false);
   const [message, setMessage] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // The drawing of each side (transparent where nothing's drawn), at picture size.
@@ -191,6 +195,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
     const drawing = art.current[side];
     if (!drawing) return;
     save({ ...draft, [side]: drawing.toDataURL("image/png") });
+    if (!erasing) questAction("boardDraw");
   };
 
   const clearSide = () => {
@@ -318,7 +323,7 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
                 type="button"
                 aria-pressed={tool === "marcador"}
                 onClick={() => setTool("marcador")}
-                className={cn("tap-area flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", tool === "marcador" ? "bg-ink text-card" : "bg-card")}
+                className={cn("tap-area flex h-8 items-center gap-1 rounded-lg border-2 border-ink px-2 font-display text-[11px] uppercase", tool === "marcador" ? "bg-ink text-card" : "bg-card", toBoard && "quest-pulse")}
               >
                 <Pencil className="size-3.5" aria-hidden="true" /> Marcador
               </button>

@@ -24,7 +24,7 @@ export function inPolygon(poly: readonly Pt[], x: number, y: number): boolean {
   return inside;
 }
 
-const isGrind = (name: string) => /Grind|slide|Stall|Invert|Rock and Roll|Disaster|Blunt/.test(name);
+const isGrind = (name: string) => /[Gg]rind|slide|Stall|Invert|Rock and Roll|Disaster|Blunt/.test(name);
 const isManual = (name: string) => /Manual/.test(name);
 
 /** Something to do once: `done` says when it happened. */
@@ -51,10 +51,6 @@ const landed = (id: string, label: string, is: (trick: TrickId) => boolean): Obj
     if (e.type === "bail") mem.thrown = false;
     return e.type === "land" && mem.thrown === true;
   });
-
-/** A grind or slide on a line (world.ts ids) held a moment. */
-const onLine = (id: string, label: string, is: (line: string) => boolean): ObjectiveDef =>
-  once(id, label, (input) => input.kind === "step" && !!input.s.grind?.line && input.s.grind.style !== "stall" && is(input.s.grind.line) && input.s.grind.time >= 0.3);
 
 /** An objective with how to do it. */
 const how = (o: ObjectiveDef, tip: Tip): ObjectiveDef => ({ ...o, tip });
@@ -111,76 +107,20 @@ const anyPop = (input: QuestInput, mem: Record<string, unknown>): boolean => {
 export const BOX = { x0: 595, x1: 704, y0: 356, y1: 386 };
 const BOX_MARK: QuestMarker = { x: (BOX.x0 + BOX.x1) / 2, y: (BOX.y0 + BOX.y1) / 2, r: 50 };
 export const onBox = (s: QuestSample) => s.x >= BOX.x0 && s.x <= BOX.x1 && s.y >= BOX.y0 && s.y <= BOX.y1 && s.z >= 3;
-/** One of the box's edges (its two steps' ledges and the coping on the high one). */
-const boxLine = (line: string | undefined) => !!line && line.startsWith("step-");
-/**
- * The box (Julián 28-dic, in place of the manual on it): a grind or a slide on one of its edges (not a stall), out of it with a trick
- * (any, the ollie too: popped as you leave it, or right after), and landed without falling.
- */
-const grindOutOfTheBox = (input: QuestInput, mem: Record<string, unknown>): boolean => {
-  if (input.kind === "step") {
-    const g = input.s.grind;
-    if (g && boxLine(g.line) && g.style !== "stall") mem.on = input.s.time;
-    return false;
-  }
-  if (input.kind !== "event") return false;
-  const { e, s } = input;
-  const grinding = typeof mem.on === "number" && s.time - mem.on < 0.5;
-  if (e.type === "bail") {
-    mem.on = mem.off = mem.trick = undefined;
-    return false;
-  }
-  if (e.type === "grindEnd" && grinding) mem.off = s.time;
-  // (popped out of it: in the same moment it ends, or just after)
-  if (e.type === "trick" && (grinding || (typeof mem.off === "number" && s.time - mem.off < 1))) mem.trick = true;
-  if (e.type !== "land") return false;
-  const ok = mem.trick === true;
-  mem.on = mem.off = mem.trick = undefined;
-  return ok;
-};
-
-/** The Paloma's little bowl (the principiante bowl, by her fountain), with its coping. */
-const inPalomaBowl = (x: number, y: number) => {
-  const pad = 14;
-  return PRINCIPIANTE.some((p) => Math.hypot(p.x - x, p.y - y) < pad) || inPolygon(PRINCIPIANTE, x, y);
-};
-/** What makes stalls different (FS / BS of the same one count once). */
-const stallOf = (name: string) =>
-  /Invert/.test(name) ? "invert" : /Disaster/.test(name) ? "disaster" : /Blunt/.test(name) ? "blunt" : /Rock/.test(name) ? "rock" : /Tail/.test(name) ? "tail" : /Nose/.test(name) ? "nose" : "axle";
-/** `goal` different stalls on the Paloma's bowl's coping. */
-function stallsAt(id: string, label: string, goal: number): ObjectiveDef {
-  return {
-    id,
-    label,
-    goal,
-    update: (input, progress, mem) => {
-      if (input.kind !== "event" || input.e.type !== "grindStart" || input.e.style !== "stall" || !inPalomaBowl(input.s.x, input.s.y)) return progress;
-      const seen = (mem.seen as Set<string>) ?? new Set<string>();
-      mem.seen = seen;
-      seen.add(stallOf(input.e.name));
-      return Math.max(progress, Math.min(goal, seen.size));
-    },
-  };
-}
-
-/** In order (others may come between): a trick, a manual, a trick, a nose manual, a trick. */
-export function flatLine(c: BankedCombo): boolean {
-  const wanted: ((n: string) => boolean)[] = [
-    (n) => !isGrind(n) && !isManual(n),
-    (n) => isManual(n) && !/Nose/.test(n),
-    (n) => !isGrind(n) && !isManual(n),
-    (n) => /Nose Manual/.test(n),
-    (n) => !isGrind(n) && !isManual(n),
-  ];
+/** These, in this order (others may come between). */
+const inOrder = (c: BankedCombo, wanted: readonly ((name: string) => boolean)[]): boolean => {
   let k = 0;
   for (const n of c.names) if (k < wanted.length && wanted[k]!(n)) k++;
   return k === wanted.length;
-}
+};
+const isTrick = (n: string) => !isGrind(n) && !isManual(n);
+/** A trick, a manual (either) and a trick, in one combo. */
+export const manualLine = (c: BankedCombo): boolean => inOrder(c, [isTrick, isManual, isTrick]);
+/** A trick, a grind or a slide (not a stall) and a trick, in one combo. */
+export const grindLine = (c: BankedCombo): boolean => inOrder(c, [isTrick, (n) => /[Gg]rind|slide/.test(n), isTrick]);
 
 /** The one that starts by itself: the first tricks, and your menu. */
 export const FIRST_QUEST = "c1-ollie";
-/** Taken on their own, one after the other: the first tricks, and the flat ones after them. */
-export const AUTO_QUESTS: readonly string[] = [FIRST_QUEST, "c2-flat"];
 
 // --- The quests --------------------------------------------------------------------
 
@@ -217,10 +157,10 @@ export const QUESTS: readonly QuestDef[] = [
     id: "c2-flat",
     giver: "christian",
     name: L("Trucos en flat", "Flat tricks"),
-    description: L("Shove-it, kickflip y no comply.", "Shove-it, kickflip and no comply."),
+    description: L("Shove-it y kickflip.", "Shove-it and kickflip."),
     offer: english
-      ? ["Now some flat tricks, the classics.", "Give me a shove-it, a kickflip and a no comply. Landed, ok? If you fall it doesn't count."]
-      : ["Ahora trucos en el flat, los de toda la vida.", "Clavame un shove-it, un kickflip y un no comply. Aterrizados, eh: si te caés no cuenta."],
+      ? ["Now some flat tricks, the classics.", "Give me a shove-it and a kickflip. Landed, ok? If you fall it doesn't count."]
+      : ["Ahora trucos en el flat, los de toda la vida.", "Clavame un shove-it y un kickflip. Aterrizados, eh: si te caés no cuenta."],
     done: [L("¡Uh, qué lindo! Ya me estás haciendo quedar mal.", "Whoa, sweet! You're already making me look bad.")],
     rewardText: "$5",
     objectives: [
@@ -232,181 +172,142 @@ export const QUESTS: readonly QuestDef[] = [
         text: L(`Kickflip: ${flick} en diagonal, para arriba a la izquierda.`, `Kickflip: ${flick} diagonally, up and to the left.`),
         moves: [KICKFLIP],
       }),
-      how(landed("nocomply", "No comply", (id) => id === "no_comply" || id === "fs_no_comply"), {
-        text: english
-          ? `No comply: ${by("push the left stick up", "hold W", "push the left stick up")} (foot to the ground) and do a shove-it${by(" with the right one", " (left-click and drag sideways)", " with the right one")}. You land fakie.`
-          : `No comply: ${by("tirá el stick izquierdo para arriba", "mantené W", "tirá el stick izquierdo para arriba")} (el pie al piso) y hacé un shove-it${by(" con el derecho", " (click izquierdo y arrastrá al costado)", " con el derecho")}. Caés de fakie.`,
-        moves: [FORWARD_HOLD, SHOVE],
+    ],
+  },
+  {
+    id: "t3-manual",
+    giver: "christian",
+    name: "Manual",
+    description: L("Un truco, un manual y otro truco, sin cortar.", "A trick, a manual and another trick, all in one go."),
+    offer: [],
+    done: [],
+    rewardText: "$5",
+    objectives: [
+      how(bankedCombo("line", L("Truco + manual + truco", "Trick + manual + trick"), manualLine), {
+        text: L(
+          `Tirá un truco y caé en manual (${slide} para abajo y mantené). Equilibrá, salí con otro truco y seguí andando: el combo se cuenta cuando rodás limpio.`,
+          `Do a trick and land in a manual (${slide} down and hold). Keep your balance, pop out with another trick and ride away: the combo counts once you roll clean.`,
+        ),
+        moves: [KICKFLIP, MANUAL, OLLIE],
       }),
     ],
   },
   {
-    id: "c3-grinds",
+    id: "t4-grind",
     giver: "christian",
-    name: "Grinds, slides y stalls",
-    description: "El cajón, la baranda circular, el hubba que baja a la zona amateur y tres stalls en el bowlsito de la Paloma.",
-    offer: [
-      `Hora de sacar chispas. Prestá atención: según cómo encares el obstáculo y para dónde lleves ${finger}, cambia el truco.`,
-      `De frente o de costado, ${finger} para un lado o para el otro: cada combinación es un grind, un slide o un stall distinto. Probá.`,
-      "Arrancá por el cajón (los escalones al lado de la Paloma): saltale de un ollie, grindá o slideá uno de sus bordes y salí con un truco, el que quieras.",
-      "Después deslizá la baranda circular, el hubba que baja a la zona amateur, y haceme tres stalls distintos en el bowlsito de la Paloma.",
-    ],
-    done: ["¿Escuchaste ese ruidito? Eso es música, loco."],
+    name: "Grind",
+    description: L("Un truco, un grind y otro truco, sin cortar.", "A trick, a grind and another trick, all in one go."),
+    offer: [],
+    done: [],
     rewardText: "$5",
     objectives: [
-      how(at(once("box-grind", "Ollie, grind o slide y un truco de salida en el cajón", grindOutOfTheBox, [BOX_MARK]), BOX_MARK), {
-        text: `Llegá al cajón con velocidad, saltá hacia uno de sus bordes con un ollie y, en el aire, ${hook}: la tabla se engancha. Antes de que se termine, saltá con un truco (un ollie también vale) y caé sin caerte.`,
+      how(at(bankedCombo("line", L("Truco + grind + truco", "Trick + grind + trick"), grindLine), lineMid((l) => l === "barra-circular")), {
+        text: L(
+          `En cualquier baranda o borde (la flecha te lleva a una): saltá con un truco (el ollie vale) y en el aire ${hook}. Antes de que se termine, salí con otro truco y caé rodando. Un slide también sirve.`,
+          `On any rail or ledge (the arrow takes you to one): pop a trick (an ollie counts) and in the air ${hook}. Before it ends, pop out with another trick and roll away. A slide works too.`,
+        ),
         moves: [OLLIE, TAP, OLLIE],
-      }),
-      how(at(onLine("circular", "Deslizá la baranda circular", (line) => line === "barra-circular"), lineMid((l) => l === "barra-circular")), {
-        text: `Saltá hacia la baranda y, en el aire, ${hook}: la tabla se engancha sola. Cambiá cómo llegás y para dónde movés ${finger} y vas a ver otros grinds.`,
-        moves: [OLLIE, TAP],
-      }),
-      how(at(onLine("hubba", "Deslizá el hubba que baja a la zona amateur", (line) => line.startsWith("hubba-bank")), lineMid((l) => l.startsWith("hubba-bank"))), {
-        text: `El hubba que baja del deck al piletón alto. Engancháte arriba y dejate llevar. Equilibrá ${turning}.`,
-        moves: [TAP, BALANCE],
-      }),
-      how(at(stallsAt("stalls", "Tres stalls distintos en el bowlsito de la Paloma", 3), centreOf(PRINCIPIANTE)), {
-        text: `Subí por la pared del bowl principiante y, al llegar al coping, ${hook}: te quedás clavado. Mové ${finger} para un lado o el otro y llegá distinto para sacar otros stalls.`,
-        moves: [TAP],
       }),
     ],
   },
+  {
+    id: "m1-chat",
+    giver: "christian",
+    name: L("Saludá al park", "Say hi to the park"),
+    description: L("Abrir tu menú y saludar en el chat.", "Open your menu and say hi in the chat."),
+    offer: [],
+    done: [],
+    rewardText: "$5",
+    objectives: [
+      did("menu", OPEN_STEP, "menu", "skater", L(`${OPEN_MENU}: alrededor se abre tu menú.`, `${OPEN_MENU}: your menu opens around you.`)),
+      did("chat", L("Saludá en el chat", "Say hi in the chat"), "chat", "chat", L(`En tu menú, el globito es el chat${by("", " (o apretá T)", "")}: escribí un saludo y mandalo.`, `In your menu, the speech bubble is the chat${by("", " (or press T)", "")}: write a hello and send it.`)),
+    ],
+  },
+  {
+    id: "t5-clip",
+    giver: "christian",
+    name: L("Tu primer clip", "Your first clip"),
+    description: L("Filmar un clip y compartirlo.", "Film a clip and share it."),
+    offer: [],
+    done: [],
+    rewardText: "$5",
+    objectives: [
+      did("clip", L("Filmá un clip", "Film a clip"), "clip", "clip", L(`${OPEN_MENU} y ${press} la filmadora. Patiná y, cuando tengas lo tuyo, ${press} el cuadrado para terminar.`, `${OPEN_MENU} and ${press} the video camera. Skate and, once you've got it, ${press} the square to stop.`)),
+      did("share", L("Compartilo o bajalo", "Share it or download it"), "clipShare", "clip", L("Con el clip listo: recortalo si querés, seguí, y compartilo o descargalo. Si lo descartaste, filmá otro.", "With the clip ready: trim it if you like, go on, and share it or download it. If you threw it away, film another.")),
+    ],
+  },
+  // --- Christian, once the tutorial's over: his board -----------------------------------------
+  // (what they all say is in npc.ts; these start on their own as you talk to them)
   {
     id: "c4-combos",
     giver: "christian",
-    name: "Combos",
-    description: "Una línea en el flat y un combo de 10.000 en el bowl pro.",
-    offer: [
-      "Acá está la papa… si querés romperla en el rank, acordate de esto.",
-      "En el flat: un truco, manual, otro truco, nose manual y otro truco. Todo seguido, sin caerte.",
-      "Y en el bowl pro, un combo de más de 10.000. Si lo sacás, volvé a hablarme que te tengo un regalo.",
-    ],
-    done: [
-      "¡Aguantiaaaaaa! ¡Bajaron todas! Cualquier cosa ando por acá, hay que laburar y andar en skate, no queda de otra…",
-      "Tomá, mi tabla. Es tuya: la encontrás en la percha, en Tablas.",
-    ],
-    rewardText: "la tabla de Christian (volvé a hablarle)",
+    name: L("Pura cepa", "The real deal"),
+    description: L("Un combo de más de 10.000 en el bowl pro.", "A combo over 10,000 in the pro bowl."),
+    offer: [],
+    done: [],
+    rewardText: L("la tabla de Christian", "Christian's board"),
     payOnTalk: true,
     objectives: [
-      how(bankedCombo("flat", "Truco, manual, truco, nose manual, truco", flatLine), {
-        text: `Caé de un truco directo en manual (${slide} para abajo, mantené), saltá con otro truco, caé en nose manual (${slide} para arriba, mantené) y cerrá con un truco más.`,
-        moves: [KICKFLIP, MANUAL, SHOVE, NOSE_MANUAL, OLLIE],
-      }),
-      how(at(bankedCombo("pro", "Un combo de más de 10.000 en el bowl pro", (c, s) => c.points > 10_000 && inPolygon(PRO, s.x, s.y)), centreOf(PRO)), {
-        text: "Cada truco distinto suma al multiplicador y los grinds y manuals largos suman por segundo. No repitas: el mismo truco vale la mitad cada vez.",
+      how(at(bankedCombo("pro", L("Un combo de más de 10.000 en el bowl pro", "A combo over 10,000 in the pro bowl"), (c, s) => c.points > 10_000 && inPolygon(PRO, s.x, s.y)), centreOf(PRO)), {
+        text: L("Cada truco distinto suma al multiplicador y los grinds y manuals largos suman por segundo. No repitas: el mismo truco vale la mitad cada vez.", "Every different trick adds to the multiplier, and long grinds and manuals add up by the second. Don't repeat: the same trick is worth half each time."),
       }),
     ],
   },
-  // --- The rat at the back: graffiti ---------------------------------------------
+  // --- The rat at the back: your board first, then the walls -------------------------------------
+  {
+    id: "m2-tabla",
+    giver: "rata",
+    name: L("Probá el marcador", "Try the marker"),
+    description: L("Dibujar tu tabla con el marcador.", "Draw on your board with the marker."),
+    offer: [],
+    done: [],
+    rewardText: "$5",
+    objectives: [
+      did("menu", OPEN_STEP, "menu", "skater", L(`${OPEN_MENU} para abrir tu menú.`, `${OPEN_MENU} to open your menu.`)),
+      did("shop", L(`${PRESS} la percha`, `${PRESS} the hanger`), "shop", "shop", L("En tu menú, la percha abre tus cosas: ropa y tablas.", "In your menu, the hanger opens your stuff: clothes and boards.")),
+      did("board", L("Dibujá tu tabla con el marcador", "Draw on your board with the marker"), "boardDraw", "board", L(`En la percha, ${press} la tabla, después el lápiz, y dibujá encima con el marcador. Se guarda solo.`, `In the hanger, ${press} the board, then the pencil, and draw on it with the marker. It saves itself.`)),
+    ],
+  },
   {
     id: "r1-graffiti",
     giver: "rata",
-    name: "Tu primer graffiti",
-    description: "Pintar algo en el park.",
-    offer: [
-      "Pssst. ¿Ves todas estas paredes? Son nuestras. Bueno, de todos.",
-      `${OPEN_MENU} y se abre tu menú: ahí está el aerosol. Entrás al modo graffiti y pintás lo que quieras, cerca tuyo.`,
-      "Mandate algo, aunque sea tu firma. Si lo hacés te regalo una lata del color que quieras.",
-    ],
-    done: [
-      "¡Eso! Ya dejaste tu marca. Tomá, una lata de regalo: elegí el color en el modo graffiti (la lata con el arcoíris).",
-      "Cuando se te acabe, la recargás ahí mismo, del mismo color o de otro.",
-    ],
-    rewardText: "una lata del color que quieras",
+    name: L("Tu primer graffiti", "Your first graffiti"),
+    description: L("Pintar algo en el park.", "Paint something in the park."),
+    offer: [],
+    done: [],
+    rewardText: L("una lata del color que quieras", "a can in any colour you like"),
+    payOnTalk: true,
     objectives: [
-      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU}: se abre un menú alrededor.`),
-      did("open", "Elegí el aerosol", "graffiti", "graffiti", `En el menú de tu skater, ${press} la lata de aerosol: entrás al modo graffiti.`),
-      did("paint", "Pintá algo", "paint", undefined, `En el modo graffiti, ${by("arrastrá el dedo", "arrastrá con el mouse", "arrastrá con el mouse (el joystick no pinta)")} sobre una pared o el piso cerca tuyo (adentro del cubo amarillo) y soltá. Con un trazo alcanza. Cada color es una lata que se gasta.`),
+      did("menu", OPEN_STEP, "menu", "skater", L(`${OPEN_MENU}: se abre un menú alrededor.`, `${OPEN_MENU}: a menu opens around you.`)),
+      did("open", L("Elegí el aerosol", "Pick the spray can"), "graffiti", "graffiti", L(`En el menú de tu skater, ${press} la lata de aerosol: entrás al modo graffiti.`, `In your skater's menu, ${press} the spray can: you're in graffiti mode.`)),
+      did("paint", L("Pintá algo", "Paint something"), "paint", undefined, L(`En el modo graffiti, ${by("arrastrá el dedo", "arrastrá con el mouse", "arrastrá con el mouse (el joystick no pinta)")} sobre una pared o el piso cerca tuyo (adentro del cubo amarillo) y soltá. Con un trazo alcanza. Cada color es una lata que se gasta.`, `In graffiti mode, ${by("drag your finger", "drag with the mouse", "drag with the mouse (the controller can't paint)")} over a wall or the ground near you (inside the yellow cube) and let go. One stroke is enough. Every colour is a can that runs out.`)),
     ],
-  },
-  // --- The fly: your menu (tap your skater twice), and using it ------------------------------
-  {
-    id: "m1-chat",
-    giver: "mosca",
-    name: "Hablale al park",
-    description: "Abrir tu menú y escribir en el chat.",
-    offer: [
-      `Eh, vos, el nuevo. ¿Ya viste tu menú? ${OPEN_MENU} y se abre. Ahí tenés todo a mano.`,
-      "De izquierda a derecha: caminar, el aerosol, las competencias, el play para grabar clips, la cámara de fotos, la percha con tu ropa y tus tablas, tu crew, el micrófono y el chat.",
-      "Arranquemos por saludar: abrí tu menú y escribí algo en el chat.",
-    ],
-    done: ["¡Bzzz! Ya te leyeron todos. Ojo con lo que decís, que yo me entero de todo."],
-    rewardText: "$5",
-    objectives: [
-      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU}: alrededor se abre tu menú.`),
-      did("chat", "Escribí en el chat", "chat", "chat", `En tu menú, el globito es el chat${by("", " (o apretá T)", "")}: escribí algo y mandalo. Necesitás estar en línea.`),
-    ],
-  },
-  {
-    id: "m2-tabla",
-    giver: "mosca",
-    name: "Tu tabla",
-    description: "Personalizar tu tabla desde la percha.",
-    offer: [
-      "Ahora hacete una tabla con onda, que la de fábrica no la quiere nadie.",
-      `Abrí tu menú, ${press} la percha y entrá a Tablas. Con el lápiz la editás: pintala como quieras y guardala.`,
-    ],
-    done: ["Uh, qué linda. Los demás la ven cuando patinás, y si te chusmean la ven de cerca."],
-    rewardText: "$5",
-    objectives: [
-      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU} para abrir tu menú.`),
-      did("shop", `${PRESS} la percha`, "shop", "shop", "En tu menú, la percha abre tus cosas: ropa y tablas."),
-      did("board", "Editá tu tabla y guardala", "boardSave", undefined, `En la percha, entrá a Tablas, ${press} el lápiz de tu tabla, pintala y guardala.`),
-    ],
-  },
-  {
-    id: "m3-comp",
-    giver: "mosca",
-    name: "A competir",
-    description: "Arrancar una competencia (con gente en línea).",
-    offer: [
-      "La última: medite con los demás. En tu menú está la copa: ahí arrancás una competencia.",
-      "Necesitás gente en línea para que alguien se sume. Ganando sumás prestigio y subís de nivel, que se ve al lado de tu nombre.",
-      `Y un dato: si ${other}, lo podés desafiar a un duelo o chusmear su progreso: su tabla, su nivel, sus logros y sus placas.`,
-    ],
-    done: [
-      "¡Bzzz! Eso es competir.",
-      "Y no te olvides de filmarte con el play cuando te salga algo zarpado: lo recortás y lo compartís, que se entere todo el mundo.",
-    ],
-    rewardText: "$10",
-    objectives: [did("comp", "Arrancá una competencia", "comp", "comp", `En tu menú, ${press} la copa y elegí un modo. Tiene que haber otros jugadores en línea para que se sumen.`)],
   },
   // --- The pigeon: cameras -------------------------------------------------------------
   {
     id: "p1-camara",
     giver: "paloma",
-    name: "Otra mirada",
-    description: "Cambiar la cámara.",
-    offer: [
-      "Gru gru. Yo veo todo desde arriba, ¿sabés? Vos también podés.",
-      `${by("Arriba a la derecha, debajo de la pausa, está el botón de la cámara.", "Arriba a la derecha, debajo de la pausa, está el botón de la cámara. También la cambiás con la V.", "La cámara se cambia con %camera%.")} Probala y mirá el park de otra forma.`,
-    ],
-    done: [
-      `Gru. Ahora ves como una paloma. Volvé a la otra cuando quieras, ${by("desde el mismo botón", "desde el mismo botón o con la V", "con %camera%")}.`,
-      `Y un truco de paloma vieja: si la cámara te queda torcida, ${by("hacé doble tap al lado de tu personaje o al lado del stick de movimiento (en cualquier lado menos la zona de los trucos)", "apretá R (o hacé doble click al lado de tu personaje)", "apretá %recenter%")} y se pone otra vez detrás tuyo.`,
-    ],
+    name: L("Otra mirada", "Another view"),
+    description: L("Cambiar la cámara.", "Change the camera."),
+    offer: [],
+    done: [],
     rewardText: "$5",
     objectives: [
-      did("camera", "Cambiá la cámara", "camera", "camera", `${by("Arriba a la derecha, el botón de abajo de la pausa.", "Apretá V, o hacé click arriba a la derecha en el botón de abajo de la pausa.", "Apretá %camera%.")}`),
+      did("camera", L("Cambiá la cámara", "Change the camera"), "camera", "camera", L(by("Arriba a la derecha, el botón de abajo de la pausa.", "Apretá V, o hacé click arriba a la derecha en el botón de abajo de la pausa.", "Apretá %camera%."), by("Top right, the button below the pause.", "Press V, or click the button below the pause, top right.", "Press %camera%."))),
     ],
   },
   {
     id: "p2-foto",
     giver: "paloma",
-    name: "Sonría",
-    description: "Sacar una foto en el modo foto.",
-    offer: [
-      "Gru gru. Ahora que ves como paloma, sacale una foto al park. O a vos.",
-      `${by("Tocá la cámara de fotos, arriba a la derecha", "Hacé click en la cámara de fotos, arriba a la derecha", "Apretá el stick izquierdo (L3)")}: entrás al modo foto. Ahí el park se queda quieto, movés la cámara como quieras y sacás con ${by("el botón redondo", "el botón redondo", "A")}.`,
-    ],
-    done: [
-      "Gru. Linda foto. La podés bajar o compartir, y si le ponés el marco de polaroid queda más linda todavía.",
-    ],
+    name: L("Una foto con la Paloma", "A photo with the Pigeon"),
+    description: L("Sacar una foto y compartirla.", "Take a photo and share it."),
+    offer: [],
+    done: [],
     rewardText: "$5",
     objectives: [
-      did("photo", "Entrá al modo foto", "photo", "photo", `${by("Tocá la cámara de fotos, arriba a la derecha (también está en tu menú).", "Hacé click en la cámara de fotos, arriba a la derecha (también está en tu menú).", "Apretá el stick izquierdo (L3).")}`),
-      did("shot", "Sacá una foto", "photoShot", "photo", `Encuadrá y ${by("tocá el botón redondo de abajo", "hacé click en el botón redondo de abajo", "apretá A")}.`),
+      did("photo", L("Entrá al modo foto", "Open photo mode"), "photo", "photo", L(by("Tocá la cámara de fotos, arriba a la derecha (también está en tu menú).", "Hacé click en la cámara de fotos, arriba a la derecha (también está en tu menú).", "Apretá el stick izquierdo (L3)."), by("Tap the photo camera, top right (it's in your menu too).", "Click the photo camera, top right (it's in your menu too).", "Press the left stick (L3)."))),
+      did("shot", L("Sacate una foto con la Paloma", "Take a photo with the Pigeon"), "photoShot", "photo", L(`El park se queda quieto y la cámara es tuya. Encuadrá y ${by("tocá el botón redondo de abajo", "hacé click en el botón redondo de abajo", "apretá A")}.`, `The park stands still and the camera is yours. Frame it and ${by("tap the round button below", "click the round button below", "press A")}.`)),
+      did("share", L("Compartila o bajala", "Share it or download it"), "photoShare", "photo", L("Con la foto en pantalla, compartila o descargala. Si la descartaste, sacá otra.", "With the photo on screen, share it or download it. If you threw it away, take another.")),
     ],
   },
 ];

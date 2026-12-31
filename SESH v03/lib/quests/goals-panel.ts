@@ -1,3 +1,5 @@
+import { quests } from "./tracker";
+
 /**
  * The panel with what there is to do (the day's challenges, your missions): open or put away in the HUD's
  * target button. It comes up by itself once a visit, as you get into the park.
@@ -45,8 +47,9 @@ export const goalsPanel = {
     greeted = true;
     goalsPanel.rest();
   },
+  /** Looked at during the tutorial, with the challenges still locked, it comes up again once it's over. */
   open(): void {
-    greeted = true;
+    greeted ||= quests.tutorialOver();
     if (open) return;
     open = true;
     emit();
@@ -59,6 +62,10 @@ export const goalsPanel = {
   /** Starts the pause before the other notices. */
   rest(): void {
     quiet(QUIET_MS);
+  },
+  /** Something else is said over the park ("Misión cumplida"): the other notices wait for it, whatever was left to wait. */
+  hold(ms: number): void {
+    if (Date.now() + ms > quietUntil) quiet(ms);
   },
   /** The other notices of the park (the present, the week's news) can come up now: one thing at a time. */
   clear: (): boolean => !open && Date.now() >= quietUntil,
