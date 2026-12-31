@@ -20,16 +20,16 @@ export const WEEKLY: readonly (WeeklyNews & { from: string })[] = [
     from: "2026-12-28",
     title: L("Seshes: miércoles y sábados", "Seshes: Wednesdays and Saturdays"),
     text: english
-      ? ["We all meet up in the park on Wednesdays at 7 pm and Saturdays at noon (Buenos Aires time).", "We skate, we chat and there are competitions.", "January has started in the rank: this week's combos count for its podium."]
-      : ["Nos juntamos todos en el park los miércoles a las 19 h y los sábados a las 12 h (hora de Buenos Aires).", "Se patina, se charla y salen Compes.", "Enero ya arrancó en el rank: los combos de esta semana suman para su podio."],
+      ? ["We all meet up in the park on Wednesdays at 7 pm and Saturdays at 3 pm (Buenos Aires time).", "We skate, we chat and there are competitions.", "January has started in the rank: this week's combos count for its podium."]
+      : ["Nos juntamos todos en el park los miércoles a las 19 h y los sábados a las 15 h (hora de Buenos Aires).", "Se patina, se charla y salen Compes.", "Enero ya arrancó en el rank: los combos de esta semana suman para su podio."],
   },
   {
     id: "2027-01-01",
     from: "2027-01-01",
     title: L("Salió el podio de diciembre", "December's podium is out"),
     text: english
-      ? ["The top 3's polaroid is hanging on the fence at the entrance.", "Each week's 5 best combos count for January's podium.", "Next seshes: Saturday at noon and Wednesday at 7 pm."]
-      : ["La polaroid de los 3 primeros está colgada en la reja de la entrada.", "Los 5 mejores combos de cada semana suman para el podio de enero.", "Próximas seshes: sábado 12 h y miércoles 19 h."],
+      ? ["The top 3's polaroid is hanging on the fence at the entrance.", "Each week's 5 best combos count for January's podium.", "Next seshes: Saturday at 3 pm and Wednesday at 7 pm."]
+      : ["La polaroid de los 3 primeros está colgada en la reja de la entrada.", "Los 5 mejores combos de cada semana suman para el podio de enero.", "Próximas seshes: sábado 15 h y miércoles 19 h."],
   },
 ];
 /** The one to show now. */
@@ -43,7 +43,7 @@ export function weeklyNews(now = Date.now()): WeeklyNews {
  */
 export const SESH_TIMES: readonly { weekday: number; hour: number; minute?: number }[] = [
   { weekday: 3, hour: 19 },
-  { weekday: 6, hour: 12 },
+  { weekday: 6, hour: 15 },
 ];
 
 const AR_OFFSET_MS = 3 * 3_600_000;
@@ -56,7 +56,7 @@ const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday
 const hourOf = (t: { hour: number; minute?: number }) => `${t.hour}${t.minute ? `:${String(t.minute).padStart(2, "0")}` : ""} h`;
 /** A meet-up in short, for the board: "mié 19 h". */
 export const seshDay = (t: (typeof SESH_TIMES)[number]): string => `${DAYS[t.weekday]!.slice(0, 3)} ${hourOf(t)}`;
-/** All of them, in words: "miércoles 19 h y sábado 12 h". */
+/** All of them, in words: "miércoles 19 h y sábado 15 h". */
 export function seshDays(times = SESH_TIMES): string {
   const all = times.map((t) => `${DAYS[t.weekday]} ${hourOf(t)}`);
   return all.length > 1 ? `${all.slice(0, -1).join(", ")} y ${all.at(-1)}` : (all[0] ?? "");

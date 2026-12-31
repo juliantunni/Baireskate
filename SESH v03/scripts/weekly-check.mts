@@ -21,12 +21,12 @@ assert.equal(at("2026-12-25T23:10:00"), "el domingo 0:30");
 assert.equal(at("2026-12-27T03:00:00"), "el viernes 21:00");
 // (the real ones: hours on the clock)
 assert.ok(SESH_TIMES.every((t) => t.weekday >= 0 && t.weekday <= 6 && t.hour >= 0 && t.hour <= 23));
-assert.equal(nextSesh(Date.parse("2026-12-24T10:00:00-03:00")), "el sábado 12:00");
+assert.equal(nextSesh(Date.parse("2026-12-24T10:00:00-03:00")), "el sábado 15:00");
 assert.equal(nextSesh(Date.parse("2026-12-30T18:00:00-03:00")), "hoy 19:00");
 assert.equal(nextSeshAt(Date.parse("2026-12-28T05:00:00-03:00")), Date.parse("2026-12-30T19:00:00-03:00"));
 assert.equal(nextSeshAt(Date.now(), []), null);
-assert.deepEqual(pastSeshes(7, Date.parse("2026-12-30T18:59:00-03:00")), [Date.parse("2026-12-26T12:00:00-03:00")]);
-assert.deepEqual(pastSeshes(7, Date.parse("2026-12-30T19:30:00-03:00")), [Date.parse("2026-12-30T19:00:00-03:00"), Date.parse("2026-12-26T12:00:00-03:00")]);
+assert.deepEqual(pastSeshes(7, Date.parse("2026-12-30T18:59:00-03:00")), [Date.parse("2026-12-26T15:00:00-03:00")]);
+assert.deepEqual(pastSeshes(7, Date.parse("2026-12-30T19:30:00-03:00")), [Date.parse("2026-12-30T19:00:00-03:00"), Date.parse("2026-12-26T15:00:00-03:00")]);
 const monday = Date.parse("2026-12-28T05:00:00-03:00");
 assert.match(seshIcs(monday)!, /DTSTART:20261230T220000Z\r\nDTEND:20261231T000000Z\r\n/);
 assert.match(seshGoogleUrl(monday)!, /dates=20261230T220000Z%2F20261231T000000Z/);

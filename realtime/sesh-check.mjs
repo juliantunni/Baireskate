@@ -116,14 +116,14 @@ await check("nobody rides twice in a row from one phase to the next", () => {
   }
 });
 
-await check("schedule: Wednesday 19 h and Saturday 12 h, Buenos Aires, 30 minutes", () => {
+await check("schedule: Wednesday 19 h and Saturday 15 h, Buenos Aires, 30 minutes", () => {
   // 2026-12-30 is a Wednesday: 19 h there is 22 h UTC.
   const wed = Date.UTC(2026, 11, 30, 22, 0);
   assert.equal(scheduledAt(wed), wed);
   assert.equal(scheduledAt(wed + SESH_MS - 1), wed);
   assert.equal(scheduledAt(wed + SESH_MS), null);
   assert.equal(scheduledAt(wed - 1), null);
-  const sat = Date.UTC(2027, 0, 2, 15, 0);
+  const sat = Date.UTC(2027, 0, 2, 18, 0);
   assert.equal(scheduledAt(sat + 60_000), sat);
   assert.equal(scheduledAt(Date.UTC(2026, 11, 31, 22, 0)), null, "not on Thursday");
 });

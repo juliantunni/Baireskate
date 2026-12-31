@@ -1,5 +1,5 @@
 /**
- * The SESH (Julián 30-dic): the park's event, Wednesdays 19 h and Saturdays 12 h (Buenos Aires). PHASES phases: in each one everyone
+ * The SESH (Julián 30-dic): the park's event, Wednesdays 19 h and Saturdays 15 h (Buenos Aires). PHASES phases: in each one everyone
  * in the park has a turn of TURN_MS to land the best combo they can, in a random order (nobody's asked: when it's your turn, you ride).
  * Each turn has a COUNTDOWN_MS countdown, at its end the rider is sent to the start of the run (the game knows where) and held there for
  * another of READY_MS, and then their TURN_MS start. Once everyone's
@@ -27,7 +27,7 @@ import { checkCombo } from "./duel.mjs";
 /** Same as the game's SESH_TIMES (SESH v03/lib/weekly.ts). */
 export const SESH_TIMES = [
   { weekday: 3, hour: 19 },
-  { weekday: 6, hour: 12 },
+  { weekday: 6, hour: 15 },
 ];
 export const SESH_MS = 30 * 60_000;
 export const TURN_MS = 20_000;
