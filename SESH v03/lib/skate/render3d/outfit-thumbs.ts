@@ -71,8 +71,10 @@ function draw(item: OutfitItem, kind: CharacterId): string {
   if (item.category === "gorra" && face) {
     const q = face.getWorldQuaternion(new THREE.Quaternion());
     dir.set(1, 0.06, 0.3).applyQuaternion(q).normalize();
-    centre.y -= size.y * 0.16;
-    radius = Math.max(size.x, size.y, size.z) * 0.68;
+    // (the crown is small: from further off and lower, or there'd be only a forehead under it)
+    const small = item.style === "crown";
+    centre.y -= size.y * (small ? 0.75 : 0.16);
+    radius = Math.max(size.x, size.y, size.z) * (small ? 1.2 : 0.68);
   }
   const distance = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   camera.position.copy(centre).addScaledVector(dir, distance);

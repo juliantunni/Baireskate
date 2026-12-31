@@ -784,20 +784,18 @@ function hatPieces(item: OutfitItem, w: WrapData): Piece[] {
 }
 
 /**
- * The champion's crown: small, sat on top of the head between the ears and a touch to one side; five points
- * with a ball each, a thick band with stones.
+ * The champion's crown, after Julián's drawing (31-dic): small and plain, a gold band with five points sat
+ * on top of the head between the ears, opening out a little.
  */
 function crownPieces(w: WrapData): Piece[] {
   const { c, r, front, up, side } = w.skull;
   const cast = caster(w.geos.head);
   const POINTS = 5;
   const COLS = POINTS * 8;
-  const R = r * 0.5;
-  const thick = r * 0.09;
-  // (the band stands out this much: less, and its ink line breaks into dots)
-  const rim = r * 0.12;
+  const R = r * 0.31;
+  const thick = r * 0.07;
   // Leaned a little, as worn: its own up, front and side.
-  const tilt = new THREE.Quaternion().setFromAxisAngle(front, 0.13).multiply(new THREE.Quaternion().setFromAxisAngle(side, 0.1));
+  const tilt = new THREE.Quaternion().setFromAxisAngle(front, 0.06).multiply(new THREE.Quaternion().setFromAxisAngle(side, 0.1));
   const [u, f, s] = [up, front, side].map((v) => v.clone().applyQuaternion(tilt)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
   // How high the skull is under its rim (the ears, higher, don't count): it sits there, sunk in a little.
   const under: number[] = [];
@@ -809,9 +807,9 @@ function crownPieces(w: WrapData): Piece[] {
   under.sort((a, b) => a - b);
   const base = (under.length ? under[Math.floor(under.length * 0.35)]! : r * 0.85) - r * 0.1;
   const at = (a: number, out: number, h: number) => c.clone().addScaledVector(f, Math.cos(a) * out).addScaledVector(s, Math.sin(a) * out).addScaledVector(u, base + h);
-  const band = r * 0.3;
+  const band = r * 0.26;
   const peak = r * 0.42;
-  const flare = 0.16;
+  const flare = 0.2;
   // The wall: the band, then the points; opening out a little as it goes up.
   const g: Grid = { rows: 3, cols: COLS, from: [], dir: [], r: [] };
   for (let i = 0; i < 3; i++)
@@ -824,22 +822,7 @@ function crownPieces(w: WrapData): Piece[] {
       g.dir.push(f.clone().multiplyScalar(Math.cos(a)).addScaledVector(s, Math.sin(a)));
       g.r.push(R + h * flare);
     }
-  const out: Piece[] = [
-    { geometry: solid(g, 0, thick), color: "main" },
-    { geometry: solid(g, thick * 0.5, thick * 0.5 + rim, { i0: 0, i1: 1 }), color: "main" },
-  ];
-  for (let k = 0; k < POINTS; k++) {
-    const a = (k / POINTS) * Math.PI * 2;
-    const tip = at(a, R + (band + peak) * flare + thick / 2, band + peak);
-    const ball = new THREE.IcosahedronGeometry(r * 0.1, 1);
-    ball.translate(tip.x, tip.y, tip.z);
-    // A stone under each point (one right in front).
-    const stone = new THREE.IcosahedronGeometry(r * 0.09, 1);
-    const on = at(a, R + thick + rim + r * 0.03, band * 0.4);
-    stone.translate(on.x, on.y, on.z);
-    out.push({ geometry: ball, color: "main" }, { geometry: stone, color: "accent" });
-  }
-  return out;
+  return [{ geometry: solid(g, 0, thick), color: "main" }];
 }
 
 /** Headphones: a band hugging the skull ear to ear (a little behind the ears), and a cup on each side. */
