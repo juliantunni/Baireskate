@@ -28,6 +28,7 @@ import { useHud } from "./use-hud";
 import { useSeshBusy } from "./use-sesh";
 import { by } from "@/lib/skate/device-words";
 import { forDevice, useDevice } from "@/lib/skate/input-device";
+import { clipCamera } from "@/lib/skate/clip-camera";
 
 const NPC_IDLE: NpcView = { near: null, dialog: null, hasQuest: [], tutor: null, shop: false, chillHint: false };
 const QUEST_IDLE: QuestView = { active: null, ongoing: [], done: [], finished: null };
@@ -259,7 +260,9 @@ export function SkaterHint() {
   const filming = useFilming();
   const ref = useRef<HTMLDivElement>(null);
   // (filming: the stop button is on screen, and pulses. A pad can only get to it from the menu)
-  const clip = pending.has("clip") && (!filming || device === "pad");
+  // (nor while the clip's camera is being picked: that pulses itself)
+  const choosing = useSyncExternalStore(clipCamera.subscribe, clipCamera.choosing, () => false);
+  const clip = pending.has("clip") && (!filming || device === "pad") && !choosing;
   // (anything in your menu: open it first)
   // (not for the photo: its button is on screen, on the right, and that one pulses)
   const on = (pending.has("skater") || pending.has("graffiti") || pending.has("shop") || pending.has("board") || clip || pending.has("chat") || pending.has("comp")) && !open && phase === "playing";

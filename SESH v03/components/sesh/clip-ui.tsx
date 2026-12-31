@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, Download, Pause, Play, Scissors, Share2, Square, Trash2 } from "lucide-react";
 import { CLIP_MAX_S, clips, type ClipState } from "@/lib/skate/clip";
+import { clipCamera } from "@/lib/skate/clip-camera";
+import { useDevice } from "@/lib/skate/input-device";
+import { L } from "@/lib/i18n";
 import { VhsFilter, vhsSupported } from "@/lib/skate/vhs";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
@@ -26,6 +29,7 @@ export function ClipButton({ className, onPick }: { className: string; onPick: (
   const state = useClip();
   const recording = state.kind === "recording";
   const busy = state.kind !== "idle" && !recording;
+  const pad = useDevice() === "pad";
   return (
     <button
       type="button"
@@ -33,7 +37,9 @@ export function ClipButton({ className, onPick }: { className: string; onPick: (
       onClick={() => {
         onPick();
         if (recording) clips.stop();
-        else clips.start();
+        // (first, which camera: Julián 31-dic. A pad can't reach the choice: the last one picked)
+        else if (pad) clips.start();
+        else clipCamera.ask();
       }}
       disabled={busy}
       aria-label={recording ? "Terminar el clip" : `Grabar un clip (hasta ${CLIP_MAX_S} segundos)`}
@@ -41,6 +47,37 @@ export function ClipButton({ className, onPick }: { className: string; onPick: (
     >
       {recording ? <Square className="size-4 fill-current" aria-hidden="true" /> : <VideoCamera className="size-5" weight="bold" aria-hidden="true" />}
     </button>
+  );
+}
+
+/**
+ * Before a clip: the game's camera or the filmer, rolling beside you like someone filming (`pulse`: the
+ * tutorial's waiting for it). The last one picked stands out.
+ */
+export function ClipCameraChoice({ pulse }: { pulse: boolean }) {
+  const choosing = useSyncExternalStore(clipCamera.subscribe, clipCamera.choosing, () => false);
+  const filmer = useSyncExternalStore(clipCamera.subscribe, clipCamera.filmer, () => false);
+  if (!choosing) return null;
+  const go = (pick: boolean) => {
+    clipCamera.pick(pick);
+    clips.start();
+  };
+  return (
+    <GbcPanel className="pointer-events-auto flex w-[min(20rem,88vw)] flex-col gap-2 p-2.5 text-center" role="dialog" aria-label={L("Cámara del clip", "Clip camera")}>
+      <div className="flex items-center gap-2">
+        <p className="flex-1 font-display text-[13px] uppercase leading-none">{L("¿Con qué cámara?", "Which camera?")}</p>
+        <CloseButton onClick={() => clipCamera.cancel()} label={L("No filmar", "Don't film")} className="size-8" />
+      </div>
+      <div className={cn("grid grid-cols-2 gap-2 rounded-lg", pulse && "quest-pulse")}>
+        <PixelButton tone={filmer ? "paper" : undefined} className="px-2 py-2.5" onClick={() => go(false)}>
+          {L("Cámara normal", "Normal camera")}
+        </PixelButton>
+        <PixelButton tone={filmer ? undefined : "paper"} className="px-2 py-2.5" onClick={() => go(true)}>
+          Filmer
+        </PixelButton>
+      </div>
+      <p className="text-xs leading-snug text-muted-foreground">{L("Filmer: la cámara va al costado, como si te filmara alguien.", "Filmer: the camera rolls beside you, like someone filming you.")}</p>
+    </GbcPanel>
   );
 }
 

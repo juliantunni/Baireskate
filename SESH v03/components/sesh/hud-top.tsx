@@ -14,7 +14,7 @@ import { anchors, radialMenu } from "@/lib/skate/screen-anchor";
 import { cn } from "@/lib/utils";
 import { usePendingHighlights } from "./quest-ui";
 import { cameraMode, type CameraMode } from "@/lib/skate/camera-mode";
-import { ClipButton, ClipRecording } from "./clip-ui";
+import { ClipButton, ClipCameraChoice, ClipRecording } from "./clip-ui";
 import { Camera } from "@phosphor-icons/react";
 import { shop } from "@/lib/outfit/shop";
 import { HangerIcon } from "./outfit-icons";
@@ -417,4 +417,10 @@ function BoardIcon() {
       <circle cx="17" cy="16.5" r="1.8" />
     </svg>
   );
+}
+
+/** Before filming a clip, which camera (top middle; it pulses when the tutorial's waiting for the clip). */
+export function ClipChoice() {
+  const pending = usePendingHighlights();
+  return <ClipCameraChoice pulse={pending.has("clip")} />;
 }

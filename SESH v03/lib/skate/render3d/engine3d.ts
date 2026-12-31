@@ -19,6 +19,7 @@ import { SkaterSim, boardPose, horizontalSpeed, stallKind, type SkateEvent } fro
 import { ComboTracker } from "../score";
 import { session } from "../session";
 import { spectate } from "../spectate";
+import { clipCamera } from "../clip-camera";
 import { gamepad } from "../gamepad";
 import { parkClock } from "../clock";
 import { clips } from "../clip";
@@ -697,12 +698,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     vel: { x: 0, y: 0 },
     clock: 0,
   };
-  const placeFilmerCamera = (dt: number): boolean => {
-    const v = spectate.get();
-    const them = lastTags.find((t) => t.id === v.target);
+  /** Who it films: a rider's id, where they are (their feet's height) and the way they face. */
+  type Filmed = { id: string; x: number; y: number; feet: number; heading?: number };
+  const filmedRider = (): Filmed | null => {
+    const them = lastTags.find((t) => t.id === spectate.get().target);
+    return them ? { id: them.id, x: them.x, y: them.y, feet: them.h - FILM.tall, heading: them.heading } : null;
+  };
+  const placeFilmerCamera = (dt: number, them: Filmed | null): boolean => {
     if (!them || dt <= 0) return false;
     const damp = (from: number, to: number, rate: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
-    const feet = them.h - FILM.tall;
+    const feet = them.feet;
     const ground = heightAt(them.x, them.y);
     const air = feet > ground + 4;
     const fresh = !film.on || film.id !== them.id;
@@ -1968,7 +1973,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     holding = hold !== null;
     const watching = phase === "watching";
-    const filming = watching && spectate.get().mode === "filmer";
+    // The filmer: /camara's, or filming your own clip with it (Julián 31-dic).
+    const clipFilmer = playing && clips.recording && clipCamera.filmer();
+    const filming = (watching && spectate.get().mode === "filmer") || clipFilmer;
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.
     const clipKind = clips.get().kind;
     const reviewing = clipKind !== "idle" && clipKind !== "recording";
@@ -2183,7 +2190,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
     linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
     // (/camara's filmer places itself last: its own lens)
-    if (filming && placeFilmerCamera(dtMs / 1000)) setCeilingVisible(camera3.position.y < CEILING_VIEW);
+    if (filming && placeFilmerCamera(dtMs / 1000, clipFilmer ? { id: "self", x: s.x, y: s.y, feet: s.z, heading: s.fakie ? s.heading + Math.PI : s.heading } : filmedRider())) setCeilingVisible(camera3.position.y < CEILING_VIEW);
     else if (!menu && !painting && !photoing) {
       const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh) + L.cradleFov * cradleCam;
       if (Math.abs(camera3.fov - fov) > 0.01) {

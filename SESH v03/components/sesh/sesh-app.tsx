@@ -16,7 +16,7 @@ import { GestureZone } from "./gesture-zone";
 import { LookPanel } from "./look-panel";
 import { GamepadBadge, usePadActive } from "./gamepad-ui";
 import { GraffitiPanel } from "./graffiti-panel";
-import { HudButtons, HudClock, RadialMenu } from "./hud-top";
+import { HudButtons, HudClock, RadialMenu, ClipChoice } from "./hud-top";
 import { MoveStick } from "./move-stick";
 import { PauseMenu } from "./pause-menu";
 import { ShopPanel } from "./shop-ui";
@@ -148,6 +148,7 @@ export function SeshApp({ camera = false }: { camera?: boolean } = {}) {
           <SeshLine />
           <ComboDisplay />
           <WatchPanel />
+          <ClipChoice />
           <DuelPanel />
           <CompPanel />
           <TandaClock />
