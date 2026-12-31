@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { createBots, onNow, scheduled, RIDERS, SESSION_MS, WINDOW_MS, fallState, prepare } from "./bots.mjs";
+import { createBots, onNow, scheduled, RIDERS, CAT_NAMES, SESSION_MS, WINDOW_MS, fallState, prepare } from "./bots.mjs";
 import { unpackStates } from "./state-codec.mjs";
 
 let fails = 0;
@@ -161,6 +161,10 @@ await check("a player sees the bots: in who's online, riding (packed states), co
   const bots = welcome.players.filter((p) => p.tag.startsWith("bot"));
   assert.equal(bots.length, RIDERS.length, `bots in welcome: ${welcome.players.length}`);
   assert.equal(bots.filter((p) => p.char === "cucaracha" && p.name === "Cucaracha").length, 3);
+  // The cats: names from the list, all different.
+  const cats = bots.filter((p) => p.char !== "cucaracha");
+  assert.ok(cats.every((p) => CAT_NAMES.includes(p.name)), cats.map((p) => p.name).join(", "));
+  assert.equal(new Set(cats.map((p) => p.name)).size, cats.length);
   await wait(600);
   assert.ok(states.size >= 2, `states from ${states.size}`);
   const health = await (await fetch("http://127.0.0.1:2612/health")).json();

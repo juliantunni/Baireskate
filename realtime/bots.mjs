@@ -32,6 +32,11 @@ export const RIDERS = [
   { name: "cofi", char: "gato_brunito", lvl: 1, turn: 1, board: { deck: "#2a8fc8", grip: "#24212b", wheels: "#ffffff", trucks: "#8d95a3" } },
   { name: "BLDX", char: "gato_vaca", lvl: 1, turn: 2, board: { deck: "#1b1b1f", grip: "#2b2830", wheels: "#f36b2a", trucks: "#a8b0c8" } },
 ];
+/**
+ * The cats' names, taken in turns (Julián, 31-dic): each time a cat comes in it takes one of these, never one
+ * that's online already nor the one it had last time, so they don't stand out as the same three bots.
+ */
+export const CAT_NAMES = ["RamZ", "Lila", "dennn", "Tuku", "marito", "CruXiS", "777Seph", "Kane", "LeoSk8", "Brun", "Pup3t", "merlO", "Mumi", "Brubruuu", "xofi", "N30", "Flo~"];
 /** The cats' turns: each one's 10 minutes, one after the other, in every half hour. */
 export const TURN_MS = 30 * 60_000;
 export const TURN_LEN_MS = 10 * 60_000;
@@ -249,13 +254,26 @@ export function createBots(io, { now: clock = Date.now, random = Math.random, co
     ride(bot, at);
   }
 
+  /** A name for a cat coming in: from CAT_NAMES, not one on now nor its last one. (The cockroaches keep theirs.) */
+  function nameFor(bot) {
+    if (bot.rider.turn === undefined) return bot.rider.name;
+    const taken = new Set([...online.values()].map((b) => b.name));
+    if (bot.lastName) taken.add(bot.lastName);
+    const free = CAT_NAMES.filter((n) => !taken.has(n));
+    const pool = free.length ? free : CAT_NAMES;
+    return pool[Math.floor(random() * pool.length)] ?? bot.rider.name;
+  }
+
   function join(bot, at) {
     const id = io.newId();
+    const name = nameFor(bot);
+    bot.lastName = name;
     Object.assign(bot, {
       id: `s${id}`,
       num: id,
-      tag: `bot${bot.i}`,
-      name: bot.rider.name,
+      // (a new tag with each name: someone new each time)
+      tag: bot.rider.turn === undefined ? `bot${bot.i}` : `bot${bot.i}x${id}`,
+      name,
       char: bot.rider.char,
       board: bot.rider.board,
       lvl: bot.rider.lvl,
