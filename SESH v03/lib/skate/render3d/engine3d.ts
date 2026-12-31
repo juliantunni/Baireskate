@@ -30,7 +30,7 @@ import { WALL_H } from "../maps/types";
 import { whereStore } from "../where";
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, deckAt, floorAt, floorSlope, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
-import { look, type Look } from "../look";
+import { LOOK_ON_PHONE, look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
 import { PODIUM_RANGE, PODIUM_WALL, buildPodiumWall } from "./podium-wall";
 import { buildSeshBoard } from "./sesh-board";
@@ -683,8 +683,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
    */
   const FILM = (() => {
     const tall = SKATER_HEIGHT * SKATER_SCALE + STANDOFF;
-    // (Gemini's (-1.6, 0.7, -2.4) m for someone 1.8 m tall, as the rider's height here)
-    return { side: tall * 0.9, up: tall * 0.4, back: tall * 1.35, low: tall * 0.25, lift: tall * 4, fov: 70, fisheye: 0.12, tall };
+    // (Gemini's (-1.6, 0.7, -2.4) m for someone 1.8 m tall, as the rider's height here.) On a phone, further out and
+    // wider: on the small screen the rider filled it and there was little park to see (Julián 31-dic).
+    const far = LOOK_ON_PHONE ? 1.4 : 1;
+    return { side: tall * 0.9 * (LOOK_ON_PHONE ? 1.25 : 1), up: tall * 0.4 * (LOOK_ON_PHONE ? 1.7 : 1), back: tall * 1.35 * far, low: tall * 0.25, lift: tall * 4, fov: LOOK_ON_PHONE ? 78 : 70, fisheye: 0.12, tall };
   })();
   const film = {
     on: false,
@@ -703,6 +705,29 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const filmedRider = (): Filmed | null => {
     const them = lastTags.find((t) => t.id === spectate.get().target);
     return them ? { id: them.id, x: them.x, y: them.y, feet: them.h - FILM.tall, heading: them.heading } : null;
+  };
+  /**
+   * The concrete's highest point round (x, y): in a bowl the walls curve up steeply right beside the camera, and
+   * clearing only the floor under it left the lens inside the transition (Julián 31-dic).
+   */
+  const FILM_REACH = 7;
+  const highAround = (x: number, y: number): number => {
+    let top = heightAt(x, y);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const h = heightAt(x + Math.cos(a) * FILM_REACH, y + Math.sin(a) * FILM_REACH);
+      // (not the map's end, nor the highway's columns)
+      if (h !== WALL_H && h < CEILING_VIEW && h > top) top = h;
+    }
+    return top;
+  };
+  /** Nothing between the camera (three's x, height, y) and the rider's middle. */
+  const filmSees = (cx: number, cz: number, cy: number, x: number, y: number, z: number): boolean => {
+    for (let t = 0.15; t < 1; t += 0.12) {
+      const ground = heightAt(x + (cx - x) * t, y + (cy - y) * t);
+      if (ground !== WALL_H && ground < CEILING_VIEW && ground + 2 > z + (cz - z) * t) return false;
+    }
+    return true;
   };
   const placeFilmerCamera = (dt: number, them: Filmed | null): boolean => {
     if (!them || dt <= 0) return false;
@@ -735,11 +760,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const up = spectate.low() ? FILM.low : FILM.up;
     // Where it would stand, that far out (1 = all the way): on a floor not much higher than theirs, with
     // nothing between them and it. Against a wall or a ramp it comes in closer, rather than up over it.
-    const spot = (k: number, side = film.side) => {
+    const spot = (k: number, side = film.side, raise = 0) => {
       const x = them.x + (-fx * FILM.back + rx * FILM.side * side) * k;
       const y = them.y + (-fy * FILM.back + ry * FILM.side * side) * k;
-      const z = Math.max(film.floor, heightAt(x, y)) + up;
-      let clear = heightAt(x, y) <= Math.max(film.floor, feet) + FILM.tall * 0.5;
+      const z = Math.max(film.floor, highAround(x, y)) + up + raise;
+      let clear = highAround(x, y) <= Math.max(film.floor, feet) + FILM.tall * 0.5;
       for (let i = 1; i <= 6 && clear; i++) {
         const t = i / 7;
         const line = feet + FILM.tall * 0.6 + (z - feet - FILM.tall * 0.6) * t;
@@ -747,10 +772,11 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       }
       return { x, y, z, clear };
     };
+    // (in and out of a bowl: first a bit higher, looking down over the lip, then closer)
     let at = spot(1);
-    for (const k of [0.8, 0.6, 0.45, 0.32]) {
+    for (const [k, raise] of [[1, FILM.tall * 0.8], [0.8, 0], [0.8, FILM.tall * 0.8], [0.6, 0], [0.6, FILM.tall * 1.2], [0.45, 0], [0.32, 0]] as const) {
       if (at.clear) break;
-      at = spot(k);
+      at = spot(k, film.side, raise);
     }
     // (right behind them, if that's clear where the side isn't)
     if (!at.clear) {
@@ -767,8 +793,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     z += Math.sin(film.clock * 3.7) * 0.35 * rolling;
     // Three is (x, height, y).
     if (fresh) film.pos.set(x, z, y);
-    else film.pos.set(damp(film.pos.x, x, 5), damp(film.pos.y, z, air ? 2.5 : spectate.low() ? 3 : 4), damp(film.pos.z, y, 5));
-    film.pos.y = Math.max(film.pos.y, heightAt(film.pos.x, film.pos.z) + 1.5);
+    else {
+      // (with a wall come between them, it hurries to the clear spot instead of drifting through the concrete)
+      const blocked = !filmSees(film.pos.x, film.pos.y, film.pos.z, them.x, them.y, feet + FILM.tall * 0.6);
+      const k = blocked ? 3 : 1;
+      film.pos.set(damp(film.pos.x, x, 5 * k), damp(film.pos.y, z, (air ? 2.5 : spectate.low() ? 3 : 4) * k), damp(film.pos.z, y, 5 * k));
+    }
+    film.pos.y = Math.max(film.pos.y, highAround(film.pos.x, film.pos.z) + 2.5);
     // The look: a little ahead of them, at the chest, on its own easing (the wrist).
     const ax = them.x + film.vel.x * 0.3;
     const ay = them.y + film.vel.y * 0.3;
@@ -778,7 +809,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     camera3.position.copy(film.pos);
     camera3.lookAt(film.look);
     camera3.rotateZ(Math.sin(film.clock * 2.1) * 0.006 * rolling);
-    camera3.fov = FILM.fov;
+    // (a phone upright: the same angle across as on its side, not a narrow slit)
+    const aspect = camera3.aspect;
+    camera3.fov = aspect >= 1 ? FILM.fov : Math.min(110, (2 * Math.atan(Math.tan((FILM.fov * Math.PI) / 360) / aspect) * 180) / Math.PI * 0.75);
     camera3.updateProjectionMatrix();
     camera3.updateMatrixWorld();
     post.setFisheye(FILM.fisheye);
