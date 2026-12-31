@@ -153,7 +153,6 @@ export function OnlinePlayers() {
                       {row.name}
                       {row.tag && row.tag === champTag ? <ChampMark /> : null}
                       <span className="text-muted-foreground"> (vos)</span>
-                      {row.lvl > 1 ? <span className="font-display text-[11px] text-muted-foreground"> Nv {row.lvl}</span> : null}
                     </span>
                   ) : (
                     <button
@@ -167,7 +166,6 @@ export function OnlinePlayers() {
                     >
                       {row.name}
                       {row.tag && row.tag === champTag ? <ChampMark /> : null}
-                      {row.lvl > 1 ? <span className="font-display text-[11px] text-muted-foreground no-underline"> Nv {row.lvl}</span> : null}
                     </button>
                   )}
                   {row.voice ? <Mic className="size-3 shrink-0 text-muted-foreground" aria-label="Con chat de voz" /> : null}

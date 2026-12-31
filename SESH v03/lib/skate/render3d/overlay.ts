@@ -289,7 +289,7 @@ export class Overlay2D {
       const y = Math.round(s.y - 6);
       // (an empty name shows no tag, just the bubble: Christian)
       if (p.name) {
-        const label = p.lvl && p.lvl > 1 ? `${p.name} · Nv ${p.lvl}` : p.name;
+        const label = p.name;
         ctx.font = `700 12px ${this.displayFamily}`;
         ctx.lineWidth = 4;
         ctx.strokeStyle = INK;
