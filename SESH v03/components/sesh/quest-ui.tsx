@@ -137,7 +137,9 @@ export function MissionNotice() {
   const [notice, setNotice] = useState<QuestView["finished"]>(null);
   const [shown, setShown] = useState(0);
   const fresh = view.finished;
-  if (fresh && fresh.id !== shown && phase === "playing" && !event) {
+  // (the first mission ends on opening your menu: not over it)
+  const menu = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
+  if (fresh && fresh.id !== shown && phase === "playing" && !event && !menu) {
     setShown(fresh.id);
     setNotice(fresh);
   }
@@ -173,7 +175,7 @@ export function MissionNotice() {
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">{notice.quest}</p>
         <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">
-          {!notice.talk && !account.earns() ? "Con Google, los retos pagan monedas." : `Ganaste ${notice.reward}.`}{notice.talk ? ` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.` : ""}
+          {!notice.talk && !notice.next && !account.earns() ? "Con Google, los retos pagan monedas." : `Ganaste ${notice.reward}.`}{notice.talk ? ` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.` : notice.next ? ` Ahora: ${notice.next}.` : ""}
         </p>
       </div>
     </div>

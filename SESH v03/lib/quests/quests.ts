@@ -178,6 +178,8 @@ export function flatLine(c: BankedCombo): boolean {
 
 /** The one that starts by itself: the first tricks, and your menu. */
 export const FIRST_QUEST = "c1-ollie";
+/** Taken on their own, one after the other: the first tricks, and the flat ones after them. */
+export const AUTO_QUESTS: readonly string[] = [FIRST_QUEST, "c2-flat"];
 
 // --- The quests --------------------------------------------------------------------
 

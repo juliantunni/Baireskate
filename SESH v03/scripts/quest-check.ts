@@ -97,6 +97,14 @@ check("any ollie (not one you fall off), another trick, and your menu", () => {
   quests.action("menu");
   assert.ok(quests.get().done.includes(FIRST_QUEST));
   assert.equal(quests.next("christian")?.id, "c2-flat");
+  assert.deepEqual([quests.get().finished?.talk, quests.get().finished?.next], [false, "Trucos en flat"], "sent to Christian for one that starts by itself");
+});
+check("the second one starts by itself after it, the third one's Christian's", () => {
+  const { known } = seen;
+  seen.known = () => true;
+  quests.step(sample(), STEP);
+  seen.known = known;
+  assert.equal(quests.get().active?.def.id, "c2-flat");
 });
 check("an ollie off the deck down the stairs (real physics: the day's challenge and the achievement)", () => {
   let done = false;
@@ -118,7 +126,6 @@ check("an ollie off the deck down the stairs (real physics: the day's challenge 
 check("no stairs in any mission", () => assert.ok(!QUESTS.some((q) => /escalera/i.test(JSON.stringify([q.description, q.offer, q.objectives.map((o) => [o.label, o.tip])])))));
 
 console.log("Christian 2: trucos en flat");
-quests.accept("c2-flat");
 check("shove-it, kickflip and no comply, each landed", () => {
   ev(trick("pop_shuvit", "Pop Shuvit"));
   ev({ type: "bail", reason: "x" });
@@ -134,6 +141,9 @@ check("shove-it, kickflip and no comply, each landed", () => {
   ev(trick("no_comply", "BS No Comply 180"));
   ev(LAND);
   assert.ok(quests.get().done.includes("c2-flat"));
+  assert.equal(quests.get().finished?.talk, true);
+  quests.step(sample(), STEP);
+  assert.equal(quests.status("c3-grinds"), "available", "the third one started by itself");
 });
 
 console.log("Christian 3: grinds, slides y stalls");

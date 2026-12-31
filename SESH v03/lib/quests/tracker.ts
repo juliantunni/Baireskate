@@ -1,6 +1,6 @@
 import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
-import { FIRST_QUEST, QUESTS, QUEST_BY_ID } from "./quests";
+import { AUTO_QUESTS, QUESTS, QUEST_BY_ID } from "./quests";
 import { seen } from "../seen";
 import { dailyQuest, dailyQuests } from "./daily";
 import { DAILY_POOL, dayNumber, parseDailyQuest } from "./daily-picks";
@@ -47,7 +47,7 @@ export interface QuestView {
   ongoing: readonly { id: string; name: string }[];
   done: readonly string[];
   /** Just finished: for the HUD's notice (`id` changes each time). */
-  finished: { id: number; quest: string; reward: string; giver: NpcId; talk: boolean } | null;
+  finished: { id: number; quest: string; reward: string; giver: NpcId; talk: boolean; next?: string } | null;
 }
 
 function load(): Saved {
@@ -241,12 +241,16 @@ class QuestTracker {
     this.emit();
   }
 
-  /** The first mission, taken on its own the first time you ride (Julián, 29-dic): half of those who talked to Christian didn't take it. */
+  /**
+   * The first mission, taken on its own the first time you ride (Julián, 29-dic): half of those who talked to Christian didn't take it.
+   * And the second one right after (31-dic): hardly anyone who'd done the first went to him for it.
+   */
   private takeFirst(): void {
     // (signed in, what's done elsewhere comes with the profile: not before it)
-    if (this.status(FIRST_QUEST) !== "available" || !seen.known()) return;
+    const id = AUTO_QUESTS.find((q) => this.status(q) === "available");
+    if (!id || !seen.known()) return;
     const { active } = this.saved;
-    this.accept(FIRST_QUEST);
+    this.accept(id);
     if (active) this.follow(active);
   }
 
@@ -377,7 +381,8 @@ class QuestTracker {
     if (!this.saved.done.includes(def.id)) this.saved.done.push(def.id);
     this.persist();
     this.finishedId += 1;
-    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver, talk: !def.daily } };
+    const next = AUTO_QUESTS.find((q) => this.status(q) === "available");
+    this.view = { ...this.view, finished: { id: this.finishedId, quest: def.name, reward: def.rewardText, giver: def.giver, talk: !def.daily && !next, ...(next && !def.daily ? { next: questDef(next)?.name } : {}) } };
     this.emit();
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<QuestDoneEvent>(QUEST_DONE, { detail: { quest: def.id, name: def.name } }));
     // (the day's challenges apart: they'd swamp the park's quests in the numbers)
