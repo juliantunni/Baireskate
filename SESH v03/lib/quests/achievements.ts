@@ -140,6 +140,13 @@ class Achievements {
   private mergeServer(): void {
     const server = legacy.get().achievements;
     let changed = false;
+    // Diógenes: the account's streak wins over this device's (Julián 31-dic: it counted on each device apart).
+    const daily = legacy.get().daily;
+    if (daily && (daily.day > this.streak.day || (daily.day === this.streak.day && daily.streak !== this.streak.days))) {
+      this.streak = { day: daily.day, days: daily.streak };
+      this.save(DIOGENES, this.streak);
+      changed = true;
+    }
     for (const [id, at] of Object.entries(server)) {
       if (this.done[id] || !ACHIEVEMENT_BY_ID.has(id)) continue;
       this.done = { ...this.done, [id]: at };

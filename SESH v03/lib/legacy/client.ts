@@ -62,6 +62,8 @@ export interface LegacyView {
   pending: number;
   /** Talking to Diógenes: the streak as the server has it (0: none yet). */
   streak: number;
+  /** Diógenes as the account has it: the last day you talked to him and the streak then (null: never, or no account). */
+  daily: { day: number; streak: number } | null;
   /** Quests the server has paid for (ids), see lib/quests. */
   quests: Readonly<Record<string, number>>;
   /** The last stroke was refused (an empty can, painted too far away…), and why. */
@@ -123,7 +125,7 @@ const GUEST = "Entrá con Google para ganar monedas y guardar tu progreso";
 
 class LegacyClient {
   readonly player = typeof window === "undefined" ? "server" : playerId();
-  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], seen: [], champion: [], outfit: {}, inviteTricks: null, invited: 0, invitePaid: 0 };
+  private view: LegacyView = { coins: null, owned: [], bestCombo: 0, boards: [DEFAULT_BOARD], activeBoard: DEFAULT_BOARD.id, earned: null, online: false, shared: false, paint: {}, sessionCoins: 0, pending: 0, streak: 0, daily: null, outOfPaint: null, quests: {}, prestige: 0, admin: false, customColor: null, boardPublic: true, achievements: {}, learned: [], seen: [], champion: [], outfit: {}, inviteTricks: null, invited: 0, invitePaid: 0 };
   /** This session's id (a new one each time you go skate): coins are capped per session. */
   private session = "";
   private refusedId = 0;
@@ -531,7 +533,7 @@ class LegacyClient {
       paint: profile.paint || Object.keys(this.view.paint).length === 0 ? paintOf(profile) : this.view.paint,
       sessionCoins: session && session.id === coinDayKey(dayNumber()) ? session.earned : 0,
       pending: Math.max(0, profile.pending ?? 0),
-      ...(profile.daily ? { streak: profile.daily.day >= dayNumber() - 1 ? profile.daily.streak : 0 } : {}),
+      ...(profile.daily ? { streak: profile.daily.day >= dayNumber() - 1 ? profile.daily.streak : 0, daily: { day: profile.daily.day, streak: profile.daily.streak } } : {}),
       bestCombo: Math.max(this.view.bestCombo, profile.bestCombo),
       ...(profile.quests ? { quests: profile.quests } : {}),
       ...(profile.achievements ? { achievements: profile.achievements } : {}),
