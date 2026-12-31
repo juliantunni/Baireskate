@@ -37,7 +37,8 @@ import { secondFinger } from "./second-finger";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
 /** The cameras, as the button names them. */
-const CAMERA_NAMES: Record<CameraMode, string> = { seguir: "fisheye", alta: Lnow("alta", "high") };
+const CAMERA_NAMES: Record<CameraMode | "filmer", string> = { seguir: "fisheye", alta: Lnow("alta", "high"), filmer: "filmer" };
+const NEXT_CAMERA = { seguir: "alta", alta: "filmer", filmer: "seguir" } as const;
 
 const SQUARE_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
@@ -168,7 +169,7 @@ export function HudButtons() {
   const L = useL();
   const { phase } = useHud();
   const stage = useHudStage();
-  const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
+  const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.shown, () => "seguir" as const);
   const pending = usePendingHighlights();
   const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   // (the fly said where the chill mode is: this way)
@@ -187,7 +188,7 @@ export function HudButtons() {
             type="button"
             className={cn(SQUARE_BUTTON, flag("camera"))}
             onClick={() => cameraMode.toggle()}
-            aria-label={L(`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`, `Camera: ${CAMERA_NAMES[view]}. Switch to ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`)}
+            aria-label={L(`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[NEXT_CAMERA[view]]}`, `Camera: ${CAMERA_NAMES[view]}. Switch to ${CAMERA_NAMES[NEXT_CAMERA[view]]}`)}
             title={L(`Cámara ${CAMERA_NAMES[view]}`, `Camera ${CAMERA_NAMES[view]}`)}
           >
             <SwitchCamera className="size-5" aria-hidden="true" />

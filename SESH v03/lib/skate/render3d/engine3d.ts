@@ -1974,7 +1974,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     holding = hold !== null;
     const watching = phase === "watching";
     // The filmer: /camara's, or filming your own clip with it (Julián 31-dic).
-    const clipFilmer = playing && clips.recording && clipCamera.filmer();
+    // (a clip goes with the camera picked for it; otherwise the HUD's third camera, to try: Julián 31-dic)
+    const clipFilmer = playing && (clips.recording ? clipCamera.filmer() : cameraMode.filmer());
     const filming = (watching && spectate.get().mode === "filmer") || clipFilmer;
     // A clip just filmed, open in the editor: the skater stands still (like painting) and the game goes quiet.
     const clipKind = clips.get().kind;
