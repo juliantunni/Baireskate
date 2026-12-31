@@ -1,3 +1,4 @@
+import { L } from "../../i18n";
 import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
 import { diagEnabled, diagFlag, diagLog, diagStatus } from "../diag";
@@ -96,7 +97,7 @@ const WATCH_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDow
 const LOOK_AHEAD_S = 0.22;
 /** The bubbles over whoever (or whatever) you're next to. */
 const TO_TALK = by("PRESIONÁ PARA HABLAR", "CLICK O E PARA HABLAR", "%interact% PARA HABLAR");
-const TO_LOOK = by("PRESIONÁ PARA VER", "CLICK O E PARA VER", "%interact% PARA VER");
+const TO_LOOK = L(by("PRESIONÁ PARA VER", "CLICK O E PARA VER", "%interact% PARA VER"), by("PRESS TO LOOK", "CLICK OR E TO LOOK", "%interact% TO LOOK"));
 /** The feet stand this far above the floor (board + wheels). */
 const BOARD_STANDOFF = 3;
 /** The board's centre above the floor (model units): its wheels (bottom at -1.9) sink in just a little. */

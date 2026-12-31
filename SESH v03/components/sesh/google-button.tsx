@@ -1,5 +1,6 @@
 "use client";
 
+import { useL } from "@/lib/use-lang";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { account } from "@/lib/account";
 import { Wheel } from "./park-loading";
@@ -8,21 +9,23 @@ import { GbcPanel, PixelButton } from "./ui/pixel";
 
 /** "Entrar con Google", as on the home screen. */
 export function GoogleButton({ className = "" }: { className?: string }) {
+  const L = useL();
   const { status, configured, leaving } = useSyncExternalStore(account.subscribe, account.get, account.get);
   const busy = status === "loading" || leaving;
   return (
     <PixelButton tone="paper" disabled={busy || !configured} aria-busy={busy} onClick={() => account.signIn()} className={`flex-col gap-1 py-3 ${className}`}>
       <span className="flex items-center gap-2 text-[15px] leading-none">
         {busy ? <Wheel className="size-4" /> : <GoogleMark />}
-        {leaving ? "Abriendo Google…" : "Entrar con Google"}
+        {leaving ? L("Abriendo Google…", "Opening Google…") : L("Entrar con Google", "Sign in with Google")}
       </span>
-      <span className="text-[11px] normal-case leading-none text-muted-foreground">Guarda tu progreso y tus monedas</span>
+      <span className="text-[11px] normal-case leading-none text-muted-foreground">{L("Guarda tu progreso y tus monedas", "Saves your progress and your coins")}</span>
     </PixelButton>
   );
 }
 
 /** A guest after something that needs an account: why, and the button to come in, over whatever's open. */
 export function SignInPopup({ onClose }: { onClose: () => void }) {
+  const L = useL();
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -48,7 +51,7 @@ export function SignInPopup({ onClose }: { onClose: () => void }) {
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="sign-in-why" className="flex w-full max-w-xs flex-col gap-4 p-4">
         <div className="flex items-start justify-between gap-3">
           <p id="sign-in-why" className="text-base font-semibold leading-snug">
-            Si querés personalizar a tu personaje y destrabar más funciones
+            {L("Si querés personalizar a tu personaje y destrabar más funciones", "To customize your character and unlock more features")}
           </p>
           <CloseButton onClick={onClose} />
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useL } from "@/lib/use-lang";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import { Trophy, Users } from "lucide-react";
@@ -62,6 +63,7 @@ const GUEST_NAME = "Cucaracha";
 const KEPT_NAME = "sesh-name-kept";
 
 function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean; configured: boolean; failed: boolean; onNoLogin: () => void }) {
+  const L = useL();
   const [help, setHelp] = useState(false);
   useEffect(() => menuView.setStage("park"), []);
 
@@ -109,23 +111,23 @@ function Welcome({ loading, configured, failed, onNoLogin }: { loading: boolean;
           <InviteWelcome />
           <GoogleButton />
           <PixelButton autoFocus data-early onClick={() => skateAsGuest()} className="py-4 text-[15px]">
-            Patinar ya!
+            {L("Patinar ya!", "Skate now!")}
           </PixelButton>
           {failed ? (
             <p role="alert" className="rounded-lg border-2 border-ink bg-card px-2 py-1.5 text-sm leading-snug text-destructive">
-              No se pudo entrar con Google. Probá de nuevo.
+              {L("No se pudo entrar con Google. Probá de nuevo.", "Couldn't sign in with Google. Try again.")}
             </p>
           ) : null}
           {!loading && !configured ? (
             <p className="rounded-lg border-2 border-ink bg-card px-2 py-1.5 text-xs leading-snug text-muted-foreground">
-              El login con Google todavía no está configurado.{" "}
+              {L("El login con Google todavía no está configurado.", "Google sign-in isn't set up yet.")}{" "}
               <button type="button" onClick={onNoLogin} className="underline">
-                Seguir sin cuenta
+                {L("Seguir sin cuenta", "Play without an account")}
               </button>
             </p>
           ) : null}
           <PixelButton tone="paper" onClick={() => setHelp(true)}>
-            Cómo jugar
+            {L("Cómo jugar", "How to play")}
           </PixelButton>
           <LegalNote />
         </div>
@@ -147,6 +149,7 @@ function GameTitle({ className }: { className?: string }) {
 
 /** How many are in the park right now: once it's drawn, and only if there's someone. */
 function SkatingNow({ className }: { className?: string }) {
+  const L = useL();
   const ready = useSyncExternalStore(menuView.subscribe, menuView.ready, () => false);
   const { data: online } = useSWR("/api/online", fetchOnline, { refreshInterval: 60_000 });
   if (!ready || !online) return null;
@@ -154,7 +157,7 @@ function SkatingNow({ className }: { className?: string }) {
     <p className={cn("flex justify-center", className)}>
       <span className="flex items-center gap-2 rounded-lg border-2 border-ink bg-card px-2.5 py-1.5 font-display text-[12px] uppercase leading-none text-card-foreground">
         <span aria-hidden="true" className="size-2.5 rounded-full border-2 border-ink bg-[#3ecf5a]" />
-        {online} patinando ahora
+        {online} {L("patinando ahora", "skating now")}
       </span>
     </p>
   );
@@ -162,13 +165,14 @@ function SkatingNow({ className }: { className?: string }) {
 
 /** Signed in here before, or just back from Google: your account's on its way (no buttons to hit by mistake). */
 function Entering() {
+  const L = useL();
   useEffect(() => menuView.setStage("park"), []);
   return (
     <div className="pointer-events-auto absolute inset-0 z-20 text-card-foreground">
       <MenuFilm />
       <div className="relative mx-auto flex min-h-full w-full max-w-xs flex-col px-4 pt-[max(1.75rem,env(safe-area-inset-top))]">
         <GameTitle className="short:mx-auto short:w-1/2" />
-        <Loading className="absolute inset-x-0 top-1/2">Entrando a tu cuenta…</Loading>
+        <Loading className="absolute inset-x-0 top-1/2">{L("Entrando a tu cuenta…", "Signing you in…")}</Loading>
       </div>
     </div>
   );
@@ -188,17 +192,18 @@ function MenuFilm() {
 
 /** Under the menu: playing means accepting the terms (and the minimum age). Opens in a new tab so the game isn't lost. */
 function LegalNote() {
+  const L = useL();
   return (
     <p className="text-center text-[11px] leading-snug text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
-      Al jugar aceptás los{" "}
+      {L("Al jugar aceptás los", "By playing you accept the")}{" "}
       <a href="/legal#terminos" target="_blank" rel="noopener" className="underline">
-        Términos
+        {L("Términos", "Terms")}
       </a>{" "}
-      y la{" "}
+      {L("y la", "and the")}{" "}
       <a href="/legal#privacidad" target="_blank" rel="noopener" className="underline">
-        Política de privacidad
+        {L("Política de privacidad", "Privacy policy")}
       </a>
-      . Menores de {MIN_AGE} años, solo con permiso de un adulto.
+      . {L(`Menores de ${MIN_AGE} años, solo con permiso de un adulto.`, `Under ${MIN_AGE}, only with an adult's permission.`)}
     </p>
   );
 }
@@ -209,6 +214,7 @@ function LegalNote() {
  * watching and how to play.
  */
 function FullMenu() {
+  const L = useL();
   const [help, setHelp] = useState(false);
   const [rank, setRank] = useState(false);
   const closeRank = useCallback(() => setRank(false), []);
@@ -292,18 +298,18 @@ function FullMenu() {
             <span className="sr-only" aria-live="polite">
               Personaje {viewing + 1} de {PLAYER_CATS.length}
             </span>
-            <StageArrow side="left" label="Personaje anterior" onClick={() => browse(-1)} />
-            <StageArrow side="right" label="Personaje siguiente" onClick={() => browse(1)} />
+            <StageArrow side="left" label={L("Personaje anterior", "Previous character")} onClick={() => browse(-1)} />
+            <StageArrow side="right" label={L("Personaje siguiente", "Next character")} onClick={() => browse(1)} />
           </div>
 
           <label className="flex items-center rounded-lg border-[3px] border-ink bg-card px-3 py-2 shadow-[3px_3px_0_0_var(--ink)] focus-within:outline-4 focus-within:outline-offset-2 focus-within:outline-trim">
-            <span className="sr-only">Tu nombre</span>
+            <span className="sr-only">{L("Tu nombre", "Your name")}</span>
             <input
               id="sesh-name"
               value={current.name}
               maxLength={NAME_MAX}
               autoComplete="nickname"
-              placeholder="Tu nombre"
+              placeholder={L("Tu nombre", "Your name")}
               onChange={(event) => prefs.set({ name: event.target.value })}
               onBlur={() => prefs.set({ name: current.name.trim() })}
               className="min-w-0 flex-1 bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground"
@@ -311,30 +317,30 @@ function FullMenu() {
           </label>
           {current.name && hasInsult(current.name, true) ? (
             <p role="alert" className="-mt-1 px-1 text-sm font-semibold leading-snug text-destructive">
-              Ese nombre no va: en el park hay chicos. Elegí otro o vas a patinar como &quot;Skater&quot;.
+              {L('Ese nombre no va: en el park hay chicos. Elegí otro o vas a patinar como "Skater".', 'That name won\'t do: there are kids in the park. Pick another or you\'ll skate as "Skater".')}
             </p>
           ) : null}
 
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5 pt-3 font-display text-lg leading-none tabular-nums">
-            <span className="hud-ink text-white" title="Tu nivel (sube ganando competencias)">
-              Niv. {levelOf(park.prestige)}
+            <span className="hud-ink text-white" title={L("Tu nivel (sube ganando competencias)", "Your level (goes up by winning competitions)")}>
+              {L("Niv.", "Lvl")} {levelOf(park.prestige)}
             </span>
             <span className="hud-ink flex items-center gap-1 text-accent">
               {formatPoints(park.bestCombo)}
               <span className="flex flex-col text-[11px] uppercase leading-[0.85]">
-                <span>Máx.</span>
+                <span>{L("Máx.", "Best")}</span>
                 <span>combo</span>
               </span>
             </span>
             <span className="hud-ink text-[#7ad35a]">
               ${park.coins === null ? "…" : formatPoints(park.coins)}
-              <span className="sr-only"> monedas</span>
+              <span className="sr-only"> {L("monedas", "coins")}</span>
             </span>
           </div>
 
           <GhostInvite />
           <PixelButton autoFocus onClick={skate} className="py-3.5 text-[17px]">
-            Patinar
+            {L("Patinar", "Skate")}
           </PixelButton>
 
           <div className="mt-3 grid grid-cols-2 gap-3">
@@ -364,12 +370,12 @@ function FullMenu() {
             <PixelButton tone="paper" onClick={() => session.watch()} className="flex-row gap-2 px-2 py-2">
               <Users className="size-5 shrink-0" aria-hidden="true" />
               <span className="flex flex-col items-start gap-0.5">
-                <span className="leading-none">Mirar</span>
-                <span className="text-[11px] leading-none text-muted-foreground">{typeof online === "number" ? `${online} online` : "espectador"}</span>
+                <span className="leading-none">{L("Mirar", "Watch")}</span>
+                <span className="text-[11px] leading-none text-muted-foreground">{typeof online === "number" ? `${online} online` : L("espectador", "spectator")}</span>
               </span>
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setHelp(true)} className="px-2">
-              Cómo jugar
+              {L("Cómo jugar", "How to play")}
             </PixelButton>
           </div>
 
@@ -377,9 +383,9 @@ function FullMenu() {
             <LegalNote />
             {me.status === "in" ? (
               <p className="text-center text-xs text-white/80">
-                {me.name ? `Hola, ${me.name}. ` : ""}Tu progreso se guarda en tu cuenta de Google.{" "}
+                {me.name ? L(`Hola, ${me.name}. `, `Hi, ${me.name}. `) : ""}{L("Tu progreso se guarda en tu cuenta de Google.", "Your progress is saved to your Google account.")}{" "}
                 <button type="button" onClick={() => void account.signOut()} className="underline">
-                  Salir
+                  {L("Salir", "Sign out")}
                 </button>
               </p>
             ) : null}

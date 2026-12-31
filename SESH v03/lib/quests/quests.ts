@@ -1,4 +1,5 @@
 import { ORIGIN as O, PRINCIPIANTE, PRO } from "../skate/maps/villa-luro";
+import { L, english } from "../i18n";
 import { GRIND_LINES } from "../skate/world";
 import type { TrickId } from "../skate/tricks";
 import { FLICK, OPEN_MENU, PRESS, by, finger, flick, hook, openMenu, other, press, slide, turning } from "../skate/device-words";
@@ -78,7 +79,7 @@ const FORWARD_HOLD: StickMove = { stick: "izq", path: [[0, 0], [0, -1]], hold: t
 const BALANCE: StickMove = { stick: "izq", path: [[-0.6, 0], [0.6, 0]], label: "Equilibrio" };
 
 /** A step: your menu, open. (Short, it shares the top with the combo; how, over your skater: SkaterHint.) */
-const OPEN_STEP = by("Abrí tu menú", "Abrí tu menú", "Abrí tu menú con %menu%");
+const OPEN_STEP = L(by("Abrí tu menú", "Abrí tu menú", "Abrí tu menú con %menu%"), by("Open your menu", "Open your menu", "Open your menu with %menu%"));
 
 // --- Places ------------------------------------------------------------------------
 
@@ -189,45 +190,52 @@ export const QUESTS: readonly QuestDef[] = [
   {
     id: FIRST_QUEST,
     giver: "christian",
-    name: "Primeros pasos",
-    description: "Un ollie, otro truco y tu menú.",
-    offer: ["Todo arranca con el ollie. Sin ollie no hay nada.", `Clavate uno, después otro truco, el que quieras, y abrí tu menú: ${openMenu}.`],
-    done: ["¡Esa! Ya despegás del piso. Y en tu menú tenés todo: la ropa, el graffiti, el chat, las compes y las fotos.", "Tomá, para la birra… digo, para la pintura."],
+    name: L("Primeros pasos", "First steps"),
+    description: L("Un ollie, otro truco y tu menú.", "An ollie, another trick and your menu."),
+    offer: english
+      ? ["It all starts with the ollie. No ollie, no nothing.", `Land one, then any other trick you like, and open your menu: ${openMenu}.`]
+      : ["Todo arranca con el ollie. Sin ollie no hay nada.", `Clavate uno, después otro truco, el que quieras, y abrí tu menú: ${openMenu}.`],
+    done: english
+      ? ["Nice! You're off the ground. And your menu has it all: clothes, graffiti, chat, competitions and photos.", "Here, for a beer… I mean, for paint."]
+      : ["¡Esa! Ya despegás del piso. Y en tu menú tenés todo: la ropa, el graffiti, el chat, las compes y las fotos.", "Tomá, para la birra… digo, para la pintura."],
     rewardText: "$5",
     objectives: [
-      how(once("flat", "Hacé un ollie", anyPop), {
-        text: `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Cuanto más lo subís, más alto saltás.`,
+      how(once("flat", L("Hacé un ollie", "Do an ollie"), anyPop), {
+        text: english
+          ? `The ollie: ${by("on the right side, flick your finger", "drag with the left mouse button", "push the right stick")} straight up in one go. The further up, the higher you jump.`
+          : `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Cuanto más lo subís, más alto saltás.`,
         moves: [OLLIE],
       }),
-      how(landed("trick", "Hacé otro truco", (id) => id !== "ollie"), {
-        text: `${FLICK} para un costado o en diagonal: cada dirección es un truco distinto. Caé sin caerte.`,
+      how(landed("trick", L("Hacé otro truco", "Do another trick"), (id) => id !== "ollie"), {
+        text: L(`${FLICK} para un costado o en diagonal: cada dirección es un truco distinto. Caé sin caerte.`, `${FLICK} sideways or diagonally: each direction is a different trick. Land it without falling.`),
         moves: [SHOVE, KICKFLIP],
       }),
-      did("menu", OPEN_STEP, "menu", "skater", `${OPEN_MENU}: se abre tu menú, con la ropa, el graffiti, el chat, las competencias y las fotos.`),
+      did("menu", OPEN_STEP, "menu", "skater", L(`${OPEN_MENU}: se abre tu menú, con la ropa, el graffiti, el chat, las competencias y las fotos.`, `${OPEN_MENU}: your menu opens, with clothes, graffiti, chat, competitions and photos.`)),
     ],
   },
   {
     id: "c2-flat",
     giver: "christian",
-    name: "Trucos en flat",
-    description: "Shove-it, kickflip y no comply.",
-    offer: [
-      "Ahora trucos en el flat, los de toda la vida.",
-      "Clavame un shove-it, un kickflip y un no comply. Aterrizados, eh: si te caés no cuenta.",
-    ],
-    done: ["¡Uh, qué lindo! Ya me estás haciendo quedar mal."],
+    name: L("Trucos en flat", "Flat tricks"),
+    description: L("Shove-it, kickflip y no comply.", "Shove-it, kickflip and no comply."),
+    offer: english
+      ? ["Now some flat tricks, the classics.", "Give me a shove-it, a kickflip and a no comply. Landed, ok? If you fall it doesn't count."]
+      : ["Ahora trucos en el flat, los de toda la vida.", "Clavame un shove-it, un kickflip y un no comply. Aterrizados, eh: si te caés no cuenta."],
+    done: [L("¡Uh, qué lindo! Ya me estás haciendo quedar mal.", "Whoa, sweet! You're already making me look bad.")],
     rewardText: "$5",
     objectives: [
       how(landed("shove", "Shove-it", (id) => id === "pop_shuvit" || id === "fs_shuvit"), {
-        text: `Shove-it: ${flick} para un costado. La tabla gira abajo tuyo sin dar vuelta.`,
+        text: L(`Shove-it: ${flick} para un costado. La tabla gira abajo tuyo sin dar vuelta.`, `Shove-it: ${flick} sideways. The board spins under you without flipping.`),
         moves: [SHOVE],
       }),
       how(landed("kickflip", "Kickflip", (id) => id === "kickflip"), {
-        text: `Kickflip: ${flick} en diagonal, para arriba a la izquierda.`,
+        text: L(`Kickflip: ${flick} en diagonal, para arriba a la izquierda.`, `Kickflip: ${flick} diagonally, up and to the left.`),
         moves: [KICKFLIP],
       }),
       how(landed("nocomply", "No comply", (id) => id === "no_comply" || id === "fs_no_comply"), {
-        text: `No comply: ${by("tirá el stick izquierdo para arriba", "mantené W", "tirá el stick izquierdo para arriba")} (el pie al piso) y hacé un shove-it${by(" con el derecho", " (click izquierdo y arrastrá al costado)", " con el derecho")}. Caés de fakie.`,
+        text: english
+          ? `No comply: ${by("push the left stick up", "hold W", "push the left stick up")} (foot to the ground) and do a shove-it${by(" with the right one", " (left-click and drag sideways)", " with the right one")}. You land fakie.`
+          : `No comply: ${by("tirá el stick izquierdo para arriba", "mantené W", "tirá el stick izquierdo para arriba")} (el pie al piso) y hacé un shove-it${by(" con el derecho", " (click izquierdo y arrastrá al costado)", " con el derecho")}. Caés de fakie.`,
         moves: [FORWARD_HOLD, SHOVE],
       }),
     ],

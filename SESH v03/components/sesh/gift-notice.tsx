@@ -1,5 +1,6 @@
 "use client";
 
+import { L } from "@/lib/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { account } from "@/lib/account";
 import type { OutfitItem } from "@/lib/outfit/catalog";
@@ -80,15 +81,15 @@ function GiftCard({ item, canWear, close }: { item: OutfitItem; canWear: boolean
     };
   }, [item, character]);
   return (
-    <section role="status" aria-label="Regalo de las fiestas" className="flex items-stretch gap-2.5 rounded-lg border-[3px] border-ink bg-card p-2 text-ink shadow-[3px_3px_0_0_var(--ink)]">
+    <section role="status" aria-label={L("Regalo de las fiestas", "Holiday gift")} className="flex items-stretch gap-2.5 rounded-lg border-[3px] border-ink bg-card p-2 text-ink shadow-[3px_3px_0_0_var(--ink)]">
       <span className="size-20 shrink-0 overflow-hidden rounded-md border-2 border-ink bg-[#f8f8f0]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {picture ? <img src={picture} alt={item.name} className="gift-wiggle size-full object-cover" /> : null}
       </span>
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
         <div className="flex items-start gap-1.5">
-          <p className="min-w-0 flex-1 font-display text-[13px] uppercase leading-tight">¡Felices fiestas, tenés un regalo!</p>
-          <CloseButton onClick={close} label="Cerrar el regalo" className="size-8" />
+          <p className="min-w-0 flex-1 font-display text-[13px] uppercase leading-tight">{L("¡Felices fiestas, tenés un regalo!", "Happy holidays, you got a gift!")}</p>
+          <CloseButton onClick={close} label={L("Cerrar el regalo", "Close the gift")} className="size-8" />
         </div>
         <PixelButton
           className="min-h-11 w-full px-2 py-1.5"
@@ -100,7 +101,7 @@ function GiftCard({ item, canWear, close }: { item: OutfitItem; canWear: boolean
             close();
           }}
         >
-          {canWear ? "Ponérmelo" : "Entrar con Google"}
+          {canWear ? L("Ponérmelo", "Wear it") : L("Entrar con Google", "Sign in with Google")}
         </PixelButton>
       </div>
     </section>

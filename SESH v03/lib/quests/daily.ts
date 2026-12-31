@@ -1,3 +1,4 @@
+import { L } from "../i18n";
 import { PILETON_ALTO, PRINCIPIANTE, PRO } from "../skate/maps/villa-luro";
 import { GRIND_LINES, SHELLS } from "../skate/world";
 import { ALTO_AIR, MANUAL_DIST } from "./achievements-watch";
@@ -63,14 +64,17 @@ const BOX_MID: QuestMarker = { x: (BOX.x0 + BOX.x1) / 2, y: (BOX.y0 + BOX.y1) / 
 /** What each challenge asks (ids from daily-picks.ts). */
 const CHALLENGES: Readonly<Record<string, { name: string; objective: () => ObjectiveDef }>> = {
   "tres-ollies": {
-    name: "Tres ollies",
+    name: L("Tres ollies", "Three ollies"),
     objective: () => ({
       id: "o",
-      label: "Caé 3 ollies seguidos sin caerte",
+      label: L("Caé 3 ollies seguidos sin caerte", "Land 3 ollies in a row without falling"),
       goal: 3,
       resets: true,
       tip: {
-        text: `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Si te caés, la cuenta vuelve a cero.`,
+        text: L(
+          `El ollie: ${by("en la zona derecha, llevá el dedo", "arrastrá con el click izquierdo", "llevá el stick derecho")} para arriba de un tirón. Si te caés, la cuenta vuelve a cero.`,
+          `The ollie: ${by("on the right side, flick your finger", "drag with the left mouse button", "push the right stick")} straight up in one go. If you fall, the count goes back to zero.`,
+        ),
         moves: [OLLIE],
       },
       update: (input, progress, mem) => {
@@ -88,26 +92,26 @@ const CHALLENGES: Readonly<Record<string, { name: string; objective: () => Objec
     }),
   },
   "manual-1": {
-    name: "Primer manual",
+    name: L("Primer manual", "First manual"),
     objective: () => ({
-      ...once("o", "Aguantá un manual 1 segundo", undefined, (input) => input.kind === "step" && (input.s.manual?.time ?? 0) >= 1),
-      tip: { text: `El manual: rodando, ${slide} para abajo y mantenelo.`, moves: [MANUAL] },
+      ...once("o", L("Aguantá un manual 1 segundo", "Hold a manual for 1 second"), undefined, (input) => input.kind === "step" && (input.s.manual?.time ?? 0) >= 1),
+      tip: { text: L(`El manual: rodando, ${slide} para abajo y mantenelo.`, `The manual: while rolling, ${slide} down and hold it.`), moves: [MANUAL] },
     }),
   },
   "dos-distintos": {
-    name: "Dos en uno",
-    objective: () => once("o", "Un combo con 2 trucos distintos", undefined, (input) => input.kind === "bank" && input.combo.multiplier >= 2),
+    name: L("Dos en uno", "Two in one"),
+    objective: () => once("o", L("Un combo con 2 trucos distintos", "A combo with 2 different tricks"), undefined, (input) => input.kind === "bank" && input.combo.multiplier >= 2),
   },
-  cuadrada: { name: "La cuadrada", objective: () => grindOn("o", "Grindeá la barra cuadrada de punta a punta", (l) => l === "barra-cuadrada", { cover: 0.75 }) },
-  circular: { name: "La circular", objective: () => grindOn("o", "Grindeá la barra circular de punta a punta", (l) => l === "barra-circular", { cover: 0.75 }) },
-  volcan: { name: "Arriba del volcán", objective: () => grindOn("o", "Un stall en el borde del volcán", (l) => l.startsWith("volcano"), { secs: 0.4, stall: true }) },
-  gradas: { name: "Las gradas", objective: () => grindOn("o", "Grindeá 2,5 s el borde de las gradas", (l) => l.startsWith("gradas-"), { secs: 2.5 }) },
-  hubba: { name: "El hubba", objective: () => grindOn("o", "Bajá un hubba de la pirámide entero", (l) => /^hubba-pyramid-(left|right)-down-/.test(l), { cover: 0.75 }) },
-  escalera: { name: "La escalera", objective: () => once("o", "Ollie bajando la escalera del piletón alto", { x: (STAIR_TOP.x0 + STAIR_TOP.x1) / 2, y: (STAIR_TOP.y0 + STAIR_TOP.y1) / 2, r: 0 }, downTheStairs) },
+  cuadrada: { name: L("La cuadrada", "The square rail"), objective: () => grindOn("o", L("Grindeá la barra cuadrada de punta a punta", "Grind the square rail end to end"), (l) => l === "barra-cuadrada", { cover: 0.75 }) },
+  circular: { name: L("La circular", "The round rail"), objective: () => grindOn("o", L("Grindeá la barra circular de punta a punta", "Grind the round rail end to end"), (l) => l === "barra-circular", { cover: 0.75 }) },
+  volcan: { name: L("Arriba del volcán", "On the volcano"), objective: () => grindOn("o", L("Un stall en el borde del volcán", "A stall on the volcano's edge"), (l) => l.startsWith("volcano"), { secs: 0.4, stall: true }) },
+  gradas: { name: L("Las gradas", "The steps"), objective: () => grindOn("o", L("Grindeá 2,5 s el borde de las gradas", "Grind the edge of the steps for 2.5 s"), (l) => l.startsWith("gradas-"), { secs: 2.5 }) },
+  hubba: { name: L("El hubba", "The hubba"), objective: () => grindOn("o", L("Bajá un hubba de la pirámide entero", "Ride a whole hubba down the pyramid"), (l) => /^hubba-pyramid-(left|right)-down-/.test(l), { cover: 0.75 }) },
+  escalera: { name: L("La escalera", "The stairs"), objective: () => once("o", L("Ollie bajando la escalera del piletón alto", "Ollie down the stairs of the high pool"), { x: (STAIR_TOP.x0 + STAIR_TOP.x1) / 2, y: (STAIR_TOP.y0 + STAIR_TOP.y1) / 2, r: 0 }, downTheStairs) },
   "cajon-flip": {
-    name: "Flip al cajón",
+    name: L("Flip al cajón", "Flip on the box"),
     objective: () =>
-      once("o", "Kickflip arriba del cajón, y caé parado", BOX_MID, (input, mem) => {
+      once("o", L("Kickflip arriba del cajón, y caé parado", "Kickflip onto the box and land it"), BOX_MID, (input, mem) => {
         if (input.kind !== "event") return false;
         const { e, s } = input;
         if (e.type === "trick" && e.trick.id === "kickflip") mem.flip = true;
@@ -119,10 +123,10 @@ const CHALLENGES: Readonly<Record<string, { name: string; objective: () => Objec
       }),
   },
   "stalls-paloma": {
-    name: "El bowlsito",
+    name: L("El bowlsito", "The little bowl"),
     objective: () => ({
       id: "o",
-      label: "Dos stalls distintos en el bowlsito de la Paloma",
+      label: L("Dos stalls distintos en el bowlsito de la Paloma", "Two different stalls in the Pigeon's little bowl"),
       goal: 2,
       where: centre(PRINCIPIANTE),
       update: (input, progress, mem) => {
@@ -136,9 +140,9 @@ const CHALLENGES: Readonly<Record<string, { name: string; objective: () => Objec
     }),
   },
   "aire-alto": {
-    name: "Volar el alto",
+    name: L("Volar el alto", "Fly the high one"),
     objective: () =>
-      once("o", "Un aire de más de 1 segundo saliendo del piletón alto", centre(PILETON_ALTO), (input, mem) => {
+      once("o", L("Un aire de más de 1 segundo saliendo del piletón alto", "An air of more than 1 second out of the high pool"), centre(PILETON_ALTO), (input, mem) => {
         if (input.kind !== "step") return false;
         const { s } = input;
         if (s.mode === "air") {
@@ -154,23 +158,23 @@ const CHALLENGES: Readonly<Record<string, { name: string; objective: () => Objec
       }),
   },
   "manual-10": {
-    name: "Manual largo",
+    name: L("Manual largo", "Long manual"),
     objective: () =>
-      once("o", "Un manual de 10 metros", undefined, (input, mem) => {
+      once("o", L("Un manual de 10 metros", "A 10-meter manual"), undefined, (input, mem) => {
         if (input.kind !== "step") return false;
         mem.d = input.s.manual ? Number(mem.d ?? 0) + input.s.speed * input.dt : 0;
         return Number(mem.d) >= MANUAL_DIST / 2;
       }),
   },
   "pro-3000": {
-    name: "El pro",
-    objective: () => once("o", "Un combo de 3.000 adentro del bowl pro", centre(PRO), (input) => input.kind === "bank" && input.combo.points >= 3000 && inPolygon(PRO, input.s.x, input.s.y)),
+    name: L("El pro", "The pro"),
+    objective: () => once("o", L("Un combo de 3.000 adentro del bowl pro", "A 3,000 combo inside the pro bowl"), centre(PRO), (input) => input.kind === "bank" && input.combo.points >= 3000 && inPolygon(PRO, input.s.x, input.s.y)),
   },
-  "combo-8000": { name: "Combo grande", objective: () => once("o", "Un combo de 8.000 en cualquier lado", undefined, (input) => input.kind === "bank" && input.combo.points >= 8000) },
+  "combo-8000": { name: L("Combo grande", "Big combo"), objective: () => once("o", L("Un combo de 8.000 en cualquier lado", "An 8,000 combo anywhere"), undefined, (input) => input.kind === "bank" && input.combo.points >= 8000) },
   "tunel-1": {
-    name: "El tubo",
+    name: L("El tubo", "The tube"),
     objective: () =>
-      once("o", "Una vuelta completa en el tubo (entrá con nitro)", TUBE ? { x: (TUBE.ax + TUBE.bx) / 2, y: (TUBE.ay + TUBE.by) / 2, r: 0 } : undefined, (input) => input.kind === "step" && !!input.s.shell?.tube && input.s.shell.upZ < -0.6),
+      once("o", L("Una vuelta completa en el tubo (entrá con nitro)", "A full loop in the tube (go in with nitro)"), TUBE ? { x: (TUBE.ax + TUBE.bx) / 2, y: (TUBE.ay + TUBE.by) / 2, r: 0 } : undefined, (input) => input.kind === "step" && !!input.s.shell?.tube && input.s.shell.upZ < -0.6),
   },
 };
 
@@ -188,10 +192,10 @@ export function dailyQuest(id: string): QuestDef | null {
   const def: QuestDef = {
     id,
     giver: "diogenes",
-    name: `Reto del día: ${c.name}`,
+    name: L(`Reto del día: ${c.name}`, `Daily challenge: ${c.name}`),
     description: c.objective().label,
     offer: [],
-    done: ["Bien. Mañana, otro. O no."],
+    done: [L("Bien. Mañana, otro. O no.", "Nice. Another one tomorrow. Or not.")],
     rewardText: `$${coins}`,
     daily: true,
     objectives: [c.objective()],

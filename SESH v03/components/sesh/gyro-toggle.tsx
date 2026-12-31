@@ -1,15 +1,16 @@
 "use client";
 
+import { L } from "@/lib/i18n";
 import { controls } from "@/lib/skate/input";
 import { cn } from "@/lib/utils";
 import { useGyro } from "./use-hud";
 
 const LABELS = {
-  on: "Giroscopio: activado",
-  off: "Giroscopio: apagado",
-  denied: "Giroscopio: sin permiso",
-  unsupported: "Giroscopio: no disponible",
-} as const;
+  on: L("Giroscopio: activado", "Gyroscope: on"),
+  off: L("Giroscopio: apagado", "Gyroscope: off"),
+  denied: L("Giroscopio: sin permiso", "Gyroscope: no permission"),
+  unsupported: L("Giroscopio: no disponible", "Gyroscope: not available"),
+};
 
 /** Balance on grinds with the phone's tilt; iOS asks for permission from this tap. */
 export function GyroToggle({ className }: { className?: string }) {

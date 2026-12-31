@@ -11,20 +11,25 @@ export interface WeeklyNews {
   /** What's new, a line each (three at most). Characters have no name in the game: don't name them. */
   text: readonly string[];
 }
+import { L, english } from "./i18n";
 
 /** Each one from its day on (Buenos Aires time, 00:00) until the next one's: they can be written ahead. Oldest first. */
 export const WEEKLY: readonly (WeeklyNews & { from: string })[] = [
   {
     id: "2026-12-28",
     from: "2026-12-28",
-    title: "Seshes: miércoles y sábados",
-    text: ["Nos juntamos todos en el park los miércoles a las 19 h y los sábados a las 12 h (hora de Buenos Aires).", "Se patina, se charla y salen Compes.", "Enero ya arrancó en el rank: los combos de esta semana suman para su podio."],
+    title: L("Seshes: miércoles y sábados", "Seshes: Wednesdays and Saturdays"),
+    text: english
+      ? ["We all meet up in the park on Wednesdays at 7 pm and Saturdays at noon (Buenos Aires time).", "We skate, we chat and there are competitions.", "January has started in the rank: this week's combos count for its podium."]
+      : ["Nos juntamos todos en el park los miércoles a las 19 h y los sábados a las 12 h (hora de Buenos Aires).", "Se patina, se charla y salen Compes.", "Enero ya arrancó en el rank: los combos de esta semana suman para su podio."],
   },
   {
     id: "2027-01-01",
     from: "2027-01-01",
-    title: "Salió el podio de diciembre",
-    text: ["La polaroid de los 3 primeros está colgada en la reja de la entrada.", "Los 5 mejores combos de cada semana suman para el podio de enero.", "Próximas seshes: sábado 12 h y miércoles 19 h."],
+    title: L("Salió el podio de diciembre", "December's podium is out"),
+    text: english
+      ? ["The top 3's polaroid is hanging on the fence at the entrance.", "Each week's 5 best combos count for January's podium.", "Next seshes: Saturday at noon and Wednesday at 7 pm."]
+      : ["La polaroid de los 3 primeros está colgada en la reja de la entrada.", "Los 5 mejores combos de cada semana suman para el podio de enero.", "Próximas seshes: sábado 12 h y miércoles 19 h."],
   },
 ];
 /** The one to show now. */
@@ -46,6 +51,7 @@ const DAY_MS = 86_400_000;
 /** A meet-up counts as going on for this long. */
 export const SESH_LASTS_MS = 2 * 3_600_000;
 const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const DAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const hourOf = (t: { hour: number; minute?: number }) => `${t.hour}${t.minute ? `:${String(t.minute).padStart(2, "0")}` : ""} h`;
 /** A meet-up in short, for the board: "mié 19 h". */
@@ -94,6 +100,7 @@ export function nextSesh(now = Date.now(), times = SESH_TIMES): string | null {
   if (!next) return null;
   if (next.at <= now - AR_OFFSET_MS) return "ahora";
   const time = `${next.hour}:${String(next.minute).padStart(2, "0")}`;
+  if (english) return next.days === 0 ? `today ${time}` : next.days === 1 ? `tomorrow ${time}` : `${DAYS_EN[next.weekday]} ${time}`;
   return next.days === 0 ? `hoy ${time}` : next.days === 1 ? `mañana ${time}` : `el ${DAYS[next.weekday]} ${time}`;
 }
 

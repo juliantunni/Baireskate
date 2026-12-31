@@ -1,5 +1,6 @@
 "use client";
 
+import { L } from "@/lib/i18n";
 import { useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import { ChevronDown, Trophy } from "lucide-react";
@@ -73,7 +74,7 @@ export function WeeklyCard({ className, onOpen, onClose }: { className?: string;
     setOpen(!open);
   };
   return (
-    <section className={cn("rounded-lg border-[3px] border-ink bg-[#fff3b0] text-ink shadow-[3px_3px_0_0_var(--ink)]", className)} aria-label="Novedad de la semana">
+    <section className={cn("rounded-lg border-[3px] border-ink bg-[#fff3b0] text-ink shadow-[3px_3px_0_0_var(--ink)]", className)} aria-label={L("Novedad de la semana", "This week's news")}>
       <div className="flex items-center">
         <button
           type="button"
@@ -85,17 +86,17 @@ export function WeeklyCard({ className, onOpen, onClose }: { className?: string;
           aria-expanded={open}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim"
         >
-          {fresh ? <span className="shrink-0 rounded-md border-2 border-ink bg-primary px-1 py-0.5 font-display text-[11px] uppercase leading-none">Nuevo</span> : null}
+          {fresh ? <span className="shrink-0 rounded-md border-2 border-ink bg-primary px-1 py-0.5 font-display text-[11px] uppercase leading-none">{L("Nuevo", "New")}</span> : null}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-display text-[13px] uppercase leading-none">{weekly.title}</span>
             <span className="text-xs leading-tight">
-              {won ? `Ganó la semana: ${won.name}` : ahead ? `Va ganando: ${ahead.name}` : "Semana nueva"}
-              {data ? ` · cierra en ${resetsIn(data.endsAt, Date.now())}` : ""}
+              {won ? L(`Ganó la semana: ${won.name}`, `Week winner: ${won.name}`) : ahead ? L(`Va ganando: ${ahead.name}`, `In the lead: ${ahead.name}`) : L("Semana nueva", "New week")}
+              {data ? L(` · cierra en ${resetsIn(data.endsAt, Date.now())}`, ` · closes in ${resetsIn(data.endsAt, Date.now())}`) : ""}
             </span>
           </span>
           <ChevronDown className={cn("size-5 shrink-0 transition-transform", open && "rotate-180")} aria-hidden="true" />
         </button>
-        {onClose ? <CloseButton onClick={onClose} label="Cerrar la novedad" className="mr-1.5 size-8" /> : null}
+        {onClose ? <CloseButton onClick={onClose} label={L("Cerrar la novedad", "Close the news")} className="mr-1.5 size-8" /> : null}
       </div>
       {open ? (
         <div className="flex flex-col gap-2 border-t-2 border-ink px-2.5 py-2 text-[13px] leading-snug">
@@ -108,12 +109,12 @@ export function WeeklyCard({ className, onOpen, onClose }: { className?: string;
           {won ? (
             <p className="flex items-center gap-1.5 font-semibold">
               <Trophy className="size-4 shrink-0 fill-accent" aria-hidden="true" />
-              Ganó la semana pasada: {won.name}, {formatPoints(won.best)}
+              {L("Ganó la semana pasada", "Last week's winner")}: {won.name}, {formatPoints(won.best)}
             </p>
           ) : null}
           {ahead ? (
             <p>
-              Esta semana va ganando <strong>{ahead.name}</strong> con {formatPoints(ahead.best)}.
+              {L("Esta semana va ganando", "This week's leader is")} <strong>{ahead.name}</strong> {L("con", "with")} {formatPoints(ahead.best)}.
             </p>
           ) : null}
         </div>

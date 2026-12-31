@@ -1,5 +1,6 @@
 "use client";
 
+import { L } from "@/lib/i18n";
 import { CalendarPlus } from "lucide-react";
 import { track } from "@/lib/metrics";
 import { addSeshToCalendar } from "@/lib/sesh-calendar";
@@ -26,7 +27,7 @@ export function AgendaButton({ from, named = false, className }: { from: "cartel
       }}
     >
       <CalendarPlus className="size-5 shrink-0" aria-hidden="true" />
-      {named ? `Agendar sesh: ${when}` : "Agendarla"}
+      {named ? L(`Agendar sesh: ${when}`, `Add sesh to calendar: ${when}`) : L("Agendarla", "Add to calendar")}
     </PixelButton>
   );
 }

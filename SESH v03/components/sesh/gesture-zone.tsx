@@ -1,5 +1,7 @@
 "use client";
 
+import { L, english } from "@/lib/i18n";
+import { useHydrated } from "@/lib/use-lang";
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import { learned } from "@/lib/progress/learned";
 import { npc } from "@/lib/quests/npc";
@@ -33,9 +35,9 @@ interface Pt {
 }
 
 /** The first things to do, over the zone. */
-const TO_PUSH = by("tocá", "apretá W o hacé click", "apretá %push%");
-const PUSH_HINT = by("Tocá para avanzar", "W o click para avanzar", "%push% para avanzar");
-const OLLIE_HINT = by("Ollie: deslizá para arriba", "Ollie: click y arrastrá para arriba", "Ollie: stick derecho para arriba");
+const TO_PUSH = L(by("tocá", "apretá W o hacé click", "apretá %push%"), by("tap", "press W or click", "press %push%"));
+const PUSH_HINT = L(by("Tocá para avanzar", "W o click para avanzar", "%push% para avanzar"), by("Tap to roll", "W or click to roll", "%push% to roll"));
+const OLLIE_HINT = L(by("Ollie: deslizá para arriba", "Ollie: click y arrastrá para arriba", "Ollie: stick derecho para arriba"), by("Ollie: swipe up", "Ollie: click and drag up", "Ollie: right stick up"));
 
 /**
  * The right side of the screen, for everything the right thumb does (no stick,
@@ -54,6 +56,8 @@ export function GestureZone({ active }: { active: boolean }) {
   const following = useSyncExternalStore(quests.subscribe, () => quests.get().active !== null, () => false);
   const talking = useSyncExternalStore(npc.subscribe, () => npc.get().dialog !== null, () => false);
   const device = useDevice();
+  // (the server draws it in Spanish: in English, only once in the browser)
+  const hydrated = useHydrated();
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [trail, setTrail] = useState<Pt[]>([]);
@@ -193,7 +197,9 @@ export function GestureZone({ active }: { active: boolean }) {
         </div>
       ) : null}
       <span className="sr-only">
-        Zona de gestos: {forDevice(TO_PUSH, device)} para empujar; {forDevice(hook, device)} al llegar a una baranda, un cantero o un coping para grindar o hacer un stall; {forDevice(flick, device)} y soltá para los trucos; mantené abajo o arriba para manual o nose manual; en el aire mantené una dirección para un grab.
+        {!hydrated ? null : english
+          ? `Gesture zone: ${forDevice(TO_PUSH, device)} to push; ${forDevice(hook, device)} at a rail, a ledge or a coping to grind or stall; ${forDevice(flick, device)} and let go for tricks; hold down or up for a manual or nose manual; in the air hold a direction for a grab.`
+          : `Zona de gestos: ${forDevice(TO_PUSH, device)} para empujar; ${forDevice(hook, device)} al llegar a una baranda, un cantero o un coping para grindar o hacer un stall; ${forDevice(flick, device)} y soltá para los trucos; mantené abajo o arriba para manual o nose manual; en el aire mantené una dirección para un grab.`}
       </span>
     </div>
   );

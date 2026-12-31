@@ -1,5 +1,6 @@
 "use client";
 
+import { L } from "@/lib/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { glossary } from "@/lib/glossary/store";
 import { Terms } from "./glossary-ui";
@@ -53,7 +54,7 @@ export function NpcDialog() {
   return (
     <>
     <TapAway onClose={() => npc.close()} />
-    <GbcPanel className="pointer-events-auto relative flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={`${name} te habla`}>
+    <GbcPanel className="pointer-events-auto relative flex w-[min(26rem,86vw)] flex-col gap-3 p-3" role="dialog" aria-label={L(`${name} te habla`, `${name} is talking to you`)}>
       <p className="font-display text-[12px] uppercase leading-none text-muted-foreground">{name}</p>
       <p className="text-pretty text-base font-medium leading-snug" aria-live="polite">
         <Terms>{forDevice(d.lines[d.index]?.text ?? "", device)}</Terms>
@@ -69,7 +70,7 @@ export function NpcDialog() {
           ))
         ) : (
           <PixelButton tone="paper" className="px-3 py-2" onClick={() => npc.interact()}>
-            Seguir ▸
+            {L("Seguir", "Next")} ▸
           </PixelButton>
         )}
       </div>
@@ -109,14 +110,14 @@ export function QuestTracker() {
             onClick={() => setHowFor((id) => (id === current.id ? null : current.id))}
             className="pointer-events-auto relative before:absolute before:-inset-2.5 before:content-[''] flex size-5 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-card font-display text-[12px] leading-none text-card-foreground [text-shadow:none] [-webkit-text-stroke:0] focus-visible:outline-2 focus-visible:outline-trim"
             aria-expanded={showing !== null}
-            aria-label={`Cómo se hace: ${label}`}
+            aria-label={L(`Cómo se hace: ${label}`, `How to do it: ${label}`)}
           >
             ?
           </button>
         ) : null}
       </p>
       {showing ? (
-        <GbcPanel className="pointer-events-auto relative w-[min(18rem,80vw)] p-2 pr-10" role="dialog" aria-label="Cómo se hace">
+        <GbcPanel className="pointer-events-auto relative w-[min(18rem,80vw)] p-2 pr-10" role="dialog" aria-label={L("Cómo se hace", "How to do it")}>
           <CloseButton onClick={() => setHowFor(null)} className="absolute right-1 top-1 size-7" />
           <StickTip tip={showing} text />
         </GbcPanel>
@@ -169,13 +170,13 @@ export function MissionNotice() {
     // As big as "Logro completado" (a banked combo in a clip).
     <div key={notice.id} role="status" className="logro-out flex flex-col items-center gap-[0.25em] text-[clamp(20px,8.33vmin,46px)]">
       <p className="combo-pop flex flex-col items-center text-white italic leading-[0.9] [font-family:var(--font-display)] [font-weight:900] [paint-order:stroke_fill] [-webkit-text-stroke:0.12em_var(--ink)] [text-shadow:0.07em_0.07em_0_var(--ink)]">
-        <span className="text-[0.62em] uppercase">Misión</span>
-        <span className="uppercase">cumplida</span>
+        <span className="text-[0.62em] uppercase">{L("Misión", "Mission")}</span>
+        <span className="uppercase">{L("cumplida", "complete")}</span>
       </p>
       <div className="flex max-w-[min(86vw,22rem)] flex-col items-center text-center">
         <p className="font-display text-[0.42em] uppercase leading-tight text-hp-warn [text-shadow:2px_2px_0_var(--ink)]">{notice.quest}</p>
         <p className="text-pretty text-[0.38em] font-semibold leading-snug text-foreground [text-shadow:2px_2px_0_var(--ink)]">
-          {!notice.talk && !notice.next && !account.earns() ? "Con Google, los retos pagan monedas." : `Ganaste ${notice.reward}.`}{notice.talk ? ` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.` : notice.next ? ` Ahora: ${notice.next}.` : ""}
+          {!notice.talk && !notice.next && !account.earns() ? L("Con Google, los retos pagan monedas.", "Signed in with Google, challenges pay coins.") : L(`Ganaste ${notice.reward}.`, `You got ${notice.reward}.`)}{notice.talk ? L(` Andá a hablar con ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.`, ` Go talk to ${TUTOR_NAME[npc.tutorialAt() ?? notice.giver] ?? npcName(notice.giver)}.`) : notice.next ? L(` Ahora: ${notice.next}.`, ` Next: ${notice.next}.`) : ""}
         </p>
       </div>
     </div>
@@ -240,7 +241,7 @@ export function usePendingHighlights(): ReadonlySet<QuestHighlight> {
 }
 
 /** Over your skater, while a step needs your menu. */
-const TO_MENU = by("Doble tap en tu personaje", "Doble click en tu personaje (o M)", "%menu%: tu menú");
+const TO_MENU = L(by("Doble tap en tu personaje", "Doble click en tu personaje (o M)", "%menu%: tu menú"), by("Double-tap your character", "Double-click your character (or M)", "%menu%: your menu"));
 
 /**
  * A quest step that's "tap your skater twice": a ring pulsing round them (until the
@@ -342,7 +343,7 @@ export function QuestGuide() {
     <>
       {going ? <Guide key={going.name} guide={questGuide} color="var(--accent)" label={going.name} edge={going.name} /> : quests.target() ? <Guide guide={questGuide} color="var(--accent)" /> : null}
       {/* (one arrow at a time: what you chose goes first) */}
-      {tutor && !going && !quests.target() ? <Guide key={tutor} guide={tutorGuide} color={TUTORIAL_COLOR} label={`Hablar con ${TUTOR_NAME[tutor]}`} edge={TUTOR_NAME[tutor]} /> : null}
+      {tutor && !going && !quests.target() ? <Guide key={tutor} guide={tutorGuide} color={TUTORIAL_COLOR} label={L(`Hablar con ${TUTOR_NAME[tutor]}`, `Talk to ${TUTOR_NAME[tutor]}`)} edge={TUTOR_NAME[tutor]} /> : null}
     </>
   );
 }
@@ -373,7 +374,7 @@ function Guide({ guide, color, label, edge }: { guide: typeof questGuide; color:
       // (the words never go off the side of the screen)
       const half = (words.current?.offsetWidth ?? 0) / 2 + 8;
       if (words.current) words.current.style.transform = `translateX(${Math.max(half, Math.min(window.innerWidth - half, g.x)) - g.x}px)`;
-      text.current.textContent = g.dist < 1 ? "acá" : `${Math.round(g.dist)} m`;
+      text.current.textContent = g.dist < 1 ? L("acá", "here") : `${Math.round(g.dist)} m`;
     };
     place();
     return anchors.subscribe(place);

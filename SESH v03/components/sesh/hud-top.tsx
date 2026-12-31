@@ -1,5 +1,7 @@
 "use client";
 
+import { L as Lnow } from "@/lib/i18n";
+import { useL } from "@/lib/use-lang";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CoinIcon } from "./coin-icon";
 import { Footprints, Maximize, Menu, MessageCircle, Minimize, SprayCan, SwitchCamera, Volume2, VolumeX } from "lucide-react";
@@ -34,7 +36,7 @@ import { secondFinger } from "./second-finger";
 import { formatPoints, useHud, useMuted } from "./use-hud";
 
 /** The cameras, as the button names them. */
-const CAMERA_NAMES: Record<CameraMode, string> = { seguir: "fisheye", alta: "alta" };
+const CAMERA_NAMES: Record<CameraMode, string> = { seguir: "fisheye", alta: Lnow("alta", "high") };
 
 const SQUARE_BUTTON =
   "pointer-events-auto flex size-11 items-center justify-center rounded-lg border-[3px] border-ink bg-card text-card-foreground shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim";
@@ -45,6 +47,7 @@ const ROUND_BUTTON =
 
 /** Top left: your coins (a guest's are saved from the pause: GuestCoins). Bare text over the game, no boxes. */
 export function HudClock() {
+  const L = useL();
   const view = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   useSyncExternalStore(account.subscribe, account.get, account.get);
   const guest = account.guestEarns();
@@ -58,12 +61,12 @@ export function HudClock() {
             <span className="hud-ink font-display text-lg leading-none tabular-nums text-[#7ad35a]">
               {guest ? formatPoints(view.pending) : view.coins === null ? "…" : formatPoints(view.coins)}
             </span>
-            <span className="sr-only">monedas</span>
+            <span className="sr-only">{L("monedas", "coins")}</span>
           </>
         ) : null}
         {view.sessionCoins >= DAILY_COIN_CAP ? (
-          <span className="hud-ink font-display text-[11px] uppercase leading-none text-card" title={`Ya ganaste las ${DAILY_COIN_CAP} monedas de hoy con combos`}>
-            máx
+          <span className="hud-ink font-display text-[11px] uppercase leading-none text-card" title={L(`Ya ganaste las ${DAILY_COIN_CAP} monedas de hoy con combos`, `You already earned today's ${DAILY_COIN_CAP} coins from combos`)}>
+            {L("máx", "max")}
           </span>
         ) : null}
         {view.earned ? (
@@ -78,6 +81,7 @@ export function HudClock() {
 
 /** In the pause: a guest's coins, which aren't theirs until they come in with Google. */
 export function GuestCoins() {
+  const L = useL();
   const { pending } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
   useSyncExternalStore(account.subscribe, account.get, account.get);
   if (!account.guestEarns() || pending <= 0) return null;
@@ -89,7 +93,7 @@ export function GuestCoins() {
     >
       <CoinIcon className="size-5 shrink-0" />
       <span className="text-sm font-semibold leading-tight">
-        Tenés ${formatPoints(pending)} sin guardar. <span className="underline underline-offset-2">Entrá con Google</span>
+        {L(`Tenés $${formatPoints(pending)} sin guardar.`, `You have $${formatPoints(pending)} unsaved.`)} <span className="underline underline-offset-2">{L("Entrá con Google", "Sign in with Google")}</span>
       </span>
     </button>
   );
@@ -122,6 +126,7 @@ function useFullscreen(): { supported: boolean; on: boolean; toggle: () => void 
 
 /** Sound and full screen, at the top of the pause menu. */
 export function SystemButtons() {
+  const L = useL();
   const muted = useMuted();
   const fullscreen = useFullscreen();
   return (
@@ -133,7 +138,7 @@ export function SystemButtons() {
           sfx.unlock();
           sfx.setMuted(!muted);
         }}
-        aria-label={muted ? "Activar sonido" : "Silenciar"}
+        aria-label={muted ? L("Activar sonido", "Sound on") : L("Silenciar", "Mute")}
         aria-pressed={muted}
       >
         {muted ? <VolumeX className="size-5" aria-hidden="true" /> : <Volume2 className="size-5" aria-hidden="true" />}
@@ -143,7 +148,7 @@ export function SystemButtons() {
           type="button"
           className={SQUARE_BUTTON}
           onClick={fullscreen.toggle}
-          aria-label={fullscreen.on ? "Salir de pantalla completa" : "Pantalla completa"}
+          aria-label={fullscreen.on ? L("Salir de pantalla completa", "Exit full screen") : L("Pantalla completa", "Full screen")}
           aria-pressed={fullscreen.on}
         >
           {fullscreen.on ? <Minimize className="size-5" aria-hidden="true" /> : <Maximize className="size-5" aria-hidden="true" />}
@@ -159,6 +164,7 @@ export function SystemButtons() {
  * chat, voice, competitions) is in the menu round your skater (tap them twice).
  */
 export function HudButtons() {
+  const L = useL();
   const { phase } = useHud();
   const stage = useHudStage();
   const view = useSyncExternalStore(cameraMode.subscribe, cameraMode.get, () => "seguir" as const);
@@ -166,7 +172,7 @@ export function HudButtons() {
   const flag = (id: QuestHighlight) => (pending.has(id) ? "quest-pulse" : "");
   return (
     <div className="flex flex-col items-end gap-2" {...secondFinger}>
-      <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label="Pausa y menú" title="Pausa" disabled={phase !== "playing"}>
+      <button type="button" className={cn(SQUARE_BUTTON, "relative")} onClick={() => session.pause()} aria-label={L("Pausa y menú", "Pause and menu")} title={L("Pausa", "Pause")} disabled={phase !== "playing"}>
         <Menu className="size-5" aria-hidden="true" />
         <NewsDot spot="pause" />
       </button>
@@ -177,8 +183,8 @@ export function HudButtons() {
             type="button"
             className={cn(SQUARE_BUTTON, flag("camera"))}
             onClick={() => cameraMode.toggle()}
-            aria-label={`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`}
-            title={`Cámara ${CAMERA_NAMES[view]}`}
+            aria-label={L(`Cámara: ${CAMERA_NAMES[view]}. Cambiar a ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`, `Camera: ${CAMERA_NAMES[view]}. Switch to ${CAMERA_NAMES[view === "seguir" ? "alta" : "seguir"]}`)}
+            title={L(`Cámara ${CAMERA_NAMES[view]}`, `Camera ${CAMERA_NAMES[view]}`)}
           >
             <SwitchCamera className="size-5" aria-hidden="true" />
           </button>
@@ -191,8 +197,8 @@ export function HudButtons() {
               session.photo();
               questAction("photo");
             }}
-            aria-label="Modo foto"
-            title="Modo foto"
+            aria-label={L("Modo foto", "Photo mode")}
+            title={L("Modo foto", "Photo mode")}
             disabled={phase !== "playing"}
           >
             <Camera className="size-5" weight="bold" aria-hidden="true" />
@@ -218,6 +224,7 @@ const ARC_LABELS: Record<string, string> = { foot: "Caminar", graffiti: "Graffit
  * It follows them on screen.
  */
 export function RadialMenu() {
+  const L = useL();
   const open = useSyncExternalStore(radialMenu.subscribe, radialMenu.get, () => false);
   const { phase, onFoot } = useHud();
   const live = useSyncExternalStore(net.subscribe, net.get, net.get);
@@ -278,8 +285,8 @@ export function RadialMenu() {
             radialMenu.set(false);
             controls.toggleFoot();
           }}
-          aria-label={onFoot ? "Subirse a la tabla" : "Bajarse de la tabla y caminar"}
-          title={onFoot ? "Subirse a la tabla (B)" : "Caminar (B)"}
+          aria-label={onFoot ? L("Subirse a la tabla", "Get on the board") : L("Bajarse de la tabla y caminar", "Get off the board and walk")}
+          title={onFoot ? L("Subirse a la tabla (B)", "Get on the board (B)") : L("Caminar (B)", "Walk (B)")}
         >
           {onFoot ? <BoardIcon /> : <Footprints className="size-5" aria-hidden="true" />}
         </button>
@@ -295,8 +302,8 @@ export function RadialMenu() {
             radialMenu.set(false);
             session.graffiti();
           }}
-          aria-label={account.earns() ? "Modo graffiti: pintar el parque" : "Graffiti: entrá con Google para pintar"}
-          title={account.earns() ? "Graffiti (G)" : "Graffiti: entrá con Google para pintar"}
+          aria-label={account.earns() ? L("Modo graffiti: pintar el parque", "Graffiti mode: paint the park") : L("Graffiti: entrá con Google para pintar", "Graffiti: sign in with Google to paint")}
+          title={account.earns() ? "Graffiti (G)" : L("Graffiti: entrá con Google para pintar", "Graffiti: sign in with Google to paint")}
         >
           <SprayCan className="size-5" aria-hidden="true" />
         </button>
@@ -317,8 +324,8 @@ export function RadialMenu() {
             session.photo();
             questAction("photo");
           }}
-          aria-label="Modo foto"
-          title="Modo foto"
+          aria-label={L("Modo foto", "Photo mode")}
+          title={L("Modo foto", "Photo mode")}
         >
           <Camera className="size-5" weight="bold" aria-hidden="true" />
         </button>
@@ -337,8 +344,8 @@ export function RadialMenu() {
             radialMenu.set(false);
             shop.openShop();
           }}
-          aria-label="Tus cosas: ropa y tablas"
-          title="Tus cosas"
+          aria-label={L("Tus cosas: ropa y tablas", "Your stuff: clothes and boards")}
+          title={L("Tus cosas", "Your stuff")}
         >
           <HangerIcon className="size-5" />
         </button>
@@ -359,7 +366,7 @@ export function RadialMenu() {
                   radialMenu.set(false);
                   chatPanel.set(true);
                 }}
-                aria-label="Chat: hablarle al parque"
+                aria-label={L("Chat: hablarle al parque", "Chat: talk to the park")}
                 title="Chat (T)"
                 disabled={live.status !== "online"}
               >
@@ -375,7 +382,7 @@ export function RadialMenu() {
   const step = (2 * Math.asin(ARC_GAP / 2 / r) * 180) / Math.PI;
   const from = -90 - (step * (items.length - 1)) / 2;
   return (
-    <div ref={ref} data-reach={r + 30 + 28 + 10} className="pointer-events-none fixed left-0 top-0 z-10" style={{ visibility: "hidden" }} role="menu" aria-label="Menú del skater">
+    <div ref={ref} data-reach={r + 30 + 28 + 10} className="pointer-events-none fixed left-0 top-0 z-10" style={{ visibility: "hidden" }} role="menu" aria-label={L("Menú del skater", "Skater menu")}>
       {items.map((item, i) => {
         const a = ((from + step * i) * Math.PI) / 180;
         return (

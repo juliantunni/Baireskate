@@ -1,5 +1,6 @@
 "use client";
 
+import { useL } from "@/lib/use-lang";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BookOpen, Check, ChevronDown, MessageCircle, Target } from "lucide-react";
 import { account } from "@/lib/account";
@@ -44,6 +45,7 @@ export const useNoticeTurn = () => {
 
 /** The HUD's button the panel comes out of and goes back into. */
 export function GoalsButton({ className }: { className: string }) {
+  const L = useL();
   const open = useGoalsOpen();
   const { phase } = useHud();
   const competing = useCompeting();
@@ -67,9 +69,9 @@ export function GoalsButton({ className }: { className: string }) {
         if (goalsPanel.isOpen()) goalsPanel.close();
         else goalsPanel.open();
       }}
-      aria-label="Retos y misiones"
+      aria-label={L("Retos y misiones", "Challenges and missions")}
       aria-expanded={open}
-      title="Retos y misiones (O)"
+      title={L("Retos y misiones (O)", "Challenges and missions (O)")}
       disabled={phase !== "playing"}
     >
       <Target className="size-5" aria-hidden="true" />
@@ -82,6 +84,7 @@ const stepOf = (def: QuestDef, progress: Record<string, number> = {}) => def.obj
 
 /** Follow it on the HUD (its line and its arrow), or stop (`fixed`: a mission, there's always one followed). */
 function FollowButton({ id, name, fixed = false }: { id: string; name: string; fixed?: boolean }) {
+  const L = useL();
   const { active } = useSyncExternalStore(quests.subscribe, quests.get, quests.get);
   const on = active?.def.id === id;
   return (
@@ -89,7 +92,7 @@ function FollowButton({ id, name, fixed = false }: { id: string; name: string; f
       type="button"
       aria-pressed={on}
       disabled={on && fixed}
-      aria-label={on && fixed ? `Siguiendo: ${name}` : on ? `Dejar de seguir: ${name}` : `Seguir: ${name}`}
+      aria-label={on && fixed ? L(`Siguiendo: ${name}`, `Following: ${name}`) : on ? L(`Dejar de seguir: ${name}`, `Stop following: ${name}`) : L(`Seguir: ${name}`, `Follow: ${name}`)}
       onClick={() => quests.follow(on ? null : id)}
       className={cn("tap-area shrink-0 rounded-md border-2 border-ink px-2 py-1.5 font-display text-[11px] uppercase leading-none", on ? "bg-accent text-accent-foreground" : "bg-card")}
     >
@@ -100,6 +103,7 @@ function FollowButton({ id, name, fixed = false }: { id: string; name: string; f
 
 /** The day's three, crossed off as they're done. */
 export function DailyList({ follow = false }: { follow?: boolean }) {
+  const L = useL();
   useSyncExternalStore(quests.subscribe, quests.get, quests.get);
   const device = useDevice();
   const list = quests.dailyStatus();
@@ -111,7 +115,7 @@ export function DailyList({ follow = false }: { follow?: boolean }) {
         return (
           <li key={def.id} className="flex items-center gap-2 text-base leading-snug">
             <span className={cn("flex size-5 shrink-0 items-center justify-center rounded border-2 border-ink", done && "bg-accent")}>
-              {done ? <Check className="size-3.5" strokeWidth={4} aria-label="Hecho" /> : null}
+              {done ? <Check className="size-3.5" strokeWidth={4} aria-label={L("Hecho", "Done")} /> : null}
             </span>
             <span className={cn("min-w-0 flex-1 text-pretty font-medium", done && "text-muted-foreground line-through")}>
               {done ? label : <Terms>{label}</Terms>} <span className="whitespace-nowrap font-display text-[13px] tabular-nums">{def.rewardText}</span>
@@ -126,6 +130,7 @@ export function DailyList({ follow = false }: { follow?: boolean }) {
 
 /** Your missions (whoever's in the park gives them): what each asks now, or who to talk to. */
 function Missions() {
+  const L = useL();
   const { ongoing } = useSyncExternalStore(quests.subscribe, quests.get, quests.get);
   const tutor = useSyncExternalStore(npc.subscribe, () => npc.get().tutor, () => null);
   const { inviteTricks } = useSyncExternalStore(legacy.subscribe, legacy.get, legacy.get);
@@ -133,11 +138,11 @@ function Missions() {
   const missions = ongoing.map((o) => questDef(o.id)).filter((def): def is QuestDef => !!def && !def.daily);
   if (!missions.length && !tutor && inviteTricks === null) return null;
   return (
-    <section aria-label="Misiones" className="flex flex-col gap-2.5 border-t-2 border-ink/25 pt-3 text-base leading-snug">
+    <section aria-label={L("Misiones", "Missions")} className="flex flex-col gap-2.5 border-t-2 border-ink/25 pt-3 text-base leading-snug">
       {missions.map((def) => (
         <div key={def.id} className="flex items-center gap-2">
           <p className="min-w-0 flex-1">
-            <span className="block font-display text-[11px] uppercase leading-tight text-muted-foreground">Misión: {def.name}</span>
+            <span className="block font-display text-[11px] uppercase leading-tight text-muted-foreground">{L("Misión", "Mission")}: {def.name}</span>
             <span className="font-medium">
               <Terms>{forDevice(stepOf(def, quests.progressOf(def.id))?.label ?? def.name, device)}</Terms>
             </span>
@@ -148,12 +153,12 @@ function Missions() {
       {tutor ? (
         <p className="flex items-center gap-2 font-medium">
           <MessageCircle className="size-5 shrink-0 fill-[#7fd8ff]" aria-hidden="true" />
-          <span>Hablá con {TUTOR_NAME[tutor]}: la flecha celeste te lleva.</span>
+          <span>{L(`Hablá con ${TUTOR_NAME[tutor]}: la flecha celeste te lleva.`, `Talk to ${TUTOR_NAME[tutor]}: the blue arrow takes you there.`)}</span>
         </p>
       ) : null}
       {inviteTricks !== null ? (
         <p className="font-medium">
-          Invitación: {Math.min(inviteTricks, INVITE_TRICKS)} de {INVITE_TRICKS} trucos distintos para los ${INVITE_COINS}.
+          {L(`Invitación: ${Math.min(inviteTricks, INVITE_TRICKS)} de ${INVITE_TRICKS} trucos distintos para los $${INVITE_COINS}.`, `Invite: ${Math.min(inviteTricks, INVITE_TRICKS)} of ${INVITE_TRICKS} different tricks for the $${INVITE_COINS}.`)}
         </p>
       ) : null}
     </section>
@@ -214,6 +219,7 @@ export function GoalsPanel() {
 }
 
 function Panel() {
+  const L = useL();
   const box = useRef<HTMLDivElement>(null);
   const list = quests.dailyStatus();
   const all = list.every((d) => d.status === "completed");
@@ -267,13 +273,13 @@ function Panel() {
             <Target className="size-5" aria-hidden="true" />
             Retos de hoy
           </PanelTitle>
-          <CloseButton onClick={() => goalsPanel.close()} label="Cerrar los retos" />
+          <CloseButton onClick={() => goalsPanel.close()} label={L("Cerrar los retos", "Close the challenges")} />
         </div>
         <DailyList follow />
         <Missions />
         <div className="flex items-end justify-between gap-3 text-sm leading-snug text-muted-foreground">
           <p className="text-pretty">
-            {all ? "¡Los tres! Mañana hay 3 nuevos." : account.earns() ? "Mañana hay 3 nuevos." : "Entrando con Google, pagan monedas."}
+            {all ? L("¡Los tres! Mañana hay 3 nuevos.", "All three! 3 new ones tomorrow.") : account.earns() ? L("Mañana hay 3 nuevos.", "3 new ones tomorrow.") : L("Entrando con Google, pagan monedas.", "Signed in with Google, they pay coins.")}
           </p>
           <button type="button" onClick={() => glossary.openList()} className="tap-area flex shrink-0 items-center gap-1 font-semibold text-card-foreground underline underline-offset-2">
             <BookOpen className="size-4" aria-hidden="true" />
@@ -316,13 +322,14 @@ const PAPER = "rounded-lg border-[3px] border-ink bg-card text-card-foreground s
 
 /** In the pause: one line until it's tapped. */
 export function DailyCard() {
+  const L = useL();
   useSyncExternalStore(quests.subscribe, quests.get, quests.get);
   const [open, setOpen] = useState(false);
   const list = quests.dailyStatus();
   return (
-    <section aria-label="Retos de hoy" className={cn(PAPER, "shrink-0")}>
+    <section aria-label={L("Retos de hoy", "Today's challenges")} className={cn(PAPER, "shrink-0")}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-11 w-full items-center gap-2 px-2.5 text-left focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-trim">
-        <span className="flex-1 font-display text-[13px] uppercase leading-none">Retos de hoy</span>
+        <span className="flex-1 font-display text-[13px] uppercase leading-none">{L("Retos de hoy", "Today's challenges")}</span>
         <span className="font-display text-[13px] leading-none tabular-nums">
           {list.filter((d) => d.status === "completed").length}/{list.length}
         </span>

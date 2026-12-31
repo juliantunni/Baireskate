@@ -1,5 +1,6 @@
 "use client";
 
+import { L } from "@/lib/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, Crown, Flag, Mail, MessagesSquare } from "lucide-react";
 import type { Phase } from "@/lib/skate/hud-store";
@@ -70,7 +71,7 @@ function useChatLines(): { ch: ChatChannel; parkLog: ChatLine[]; log: ChatLine[]
 /** Park or crew: which chat you read (and write to). */
 function ChannelPicker({ ch, unread, onPick }: { ch: ChatChannel; unread: number; onPick?: () => void }) {
   return (
-    <span className="flex h-6 rounded-lg border-2 border-ink font-display text-[11px] uppercase leading-none" role="radiogroup" aria-label="Qué chat">
+    <span className="flex h-6 rounded-lg border-2 border-ink font-display text-[11px] uppercase leading-none" role="radiogroup" aria-label={L("Qué chat", "Which chat")}>
       {(["park", "crew"] as const).map((c) => (
         <button
           key={c}
@@ -109,7 +110,7 @@ function ReportLine({ line, onDone }: { line: ChatLine; onDone: () => void }) {
   }
   return (
     <span className="flex items-center gap-1.5 text-[11px] text-trim">
-      ¿Reportar este mensaje?
+      {L("¿Reportar este mensaje?", "Report this message?")}
       <button
         type="button"
         disabled={state === "sending"}
@@ -118,10 +119,10 @@ function ReportLine({ line, onDone }: { line: ChatLine; onDone: () => void }) {
           setState("sending");
           void legacy
             .report({ kind: "chat", target: line.tag, name: line.name, text: line.text })
-            .then((why) => setState(why ?? "Gracias, lo vamos a revisar."));
+            .then((why) => setState(why ?? L("Gracias, lo vamos a revisar.", "Thanks, we'll look into it.")));
         }}
       >
-        Sí
+        {L("Sí", "Yes")}
       </button>
       <button type="button" className="underline" onClick={onDone}>
         No
@@ -146,8 +147,8 @@ function Sender({ line, tappable }: { line: ChatLine; tappable: boolean }) {
     <button
       type="button"
       onClick={() => dm.open(who.id, who.name, who.tag)}
-      aria-label={`Mandarle un mensaje privado a ${who.name || "este skater"}`}
-      title="Mensaje privado"
+      aria-label={L(`Mandarle un mensaje privado a ${who.name || "este skater"}`, `Send a private message to ${who.name || "this skater"}`)}
+      title={L("Mensaje privado", "Private message")}
       className="underline decoration-dotted underline-offset-2 hover:decoration-solid"
     >
       {label}
@@ -186,7 +187,7 @@ function Line({ line, reportable }: { line: ChatLine; reportable: boolean }) {
           </time>
         ) : null}
         {reportable && !line.self && line.tag && !reporting ? (
-          <button type="button" onClick={() => setReporting(true)} aria-label={`Reportar el mensaje de ${line.name}`} title="Reportar" className="shrink-0 opacity-60 hover:opacity-100">
+          <button type="button" onClick={() => setReporting(true)} aria-label={L(`Reportar el mensaje de ${line.name}`, `Report ${line.name}'s message`)} title={L("Reportar", "Report")} className="shrink-0 opacity-60 hover:opacity-100">
             <Flag className="size-3" aria-hidden="true" />
           </button>
         ) : null}
@@ -288,7 +289,7 @@ export function ChatLog({ online = false }: { online?: boolean }) {
               "tap-area flex h-6 max-w-[9rem] items-center gap-1 rounded-lg border-2 border-ink px-1.5 text-[11px] font-bold leading-none",
               c.state === "asked" || c.unread > 0 ? "bg-accent text-accent-foreground" : "bg-card/90 text-card-foreground",
             )}
-            title={c.state === "asked" ? `${c.name} quiere hablar con vos` : `Mensajes con ${c.name}`}
+            title={c.state === "asked" ? L(`${c.name} quiere hablar con vos`, `${c.name} wants to talk to you`) : L(`Mensajes con ${c.name}`, `Messages with ${c.name}`)}
           >
             <Mail className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">{c.name}</span>
@@ -300,15 +301,15 @@ export function ChatLog({ online = false }: { online?: boolean }) {
         <ol
           ref={list}
           className="pointer-events-auto flex max-h-[min(14rem,32dvh)] w-[min(18rem,60vw)] max-w-full flex-col items-stretch gap-1 overflow-y-auto rounded-lg border-2 border-ink bg-ink/60 p-1"
-          aria-label={ch === "crew" ? "Chat de la crew" : "Chat del parque"}
+          aria-label={ch === "crew" ? L("Chat de la crew", "Crew chat") : L("Chat del parque", "Park chat")}
         >
-          {log.length === 0 ? <li className="px-1 text-xs text-card/80">{ch === "crew" ? "Nadie de la crew dijo nada todavía." : "Todavía nadie dijo nada."}</li> : null}
+          {log.length === 0 ? <li className="px-1 text-xs text-card/80">{ch === "crew" ? L("Nadie de la crew dijo nada todavía.", "Nobody in the crew has said anything yet.") : L("Todavía nadie dijo nada.", "Nobody has said anything yet.")}</li> : null}
           {log.map((line) => (
             <Line key={line.key} line={line} reportable />
           ))}
         </ol>
       ) : (
-        <ol className="flex flex-col items-start gap-1" aria-live="polite" aria-label="Chat del parque">
+        <ol className="flex flex-col items-start gap-1" aria-live="polite" aria-label={L("Chat del parque", "Park chat")}>
           {recent.map((line) => (
             <Line key={line.key} line={line} reportable={false} />
           ))}
@@ -366,10 +367,10 @@ export function PauseChat() {
         <MessagesSquare className="size-4 shrink-0" aria-hidden="true" />
         <span className="font-display text-[11px] uppercase leading-none">Chat</span>
         {cv.crew ? <ChannelPicker ch={ch} unread={cv.unread} /> : null}
-        <span className="ml-auto text-xs tabular-nums text-muted-foreground">{net.canChat ? `${view.count} online` : "Sin conexión"}</span>
+        <span className="ml-auto text-xs tabular-nums text-muted-foreground">{net.canChat ? `${view.count} online` : L("Sin conexión", "Offline")}</span>
       </div>
-      <ol ref={list} className="flex h-[min(6rem,14dvh)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-md bg-ink/60 p-1 short:h-7" aria-label={ch === "crew" ? "Chat de la crew" : "Chat del parque"} aria-live="polite">
-        {log.length === 0 ? <li className="px-1 text-xs text-card">{ch === "crew" ? "Nadie de la crew dijo nada todavía." : "Todavía nadie dijo nada."}</li> : null}
+      <ol ref={list} className="flex h-[min(6rem,14dvh)] flex-col gap-1 overflow-y-auto overscroll-contain rounded-md bg-ink/60 p-1 short:h-7" aria-label={ch === "crew" ? L("Chat de la crew", "Crew chat") : L("Chat del parque", "Park chat")} aria-live="polite">
+        {log.length === 0 ? <li className="px-1 text-xs text-card">{ch === "crew" ? L("Nadie de la crew dijo nada todavía.", "Nobody in the crew has said anything yet.") : L("Todavía nadie dijo nada.", "Nobody has said anything yet.")}</li> : null}
         {log.map((line) => (
           <Line key={line.key} line={line} reportable />
         ))}
@@ -389,8 +390,8 @@ export function PauseChat() {
           autoComplete="off"
           enterKeyHint="send"
           disabled={!net.canChat}
-          aria-label={ch === "crew" ? "Mensaje para la crew" : "Mensaje para el parque"}
-          placeholder={ch === "crew" ? "Decile algo a tu crew…" : "Decile algo al parque…"}
+          aria-label={ch === "crew" ? L("Mensaje para la crew", "Message to the crew") : L("Mensaje para el parque", "Message to the park")}
+          placeholder={ch === "crew" ? L("Decile algo a tu crew…", "Say something to your crew…") : L("Decile algo al parque…", "Say something to the park…")}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             // (keys typed here aren't for the game)
@@ -401,7 +402,7 @@ export function PauseChat() {
           className="h-10 min-w-0 flex-1 rounded-lg border-2 border-ink bg-card px-2 text-base outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-trim disabled:opacity-50 short:h-8"
         />
         <button type="submit" disabled={!net.canChat || !text.trim()} className="h-10 rounded-lg border-[3px] border-ink bg-secondary px-2 font-display text-[11px] uppercase leading-none text-secondary-foreground disabled:opacity-50 short:h-8">
-          Enviar
+          {L("Enviar", "Send")}
         </button>
         {net.canChat ? <VoiceToggle className="flex size-10 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-card short:size-8" /> : null}
       </form>
@@ -463,7 +464,7 @@ export function ChatInput() {
       }}
     >
       <label htmlFor="sesh-chat" className="sr-only">
-        {ch === "crew" ? "Mensaje para la crew" : "Mensaje para el parque"}
+        {ch === "crew" ? L("Mensaje para la crew", "Message to the crew") : L("Mensaje para el parque", "Message to the park")}
       </label>
       <input
         id="sesh-chat"
@@ -472,7 +473,7 @@ export function ChatInput() {
         maxLength={120}
         autoComplete="off"
         enterKeyHint="send"
-        placeholder={ch === "crew" ? "Decile algo a tu crew…" : "Decile algo al parque…"}
+        placeholder={ch === "crew" ? L("Decile algo a tu crew…", "Say something to your crew…") : L("Decile algo al parque…", "Say something to the park…")}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -490,7 +491,7 @@ export function ChatInput() {
         onMouseDown={(event) => event.preventDefault()}
         className="rounded-lg border-[3px] border-ink bg-secondary px-2 py-1 font-display text-[11px] uppercase leading-none text-secondary-foreground"
       >
-        Enviar
+        {L("Enviar", "Send")}
       </button>
     </form>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { L, english, lang, setLang } from "@/lib/i18n";
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { account } from "@/lib/account";
 import { legacy } from "@/lib/legacy/client";
@@ -33,9 +34,9 @@ import { GbcPanel, PanelTitle, PixelButton } from "./ui/pixel";
 type Clean = "graffiti" | "wear" | "all";
 
 const CLEAN_TEXT: Record<Clean, string> = {
-  graffiti: "Se borran todos los graffitis del parque.",
-  wear: "Se limpian la mugre y las marcas de ruedas del piso.",
-  all: "Se borran los graffitis y se limpia todo el piso.",
+  graffiti: L("Se borran todos los graffitis del parque.", "All the park's graffiti gets erased."),
+  wear: L("Se limpian la mugre y las marcas de ruedas del piso.", "The dirt and wheel marks on the floor get cleaned."),
+  all: L("Se borran los graffitis y se limpia todo el piso.", "The graffiti gets erased and the whole floor cleaned."),
 };
 
 export function PauseMenu() {
@@ -62,7 +63,7 @@ export function PauseMenu() {
     try {
       await account.deleteEverything();
     } catch (error) {
-      setWipeError(error instanceof Error ? error.message : "No se pudo borrar.");
+      setWipeError(error instanceof Error ? error.message : L("No se pudo borrar.", "Couldn't delete it."));
       setWiping(false);
     }
   };
@@ -94,11 +95,11 @@ export function PauseMenu() {
       <GbcPanel role="dialog" aria-modal="true" aria-labelledby="pause-title" className="my-auto flex min-h-0 w-full max-w-xs flex-col gap-4 overflow-y-auto overscroll-contain p-5 short:max-w-lg short:gap-2 short:p-3">
         <div className="flex min-h-11 items-center justify-between gap-2">
           <PanelTitle id="pause-title" className={main ? "text-xl" : undefined}>
-            {wipe ? "Borrar mi cuenta" : confirm ? "¿Seguro?" : cleaning ? "Limpiar el parque" : gfx ? "Gráficos" : "Pausa"}
+            {wipe ? L("Borrar mi cuenta", "Delete my account") : confirm ? L("¿Seguro?", "Sure?") : cleaning ? L("Limpiar el parque", "Clean the park") : gfx ? L("Gráficos", "Graphics") : L("Pausa", "Pause")}
           </PanelTitle>
           <div className="flex shrink-0 items-center gap-2">
             {main ? <SystemButtons /> : null}
-            <CloseButton onClick={() => session.resume()} disabled={wiping} label="Cerrar la pausa y seguir" className="size-11 disabled:opacity-50" />
+            <CloseButton onClick={() => session.resume()} disabled={wiping} label={L("Cerrar la pausa y seguir", "Close the pause and keep playing")} className="size-11 disabled:opacity-50" />
           </div>
         </div>
         {main ? <GuestCoins /> : null}
@@ -106,7 +107,7 @@ export function PauseMenu() {
         {main ? <DailyCard /> : null}
         {main ? (
           // MODO NITRO / MODO CHILL (Julián 28-dic): between the day's goals and Seguir; its notice comes on resuming.
-          <div className="grid shrink-0 grid-cols-2 gap-2" role="group" aria-label="Modo de juego">
+          <div className="grid shrink-0 grid-cols-2 gap-2" role="group" aria-label={L("Modo de juego", "Game mode")}>
             {(["nitro", "chill"] as const).map((mode) => {
               const on = (mode === "chill") === chilling;
               return (
@@ -120,7 +121,7 @@ export function PauseMenu() {
                     on ? "bg-primary shadow-[2px_2px_0_0_var(--ink)]" : "bg-card text-muted-foreground",
                   )}
                 >
-                  Modo {mode}
+                  {L(`Modo ${mode}`, `${mode} mode`)}
                 </button>
               );
             })}
@@ -129,25 +130,26 @@ export function PauseMenu() {
         {wipe === 1 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm leading-snug">
-              Se borran para siempre {me.status === "in" ? "tu cuenta y " : ""}todo tu progreso: monedas, compras, tablas, ropa, quests, logros, tu lugar en
-              los rankings y tus graffitis{me.status === "in" ? ", y se desvincula tu cuenta de Google" : ""}. También lo que este navegador guardó de vos.
+              {english
+                ? `Deleted forever: ${me.status === "in" ? "your account and " : ""}all your progress: coins, purchases, boards, clothes, quests, achievements, your place in the rankings and your graffiti${me.status === "in" ? ", and your Google account gets unlinked" : ""}. Also what this browser saved about you.`
+                : `Se borran para siempre ${me.status === "in" ? "tu cuenta y " : ""}todo tu progreso: monedas, compras, tablas, ropa, quests, logros, tu lugar en los rankings y tus graffitis${me.status === "in" ? ", y se desvincula tu cuenta de Google" : ""}. También lo que este navegador guardó de vos.`}
             </p>
-            <p className="text-sm leading-snug">No se puede deshacer.</p>
+            <p className="text-sm leading-snug">{L("No se puede deshacer.", "It can't be undone.")}</p>
             <PixelButton tone="paper" onClick={() => setWipe(2)}>
-              Sí, quiero borrar todo
+              {L("Sí, quiero borrar todo", "Yes, delete everything")}
             </PixelButton>
             <PixelButton autoFocus onClick={() => setWipe(0)}>
-              No, volver
+              {L("No, volver", "No, go back")}
             </PixelButton>
           </div>
         ) : wipe === 2 ? (
           <div className="flex flex-col gap-3">
-            <p className="text-sm font-semibold leading-snug">¿Última palabra? Después de esto empezás de cero, como un jugador nuevo.</p>
+            <p className="text-sm font-semibold leading-snug">{L("¿Última palabra? Después de esto empezás de cero, como un jugador nuevo.", "Final answer? After this you start from scratch, like a new player.")}</p>
             <PixelButton tone="paper" disabled={wiping} onClick={() => void deleteEverything()} className="text-destructive">
-              {wiping ? "Borrando…" : "Borrar para siempre"}
+              {wiping ? L("Borrando…", "Deleting…") : L("Borrar para siempre", "Delete forever")}
             </PixelButton>
             <PixelButton autoFocus disabled={wiping} onClick={() => setWipe(0)}>
-              Mejor no
+              {L("Mejor no", "Better not")}
             </PixelButton>
             {wipeError ? (
               <p role="alert" className="text-sm leading-snug text-destructive">
@@ -158,10 +160,10 @@ export function PauseMenu() {
         ) : confirm ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm leading-snug">
-              {shared ? "Se borran todos los graffitis que pintaste vos. Los de los demás quedan. No se puede deshacer." : `${CLEAN_TEXT[confirm]} Es para todos los que juegan este parque y no se puede deshacer.`}
+              {shared ? L("Se borran todos los graffitis que pintaste vos. Los de los demás quedan. No se puede deshacer.", "All the graffiti you painted gets erased. Everyone else's stays. It can't be undone.") : L(`${CLEAN_TEXT[confirm]} Es para todos los que juegan este parque y no se puede deshacer.`, `${CLEAN_TEXT[confirm]} It's for everyone who plays this park and it can't be undone.`)}
             </p>
             <PixelButton autoFocus onClick={() => clean(confirm)}>
-              Sí, borrar
+              {L("Sí, borrar", "Yes, delete")}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setConfirm(null)}>
               No
@@ -170,7 +172,7 @@ export function PauseMenu() {
         ) : gfx ? (
           // Quality: the choice applies at once (the game shows behind the menu), kept on this device.
           <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Calidad de los gráficos">
+            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label={L("Calidad de los gráficos", "Graphics quality")}>
               {graphicsChoices().map((g) => {
                 const on = gfxChoice === g.id;
                 return (
@@ -189,41 +191,41 @@ export function PauseMenu() {
             </div>
             <p className="min-h-[3lh] text-xs leading-snug text-muted-foreground">
               {GRAPHICS.find((g) => g.id === gfxChoice)?.text}
-              {gfxChoice === "auto" ? ` Ahora: ${GRAPHICS.find((g) => g.id === gfxLevel)?.name.toLowerCase()}.` : ""}
+              {gfxChoice === "auto" ? L(` Ahora: ${GRAPHICS.find((g) => g.id === gfxLevel)?.name.toLowerCase()}.`, ` Now: ${GRAPHICS.find((g) => g.id === gfxLevel)?.name.toLowerCase()}.`) : ""}
             </p>
             <PixelButton autoFocus onClick={() => setGfx(false)}>
-              Volver
+              {L("Volver", "Back")}
             </PixelButton>
           </div>
         ) : cleaning ? (
           <div className="flex flex-col gap-2">
             <PixelButton tone="paper" onClick={() => setConfirm("graffiti")}>
-              {shared ? "Mis graffitis" : "Graffitis"}
+              {shared ? L("Mis graffitis", "My graffiti") : L("Graffitis", "Graffiti")}
             </PixelButton>
             {shared ? (
-              <p className="text-xs leading-relaxed text-muted-foreground">El piso del parque online es de todos: la mugre y las marcas quedan.</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">{L("El piso del parque online es de todos: la mugre y las marcas quedan.", "The online park's floor belongs to everyone: the dirt and marks stay.")}</p>
             ) : (
               <>
                 <PixelButton tone="paper" onClick={() => setConfirm("wear")}>
-                  Mugre y marcas
+                  {L("Mugre y marcas", "Dirt and marks")}
                 </PixelButton>
                 <PixelButton tone="paper" onClick={() => setConfirm("all")}>
-                  Todo
+                  {L("Todo", "Everything")}
                 </PixelButton>
               </>
             )}
             <PixelButton autoFocus onClick={() => setCleaning(false)}>
-              Volver
+              {L("Volver", "Back")}
             </PixelButton>
           </div>
         ) : (
           // Two columns, so it all fits without scrolling (small phones, a phone lying down).
           <div className="grid grid-cols-2 gap-2 [&>button]:px-2 [&>button]:text-[13px]">
             <PixelButton autoFocus onClick={() => session.resume()} className="col-span-2 py-3.5 short:col-span-1 short:py-2.5">
-              Seguir
+              {L("Seguir", "Resume")}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setProgreso(true)}>
-              Progreso
+              {L("Progreso", "Progress")}
             </PixelButton>
             <PixelButton
               tone="paper"
@@ -232,24 +234,24 @@ export function PauseMenu() {
                 tanda.start();
               }}
             >
-              Tanda (2 min)
+              {L("Tanda (2 min)", "Run (2 min)")}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setInvite(true)} className="col-span-2 short:col-span-1">
-              Invitar (+${INVITE_COINS})
+              {L(`Invitar (+$${INVITE_COINS})`, `Invite (+$${INVITE_COINS})`)}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setTrucos(true)} className="relative">
-              Trucos
+              {L("Trucos", "Tricks")}
               <NewsDot spot="truco" />
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setLogros(true)} className="relative">
-              Logros
+              {L("Logros", "Achievements")}
               <NewsDot spot="logro" />
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setHelp(true)}>
-              Cómo jugar
+              {L("Cómo jugar", "How to play")}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => glossary.openList()}>
-              Diccionario
+              {L("Diccionario", "Dictionary")}
             </PixelButton>
             {admin ? (
               // Moderators: its words and pictures, in the park itself.
@@ -258,14 +260,29 @@ export function PauseMenu() {
               </PixelButton>
             ) : null}
             <PixelButton tone="paper" onClick={() => setCleaning(true)} className="col-span-2 short:col-span-1">
-              {shared ? "Borrar mis graffitis" : "Limpiar el parque"}
+              {shared ? L("Borrar mis graffitis", "Erase my graffiti") : L("Limpiar el parque", "Clean the park")}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setPad(true)}>
               Joystick
             </PixelButton>
             <PixelButton tone="paper" onClick={() => setGfx(true)}>
-              Gráficos
+              {L("Gráficos", "Graphics")}
             </PixelButton>
+            {/* The game's language (lib/i18n.ts): picked from the browser's, changed here (it starts again in it). */}
+            <div className="col-span-2 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label={L("Idioma", "Language")}>
+              {(["es", "en"] as const).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  role="radio"
+                  aria-checked={lang === l}
+                  onClick={() => setLang(l)}
+                  className={cn("min-h-11 rounded-lg border-[3px] border-ink px-2 py-2 font-display text-[12px] uppercase leading-none", lang === l ? "bg-secondary shadow-[2px_2px_0_0_var(--ink)]" : "bg-card text-muted-foreground")}
+                >
+                  {l === "es" ? "Español" : "English"}
+                </button>
+              ))}
+            </div>
             {admin ? <SeshHost /> : null}
             {admin ? (
               // Moderators: the park's light by hand (it follows the clock where you are otherwise).
@@ -290,28 +307,28 @@ export function PauseMenu() {
               </div>
             ) : null}
             {/* Volumes, kept on this device (the speaker button up top mutes it all). */}
-            <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label="Volumen">
-              <Level label="Efectos" value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
-              <Level label="Música" value={musicLevel} onChange={(v) => sfx.setMusicVolume(v)} />
+            <div className="flex flex-col gap-1.5 rounded-lg border-[3px] border-ink bg-card px-2.5 py-2 col-span-2 short:grid short:grid-cols-2 short:gap-4" role="group" aria-label={L("Volumen", "Volume")}>
+              <Level label={L("Efectos", "Effects")} value={sfxLevel} onChange={(v) => sfx.setSfxVolume(v)} />
+              <Level label={L("Música", "Music")} value={musicLevel} onChange={(v) => sfx.setMusicVolume(v)} />
               {haptics.supported() ? (
                 <button type="button" role="switch" aria-checked={buzz} onClick={() => haptics.set(!buzz)} className="flex min-h-11 items-center justify-between gap-2 text-left font-display text-[12px] uppercase short:col-span-2">
-                  Vibración
-                  <span className={cn("rounded-md border-2 border-ink px-2 py-1 text-[11px] leading-none", buzz ? "bg-primary" : "bg-card")}>{buzz ? "Sí" : "No"}</span>
+                  {L("Vibración", "Vibration")}
+                  <span className={cn("rounded-md border-2 border-ink px-2 py-1 text-[11px] leading-none", buzz ? "bg-primary" : "bg-card")}>{buzz ? L("Sí", "On") : L("No", "Off")}</span>
                 </button>
               ) : null}
             </div>
             <PixelButton tone="paper" onClick={() => session.start()}>
-              Reiniciar
+              {L("Reiniciar", "Restart")}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => session.quit()}>
-              Menú
+              {L("Menú", "Menu")}
             </PixelButton>
             <div className="col-span-2 mt-1 flex justify-center gap-3 text-[11px] text-muted-foreground">
               <a href="/legal" target="_blank" rel="noopener" className="underline">
-                Privacidad y términos
+                {L("Privacidad y términos", "Privacy and terms")}
               </a>
               <button type="button" onClick={() => setWipe(1)} className="underline">
-                Borrar mi cuenta
+                {L("Borrar mi cuenta", "Delete my account")}
               </button>
             </div>
           </div>
@@ -344,7 +361,7 @@ function Level({ label, value, onChange }: { label: string; value: number; onCha
         step={0.05}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        aria-label={`Volumen de ${label.toLowerCase()}`}
+        aria-label={L(`Volumen de ${label.toLowerCase()}`, `${label} volume`)}
         className="h-7 w-full accent-[var(--primary)]"
       />
     </label>

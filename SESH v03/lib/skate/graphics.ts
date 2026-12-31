@@ -1,3 +1,4 @@
+import { L } from "../i18n";
 /**
  * Graphics quality (the pause menu's "Gráficos"), kept on the device. With nothing picked: "alta" on a
  * phone, "ultra" on a computer (Julián, 26-dic); if the device looks weak or the game runs slow, the player
@@ -9,11 +10,11 @@ export type GraphicsChoice = "auto" | "ultra" | "alta" | "media" | "baja";
 export type GraphicsLevel = Exclude<GraphicsChoice, "auto">;
 
 export const GRAPHICS: readonly { id: GraphicsChoice; name: string; text: string }[] = [
-  { id: "auto", name: "Auto", text: "Elige según tu celu o compu, y baja sola si el juego anda lento." },
-  { id: "ultra", name: "Ultra", text: "Como alta, pero dibujado a más resolución y achicado: bordes y líneas lisos. Solo compu; pide bastante más a la placa." },
-  { id: "alta", name: "Alta", text: "Máxima nitidez, sombras finas, bordes suavizados y fondo desenfocado en pausa y clips." },
-  { id: "media", name: "Media", text: "Un poco menos nítido y sombras más simples. Para la mayoría de los celus." },
-  { id: "baja", name: "Baja", text: "Menos resolución, sin sombras ni suavizado. Para celus que se traban." },
+  { id: "auto", name: "Auto", text: L("Elige según tu celu o compu, y baja sola si el juego anda lento.", "Picks for your phone or computer, and goes down on its own if the game runs slow.") },
+  { id: "ultra", name: "Ultra", text: L("Como alta, pero dibujado a más resolución y achicado: bordes y líneas lisos. Solo compu; pide bastante más a la placa.", "Like high, but drawn at a higher resolution and scaled down: smooth edges and lines. Computer only; much heavier on the graphics card.") },
+  { id: "alta", name: L("Alta", "High"), text: L("Máxima nitidez, sombras finas, bordes suavizados y fondo desenfocado en pausa y clips.", "Sharpest, fine shadows, smoothed edges and a blurred background in pause and clips.") },
+  { id: "media", name: L("Media", "Medium"), text: L("Un poco menos nítido y sombras más simples. Para la mayoría de los celus.", "A little less sharp, simpler shadows. For most phones.") },
+  { id: "baja", name: L("Baja", "Low"), text: L("Menos resolución, sin sombras ni suavizado. Para celus que se traban.", "Lower resolution, no shadows or smoothing. For phones that lag.") },
 ];
 
 /** What each level sets: render resolution (most of the cost), the sun's shadows, the anti-aliasing and the depth of field (pause and clips only) and the blur on the world outside the park while you play. */

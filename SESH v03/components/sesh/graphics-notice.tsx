@@ -1,5 +1,6 @@
 "use client";
 
+import { L } from "@/lib/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Menu } from "lucide-react";
 import { graphics } from "@/lib/skate/graphics";
@@ -47,15 +48,15 @@ function GraphicsCard({ close }: { close: () => void }) {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <section role="status" aria-label="Resolución" className="flex items-start gap-2 rounded-lg border-[3px] border-ink bg-card p-2 text-ink shadow-[3px_3px_0_0_var(--ink)]">
+    <section role="status" aria-label={L("Resolución", "Resolution")} className="flex items-start gap-2 rounded-lg border-[3px] border-ink bg-card p-2 text-ink shadow-[3px_3px_0_0_var(--ink)]">
       <p className="min-w-0 flex-1 text-[13px] leading-snug">
-        <span className="font-display uppercase">Puede que necesites bajar la resolución.</span> Encontrá los ajustes de gráficos en el menú{" "}
-        <span className="inline-flex size-6 translate-y-1 items-center justify-center rounded-md border-2 border-ink bg-card" aria-label="(el ícono de rayitas)">
+        <span className="font-display uppercase">{L("Puede que necesites bajar la resolución.", "You might need to lower the resolution.")}</span> {L("Encontrá los ajustes de gráficos en el menú", "Find the graphics settings in the menu")}{" "}
+        <span className="inline-flex size-6 translate-y-1 items-center justify-center rounded-md border-2 border-ink bg-card" aria-label={L("(el ícono de rayitas)", "(the lines icon)")}>
           <Menu className="size-3.5" aria-hidden="true" />
         </span>
         .
       </p>
-      <CloseButton onClick={close} label="Cerrar el aviso" className="size-8" />
+      <CloseButton onClick={close} label={L("Cerrar el aviso", "Close")} className="size-8" />
     </section>
   );
 }
