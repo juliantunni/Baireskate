@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BOARD_ART_H, BOARD_ART_W, DEFAULT_BOARD, type BoardDesign } from "../../legacy/types";
-import { deckFlat, deckProfile, deckWidth } from "../board-art";
+import { deckFlat, deckProfile, deckWidth, factoryBottom } from "../board-art";
 import { toonMaterial } from "./toon";
 
 /**
@@ -96,8 +96,8 @@ export async function readArt(drawings: readonly (string | null)[]): Promise<{ r
   return { release: () => mine.forEach((src) => artRead.delete(src)) };
 }
 
-/** A side's picture: its colour, with the drawing over it once it has loaded. */
-function artTexture(color: string, drawing: string | null): THREE.CanvasTexture {
+/** A side's picture: its colour, the board's own graphic (if it has one), and the drawing over them once they've loaded. */
+function artTexture(color: string, drawing: string | null, base: string | null = null): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = BOARD_ART_W;
   canvas.height = BOARD_ART_H;
@@ -108,15 +108,25 @@ function artTexture(color: string, drawing: string | null): THREE.CanvasTexture 
   if (!ctx) return texture;
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const read = drawing ? artRead.get(drawing) : undefined;
-  if (read) ctx.drawImage(read, 0, 0, canvas.width, canvas.height);
-  else if (drawing) {
-    const img = new Image();
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const layers = [base, drawing].filter((d): d is string => !!d);
+  const ready = layers.map((src) => artRead.get(src));
+  if (ready.every(Boolean)) ready.forEach((img) => ctx.drawImage(img!, 0, 0, canvas.width, canvas.height));
+  else {
+    // (in their order, once they've all loaded: the graphic under the marker)
+    void Promise.all(
+      layers.map(
+        (src) =>
+          new Promise<HTMLImageElement | null>((resolve) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => resolve(null);
+            img.src = src;
+          }),
+      ),
+    ).then((imgs) => {
+      imgs.forEach((img) => img && ctx.drawImage(img, 0, 0, canvas.width, canvas.height));
       texture.needsUpdate = true;
-    };
-    img.src = drawing;
+    });
   }
   return texture;
 }
@@ -130,7 +140,7 @@ export interface BoardModel {
 export function buildBoardModel(design: BoardDesign = DEFAULT_BOARD): BoardModel {
   const board = new THREE.Group();
   const gripMap = artTexture(design.grip, design.top);
-  const deckMap = artTexture(design.deck, design.bottom);
+  const deckMap = artTexture(design.deck, design.bottom, factoryBottom(design.id));
   // The texture is the toon colour: white base, so the picture shows as drawn.
   const grip = toonMaterial(0xffffff, { side: THREE.DoubleSide, map: gripMap });
   const graphic = toonMaterial(0xffffff, { side: THREE.DoubleSide, map: deckMap });

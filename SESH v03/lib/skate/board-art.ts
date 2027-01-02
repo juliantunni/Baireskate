@@ -51,13 +51,21 @@ export function deckOutline(ctx: CanvasRenderingContext2D, w: number, h: number,
 }
 
 /** One side of the deck: its colour, the drawing on it (if any), the ink outline and the trucks' bolts. */
-export function paintDeck(ctx: CanvasRenderingContext2D, w: number, h: number, color: string, drawing: CanvasImageSource | null, shape?: BoardShape): void {
+/**
+ * The graphic some boards come with underneath (Julián's, 2-ene-2027), by board: a small file in public/boards/
+ * read when someone uses that board, not kept in each player's data. Marker drawings go over it.
+ */
+const FACTORY_BOTTOM: Readonly<Record<string, string>> = { "b-sesh": "/boards/sesh.webp", "b-profe": "/boards/christian.webp" };
+export const factoryBottom = (id: string): string | null => FACTORY_BOTTOM[id] ?? null;
+
+export function paintDeck(ctx: CanvasRenderingContext2D, w: number, h: number, color: string, drawing: CanvasImageSource | null, shape?: BoardShape, base?: CanvasImageSource | null): void {
   ctx.clearRect(0, 0, w, h);
   ctx.save();
   deckOutline(ctx, w, h, shape);
   ctx.clip();
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, w, h);
+  if (base) ctx.drawImage(base, 0, 0, w, h);
   if (drawing) ctx.drawImage(drawing, 0, 0, w, h);
   ctx.restore();
   deckOutline(ctx, w, h, shape);

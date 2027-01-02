@@ -1,4 +1,5 @@
 import { toCharacter } from "../skate/prefs";
+import { factoryBottom } from "../skate/board-art";
 import { legacy } from "../legacy/client";
 import { podiums } from "../legacy/podiums";
 import { DEFAULT_BOARD, type Podium, type PodiumBoards } from "../legacy/types";
@@ -69,7 +70,7 @@ class SeshPodiumStore {
       }),
     );
     const podium: Podium = { month: "", top: top.map((r) => ({ place: r.place, name: r.name, char: toCharacter(r.char), outfit: decodeOutfit(r.fit ?? "") })) };
-    const [art] = await Promise.all([readArt(Object.values(boards).map((b) => b.bottom)), document.fonts.load(`40px ${markerFont()}`).catch(() => null)]);
+    const [art] = await Promise.all([readArt(Object.values(boards).flatMap((b) => [b.bottom, factoryBottom(b.id)])), document.fonts.load(`40px ${markerFont()}`).catch(() => null)]);
     const photo = await podiums.photograph(podium, boards, true).finally(art.release);
     return composePodium(podium, photo, `Sesh ${seshDay(at)}`, "seshplay.com");
   }

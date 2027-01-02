@@ -8,7 +8,7 @@ import { CoinIcon } from "./coin-icon";
 import { legacy } from "@/lib/legacy/client";
 import { BOARD_ART_H, BOARD_ART_W, BOARD_PRICE, DEFAULT_BOARD, MAX_BOARDS, type BoardDesign } from "@/lib/legacy/types";
 import { PROFE_BOARD, SESH_BOARD } from "@/lib/quests/rewards";
-import { deckOutline as outline, deckWidth, paintDeck } from "@/lib/skate/board-art";
+import { deckOutline as outline, deckWidth, paintDeck, factoryBottom } from "@/lib/skate/board-art";
 import { CloseButton } from "./ui/close-button";
 import { cn } from "@/lib/utils";
 import { ColorWheel } from "./color-wheel";
@@ -111,16 +111,31 @@ export function BoardTuner({ onClose, embedded = false, onBack }: { onClose: () 
     });
   }, []);
 
+  // The board's own graphic underneath (some come with one: board-art.ts), under the marker; never saved with it.
+  const base = useRef<HTMLImageElement | null>(null);
   const paint = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    paintDeck(ctx, canvas.width, canvas.height, side === "top" ? draft.grip : draft.deck, art.current[side], draft.shape);
+    paintDeck(ctx, canvas.width, canvas.height, side === "top" ? draft.grip : draft.deck, art.current[side], draft.shape, side === "bottom" ? base.current : null);
   }, [draft.deck, draft.grip, draft.shape, side]);
 
   useEffect(() => {
     let live = true;
-    void Promise.all([loadArt("top", draft.top), loadArt("bottom", draft.bottom)]).then(() => live && paint());
+    base.current = null;
+    const graphic = factoryBottom(draft.id);
+    const loadBase = graphic
+      ? new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            base.current = img;
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = graphic;
+        })
+      : Promise.resolve();
+    void Promise.all([loadArt("top", draft.top), loadArt("bottom", draft.bottom), loadBase]).then(() => live && paint());
     return () => {
       live = false;
     };

@@ -138,7 +138,8 @@ export const MAX_BOARDS = 12;
 /** Largest drawing a board side may carry (characters of data URL). */
 export const MAX_BOARD_ART = 400_000;
 
-export const DEFAULT_BOARD: BoardDesign = { id: "b-1", name: "Tabla 1", deck: "#f0662a", grip: "#34303e", wheels: "#f8f0d0", trucks: "#a8b0c8", top: null, bottom: null };
+// Underneath, plain wood (Julián, 2-ene-2027: for boards made from then on; the ones players had keep their colour).
+export const DEFAULT_BOARD: BoardDesign = { id: "b-1", name: "Tabla 1", deck: "#dba364", grip: "#34303e", wheels: "#f8f0d0", trucks: "#a8b0c8", top: null, bottom: null };
 
 export interface PlayerProfile {
   id: string;

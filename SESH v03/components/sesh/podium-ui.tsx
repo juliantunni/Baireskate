@@ -1,5 +1,6 @@
 "use client";
 
+import { factoryBottom } from "@/lib/skate/board-art";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { monthName } from "@/lib/legacy/champion";
@@ -96,7 +97,7 @@ function Polaroid({ podium, wanted, tilt }: { podium: Podium; wanted: boolean; t
     void (async () => {
       const boards = podium.top.length ? await podiums.boardsOf(podium.month) : {};
       // What the photo needs at once: the hand it's written with, and the boards' drawings read.
-      const [art] = await Promise.all([readArt(Object.values(boards).map((b) => b.bottom)), document.fonts.load(`40px ${markerFont()}`).catch(() => null)]);
+      const [art] = await Promise.all([readArt(Object.values(boards).flatMap((b) => [b.bottom, factoryBottom(b.id)])), document.fonts.load(`40px ${markerFont()}`).catch(() => null)]);
       if (!on) return art.release();
       const photo = await podiums.photograph(podium, boards).finally(art.release);
       if (!on || !canvas.current) return;
