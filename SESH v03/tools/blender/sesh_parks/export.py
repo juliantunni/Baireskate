@@ -531,6 +531,9 @@ def clean(v):
         return [clean(x) for x in v]
     if isinstance(v, (bool, str, int)) or v is None:
         return v
+    # (one that isn't a number is left empty: the game says which, and check() before it)
+    if not math.isfinite(v):
+        return None
     r = round(float(v), 3)
     # (headings are radians: a thousandth is a lot there, but 0.06 degrees is nothing to a skater)
     return int(r) if r == int(r) else r
@@ -578,8 +581,40 @@ def check_mesh(lay, o, say):
         say("WARN", "Cava un pozo y además tiene partes en el aire, todo en la misma pieza: el juego rellena lo de abajo. Separala en dos (Tab, L, P) y se pasa por debajo.", o)
 
 
+def broken(lay):
+    """Measurements that came out empty, which the game won't open (park-file.ts badNumber): whose they are."""
+    def empty(v):
+        if isinstance(v, dict):
+            return any(empty([c for c in x if c is not None] if k == "colors" and x else x) for k, x in v.items())
+        return any(empty(x) for x in v) if isinstance(v, list) else v is None
+
+    data = lay.to_dict()
+    names = {v: o for o, v in (*lay.ids.items(), *lay.boxes.items())}
+    for part in ("obstacles", "rails", "areas", "meshes"):
+        for x in data.get(part, []):
+            if empty(x):
+                yield names.get(x["id"]) or names.get(x["id"].removesuffix("-aire"))
+
+
+def nowhere(scene):
+    """What has a place or a point that isn't a number: nothing can be worked out from it."""
+    for o in pieces.pieces(scene):
+        co = np.zeros(0)
+        if o.type == "MESH":
+            co = np.empty(len(o.data.vertices) * 3, dtype=np.float32)
+            o.data.vertices.foreach_get("co", co)
+        if not np.isfinite(co).all() or not np.isfinite(np.array(o.matrix_world)).all():
+            yield o
+
+
+BROKEN = "Tiene una medida rota (un punto sin posición) y el juego no abre el park. Borrala y volvé a hacerla."
+
+
 def check(scene):
     """Everything that would go wrong in the game: a list of (level, text, object name or "")."""
+    lost = [("ERROR", BROKEN, o.name) for o in nowhere(scene)]
+    if lost:
+        return lost
     lay = Layout(scene)
     park = scene.sesh_park
     out = []
@@ -698,6 +733,9 @@ def check(scene):
             continue
         if z + max(p.height, p.height_end if k in ("RAIL", "HUBBA") else 0) < g - 0.01 and not lay.leans(o):
             say("WARN", "Quedó toda debajo del piso: no se ve ni se patina.", o)
+
+    for o in broken(lay):
+        say("ERROR", BROKEN, o)
 
     # Decoration.
     decor = lay.decor()

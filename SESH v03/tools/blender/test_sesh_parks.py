@@ -176,6 +176,14 @@ for i in side:
 assert bpy.ops.sesh.mark(finish="metal") == {"FINISHED"}
 bpy.ops.object.mode_set(mode="OBJECT")
 assert bpy.ops.sesh.mark() == {"FINISHED"} and finishes(made) == [2] * (64 - len(side)) + [3] * len(side) and len(side) == 16, finishes(made)
+# (two materials: the park's concrete, which goes with no colour of its own, and a red one on some faces)
+red = bpy.data.materials.new("Rojo")
+if red.node_tree is None:
+    red.use_nodes = True
+next(n for n in red.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (0.8, 0.02, 0.02, 1)
+made.data.materials.append(red)
+for f in made.data.polygons[:8]:
+    f.material_index = 1
 made.modifiers.new("Subdivision", "SUBSURF").subdivision_type = "SIMPLE"
 pill = bpy.data.objects.new("Cilindro", bpy.data.meshes.new("Cilindro"))
 bm = bmesh.new()
@@ -245,6 +253,8 @@ assert next(m for m in data["meshes"] if m["id"] == "libre-bowl")["lines"][0].ge
 # (with its Subdivision on: each half as its edge was)
 on = [sorted(set(r["finish"])) for r in next(m for m in data["meshes"] if m["id"] == "malla-libre")["lines"]]
 assert sorted(on) == [["coping"]] * 3 + [["metal"]], on
+gaps = next(m for m in data["meshes"] if m["id"] == "malla-libre")["colors"]
+assert gaps[0] is None and gaps[1] > 0 and not list(export.broken(lay)), gaps
 with open(os.path.join(OUT, "demo-nandu.floor.json"), "w") as f:
     json.dump([[round(float(a), 2), round(float(b), 2), round(float(c), 3)] for a, b, c in zip(gx.ravel(), gy.ravel(), z.ravel())], f, separators=(",", ":"))
 

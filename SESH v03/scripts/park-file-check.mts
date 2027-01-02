@@ -44,7 +44,7 @@ check("it's the map being played", () => {
 
 check("broken files say what's wrong", () => {
   const with_ = (o: object) => JSON.stringify({ ...JSON.parse(text), ...o });
-  for (const [bad, why] of [["{", /dañado/], ["{}", /no es un park/], [with_({ version: 99 }), /más nuevo/], [with_({ areas: [] }), /inicio/], [with_({ width: 9000 }), /grande/], [with_({ rails: [{ h: null }] }), /medida rota/]] as const)
+  for (const [bad, why] of [["{", /dañado/], ["{}", /no es un park/], [with_({ version: 99 }), /más nuevo/], [with_({ areas: [] }), /inicio/], [with_({ width: 9000 }), /grande/], [with_({ rails: [{ h: null }] }), /medida rota/], [with_({ meshes: [{ id: "m", verts: [0, null, 0], tris: [], lines: [], colors: [null, 5] }] }), /medida rota/]] as const)
     assert.throws(() => readPark(bad), why);
 });
 

@@ -65,7 +65,8 @@ export function readPark(text: string): { map: MapDef; decor: ParkDecor | null }
   if (f?.format !== "sesh-park") throw new Error("Ese archivo no es un park de SESH (.park.json).");
   if (f.version > PARK_FILE_VERSION) throw new Error("El park se hizo con un add-on más nuevo que el juego.");
   if (![f.obstacles, f.rails, f.areas].every(Array.isArray) || !(f.width > 0) || !(f.height > 0)) throw new Error("Al park le faltan datos: exportalo de nuevo desde Blender.");
-  const bad = badNumber(f, f.id);
+  // (a mesh's colours can have gaps: that material is the park's own concrete, or comes drawn in the .glb)
+  const bad = badNumber({ ...f, meshes: f.meshes?.map(({ colors, ...m }) => ({ ...m, colors: colors?.filter((c) => c !== null) })) }, f.id);
   if (bad) throw new Error(`Hay una medida rota en el park (${bad}).`);
   if (Math.max(f.width, f.height) > MAX_SIDE + 1) throw new Error("El park es demasiado grande.");
   const start = f.areas[0];

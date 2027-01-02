@@ -216,4 +216,14 @@ for lip, o in quarters.items():
     bpy.ops.object.mode_set(mode="OBJECT")
     at = o.data.attributes[mesh.FINISH].data
     assert [at[e.index].value for e in o.data.edges if e.use_seam] == [mesh.finish_of(lip)]
+# A point that isn't anywhere: said before the game refuses it, whether it's the piece or one of its corners.
+assert not list(export.broken(export.Layout(scene))) and not any(t == export.BROKEN for _, t, _ in export.check(scene))
+was = quarters["none"].location.x
+quarters["none"].location.x = float("nan")
+bpy.context.view_layer.update()
+assert export.check(scene) == [("ERROR", export.BROKEN, quarters["none"].name)]
+quarters["none"].location.x = was
+park_objs[0].data.vertices[0].co.z = float("nan")
+bpy.context.view_layer.update()
+assert export.check(scene) == [("ERROR", export.BROKEN, park_objs[0].name)]
 print("OK", bpy.app.version_string)
