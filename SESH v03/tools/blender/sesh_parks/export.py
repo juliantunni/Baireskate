@@ -17,7 +17,7 @@ from mathutils import Vector
 from mathutils.geometry import interpolate_bezier
 
 from . import constants as C
-from . import pieces, shapes
+from . import mesh, pieces, shapes
 
 U = C.UNITS
 QUARTER_TURN = math.pi / 2
@@ -77,6 +77,7 @@ class Layout:
                 name, n = f"{base}-{n}", n + 1
             used.add(name)
             self.ids[o] = name
+        self.meshes = mesh.shapes_of(scene)
 
     # --- Places ---
 
@@ -183,6 +184,14 @@ class Layout:
                 out.append((*self.at(x, y), p.width / 2 * U, p.length / 2 * U, -a, p.fillet * U))
         return out
 
+    def ground(self, gx, gy, pools=None, fillets=None):
+        """world.ts terrainAt: the floor with its bowls, and what hand-made shapes dig into it (game units)."""
+        h = shapes.terrain(self.pools() if pools is None else pools, self.fillets() if fillets is None else fillets, gx, gy)
+        if self.meshes:
+            made = mesh.tops(self.meshes, (gx - self.w / 2) / U, (self.h / 2 - gy) / U) * U
+            h = np.where((made > -np.inf) & (made < 0) & (h <= 0), np.minimum(h, made), h)
+        return h
+
     # --- What stands on it ---
 
     def block(self, obj, name, rect, z0, z1, top="concrete", side="concrete", quad=False, **extra):
@@ -205,15 +214,18 @@ class Layout:
             k = p.kind
             z = self.place(o)[2]
             half = (-p.width / 2, -p.length / 2, p.width / 2, p.length / 2)
-            if k in pieces.SQUARE_KINDS:
+            if k in pieces.RAMP_KINDS:
                 d = (p.run + p.deck) / 2
-                q = self.local(o, [(-p.width / 2, -d), (p.width / 2, d)])
+                # (its low edge, then its high one, going round)
+                q = self.local(o, [(-p.width / 2, -d), (p.width / 2, -d), (p.width / 2, d), (-p.width / 2, d)])
+                xs, ys = [c[0] for c in q], [c[1] for c in q]
                 a = self.place(o)[3]
                 look = "wood" if p.wood else "concrete"
                 out.append({
-                    "kind": "ramp", "id": name, "x0": min(q[0][0], q[1][0]), "y0": min(q[0][1], q[1][1]), "x1": max(q[0][0], q[1][0]), "y1": max(q[0][1], q[1][1]),
+                    "kind": "ramp", "id": name, "x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys),
                     "h": (z + p.height) * U, "base": z * U, "dir": "nwse"[round(a / QUARTER_TURN) % 4], "curve": "quarter" if k == "QUARTER" else "kicker",
                     "deck": p.deck * U, "top": look, "side": look,
+                    **({} if self.square(o) else {"up": {"x": -math.sin(a), "y": -math.cos(a)}, "quad": [{"x": c[0], "y": c[1]} for c in q]}),
                 })
             elif k in ("LEDGE", "PLATFORM"):
                 extra = {"metalEdges": True} if p.metal and k == "LEDGE" else {}
@@ -247,6 +259,29 @@ class Layout:
             out.append(r)
         return out
 
+    def free_meshes(self):
+        out = []
+        for s in self.meshes:
+            if not len(s.tris):
+                continue
+            # (only the corners in use, each place once)
+            places, index = np.unique(np.round(np.stack([s.verts[:, 0] * U + self.w / 2, self.h / 2 - s.verts[:, 1] * U, s.verts[:, 2] * U], axis=1), 2), axis=0, return_inverse=True)
+            m = {"id": self.ids[s.obj], "verts": places.ravel().tolist(), "tris": index.ravel()[s.tris].ravel().tolist(), "lines": []}
+            colors = mesh.colors(s.obj)
+            if any(c is not None for c in colors):
+                m.update(colors=colors, paint=np.clip(s.slots, 0, len(colors) - 1).tolist())
+            if mesh.textured(s.obj):
+                m["textured"] = True
+            for r in mesh.runs(s, self.meshes):
+                line = {"kind": r["kind"], "pts": [[*self.at(p.x, p.y), p.z * U] for p in r["pts"]]}
+                if r["closed"]:
+                    line["closed"] = True
+                if r["out"]:
+                    line["out"] = [[v.x, -v.y] for v in r["out"]]
+                m["lines"].append(line)
+            out.append(m)
+        return out
+
     def areas(self):
         order = ["principiante", "amateur", "avanzado", "pro"]
         names = {"principiante": "Principiante", "amateur": "Amateur", "avanzado": "Avanzado", "pro": "Profesional"}
@@ -262,6 +297,10 @@ class Layout:
     def decor(self):
         c = pieces.collection(self.scene, C.DECOR)
         return sorted((o for o in c.all_objects if o.type in {"MESH", "CURVE", "FONT", "SURFACE"} and o.sesh.kind == "NONE" and not o.hide_render), key=lambda o: o.name)
+
+    def in_file(self):
+        """What goes in the .glb: the decoration, and the hand-made shapes with a picture on."""
+        return self.decor() + [s.obj for s in self.meshes if len(s.tris) and mesh.textured(s.obj)]
 
     def decor_box(self, obj, name):
         """The invisible box round a solid thing: turned with it if it stands straight, square to the map if not."""
@@ -303,6 +342,8 @@ class Layout:
             "width": self.w, "height": self.h, "outside": C.OUTSIDE_M * U,
             "obstacles": self.obstacles(), "rails": self.rails(), "areas": areas,
         }
+        if self.meshes:
+            out["meshes"] = self.free_meshes()
         if decor:
             out["decor"] = decor
         return clean(out)
@@ -346,6 +387,29 @@ def steepness(p):
     return None
 
 
+def check_mesh(lay, o, say):
+    s = next(s for s in lay.meshes if s.obj == o)
+    if not len(s.tris):
+        return say("ERROR", "La malla no tiene caras.", o)
+    if len(s.tris) > C.MESH_TRIS_MAX:
+        say("ERROR", f"Tiene {len(s.tris):,} triángulos: el máximo es {C.MESH_TRIS_MAX:,}. Bajá la subdivisión o pasale un Decimate.".replace(",", "."), o)
+    elif len(s.tris) > C.MESH_TRIS_WARN:
+        say("WARN", f"Tiene {len(s.tris):,} triángulos: para celulares conviene menos de {C.MESH_TRIS_WARN:,}.".replace(",", "."), o)
+    lo, hi = s.verts.min(axis=0), s.verts.max(axis=0)
+    if max(-lo[0], hi[0]) > lay.w / U / 2 + 0.01 or max(-lo[1], hi[1]) > lay.h / U / 2 + 0.01:
+        say("ERROR", "Se sale del terreno.", o)
+    if lo[2] < -6:
+        say("ERROR", "Baja más de 6 m: es demasiado hondo.", o)
+    # Overhangs: an underside well above the floor with nothing but air below.
+    a, b, c = (s.verts[s.tris[:, i]] for i in range(3))
+    n = np.cross(b - a, c - a)
+    size = np.linalg.norm(n, axis=1)
+    mid = (a + b + c) / 3
+    under = (n[:, 2] < -0.5 * np.maximum(size, 1e-9)) & (mid[:, 2] > max(lo[2], 0) + 0.3) & (size > 0.02)
+    if under.any():
+        say("WARN", "Tiene partes que quedan en el aire: el juego las rellena hasta el piso, no se puede pasar por debajo.", o)
+
+
 def check(scene):
     """Everything that would go wrong in the game: a list of (level, text, object name or "")."""
     lay = Layout(scene)
@@ -374,7 +438,7 @@ def check(scene):
     pools, fillets = lay.pools(), lay.fillets()
 
     def ground(x, y):
-        return float(shapes.terrain(pools, fillets, np.array([x]), np.array([y]))[0]) / U
+        return float(lay.ground(np.array([x]), np.array([y]), pools, fillets)[0]) / U
 
     solid = []
     for o in lay.objs:
@@ -383,18 +447,19 @@ def check(scene):
         x, y, z, a = lay.place(o)
         _, rot, scale = o.matrix_world.decompose()
         e = rot.to_euler("XYZ")
-        if k != "BOWL_FREE":
+        if k not in ("BOWL_FREE", mesh.KIND):
             if abs(e.x) > 0.01 or abs(e.y) > 0.01:
                 say("ERROR", "Está inclinada: las piezas solo giran sobre el eje vertical. La pendiente va en sus medidas.", o)
             if any(abs(v - 1) > 1e-3 for v in scale):
                 say("ERROR", "Quedó escalada (¿por un objeto padre?): sacale el padre y cambiá sus medidas.", o)
-        if k in pieces.SQUARE_KINDS and not lay.square(o):
-            say("ERROR", "Las rampas solo miran a los cuatro lados del mapa (giros de 90°).", o)
         if o.library or o.type not in ("MESH", "CURVE"):
             say("ERROR", "No es una pieza válida: borrala y agregala de nuevo.", o)
             continue
 
         # Inside the ground.
+        if k == mesh.KIND:
+            check_mesh(lay, o, say)
+            continue
         if k == "BOWL_FREE":
             pts = curve_points(o)
             sp = o.data.splines
@@ -406,7 +471,7 @@ def check(scene):
             corners = [lay.at(q[0], q[1]) for q in pts]
         else:
             hx, hy = p.width / 2, p.length / 2
-            if k in pieces.SQUARE_KINDS:
+            if k in pieces.RAMP_KINDS:
                 hy = (p.run + p.deck) / 2
             elif k == "STAIRS":
                 hy = (p.steps * p.tread + p.deck) / 2
@@ -417,7 +482,7 @@ def check(scene):
             elif k == "START":
                 hx = hy = 0.1
             corners = lay.local(o, pieces.rectangle(2 * hx, 2 * hy))
-            if k in ("LEDGE", "PLATFORM", "STAIRS", "WALL", "COLUMN", *pieces.SQUARE_KINDS):
+            if k in ("LEDGE", "PLATFORM", "STAIRS", "WALL", "COLUMN", *pieces.RAMP_KINDS):
                 solid.append((o, x, y, a, hx, hy, z))
         if any(cx < -0.01 or cy < -0.01 or cx > lay.w + 0.01 or cy > lay.h + 0.01 for cx, cy in corners):
             say("ERROR", "Se sale del terreno.", o)
@@ -464,11 +529,11 @@ def check(scene):
 
     for o in lay.objs:
         k = o.sesh.kind
-        if k in pieces.FLOOR_KINDS:
+        if k in pieces.FLOOR_KINDS or k == mesh.KIND:
             continue
         x, y, z, _ = lay.place(o)
         g = ground(*lay.at(x, y))
-        under = top_under(x, y, o)
+        under = max(top_under(x, y, o), mesh.top(lay.meshes, x, y) or -math.inf)
         if k == "START":
             if under > 0.05:
                 say("ERROR", "El inicio cae adentro de otra pieza.", o)
@@ -507,6 +572,15 @@ def check(scene):
 
 
 def write_glb(path, objs):
+    # (from a timer there's no window at hand, and the exporter asks for one)
+    wm = bpy.context.window_manager
+    if bpy.context.window is None and wm and wm.windows:
+        with bpy.context.temp_override(window=wm.windows[0]):
+            return _write_glb(path, objs)
+    return _write_glb(path, objs)
+
+
+def _write_glb(path, objs):
     """Only these objects, modifiers applied, in one .glb. Leaves the selection and what's hidden as it was."""
     view = bpy.context.view_layer
     if bpy.context.mode != "OBJECT":
@@ -543,7 +617,7 @@ def save(scene, folder, whole=False):
     name = slug(scene.sesh_park.name)
     made = []
     decor = None
-    objs = lay.decor()
+    objs = lay.in_file()
     glb = os.path.join(folder, f"{name}.glb")
     if objs:
         write_glb(glb, objs)
@@ -554,7 +628,7 @@ def save(scene, folder, whole=False):
         json.dump(lay.to_dict(decor), f, ensure_ascii=False, separators=(",", ":"))
     made.insert(0, path)
     if whole:
-        everything = objs + [o for o in lay.objs if o.sesh.kind not in ("START", *pieces.FLOOR_KINDS)]
+        everything = objs + [o for o in lay.objs if o not in objs and o.sesh.kind not in ("START", *pieces.FLOOR_KINDS)]
         if scene.sesh_park.floor:
             everything.append(scene.sesh_park.floor)
         full = os.path.join(folder, f"{name}-completo.glb")

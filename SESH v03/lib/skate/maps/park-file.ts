@@ -1,4 +1,4 @@
-import { POLY_R, polyLobe, pool, type BoxObstacle, type Lobe, type MapDef, type Obstacle, type PoolObstacle, type Rail, type RampObstacle } from "./types";
+import { POLY_R, polyLobe, pool, type BoxObstacle, type FreeMesh, type Lobe, type MapDef, type Obstacle, type PoolObstacle, type Rail, type RampObstacle } from "./types";
 
 /**
  * A park made in Blender with the SESH Parks add-on (tools/blender/sesh_parks), as the game's own map.
@@ -23,11 +23,13 @@ interface ParkFile {
   outside?: number;
   obstacles: (BoxObstacle | RampObstacle | FilePool)[];
   rails: Rail[];
+  /** (version 2) */
+  meshes?: FreeMesh[];
   areas: { id: string; name: string; x: number; y: number; heading: number }[];
   decor?: ParkDecor;
 }
 
-export const PARK_FILE_VERSION = 1;
+export const PARK_FILE_VERSION = 2;
 /** Positions online reach 1638. */
 const MAX_SIDE = 95 * 15;
 
@@ -68,6 +70,10 @@ export function readPark(text: string): { map: MapDef; decor: ParkDecor | null }
   if (Math.max(f.width, f.height) > MAX_SIDE + 1) throw new Error("El park es demasiado grande.");
   const start = f.areas[0];
   if (!start) throw new Error("El park no tiene punto de inicio.");
+  for (const m of f.meshes ?? []) {
+    const n = m.verts.length / 3;
+    if (!m.tris.every((i) => Number.isInteger(i) && i >= 0 && i < n)) throw new Error(`Una malla del park está rota (${m.id}): exportalo de nuevo desde Blender.`);
+  }
   const obstacles = f.obstacles.map((o): Obstacle => (o.kind === "pool" ? pool(o.id, o.profile, o.lobes.map(lobeOf), o.coping, "concrete") : o));
   return {
     map: {
@@ -79,6 +85,7 @@ export function readPark(text: string): { map: MapDef; decor: ParkDecor | null }
       theme: "plaza",
       obstacles,
       rails: f.rails,
+      meshes: f.meshes ?? [],
       slowZones: [],
       spawn: { x: start.x, y: start.y, heading: start.heading },
       areas: f.areas,
@@ -92,7 +99,11 @@ export const TRIED_PARK_KEY = "sesh-park-file";
 export const PARK_TEST_PATH = "/parks";
 
 export function triedPark(): MapDef | null {
-  if (typeof window === "undefined" || window.location?.pathname !== PARK_TEST_PATH) return null;
+  if (typeof window === "undefined") return null;
+  // (the local game Blender opens hands it over as it loads: tools/blender/game/main.ts)
+  const given = (window as { __seshPark?: string }).__seshPark;
+  if (given) return readPark(given).map;
+  if (window.location?.pathname !== PARK_TEST_PATH) return null;
   try {
     const text = sessionStorage.getItem(TRIED_PARK_KEY);
     return text ? readPark(text).map : null;

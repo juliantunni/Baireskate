@@ -86,8 +86,8 @@ function Ride({ text, onChange, onError }: { text: string; onChange: () => void;
       const { runParkTest } = await import("@/lib/skate/render3d/park-test");
       if (gone || !box.current) return;
       const end = await runParkTest(box.current, kept ? await kept.arrayBuffer() : null, setState);
-      if (gone) end();
-      else stop = end;
+      if (gone) end.stop();
+      else stop = end.stop;
     })().catch((e: Error) => onError(e.message));
     return () => {
       gone = true;
@@ -113,7 +113,7 @@ function Ride({ text, onChange, onError }: { text: string; onChange: () => void;
       </button>
       {state?.trick ? <p className="pointer-events-none absolute inset-x-0 top-24 text-center text-4xl font-black drop-shadow-lg">{state.trick}</p> : null}
       <p className="pointer-events-none absolute inset-x-0 bottom-4 text-center text-sm text-white drop-shadow">
-        WASD: andar · Clic izquierdo y arrastrar: trucos y grinds · B: bajarse de la tabla · V: cámara · R: volver al inicio · 1 a 4: otros inicios
+        WASD: andar · Clic izquierdo y arrastrar: trucos y grinds · B: bajarse de la tabla · V: cámara · C: personaje · R: volver al inicio · 1 a 4: otros inicios
       </p>
     </>
   );

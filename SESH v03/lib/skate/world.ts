@@ -1,6 +1,7 @@
 import { clamp, type Vec2 } from "./math";
+import { DUG, MESH_CLIFF, buildMeshFloor, type MeshEdge } from "./free-mesh";
 import { ACTIVE_MAP } from "./maps";
-import { WALL_H, type BoxObstacle, type BowlObstacle, type Deck, type DeckRail, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
+import { WALL_H, type BoxObstacle, type BowlObstacle, type Deck, type DeckRail, type FreeMesh, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
 
 export type { BoxObstacle, BowlObstacle, Lobe, Material, MapDef, Obstacle, PoolObstacle, Rail, RampDir, RampObstacle } from "./maps/types";
 
@@ -109,6 +110,15 @@ export const SPAWN = ACTIVE_MAP.spawn;
 export const AREAS = ACTIVE_MAP.areas ?? [{ id: "spawn", name: "Inicio", ...ACTIVE_MAP.spawn }];
 export const TUBES = ACTIVE_MAP.tubes ?? [];
 export const SHELLS = ACTIVE_MAP.shells ?? [];
+/** The shapes modelled by hand, as floor (null: none in this map). */
+const MESHES = ACTIVE_MAP.meshes?.length ? buildMeshFloor(ACTIVE_MAP.meshes) : null;
+/** The edges round what they dig into the ground, in plan. */
+export const MESH_RIM = MESHES?.rim ?? [];
+/** Dug out by a hand-made shape: it's the floor there, the ground isn't drawn. */
+export const dugAt = (x: number, y: number): boolean => {
+  const top = MESHES ? MESHES.top(x, y) : -Infinity;
+  return top > -Infinity && top < DUG;
+};
 export const ENTREPISOS = ACTIVE_MAP.entrepisos ?? [];
 /** Every floor up in the air, and the railings round them. */
 const DECKS: readonly Deck[] = ENTREPISOS.flatMap((e) => [e.floor, ...e.stairs]);
@@ -177,8 +187,19 @@ export function quadDistance(q: readonly { x: number; y: number }[], x: number, 
   return inside ? worst : edge;
 }
 
+/** A turned ramp: how far off its middle line, and half its width. */
+function rampAcross(r: RampObstacle, x: number, y: number): { off: number; half: number } {
+  const up = r.up!;
+  const [a, b] = [r.quad![0]!, r.quad![1]!];
+  return { off: Math.abs((x - (a.x + b.x) / 2) * up.y - (y - (a.y + b.y) / 2) * up.x), half: Math.hypot(b.x - a.x, b.y - a.y) / 2 };
+}
+
 /** Distance from the ramp's low edge along the rising direction, and the ramp's full depth. */
 function rampAxis(r: RampObstacle, x: number, y: number): { s: number; depth: number } {
+  if (r.up && r.quad) {
+    const [a, b, c] = [r.quad[0]!, r.quad[1]!, r.quad[2]!];
+    return { s: (x - a.x) * r.up.x + (y - a.y) * r.up.y, depth: Math.hypot(c.x - b.x, c.y - b.y) };
+  }
   switch (r.dir) {
     case "n":
       return { s: r.y1 - y, depth: r.y1 - r.y0 };
@@ -205,7 +226,7 @@ function rampSlope(r: RampObstacle, x: number, y: number): Vec2 {
   const run = depth - r.deck;
   if (s < 0 || s >= run) return { x: 0, y: 0 };
   const k = ((r.h - r.base) / run) * (r.curve === "quarter" ? (2 * s) / run : 1);
-  const up = rampUphill(r.dir);
+  const up = rampUphill(r);
   return { x: up.x * k, y: up.y * k };
 }
 
@@ -252,7 +273,7 @@ export function onTransition(x: number, y: number): boolean {
       return true;
     }
   }
-  return false;
+  return onMeshTransition(x, y);
 }
 
 /**
@@ -750,7 +771,61 @@ export function inVertBowl(x: number, y: number, margin = 0): boolean {
 }
 
 export function onVertWall(x: number, y: number): boolean {
-  return vertWallAt(x, y) !== null;
+  if (vertWallAt(x, y) !== null) return true;
+  if (!MESHES || !onMesh(x, y, heightAt(x, y))) return false;
+  const g = slopeAt(x, y);
+  return Math.hypot(g.x, g.y) > 1.5;
+}
+
+/** A hand-made shape is what you're on here (`h`: the height there). */
+function onMesh(x: number, y: number, h: number): boolean {
+  return MESHES !== null && Math.abs(MESHES.top(x, y) - h) < 0.01;
+}
+
+/** On a hand-made shape where it curves up like a transition (a flat bank doesn't). */
+function onMeshTransition(x: number, y: number): boolean {
+  const h = heightAt(x, y);
+  if (!onMesh(x, y, h)) return false;
+  const g = slopeAt(x, y);
+  const steep = Math.hypot(g.x, g.y);
+  if (steep < 0.15) return false;
+  const k = 5;
+  const [dx, dy] = [(g.x / steep) * k, (g.y / steep) * k];
+  // (a lip's far side, flat or falling away, says nothing: look from as far up as there's wall)
+  for (const back of [0, k]) {
+    const at = (t: number) => heightAt(x + dx * t - (dx / k) * back, y + dy * t - (dy / k) * back);
+    if (at(1) + at(-1) - 2 * at(0) > 0.1 * k) return true;
+  }
+  return false;
+}
+
+/** The nearest point of a mesh's edge: how far, how high it is there, and the way from it to (x, y). */
+function edgeNear(e: MeshEdge, x: number, y: number): { d: number; top: number; nx: number; ny: number } {
+  const dx = e.bx - e.ax;
+  const dy = e.by - e.ay;
+  const t = clamp(((x - e.ax) * dx + (y - e.ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  const [ox, oy] = [x - e.ax - dx * t, y - e.ay - dy * t];
+  const d = Math.hypot(ox, oy);
+  return { d, top: e.za + (e.zb - e.za) * t, nx: d > 1e-6 ? ox / d : 0, ny: d > 1e-6 ? oy / d : 0 };
+}
+
+/** The side of a hand-made shape you're up against, standing above z by more than a step. */
+function meshWall(x: number, y: number, z: number, reach: number): { nx: number; ny: number; d: number; top: number } | null {
+  if (!MESHES) return null;
+  let best: { nx: number; ny: number; d: number; top: number } | null = null;
+  for (const e of MESHES.edges(x, y)) {
+    if (e.lip || z >= Math.max(e.za, e.zb) - 3) continue;
+    const c = edgeNear(e, x, y);
+    if (c.d < 1e-6 || c.d > reach || z >= c.top - 3 || (best && c.d >= best.d) || flushEdge(c, x, y)) continue;
+    best = c;
+  }
+  return best;
+}
+
+/** The floor runs up level to that edge from this side: nothing to bump into. */
+function flushEdge(c: { d: number; top: number; nx: number; ny: number }, x: number, y: number): boolean {
+  const k = c.d - 0.3;
+  return heightAt(x - c.nx * k, y - c.ny * k) >= c.top - 1.5;
 }
 
 /** Steepest a vert wall reads to the riding physics (enough to pull you back down it, never a "cliff"). */
@@ -789,7 +864,12 @@ export function terrainAt(x: number, y: number): number {
     // rounded instead of a crease.
     h = ph > 0 ? Math.max(h, ph) : h < 0 && ph < 0 ? smoothMin(h, ph, Math.min(POOL_JOIN, -h, -ph)) : Math.min(h, ph);
   }
-  return h + filletHeight(x, y);
+  h += filletHeight(x, y);
+  if (MESHES) {
+    const top = MESHES.top(x, y);
+    if (top > -Infinity && top < 0) h = h > 0 ? h : Math.min(h, top);
+  }
+  return h;
 }
 
 /**
@@ -830,6 +910,8 @@ export function wallAt(x: number, y: number, z: number, reach: number): { id: st
     ny /= l;
     best = { id: o.id, nx, ny, d, top: o.h };
   }
+  const m = meshWall(x, y, z, reach);
+  if (m && (!best || m.d < best.d) && z <= m.top - WALL_RIDE_TOP && m.top - Math.min(heightAt(x, y), heightAt(x + m.nx * 20, y + m.ny * 20)) >= WALL_RIDE_MIN_H) best = { id: "malla", ...m };
   return best;
 }
 /**
@@ -873,6 +955,8 @@ export function wallSlide(x: number, y: number, z: number, reach: number): { nx:
     if (d < -1 || d > reach || (best && d >= best.d)) continue;
     best = { nx, ny, d };
   }
+  const m = meshWall(x, y, z, reach);
+  if (m && (!best || m.d < best.d)) best = m;
   return best;
 }
 
@@ -898,8 +982,9 @@ export function poolAt(x: number, y: number): PoolObstacle | null {
 }
 
 /** Uphill unit vector of a ramp. */
-export function rampUphill(dir: RampDir): Vec2 {
-  switch (dir) {
+function rampUphill(r: RampObstacle): Vec2 {
+  if (r.up) return r.up;
+  switch (r.dir) {
     case "n":
       return { x: 0, y: -1 };
     case "s":
@@ -923,6 +1008,8 @@ export function heightAt(x: number, y: number): number {
     if (o.kind === "bowl" && Math.hypot(x - o.cx, y - o.cy) >= o.outer) continue;
     h = Math.max(h, top);
   }
+  const made = MESHES ? MESHES.top(x, y) : -Infinity;
+  if (made > h && made >= 0) h = made;
   // Concrete hubbas are solid blocks: their top is floor you ride up onto (one that comes up out of the
   // deck like a ramp included), not something you pass through.
   return Math.max(h, hubbaTopAt(x, y));
@@ -951,6 +1038,12 @@ export function slopeAt(x: number, y: number): Vec2 {
   const minmod = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
   const hx = minmod((heightAt(x + e, y) - h) / e, (h - heightAt(x - e, y)) / e);
   const hy = minmod((heightAt(x, y + e) - h) / e, (h - heightAt(x, y - e)) / e);
+  // A hand-made shape's faces are as steep as they were modelled, up to where they count as walls.
+  if ((Math.abs(hx) > 2.5 || Math.abs(hy) > 2.5) && onMesh(x, y, h)) {
+    const g = Math.hypot(hx, hy);
+    const k = g > MESH_CLIFF ? 0 : Math.min(1, VERT_MAX_SLOPE / g);
+    return { x: hx * k, y: hy * k };
+  }
   // Box edges look like cliffs to a finite difference; only ramps have real slopes.
   return { x: Math.abs(hx) > 2.5 ? 0 : hx, y: Math.abs(hy) > 2.5 ? 0 : hy };
 }
@@ -979,6 +1072,7 @@ function rampBlocks(o: RampObstacle, fx: number, fy: number, x: number, y: numbe
   // A ramp sitting on something can't be climbed into from below its base.
   if (z < (o.onFloor ? terrainAt(x, y) : o.base) - 3) return true;
   if (enteredFromLowEdge(o, fx, fy, radius)) return false;
+  if (o.up) return z < rampHeight(o, x, y) - 3;
   return z < rampHeight(o, clamp(x, o.x0, o.x1 - 0.01), clamp(y, o.y0, o.y1 - 0.01)) - 3;
 }
 
@@ -1002,6 +1096,15 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
       return true;
     }
     if (rampBlocks(o, fx, fy, x, y, z, radius)) return true;
+  }
+  // Where a hand-made shape stops or drops sheer.
+  if (MESHES) {
+    for (const e of MESHES.edges(x, y)) {
+      if (e.lip || z >= Math.max(e.za, e.zb) - 3) continue;
+      const c = edgeNear(e, x, y);
+      if (c.d >= radius || z >= c.top - 3) continue;
+      if (c.d < edgeNear(e, fx, fy).d - 1e-6 && !flushEdge(edgeNear(e, fx, fy), fx, fy)) return true;
+    }
   }
   for (const rail of RAILS) {
     if (rail.material === "concrete") continue;
@@ -1091,6 +1194,10 @@ function distanceToRail(rail: Rail, x: number, y: number): number {
 }
 
 function enteredFromLowEdge(r: RampObstacle, fx: number, fy: number, radius: number): boolean {
+  if (r.up) {
+    const { off, half } = rampAcross(r, fx, fy);
+    return rampAxis(r, fx, fy).s <= 0 && off < half + radius;
+  }
   const withinX = fx >= r.x0 - radius && fx < r.x1 + radius;
   const withinY = fy >= r.y0 - radius && fy < r.y1 + radius;
   switch (r.dir) {
@@ -1147,13 +1254,18 @@ function copingLine(r: RampObstacle): GrindLine {
   const l = copingSegment(r);
   if (!r.wall) return l;
   // The wall stops you a body-width short of the top: the wall ride starts there.
-  const up = rampUphill(r.dir);
+  const up = rampUphill(r);
   const k = 4;
   return { ...l, ax: l.ax - up.x * k, ay: l.ay - up.y * k, bx: l.bx - up.x * k, by: l.by - up.y * k, wall: true, bar: false };
 }
 
 function copingSegment(r: RampObstacle): GrindLine {
   const id = `${r.id}-coping`;
+  if (r.up && r.quad) {
+    const [b, c] = [r.quad[2]!, r.quad[3]!];
+    const k = r.deck;
+    return line(id, "coping", b.x - r.up.x * k, b.y - r.up.y * k, c.x - r.up.x * k, c.y - r.up.y * k, r.h, r.dir);
+  }
   switch (r.dir) {
     case "n":
       return line(id, "coping", r.x0, r.y0 + r.deck, r.x1, r.y0 + r.deck, r.h, r.dir);
@@ -1321,8 +1433,22 @@ function withoutMouthStubs(lines: GrindLine[]): GrindLine[] {
   return lines.filter((l) => !drop.has(l.id));
 }
 
+/** The edges marked on a hand-made shape, each run a chain. */
+function meshLines(m: FreeMesh): GrindLine[] {
+  return m.lines.flatMap((l, k) => {
+    const n = l.pts.length - 1;
+    const id = (i: number) => `${m.id}-${l.kind}-${k}-${(i + n) % n}`;
+    return Array.from({ length: n }, (_, i) => {
+      const [a, b, out] = [l.pts[i]!, l.pts[i + 1]!, l.out?.[i]];
+      const next = i < n - 1 || (l.closed && n > 2) ? id(i + 1) : undefined;
+      const prev = i > 0 || (l.closed && n > 2) ? id(i - 1) : undefined;
+      return { ...line(id(i), l.kind, a[0], a[1], b[0], b[1], a[2], undefined, b[2]), next, prev, out: out ? { x: out[0], y: out[1] } : undefined };
+    });
+  });
+}
+
 function buildGrindLines(): GrindLine[] {
-  const lines: GrindLine[] = [];
+  const lines: GrindLine[] = (ACTIVE_MAP.meshes ?? []).flatMap(meshLines);
   for (const o of OBSTACLES) {
     if (o.kind === "box" && o.grindable && o.quad) {
       o.quad.forEach((a, i) => {
@@ -1335,14 +1461,14 @@ function buildGrindLines(): GrindLine[] {
       lines.push(line(`${o.id}-w`, "ledge", o.x0, o.y0, o.x0, o.y1, o.h));
       lines.push(line(`${o.id}-e`, "ledge", o.x1, o.y0, o.x1, o.y1, o.h));
     } else if (o.kind === "ramp" && o.curve === "quarter") {
-      lines.push({ ...copingLine(o), out: rampUphill(o.dir) });
+      lines.push({ ...copingLine(o), out: rampUphill(o) });
     } else if (o.kind === "bowl" && o.deck > 0) {
       lines.push(...rimLines(o));
     } else if (o.kind === "pool" && (o.coping || o.lobes.some((l) => l.coping))) {
       lines.push(...poolCoping(o));
     }
   }
-  for (const r of DECK_RAMPS) if (r.curve === "quarter") lines.push({ ...copingLine(r), out: rampUphill(r.dir), onDeck: true });
+  for (const r of DECK_RAMPS) if (r.curve === "quarter") lines.push({ ...copingLine(r), out: rampUphill(r), onDeck: true });
   // Steel and wooden rails: one bar down the middle. Concrete hubbas: a ledge along each top edge (you
   // grind and slide their corners, like a box's), half their width out either side.
   const railLines = RAILS.flatMap((rail) => {

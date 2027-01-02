@@ -1,13 +1,16 @@
 import * as THREE from "three";
+import { gamepad } from "../gamepad";
 import { controls } from "../input";
+import { clamp } from "../math";
 import { attachPlayfieldInput } from "../playfield-input";
 import { SkaterSim, boardPose, horizontalSpeed, stallKind } from "../physics";
 import { DEFAULT_BOARD } from "../../legacy/types";
+import { CHARACTERS } from "../prefs";
 import { Camera } from "../render/camera";
 import { AREAS, OUTSIDE, WORLD_H, WORLD_W, floorSlope, heightAt, outsideBy } from "../world";
 import { buildBoardModel } from "./board-model";
 import { loadParkDecor } from "./park-decor";
-import { loadFirstRiders } from "./rider-models";
+import { loadRiderModel } from "./rider-models";
 import { RIDER_SIZE } from "./rider-size";
 import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildScenery, updateShellOcclusion } from "./scenery";
 import { buildSkater, poseSkater } from "./skater3d";
@@ -35,9 +38,31 @@ export interface ParkTestState {
   high: boolean;
 }
 
-export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | null, onState: (s: ParkTestState) => void): Promise<() => void> {
+/** Where you were, to carry on there when the park changes under you. */
+export interface ParkPlace {
+  x: number;
+  y: number;
+  heading: number;
+  high: boolean;
+  rider: number;
+}
+
+export interface ParkTest {
+  stop(): void;
+  place(): ParkPlace;
+  /** The next character (or the one before: -1). */
+  rider(step: number): void;
+}
+
+/** (they have no name in the game: here they're only a number) */
+export const RIDERS = CHARACTERS.length;
+const GUEST = CHARACTERS.findIndex((c) => c.id === "cucaracha");
+
+export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | null, onState: (s: ParkTestState) => void, from: ParkPlace | null = null): Promise<ParkTest> {
   THREE.ColorManagement.enabled = false;
-  await loadFirstRiders(null);
+  let who = clamp(Math.round(from?.rider ?? GUEST), 0, RIDERS - 1);
+  await loadRiderModel(CHARACTERS[who]!.id);
+  gamepad.start();
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -54,15 +79,25 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
   scene.add(buildGround(), buildObstacles(), buildBars(), buildScenery());
   if (decor) scene.add(await loadParkDecor(decor, WORLD_W, WORLD_H));
   const lights = addToonLights(scene);
-  const rig = buildSkater("cucaracha");
+  let rig = buildSkater(CHARACTERS[who]!.id);
+  const rider = (step: number) => {
+    who = (who + step + RIDERS) % RIDERS;
+    const id = CHARACTERS[who]!.id;
+    void loadRiderModel(id).then(() => {
+      if (CHARACTERS[who]!.id !== id) return;
+      scene.remove(rig.root);
+      rig = buildSkater(id);
+      scene.add(rig.root);
+    });
+  };
   const board = buildBoardModel(DEFAULT_BOARD).group;
   board.scale.setScalar(BOARD_SCALE);
   scene.add(rig.root, board);
 
   const camera3 = new THREE.PerspectiveCamera(50, 1, 2, 4000);
   const camera = new Camera();
-  let high = false;
-  camera.setBlend(0);
+  let high = from?.high ?? false;
+  camera.setBlend(high ? 1 : 0);
   const post = new ToonPost({ fxaa: true });
   const resize = () => {
     const w = container.clientWidth || 1;
@@ -88,12 +123,17 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
     camera.snapYaw(a.heading);
   };
   start();
+  if (from && outsideBy(from.x, from.y) < OUTSIDE) {
+    Object.assign(sim.s, { x: from.x, y: from.y, z: heightAt(from.x, from.y), heading: from.heading });
+    camera.snapYaw(from.heading);
+  }
 
   let elapsed = 0;
   const playfield = attachPlayfieldInput(canvas, { playing: () => true, now: () => elapsed, recenter: () => camera.recenter(sim.s.heading), unlock: () => undefined });
   const down = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === "KeyR") start();
+    else if (e.code === "KeyC" && !e.repeat) rider(e.shiftKey ? -1 : 1);
     else if (e.code === "KeyV" && !e.repeat) {
       high = !high;
       camera.setBlend(high ? 1 : 0);
@@ -193,9 +233,9 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
   };
   raf = requestAnimationFrame(loop);
   // (for the automatic check: drive it without a keyboard, look from above)
-  Object.assign(window, { __parkTest: { sim, scene, renderer, camera3, post, start } });
+  Object.assign(window, { __parkTest: { sim, scene, renderer, camera3, post, start, rider } });
 
-  return () => {
+  const stop = () => {
     cancelAnimationFrame(raf);
     watcher.disconnect();
     playfield.detach();
@@ -207,4 +247,5 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
     renderer.dispose();
     canvas.remove();
   };
+  return { stop, rider, place: () => ({ x: sim.s.x, y: sim.s.y, heading: sim.s.heading, high, rider: who }) };
 }

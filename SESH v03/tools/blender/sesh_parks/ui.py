@@ -7,7 +7,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatPrope
 from bpy_extras.io_utils import ImportHelper
 
 from . import constants as C
-from . import export, floor, pieces
+from . import export, floor, mesh, pieces, play
 
 
 class SESH_PG_issue(bpy.types.PropertyGroup):
@@ -29,6 +29,7 @@ class SESH_PG_park(bpy.types.PropertyGroup):
     length: FloatProperty(name="Largo (Y)", min=10, max=C.MAX_SIDE_M, default=30, subtype="DISTANCE", unit="LENGTH", update=_resized)
     live: BoolProperty(name="Piso en vivo", description="Redibuja el piso solo, con cada cambio en los bowls", default=True, update=_resized)
     floor_step: EnumProperty(name="Detalle", description="Tamaño de la grilla del piso en Blender (no cambia nada en el juego)", items=[("0.5", "Bajo", ""), ("0.25", "Medio", ""), ("0.125", "Alto", "")], default="0.25", update=_resized)
+    follow: BoolProperty(name="Actualizar solo", description="Cada cambio que hacés acá aparece en el juego abierto, sin tocar nada", default=True)
     folder: StringProperty(name="Carpeta", description="Dónde guardar los archivos. // es la carpeta del .blend", subtype="DIR_PATH", default="//")
     whole: BoolProperty(name="Sumar .glb completo", description="Además, todo el park en un solo modelo, para verlo en otros programas. El juego no lo usa", default=False)
     issues: CollectionProperty(type=SESH_PG_issue)
@@ -125,6 +126,94 @@ class SESH_OT_to_decor(bpy.types.Operator):
             for c in list(o.users_collection):
                 c.objects.unlink(o)
             to.objects.link(o)
+        return {"FINISHED"}
+
+
+class SESH_OT_to_mesh(bpy.types.Operator):
+    bl_idname = "sesh.to_mesh"
+    bl_label = "Convertir en malla libre"
+    bl_description = "El juego toma la forma del modelo tal cual: se edita con Tab, se esculpe y acepta modificadores. Una pieza convertida deja de tener medidas"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return _has_park(context) and context.mode == "OBJECT" and any(o.type == "MESH" and o.sesh.kind != mesh.KIND for o in context.selected_objects)
+
+    def execute(self, context):
+        scene = context.scene
+        home = pieces.collection(scene, C.PIECES)
+        done, left = 0, []
+        for o in context.selected_objects:
+            if o.type != "MESH" or o.sesh.kind == mesh.KIND or o == scene.sesh_park.floor:
+                continue
+            if o.sesh.kind != "NONE":
+                if not pieces.to_free(o, scene):
+                    left.append(o.name)
+                    continue
+            else:
+                for c in list(o.users_collection):
+                    c.objects.unlink(o)
+                home.objects.link(o)
+                o.sesh.kind = mesh.KIND
+            done += 1
+        if left:
+            self.report({"WARNING"}, "Estas no se pueden convertir: " + ", ".join(left))
+        return {"FINISHED"} if done else {"CANCELLED"}
+
+
+class SESH_OT_mark(bpy.types.Operator):
+    bl_idname = "sesh.mark"
+    bl_label = "Marcar bordes para grindear"
+    bl_description = "Los bordes marcados (en rojo, en modo edición) se grindean. Arriba de una transición son coping; los demás, borde de cajón"
+    bl_options = {"REGISTER", "UNDO"}
+    clear: BoolProperty(name="Desmarcar", default=False)
+
+    @classmethod
+    def poll(cls, context):
+        return _has_park(context) and context.object is not None and context.object.sesh.kind == mesh.KIND
+
+    def execute(self, context):
+        if context.mode == "EDIT_MESH":
+            bpy.ops.mesh.mark_seam(clear=self.clear)
+            return {"FINISHED"}
+        o = context.object
+        if self.clear:
+            o.data.edges.foreach_set("use_seam", [False] * len(o.data.edges))
+            o.data.update()
+            return {"FINISHED"}
+        n = mesh.mark_edges(o)
+        self.report({"INFO"}, f"{n} borde(s) marcados" if n else "No encontré bordes para grindear")
+        return {"FINISHED"}
+
+
+class SESH_OT_play(bpy.types.Operator):
+    bl_idname = "sesh.play"
+    bl_label = "Probar en el juego"
+    bl_description = "Abre el park en el navegador con los personajes y la física del juego. Corre en esta compu, sin internet, y sigue tus cambios"
+
+    @classmethod
+    def poll(cls, context):
+        return _has_park(context)
+
+    def execute(self, context):
+        if not play.available():
+            self.report({"ERROR"}, "A este add-on le falta el juego: instalalo desde sesh_parks.zip")
+            return {"CANCELLED"}
+        scene = context.scene
+        if not any(o.sesh.kind == "START" for o in scene.objects):
+            self.report({"ERROR"}, "Falta un punto de Inicio: agregalo desde Entorno")
+            return {"CANCELLED"}
+        errors = run_check(context)
+        floor.update(scene)
+        play.start()
+        play.dirty_decor()
+        play.refresh(scene, now=True)
+        floor.follow()
+        # (already open: it changes on its own)
+        if not play.playing():
+            play.open_page()
+        if errors:
+            self.report({"WARNING"}, f"Hay {errors} error(es) en la lista de Revisar: puede andar raro")
         return {"FINISHED"}
 
 
@@ -279,6 +368,17 @@ class SESH_PT_park(Tab, bpy.types.Panel):
         self.layout.operator("sesh.plan", icon="IMAGE_REFERENCE")
 
 
+def mesh_panel(layout, context):
+    col = layout.column(align=True)
+    if context.mode == "EDIT_MESH":
+        col.label(text="Elegí los bordes y marcalos", icon="EDGESEL")
+        col.operator("sesh.mark", text="Marcar para grindear").clear = False
+    else:
+        col.label(text="Tab para modelar la forma", icon="EDITMODE_HLT")
+        col.operator("sesh.mark", text="Marcar bordes automático").clear = False
+    col.operator("sesh.mark", text="Desmarcar" if context.mode == "EDIT_MESH" else "Desmarcar todos").clear = True
+
+
 class SESH_PT_piece(NeedsPark, bpy.types.Panel):
     bl_label = "Pieza seleccionada"
 
@@ -296,16 +396,22 @@ class SESH_PT_piece(NeedsPark, bpy.types.Panel):
                 col.prop(p, name)
             if p.kind == "BOWL_FREE":
                 col.label(text="Tab para editar la forma", icon="EDITMODE_HLT")
-            if p.kind in pieces.SQUARE_KINDS:
-                col.label(text="Gira de a 90°", icon="ORIENTATION_GIMBAL")
+            if p.kind == mesh.KIND:
+                mesh_panel(self.layout, context)
+            elif p.kind in pieces.FREEABLE:
+                self.layout.operator("sesh.to_mesh", icon="SCULPTMODE_HLT")
         elif any(c.name.split(".")[0] == C.DECOR for c in o.users_collection):
             col.label(text="Decorado: " + o.name, icon="OUTLINER_OB_MESH")
             col.prop(p, "solid")
             if p.solid:
                 col.prop(p, "grind_top")
+            if o.type == "MESH":
+                self.layout.operator("sesh.to_mesh", text="Que se pueda patinar", icon="SCULPTMODE_HLT")
         else:
             col.label(text="No es parte del park", icon="QUESTION")
             col.operator("sesh.to_decor", text="Usarlo como decorado")
+            if o.type == "MESH":
+                col.operator("sesh.to_mesh", text="Usarlo como malla libre", icon="SCULPTMODE_HLT")
 
 
 class SESH_PT_add(NeedsPark, bpy.types.Panel):
@@ -338,11 +444,15 @@ def wrapped(layout, text, width, icon="NONE"):
 
 
 class SESH_PT_export(NeedsPark, bpy.types.Panel):
-    bl_label = "Revisar y exportar"
+    bl_label = "Probar y exportar"
 
     def draw(self, context):
         park = context.scene.sesh_park
         layout = self.layout
+        col = layout.column(align=True)
+        col.scale_y = 1.4
+        col.operator("sesh.play", icon="PLAY")
+        layout.prop(park, "follow")
         layout.operator("sesh.check", icon="VIEWZOOM")
         width = max(18, int((context.region.width if context.region else 260) / 8) - 6)
         if park.checked and not park.issues:
@@ -358,10 +468,9 @@ class SESH_PT_export(NeedsPark, bpy.types.Panel):
         col = layout.column(align=True)
         col.scale_y = 1.4
         col.operator("sesh.export", icon="EXPORT")
-        col.operator("wm.url_open", text="Probarlo en el juego", icon="PLAY").url = C.PREVIEW_URL
 
 
-CLASSES = (SESH_PG_issue, pieces.SESH_PG_piece, SESH_PG_park, SESH_OT_new_park, SESH_OT_add_piece, SESH_OT_add_combo, SESH_OT_to_decor, SESH_OT_plan,
+CLASSES = (SESH_PG_issue, pieces.SESH_PG_piece, SESH_PG_park, SESH_OT_new_park, SESH_OT_add_piece, SESH_OT_add_combo, SESH_OT_to_decor, SESH_OT_to_mesh, SESH_OT_mark, SESH_OT_play, SESH_OT_plan,
            SESH_OT_floor, SESH_OT_check, SESH_OT_goto, SESH_OT_export, SESH_PT_park, SESH_PT_piece, SESH_PT_add, SESH_PT_export)
 
 

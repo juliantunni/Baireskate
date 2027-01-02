@@ -70,6 +70,12 @@ export interface RampObstacle extends Rect {
   wall?: boolean;
   /** Stands on a pool's (curved or inclined) floor: its foot follows the floor instead of `base`. */
   onFloor?: boolean;
+  /**
+   * Turned to any angle: the unit vector it rises along, and its corners (the low edge's two, then the high
+   * edge's two, going round). x0..y1 is then just its bounding box and `dir` the nearest side.
+   */
+  up?: { x: number; y: number };
+  quad?: readonly { x: number; y: number }[];
 }
 
 /**
@@ -267,6 +273,24 @@ export type Shell =
   | { kind: "pipe"; ax: number; ay: number; bx: number; by: number; cz: number; r: number; lean?: number; bridge?: { lip: number; reach: number } }
   | { kind: "sphere"; cx: number; cy: number; cz: number; r: number; dx: number; dy: number; spread: number; top: number; tilt?: number };
 
+/**
+ * A shape modelled by hand (made in Blender): the top of its triangles is the floor there (see free-mesh.ts),
+ * and below 0 it digs into the ground.
+ */
+export interface FreeMesh {
+  id: string;
+  /** x, y, height of each vertex. */
+  verts: readonly number[];
+  tris: readonly number[];
+  /** Its colours (0xrrggbb; null: the park's concrete) and which one each triangle has (left out: all concrete). */
+  colors?: readonly (number | null)[];
+  paint?: readonly number[];
+  /** It comes textured in the park's .glb: not drawn from here. */
+  textured?: boolean;
+  /** What can be ground: runs of edges. A coping caps a transition; `out` points over it, away from the wall, one per stretch. */
+  lines: readonly { kind: "coping" | "ledge"; pts: readonly (readonly [number, number, number])[]; closed?: boolean; out?: readonly (readonly [number, number])[] }[];
+}
+
 /** A short full pipe over a channel, its axis from (ax, ay) to (bx, by), centre height cz. Drawn only (the channel below is what you ride). */
 export interface Tube {
   ax: number;
@@ -300,6 +324,8 @@ export interface MapDef {
   /** Where you can start; `spread`: anywhere on clear floor inside that circle (world units), not always the same spot. */
   areas?: readonly { id: string; name: string; x: number; y: number; heading: number; spread?: { x: number; y: number; r: number } }[];
   tubes?: readonly Tube[];
+  /** Shapes modelled by hand. */
+  meshes?: readonly FreeMesh[];
   /** Rideable shells (full pipes, cradles): physics and drawing. */
   shells?: readonly Shell[];
   /** Overhead slabs (mezzanines): drawn only, at height z. */
