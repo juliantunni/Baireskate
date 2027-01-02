@@ -16,6 +16,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from . import constants as C
+from . import look
 
 KIND = "MESH"
 # Steeper than this is a wall (free-mesh.ts MESH_CLIFF).
@@ -396,30 +397,18 @@ def _hex(linear):
     return channel(linear[0]) << 16 | channel(linear[1]) << 8 | channel(linear[2])
 
 
-def _bsdf(m):
-    tree = m.node_tree if m else None
-    return next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if tree else None
-
-
 def textured(obj):
     """A picture on it: then it goes in the .glb, as it is."""
-    for s in obj.material_slots:
-        tree = s.material.node_tree if s.material else None
-        if tree and any(n.type == "TEX_IMAGE" and n.image for n in tree.nodes):
-            return True
-    return False
+    return any(look.has_picture(s.material) for s in obj.material_slots)
 
 
 def colors(obj):
-    """Each slot's colour; None is the park's own concrete."""
+    """Each slot's colour; None is the park's own concrete (and what has a picture: that's drawn from the .glb)."""
     out = []
     for s in obj.material_slots:
         m = s.material
-        if m is None or m.name.split(".")[0] == "SESH hormigon":
-            out.append(None)
-            continue
-        bsdf = _bsdf(m)
-        out.append(_hex(bsdf.inputs["Base Color"].default_value if bsdf else m.diffuse_color))
+        plain = m is None or m.name.split(".")[0] == "SESH hormigon" or look.has_picture(m)
+        out.append(None if plain else _hex(look.flat(m)))
     return out or [None]
 
 

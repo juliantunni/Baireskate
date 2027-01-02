@@ -17,7 +17,7 @@ from mathutils import Vector
 from mathutils.geometry import interpolate_bezier
 
 from . import constants as C
-from . import mesh, pieces, shapes
+from . import look, mesh, pieces, shapes
 
 U = C.UNITS
 QUARTER_TURN = math.pi / 2
@@ -359,7 +359,7 @@ class Layout:
                     "kind": "ramp", "id": name, "x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys),
                     "h": (z + p.height) * U, "base": z * U, "dir": "nwse"[round(a / QUARTER_TURN) % 4], "curve": "quarter" if k == "QUARTER" else "kicker",
                     "deck": p.deck * U, "top": look, "side": look,
-                    **({"round": True} if arc else {}), **({} if self.square(o) and not arc else {"up": {"x": -math.sin(a), "y": -math.cos(a)}, "quad": [{"x": c[0], "y": c[1]} for c in q]}),
+                    **({"round": True} if arc else {}), **({"finish": p.lip} if k == "QUARTER" and p.lip != "coping" else {}), **({} if self.square(o) and not arc else {"up": {"x": -math.sin(a), "y": -math.cos(a)}, "quad": [{"x": c[0], "y": c[1]} for c in q]}),
                 })
             elif k in ("LEDGE", "PLATFORM"):
                 extra = {"metalEdges": True} if p.metal and k == "LEDGE" else {}
@@ -435,6 +435,8 @@ class Layout:
                 # (the other pieces' follow from what they are: a quarter's pipe, `metal`)
                 if k == mesh.KIND:
                     line["finish"] = r["finish"]
+                elif k == "QUARTER" and o.sesh.lip != "coping":
+                    line["finish"] = [o.sesh.lip]
                 if r["out"]:
                     line["out"] = [[v.x, -v.y] for v in r["out"]]
                 m["lines"].append(line)
@@ -747,6 +749,7 @@ def _write_glb(path, objs):
             filepath=path, export_format="GLB", use_selection=True, export_apply=True, export_yup=True, export_extras=False,
             export_animations=False, export_skins=False, export_morph=False, export_cameras=False, export_lights=False,
         )
+        look.repaint(path)
     finally:
         for o in objs:
             o.select_set(False)

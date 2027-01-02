@@ -31,7 +31,7 @@ Funciona en Blender 4.2 o más nuevo (probado en 4.2 y 5.3). En 4.0 y 4.1 deber�
 
 El juego toma la forma del modelo tal cual.
 
-- Cómo se crea: **Agregar > Malla libre**, o con una pieza o un modelo tuyo elegido, **Convertir en malla libre**. Una pieza convertida pierde sus medidas.
+- Cómo se crea: **Agregar > Malla libre**, o con una pieza o un modelo tuyo elegido, **Convertir en malla libre** (también desde Tab). Una pieza convertida arranca con la forma de sus medidas y las pierde.
 - Se edita con Tab, se esculpe y acepta modificadores (Mirror, Subdivision, Array...). Cuenta cómo se ve con los modificadores puestos.
 - Lo que baja de Z = 0 cava el piso.
 - **Marcar bordes automático** elige los bordes que se grindean. A mano: Tab, elegir los bordes y marcarlos con uno de los tres botones (quedan en rojo, son los seams de Blender).
@@ -41,7 +41,7 @@ El juego toma la forma del modelo tal cual.
 - Más de 80° cuenta como pared.
 - Una forma hueca o con arcos tiene que ser cerrada (con caras también abajo) para que se pueda pasar por el hueco. Una superficie suelta apoyada en el piso cuenta como maciza.
 - Una misma pieza no puede cavar un pozo y tener un techo encima: separalas en dos.
-- Se ve con el color de su material. Con una textura de imagen, sale con la textura.
+- Se ve con el color o la textura de su material, igual que el decorado. El juego usa un color plano o una imagen por material: las mezclas, rampas y grupos de nodos se calculan solos, y lo que sale de un ruido queda en su color medio. El brillo, el relieve y la transparencia de los nodos no pasan.
 
 ## En el aire, enterradas y mezcladas
 
@@ -60,6 +60,7 @@ El juego toma la forma del modelo tal cual.
 - **Radio** (quarters y bowls de pared curva): la transición es un arco de círculo de ese radio y el piso que ocupa sale solo. Más radio, más suave. El mínimo es 1,35 veces la altura, que arriba llega a unos 75°; con menos sería vert. En 0 no se usa y la curva sale de **Recorrido** o **Transición**, como antes.
 - Todo gira en cualquier ángulo.
 - La bajada de barandas y hubbas se da con **Alto** y **Alto final**.
+- Quarters: **Borde** elige qué lleva arriba: Coping, Metal o Nada. Se grindea siempre, sin marcar nada.
 - Barandas: **Forma** circular (con **Diámetro**) o cuadrada (con **Ancho del caño** y **Alto del caño**). La parte de arriba queda siempre a la misma altura. Las **Divisiones** son los palos que van al piso: salen solas del largo, o sin el tilde las ponés vos (0 = ninguna).
 - Los bowls, bumps, pirámides y volcanes van siempre a nivel de piso (Z = 0). Para ponerlos en altura, convertilos en malla libre (la pirámide y el bowl de curva no se convierten).
 - Todavía no hay: tubo, cradle, vert, piletones inclinados, ni luces de noche.
@@ -68,5 +69,6 @@ El juego toma la forma del modelo tal cual.
 
 - `sesh_parks/` es el add-on. El .zip se arma con `python3 build.py`, que también empaqueta el juego local (`game/`): hay que rearmarlo cuando cambia la física o el dibujo del juego.
 - `test_sesh_parks.py` lo prueba sin ventana y regenera `scripts/fixtures/`. Después: `npx tsx scripts/park-file-check.mts` y `npx tsx scripts/park-air-check.mts`.
+- `test_look.py` prueba los colores de los materiales (`look.py`) y el borde de los quarters.
 - El juego lee el archivo con `lib/skate/maps/park-file.ts`. Las mallas libres son `lib/skate/free-mesh.ts`. Si cambia el piso en `world.ts` o `types.ts`, hay que cambiar igual `sesh_parks/shapes.py`: el check los compara.
 - Para sumar un park al juego falta el selector de mapas: NPCs, misiones, retos, récords y online están atados a Villa Luro.

@@ -66,6 +66,8 @@ export interface RampObstacle extends Rect {
   curve: "quarter" | "kicker";
   /** A quarter whose curve is an arc of a circle, flat at the foot (left out: a parabola, gentler at the top). */
   round?: boolean;
+  /** What a quarter's top edge has on it (left out: a coping). Ground the same whatever it is. */
+  finish?: EdgeFinish;
   /** Flat platform behind the coping. */
   deck: number;
   top: Material;

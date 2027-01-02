@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import bpy
 
-from . import export, mesh, pieces
+from . import export, look, mesh, pieces
 
 GAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "game")
 # (always the same one if it's free: the page keeps its place in the tab)
@@ -113,7 +113,7 @@ def _looks(objs):
     out = []
     for o in objs:
         out.append((o.name, o.data.name if o.data else "", tuple(round(v, 4) for r in o.matrix_world for v in r), tuple(s.material.name if s.material else "" for s in o.material_slots),
-                    tuple((m.name, m.show_viewport) for m in o.modifiers), len(o.data.vertices) if o.type == "MESH" else 0))
+                    tuple((m.name, m.show_viewport) for m in o.modifiers), tuple(mesh.colors(o)), tuple(look.pictures(s.material) for s in o.material_slots), len(o.data.vertices) if o.type == "MESH" else 0))
     return tuple(out)
 
 

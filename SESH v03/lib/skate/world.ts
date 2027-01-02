@@ -1376,7 +1376,7 @@ function rimLines(b: BowlObstacle): GrindLine[] {
 }
 
 function copingLine(r: RampObstacle): GrindLine {
-  const l = copingSegment(r);
+  const l = { ...copingSegment(r), ...(r.finish && { finish: r.finish, bar: r.finish === "coping" }) };
   if (!r.wall) return l;
   // The wall stops you a body-width short of the top: the wall ride starts there.
   const up = rampUphill(r);

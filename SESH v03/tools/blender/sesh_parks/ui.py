@@ -137,10 +137,14 @@ class SESH_OT_to_mesh(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return _has_park(context) and context.mode == "OBJECT" and any(o.type == "MESH" and o.sesh.kind != mesh.KIND for o in context.selected_objects)
+        return _has_park(context) and context.mode in ("OBJECT", "EDIT_MESH") and any(o.type == "MESH" and o.sesh.kind != mesh.KIND for o in context.selected_objects)
 
     def execute(self, context):
         scene = context.scene
+        # (from Tab: out to change it, and back in to go on with the free shape)
+        editing = context.mode == "EDIT_MESH"
+        if editing:
+            bpy.ops.object.mode_set(mode="OBJECT")
         home = pieces.collection(scene, C.PIECES)
         done, left = 0, []
         for o in context.selected_objects:
@@ -156,6 +160,8 @@ class SESH_OT_to_mesh(bpy.types.Operator):
                 home.objects.link(o)
                 o.sesh.kind = mesh.KIND
             done += 1
+        if editing:
+            bpy.ops.object.mode_set(mode="EDIT")
         if left:
             self.report({"WARNING"}, "Estas no se pueden convertir: " + ", ".join(left))
         return {"FINISHED"} if done else {"CANCELLED"}
@@ -429,6 +435,8 @@ class SESH_PT_piece(NeedsPark, bpy.types.Panel):
             if p.kind == mesh.KIND:
                 mesh_panel(self.layout, context)
             elif p.kind in pieces.FREEABLE:
+                if context.mode == "EDIT_MESH":
+                    wrapped(self.layout, "Esta pieza sale de sus medidas: lo que edites acá no llega al juego. Convertila en malla libre y seguí editando (arranca de las medidas de arriba).", 38, "ERROR")
                 self.layout.operator("sesh.to_mesh", icon="SCULPTMODE_HLT")
         elif any(c.name.split(".")[0] == C.DECOR for c in o.users_collection):
             col.label(text="Decorado: " + o.name, icon="OUTLINER_OB_MESH")

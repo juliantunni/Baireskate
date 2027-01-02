@@ -17,7 +17,7 @@ from . import mesh, shapes
 
 # kind: (label, icon, group, [properties shown], defaults, material)
 KINDS = {
-    "QUARTER": ("Quarter", "SPHERECURVE", "RAMPAS", ["width", "height", "radius", "run", "deck", "wood"], dict(width=4, height=1.2, run=2, deck=1.2), "hormigon"),
+    "QUARTER": ("Quarter", "SPHERECURVE", "RAMPAS", ["width", "height", "radius", "run", "deck", "lip", "wood"], dict(width=4, height=1.2, run=2, deck=1.2), "hormigon"),
     "KICKER": ("Rampa recta", "LINCURVE", "RAMPAS", ["width", "height", "run", "deck", "wood"], dict(width=3, height=0.6, run=2, deck=0), "hormigon"),
     "LEDGE": ("Cajón", "MESH_CUBE", "STREET", ["width", "length", "height", "grindable", "metal"], dict(width=0.8, length=3, height=0.4, grindable=True, metal=True), "hormigon"),
     "PLATFORM": ("Plataforma", "MESH_PLANE", "STREET", ["width", "length", "height", "grindable"], dict(width=4, length=3, height=0.6, grindable=False), "hormigon"),
@@ -181,8 +181,8 @@ def build(p):
         # Clockwise up the slope and back along the floor, so turned round to face out.
         outline = curve + ([(half, h)] if p.deck > 1e-6 else []) + [(half, 0)]
         b.extrude(list(reversed(outline)), w / 2)
-        if k == "QUARTER":
-            b.tube([(-w / 2, -half + run, h), (w / 2, -half + run, h)], 0.04, slot=1)
+        if k == "QUARTER" and p.lip != "none":
+            b.tube([(-w / 2, -half + run, h), (w / 2, -half + run, h)], 0.04 if p.lip == "coping" else 0.02, slot=1)
     elif k in ("LEDGE", "PLATFORM", "WALL", "COLUMN"):
         b.box(-w / 2, -l / 2, 0, w / 2, l / 2, h)
         if k == "LEDGE" and p.metal:
@@ -357,6 +357,12 @@ class SESH_PG_piece(bpy.types.PropertyGroup):
     bar_height: _length("Alto del caño", "De arriba a abajo del caño", low=0.02, high=0.6, default=0.07)
     posts_auto: BoolProperty(name="Divisiones automáticas", description="Los palos que van al piso salen del largo", default=True, update=_changed)
     posts: IntProperty(name="Divisiones", description="Cuántos palos van de la baranda al piso", min=0, max=60, default=3, update=_changed)
+    lip: EnumProperty(
+        name="Borde",
+        description="Qué lleva el borde de arriba. Se grindea siempre",
+        items=[("coping", "Coping", "Un caño redondo a lo largo del borde"), ("metal", "Metal", "Un ángulo de metal sobre el borde"), ("none", "Nada", "Se grindea el borde tal cual, sin nada arriba")],
+        default="coping", update=_changed,
+    )
     wood: BoolProperty(name="De madera", default=False, update=_changed)
     grindable: BoolProperty(name="Bordes grindeables", default=False, update=_changed)
     metal: BoolProperty(name="Ángulo de metal", description="Dibuja el fierro en los bordes", default=False, update=_changed)
@@ -474,7 +480,9 @@ def form(p):
 
 def edge_finish(p):
     """What a piece has on the edges you grind."""
-    if p.kind in ("QUARTER", "BOWL", "VOLCANO"):
+    if p.kind == "QUARTER":
+        return p.lip
+    if p.kind in ("BOWL", "VOLCANO"):
         return "coping"
     return "metal" if p.kind == "HUBBA" or p.kind == "LEDGE" and p.metal else "none"
 
