@@ -44,7 +44,7 @@ RAMP_KINDS = {"QUARTER", "KICKER"}
 FREEABLE = {"QUARTER", "KICKER", "LEDGE", "PLATFORM", "STAIRS", "HUBBA", "BOWL", "BUMP", "VOLCANO"}
 
 COLORS = {
-    "hormigon": (0.60, 0.59, 0.56), "madera": (0.64, 0.33, 0.11), "acero": (0.10, 0.11, 0.13), "coping": (0.45, 0.50, 0.58),
+    "hormigon": C.CONCRETE, "madera": (0.64, 0.33, 0.11), "acero": (0.10, 0.11, 0.13), "coping": (0.45, 0.50, 0.58),
     "relieve": (0.10, 0.36, 0.17), "pared": (0.72, 0.70, 0.66), "reja": (0.25, 0.29, 0.37), "inicio": (1.0, 0.55, 0.02),
     "piso": (0.48, 0.47, 0.45),
 }

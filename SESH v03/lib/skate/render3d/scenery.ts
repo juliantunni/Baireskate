@@ -1,6 +1,7 @@
 import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
 import { mergeGeometries, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { MESH_CLIFF } from "../free-mesh";
 import { clamp, mulberry32 } from "../math";
 import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, MESH_RIM, OBSTACLES, OUTSIDE, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, dugAt, heightAt, hoodPlane, lobeDistance, moundExtent, outsideBy, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, pipeInset, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
@@ -28,13 +29,24 @@ const GROUND_POOL = new THREE.Color(0xc4c3c2);
 /** Obstacles drawn in the bowls' grey (tone "bowl": the cajón and its quarter, the gradas) and the hubbas. */
 const BOWL_TONE = 0xb6b4b0;
 /** The hubbas' flat colour (untextured), toned to read as the bowls' grey. */
-const HUBBA_TONE = 0x8e8c88;
+const HUBBA_TONE = THEME === "plaza" ? 0x98938c : 0x8e8c88;
+/** In a park from Blender every obstacle's concrete is the floor's own tone (GROUND_DECK as it ends up drawn, measured on screen: each has its own texture). */
+const PARK_TONE = 0xc7c4bf;
 const GROUND_OUT = new THREE.Color(0xaeadb3);
 /** Ground grid spacing inside the park (world units; 3 is 20 cm). */
 const GROUND_STEP = 3;
 const isConcreteMap = THEME !== "kitchen";
-/** How much of the bowls' darker grey the floor takes at this height (in a park from Blender what rises off it too, or it hardly shows). */
-const poolShade = (h: number): number => clamp((THEME === "plaza" ? Math.abs(h) : -h) / 10, 0, 1);
+/** How much of the bowls' darker grey the floor takes at this height. */
+const poolShade = (h: number): number => clamp(-h / 10, 0, 1);
+/** In a park from Blender what rises off the floor takes that grey where it slopes, or ramps vanish into the floor: how much at this slope (a wall, past riding, none: the light tells it apart). */
+const slopeShade = (slope: number): number => (THEME === "plaza" && slope < MESH_CLIFF ? clamp(slope / 0.7, 0, 1) : 0);
+const SLOPE_GREY = new THREE.Color(GROUND_POOL.r / GROUND_DECK.r, GROUND_POOL.g / GROUND_DECK.g, GROUND_POOL.b / GROUND_DECK.b);
+/** The floor's colour at a point. */
+function groundTint(tint: THREE.Color, x: number, y: number, h: number): THREE.Color {
+  let shade = poolShade(h);
+  if (THEME === "plaza" && h > 0.1) shade = slopeShade(Math.hypot(terrainAt(x + 1, y) - terrainAt(x - 1, y), terrainAt(x, y + 1) - terrainAt(x, y - 1)) / 2);
+  return tint.copy(GROUND_DECK).lerp(GROUND_POOL, shade);
+}
 /** Graffiti on walls, bowls and shells (off: plain concrete reads better). */
 const GRAFFITI = false;
 
@@ -184,7 +196,7 @@ function vertRingMesh(rings: VertRing[], base: number): MeshData {
           out.positions.push(x, h, y);
           const ru = unroll ? (unroll[j] ?? d) : d;
           out.uvs.push(clamp((v.cx + ux * ru) / WORLD_W, 0, 1), clamp((v.cy + uy * ru) / WORLD_H, 0, 1));
-          tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
+          groundTint(tint, x, y, h);
           if (isWall) {
             // Steepness from the neighbouring rings (the rim takes the wall's last stretch).
             const d0 = radii[Math.max(0, j - 1)] ?? d;
@@ -291,7 +303,7 @@ function cradlePatchMesh(zones: CradleZone[], base: number): MeshData {
         const k = h > 0.5 && d >= z.meet - 0.01 && d < reach ? reach / d : 1;
         out.positions.push(z.cx + Math.cos(a) * d * k, h, z.cy + Math.sin(a) * d * k);
         out.uvs.push(clamp(x / WORLD_W, 0, 1), clamp(y / WORLD_H, 0, 1));
-        tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
+        groundTint(tint, x, y, h);
         if (!isConcreteMap) tint.setHex(0xe8cba0);
         out.colors.push(tint.r, tint.g, tint.b);
       }
@@ -409,7 +421,7 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
         const h = terrainAt(p.x, p.y);
         out.positions.push(p.x, h, p.y);
         out.uvs.push(clamp(p.x / WORLD_W, 0, 1), clamp(p.y / WORLD_H, 0, 1));
-        tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
+        groundTint(tint, p.x, p.y, h);
         if (!isConcreteMap) tint.setHex(0xe8cba0);
         out.colors.push(tint.r, tint.g, tint.b);
       }
@@ -669,7 +681,7 @@ export function groundGeometry(): THREE.BufferGeometry {
       // (past the map the same concrete carries on, mirrored: no seam)
       uvs.set([x / WORLD_W, y / WORLD_H], i * 2);
       if (!inside) tint.copy(GROUND_DECK).lerp(GROUND_OUT, 0.35 * clamp(outsideBy(x, y) / 60, 0, 1));
-      else tint.copy(GROUND_DECK).lerp(GROUND_POOL, poolShade(h));
+      else groundTint(tint, x, y, h);
       // The inside of a slot is in its own shadow.
       if (inside && h < -1 && slotAt(x, y)) tint.multiplyScalar(0.62);
       if (!isConcreteMap) tint.setHex(inside ? 0xe8cba0 : 0xc9b28c);
@@ -876,6 +888,17 @@ function pushQuad(into: MeshData, corners: readonly (readonly [number, number, n
 
 const rand = mulberry32(0x7a65);
 
+/** The last quad pushed, a strip of a ramp: darker where it slopes, from its low side to its high one. */
+function shadeStrip(into: MeshData, tint: THREE.Color, low: number, high: number): void {
+  const from = into.colors.length - 12;
+  [low, high, high, low].forEach((slope, k) => {
+    const s = slopeShade(slope);
+    into.colors[from + k * 3] = tint.r * (1 + (SLOPE_GREY.r - 1) * s);
+    into.colors[from + k * 3 + 1] = tint.g * (1 + (SLOPE_GREY.g - 1) * s);
+    into.colors[from + k * 3 + 2] = tint.b * (1 + (SLOPE_GREY.b - 1) * s);
+  });
+}
+
 /**
  * A wall face from a to b, standing from z0 to z1: split into panels about
  * square, each bare concrete or (when tagged) a graffiti cell, painted from the
@@ -930,7 +953,7 @@ function boxMesh(into: MeshData, o: Extract<Obstacle, { kind: "box" }>): void {
   ];
   const floor = obstacleFloor(o);
   const concrete = CONCRETE.has(o.top);
-  const tone = o.tone === "bowl" && isConcreteMap ? BOWL_TONE : undefined;
+  const tone = o.tone === "bowl" && isConcreteMap ? BOWL_TONE : THEME === "plaza" && concrete ? PARK_TONE : undefined;
   const topTint = new THREE.Color(tone ?? (concrete ? 0xf4f4f2 : (SURFACE[o.top]?.[0] ?? 0xdddddd)));
   const plain = cellUV(concrete ? PLAIN_CELL : WHITE_CELL);
   const c = corners;
@@ -983,6 +1006,8 @@ function turnedRamp(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>, tint
   for (let k = 0; k + 1 < cuts.length; k++) {
     const [a, b] = [cuts[k]!, cuts[k + 1]!];
     pushQuad(into, [lap(a, true), lap(b, true), lap(b, false), lap(a, false)], tint, uv);
+    const e = Math.min(1, (b - a) / 2);
+    if (CONCRETE.has(o.top)) shadeStrip(into, tint, Math.abs(p(a + e, true)[2] - p(a, true)[2]) / e, Math.abs(p(b, true)[2] - p(b - e, true)[2]) / e);
     for (const left of [true, false]) {
       const [s, e] = [p(a, left), p(b, left)];
       pushQuad(into, [[s[0], s[1], floor], [e[0], e[1], floor], e, s], tint, uv);
@@ -996,7 +1021,7 @@ function rampMesh(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>): void 
   const STEPS = 14;
   const floor = obstacleFloor(o);
   const concrete = CONCRETE.has(o.top);
-  const tone = o.tone === "bowl" && isConcreteMap ? BOWL_TONE : undefined;
+  const tone = o.tone === "bowl" && isConcreteMap ? BOWL_TONE : THEME === "plaza" && concrete ? PARK_TONE : undefined;
   const tint = new THREE.Color(tone ?? (concrete ? 0xf0efec : (SURFACE[o.top]?.[0] ?? 0xdddddd)));
   const plain = cellUV(concrete ? PLAIN_CELL : WHITE_CELL);
   if (o.up && o.quad) return turnedRamp(into, o, tint, plain, floor, tone);
@@ -1014,6 +1039,8 @@ function rampMesh(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>): void 
     const p = (s: number, w: number): [number, number, number] => [...at(s, w), h(s, w)];
     const lap = (s: number, w: number): [number, number, number] => [...at(s, w + (w === w0 ? -TOP_LAP : TOP_LAP)), h(s, w)];
     pushQuad(into, [lap(a, w0), lap(b, w0), lap(b, w1), lap(a, w1)], tint, [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]]);
+    const mid = (w0 + w1) / 2;
+    if (concrete) shadeStrip(into, tint, Math.abs(h(a + 1, mid) - h(a, mid)), Math.abs(h(b, mid) - h(b - 1, mid)));
     // Sides.
     for (const w of [w0, w1]) {
       const [ax, ay] = at(a, w);
@@ -1154,8 +1181,8 @@ function fenceRun(into: FenceRuns, pts: readonly FencePoint[], h: number, foot: 
   }
 }
 
-/** The park's concrete on hand-made shapes (untextured), to read as the ramps' does. */
-const MADE_TONE = 0xbcbab6;
+/** The park's concrete on hand-made shapes (untextured): the floor's tone too. */
+const MADE_TONE = 0x9a968e;
 /** A shape modelled by hand: its own triangles, smooth where it curves and sharp at its corners. */
 function freeMesh(m: FreeMesh): THREE.Mesh {
   const positions = new Float32Array(m.tris.length * 3);
@@ -1170,6 +1197,14 @@ function freeMesh(m: FreeMesh): THREE.Mesh {
   flat.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   flat.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   const geometry = toCreasedNormals(flat, Math.PI / 6);
+  // (its slopes, as the ramps': only where it's the park's concrete)
+  const normal = geometry.getAttribute("normal");
+  const shown = geometry.getAttribute("color");
+  for (let i = 0; i < shown.count; i++) {
+    if ((m.colors?.[m.paint?.[Math.floor(i / 3)] ?? 0] ?? null) !== null) continue;
+    const s = slopeShade(Math.hypot(normal.getX(i), normal.getZ(i)) / Math.max(Math.abs(normal.getY(i)), 1e-6));
+    shown.setXYZ(i, shown.getX(i) * (1 + (SLOPE_GREY.r - 1) * s), shown.getY(i) * (1 + (SLOPE_GREY.g - 1) * s), shown.getZ(i) * (1 + (SLOPE_GREY.b - 1) * s));
+  }
   const material = concreteGrain(toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide }));
   // (level with the ground, it's what you see)
   material.polygonOffset = true;

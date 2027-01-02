@@ -39,3 +39,5 @@ DECOR = "SESH Decorado"
 FLOOR = "SESH Piso"
 REFERENCE = "SESH Referencia"
 
+# The material pieces come with (linear): left as it is, the game draws its own concrete.
+CONCRETE = (0.60, 0.59, 0.56)

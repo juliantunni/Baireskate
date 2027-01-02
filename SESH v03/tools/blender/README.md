@@ -41,6 +41,7 @@ El juego toma la forma del modelo tal cual.
 - Más de 80° cuenta como pared.
 - Una forma hueca o con arcos tiene que ser cerrada (con caras también abajo) para que se pueda pasar por el hueco. Una superficie suelta apoyada en el piso cuenta como maciza.
 - Una misma pieza no puede cavar un pozo y tener un techo encima: separalas en dos.
+- Con el material "SESH hormigon" sin tocar, el juego usa su propio cemento, del mismo tono que el piso. Si le cambiás el color, usa el tuyo.
 - Se ve con el color o la textura de su material, igual que el decorado. El juego usa un color plano o una imagen por material: las mezclas, rampas y grupos de nodos se calculan solos, y lo que sale de un ruido queda en su color medio. El brillo, el relieve y la transparencia de los nodos no pasan.
 
 ## En el aire, enterradas y mezcladas

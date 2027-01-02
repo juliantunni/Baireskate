@@ -407,8 +407,13 @@ def colors(obj):
     out = []
     for s in obj.material_slots:
         m = s.material
-        plain = m is None or m.name.split(".")[0] == "SESH hormigon" or look.has_picture(m)
-        out.append(None if plain else _hex(look.flat(m)))
+        if m is None or look.has_picture(m):
+            out.append(None)
+            continue
+        color = look.flat(m)
+        # (a copy of it painted another colour is that colour)
+        ours = m.name.split(".")[0] == "SESH hormigon" and np.allclose(color, C.CONCRETE, atol=0.005)
+        out.append(None if ours else _hex(color))
     return out or [None]
 
 

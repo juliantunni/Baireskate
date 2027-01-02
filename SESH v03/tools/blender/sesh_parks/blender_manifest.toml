@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "sesh_parks"
-version = "2.5.2"
+version = "2.5.3"
 name = "SESH Parks"
 tagline = "Skateparks modulares para SESH, listos para el juego"
 maintainer = "Art Potions"

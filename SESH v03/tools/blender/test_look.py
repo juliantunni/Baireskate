@@ -172,6 +172,18 @@ for skate in (True, False):
             assert o.material_slots[0].material == m and o.sesh.kind == mesh.KIND
             park_objs.append(o)
 
+# The park's own concrete stays so; a copy of it painted black is black.
+concrete = pieces.material("hormigon")
+black = concrete.copy()
+next(n for n in black.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (0.042, 0.042, 0.04, 1)
+assert black.name.startswith("SESH hormigon.")
+slab = park_objs[0].data
+slab.materials.append(concrete)
+slab.materials.append(black)
+assert mesh.colors(park_objs[0]) == [mesh._hex(GREEN), None, mesh._hex((0.042, 0.042, 0.04))]
+slab.materials.pop()
+slab.materials.pop()
+
 # The quarters' edges.
 quarters = {lip: pieces.new_piece(scene, "QUARTER", (-6 + 5 * i, -5, 0), 0, width=4, height=1.2, run=2, deck=1.2, lip=lip) for i, lip in enumerate(("coping", "metal", "none"))}
 high = pieces.new_piece(scene, "QUARTER", (9, -5, 2), 0, width=3, height=1.2, run=2, deck=1.2, lip="none")
