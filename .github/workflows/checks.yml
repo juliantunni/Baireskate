@@ -38,6 +38,8 @@ jobs:
         run: npx tsx scripts/line-check.ts
       - name: "park-file-check (parks hechos en Blender: piso, piezas y grinds)"
         run: npx tsx scripts/park-file-check.mts
+      - name: "ground-check (el piso ya calculado, public/models/ground.bin, es el del park)"
+        run: npx tsx scripts/ground-check.ts
       - name: quest-check
         run: npx tsx scripts/quest-check.ts
       - name: comp-check

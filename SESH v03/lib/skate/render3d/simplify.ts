@@ -10,8 +10,7 @@ import { MeshoptSimplifier } from "meshoptimizer";
  *
  * The vertices kept are the originals, so heights, colours and UVs are exact where they remain.
  */
-export async function simplifyFloor(mesh: THREE.Mesh, error = 0.12): Promise<{ before: number; after: number }> {
-  const geo = mesh.geometry as THREE.BufferGeometry;
+export async function simplifyFloor(geo: THREE.BufferGeometry, error = 0.12): Promise<{ before: number; after: number }> {
   const index = geo.getIndex();
   const pos = geo.getAttribute("position") as THREE.BufferAttribute | undefined;
   const nor = geo.getAttribute("normal") as THREE.BufferAttribute | undefined;

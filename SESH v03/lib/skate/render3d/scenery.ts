@@ -455,8 +455,8 @@ function filletMesh(boxes: Extract<Obstacle, { kind: "box" }>[], base: number): 
   return out;
 }
 
-/** How far the grid still runs in under a round patch (just so no crack shows between the two). */
-const TRIM_LAP = 0.02;
+/** How far the grid still runs in under a round patch (at 0.02 a crack showed between the two, in black dots). */
+const TRIM_LAP = 0.06;
 
 /**
  * Cuts the grid's triangles along round patches' edges and drops what's inside (`indices` is rewritten).
@@ -568,7 +568,11 @@ function rimPoint(x: number, y: number, reach: number): { x: number; y: number }
   return best;
 }
 
-export function buildGround(): THREE.Mesh {
+/** Wallride columns with a transition round their foot. */
+const columnFillets = () => OBSTACLES.filter((o): o is Extract<Obstacle, { kind: "box" }> => o.kind === "box" && (o.fillet ?? 0) > 0);
+
+/** The floor's shape, worked out from the park (seconds on a phone: the game reads it ready made, ground-file.ts). */
+export function groundGeometry(): THREE.BufferGeometry {
   // Fine grid over the park (smooth transitions and round rims), coarse over the margin outside it.
   const axis = (size: number) => {
     const out: number[] = [];
@@ -646,7 +650,7 @@ export function buildGround(): THREE.Mesh {
   // Cradles with fill behind them get a fine round patch of their own too.
   const cradles = cradleZones();
   // Wallride columns' transitions too.
-  const fillets = OBSTACLES.filter((o): o is Extract<Obstacle, { kind: "box" }> => o.kind === "box" && (o.fillet ?? 0) > 0);
+  const fillets = columnFillets();
   /** Covered by a vert wall's ring or a cradle's patch (which draw their own rims). */
   const byOther = (i: number) => {
     const x = positions[i * 3] ?? 0;
@@ -764,6 +768,11 @@ export function buildGround(): THREE.Mesh {
       normals.setXYZ(i, normal.x, normal.y, normal.z);
     }
   }
+  return geometry;
+}
+
+export function buildGround(geometry: THREE.BufferGeometry = groundGeometry()): THREE.Mesh {
+  const fillets = columnFillets();
   const material = toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide, map: isConcreteMap ? groundTexture() : undefined });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;

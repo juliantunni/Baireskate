@@ -2,6 +2,7 @@ import { L } from "../../i18n";
 import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
 import { diagEnabled, diagFlag, diagLog, diagStatus } from "../diag";
+import { loadGroundFile } from "./ground-file";
 import { simplifyFloor } from "./simplify";
 import { attachPlayfieldInput } from "../playfield-input";
 import { DOUBLE_TAP_MS, DoubleTap } from "../double-tap";
@@ -40,7 +41,7 @@ import { glossary } from "../../glossary/store";
 import { PodiumStudio } from "./podium-studio";
 import { markerFont } from "./podium-photo";
 import { podiums } from "../../legacy/podiums";
-import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, ceilingVisible, setCeilingVisible, updateShellOcclusion } from "./scenery";
+import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, ceilingVisible, groundGeometry, setCeilingVisible, updateShellOcclusion } from "./scenery";
 import { TRICKS } from "../tricks";
 import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, isUnseenRider, poseSkater } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
@@ -169,6 +170,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   THREE.ColorManagement.enabled = false;
   // The riders made in Blender: only who can skate right away; the rest come once the park's up (below).
   // (and Christian: he's at the entrance, the first one you see)
+  const bakedFloor = diagFlag("nosimplify") ? Promise.resolve(null) : loadGroundFile();
   await Promise.all([loadFirstRiders(pickedRider()), loadNpcModel("christian")]);
   loadTimes.riders = Math.round(performance.now());
   // WebGL: as fast as it gets; if that's refused (an old phone, an in-app browser, no hardware
@@ -205,12 +207,15 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(ATMOSPHERE.background);
   scene.fog = new THREE.Fog(ATMOSPHERE.fog, ATMOSPHERE.near, ATMOSPHERE.far);
-  const ground = buildGround();
-  // The floor's flat stretches don't need its fine grid (it was most of the triangles drawn).
-  if (!diagFlag("nosimplify")) {
-    const { before, after } = await simplifyFloor(ground);
-    if (diagEnabled()) diagLog(`floor ${before} -> ${after} tris`);
+  // The floor comes ready made (ground-file.ts); worked out here if the file isn't this park's or didn't come.
+  let floor = await bakedFloor;
+  if (diagEnabled()) diagLog(`floor ${floor ? "from its file" : "worked out here"}`);
+  if (!floor) {
+    floor = groundGeometry();
+    // Its flat stretches don't need their fine grid (it was most of the triangles drawn).
+    if (!diagFlag("nosimplify")) await simplifyFloor(floor);
   }
+  const ground = buildGround(floor);
   const obstacles = buildObstacles();
   const bars = buildBars();
   const scenery = buildScenery();
