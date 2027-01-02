@@ -910,6 +910,8 @@ function wallFace(into: MeshData, ax: number, ay: number, bx: number, by: number
 }
 
 /** A box (square or turned): top and four sides. */
+/** A top reaches this far past its sides: flush with them, the far ones showed through its edge here and there, and inked that's a row of dots. */
+const TOP_LAP = 0.05;
 function boxMesh(into: MeshData, o: Extract<Obstacle, { kind: "box" }>): void {
   const corners = o.quad ?? [
     { x: o.x0, y: o.y0 },
@@ -923,9 +925,18 @@ function boxMesh(into: MeshData, o: Extract<Obstacle, { kind: "box" }>): void {
   const topTint = new THREE.Color(tone ?? (concrete ? 0xf4f4f2 : (SURFACE[o.top]?.[0] ?? 0xdddddd)));
   const plain = cellUV(concrete ? PLAIN_CELL : WHITE_CELL);
   const c = corners;
-  pushQuad(into, [[c[0]!.x, c[0]!.y, o.h], [c[1]!.x, c[1]!.y, o.h], [c[2]!.x, c[2]!.y, o.h], [c[3]!.x, c[3]!.y, o.h]], topTint, [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]]);
   const cx = c.reduce((a, p) => a + p.x, 0) / c.length;
   const cy = c.reduce((a, p) => a + p.y, 0) / c.length;
+  const t = c.map((p, i) => {
+    // (out along both sides that meet there, whichever way it's turned)
+    const out = { x: p.x, y: p.y };
+    for (const q of [c[(i + 1) % c.length]!, c[(i + c.length - 1) % c.length]!]) {
+      const len = Math.hypot(p.x - q.x, p.y - q.y) || 1;
+      out.x += ((p.x - q.x) / len) * TOP_LAP;
+      out.y += ((p.y - q.y) / len) * TOP_LAP;
+    }
+    return out;
+  });
   c.forEach((a, i) => {
     const b = c[(i + 1) % c.length]!;
     const mx = (a.x + b.x) / 2;
@@ -933,6 +944,8 @@ function boxMesh(into: MeshData, o: Extract<Obstacle, { kind: "box" }>): void {
     const ol = Math.hypot(mx - cx, my - cy) || 1;
     wallFace(into, a.x, a.y, b.x, b.y, floor, o.h, o.tags ?? false, o.side, (mx - cx) / ol, (my - cy) / ol, tone);
   });
+  // (last: where it ties with a side's top edge, the one drawn later wins)
+  pushQuad(into, [[t[0]!.x, t[0]!.y, o.h], [t[1]!.x, t[1]!.y, o.h], [t[2]!.x, t[2]!.y, o.h], [t[3]!.x, t[3]!.y, o.h]], topTint, [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]]);
 }
 
 /** The same, turned to any angle: from its low edge (corners 0-1) up to its high one (3-2). */
@@ -948,10 +961,16 @@ function turnedRamp(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>, tint
     const y = a.y + ((b.y - a.y) * s) / depth;
     return [x, y, obstacleHeight(o, x, y)];
   };
+  const wide = Math.hypot(q[1]!.x - q[0]!.x, q[1]!.y - q[0]!.y) || 1;
+  const lap = (s: number, left: boolean): [number, number, number] => {
+    const [x, y, h] = p(s, left);
+    const k = ((left ? -1 : 1) * TOP_LAP) / wide;
+    return [x + (q[1]!.x - q[0]!.x) * k, y + (q[1]!.y - q[0]!.y) * k, h];
+  };
   const uv: [number, number][] = [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]];
   for (let k = 0; k + 1 < cuts.length; k++) {
     const [a, b] = [cuts[k]!, cuts[k + 1]!];
-    pushQuad(into, [p(a, true), p(b, true), p(b, false), p(a, false)], tint, uv);
+    pushQuad(into, [lap(a, true), lap(b, true), lap(b, false), lap(a, false)], tint, uv);
     for (const left of [true, false]) {
       const [s, e] = [p(a, left), p(b, left)];
       pushQuad(into, [[s[0], s[1], floor], [e[0], e[1], floor], e, s], tint, uv);
@@ -981,7 +1000,8 @@ function rampMesh(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>): void 
     const a = s0 + ((s1 - s0) * k) / STEPS;
     const b = s0 + ((s1 - s0) * (k + 1)) / STEPS;
     const p = (s: number, w: number): [number, number, number] => [...at(s, w), h(s, w)];
-    pushQuad(into, [p(a, w0), p(b, w0), p(b, w1), p(a, w1)], tint, [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]]);
+    const lap = (s: number, w: number): [number, number, number] => [...at(s, w + (w === w0 ? -TOP_LAP : TOP_LAP)), h(s, w)];
+    pushQuad(into, [lap(a, w0), lap(b, w0), lap(b, w1), lap(a, w1)], tint, [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]]);
     // Sides.
     for (const w of [w0, w1]) {
       const [ax, ay] = at(a, w);
@@ -1327,7 +1347,8 @@ export function buildBars(): THREE.Group {
     const mesh = new THREE.Mesh(sweepBars(chainSegments(segs), w, thick, ground, ground ? 0 : segs === square ? 0.9 * RIDER_SIZE : 0.9), toonMaterial(color));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    // (the steel angle stands a hair over its edge: inked, that step came out as a row of dots from above)
+    group.add(segs === edges ? noInk(mesh) : mesh);
   }
   // Rails (steel and wood alike): a round pipe like the coping, centred on the line, dark grey.
   const rails = [...steel, ...wood];

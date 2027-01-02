@@ -94,7 +94,7 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
   board.scale.setScalar(BOARD_SCALE);
   scene.add(rig.root, board);
 
-  const camera3 = new THREE.PerspectiveCamera(50, 1, 2, 4000);
+  const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   const camera = new Camera();
   let high = from?.high ?? false;
   camera.setBlend(high ? 1 : 0);
