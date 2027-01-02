@@ -24,11 +24,13 @@ function kept(): ParkPlace | null {
 
 let game: ParkTest | null = null;
 let version = "";
+/** Why this park couldn't be opened: stays up until another one comes. */
+let failed = "";
 
 async function watch(): Promise<void> {
   try {
     const now = await (await fetch("version", { cache: "no-store" })).text();
-    say("");
+    say(failed);
     if (version && now !== version) {
       if (game) sessionStorage.setItem(PLACE, JSON.stringify(game.place()));
       location.reload();
@@ -46,6 +48,7 @@ async function start(): Promise<void> {
   // (from here on: a change while it loads, or a park it can't read, starts it again too)
   void watch();
   const text = await (await fetch("park.json", { cache: "no-store" })).text();
+  if (!text) throw new Error("Blender todavía no pasó ningún park: tocá «Probar en el juego» en el panel de SESH Parks.");
   const { readPark } = await import("@/lib/skate/maps/park-file");
   const { map, decor } = readPark(text);
   (window as { __seshPark?: string }).__seshPark = text;
@@ -84,5 +87,6 @@ async function start(): Promise<void> {
 
 start().catch((e: Error) => {
   el("name").textContent = "No se pudo abrir el park";
-  say(e.message);
+  failed = e.message;
+  say(failed);
 });

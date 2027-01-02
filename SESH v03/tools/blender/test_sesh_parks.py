@@ -298,6 +298,15 @@ for bad, host in (("../__init__.py", None), ("%2e%2e/play.py", None), ("version"
         raise AssertionError(bad)
     except urllib.error.HTTPError as e:
         assert e.code in (403, 404)
+# (nobody stays connected to a copy of the add-on that was replaced by a newer one)
+import socket  # noqa: E402
+
+with socket.create_connection(("127.0.0.1", play._server.server_address[1]), timeout=5) as c:
+    c.sendall(b"GET /version HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n")
+    got = b""
+    while more := c.recv(4096):
+        got += more
+    assert got.startswith(b"HTTP/1.1 200") and b"Connection: close" in got
 play.stop()
 
 # Whole park in one file, and a saved scene comes back the same.

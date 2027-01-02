@@ -49,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
             _asked = time.monotonic()
             return self.reply(200, now["version"].encode(), "text/plain")
         if path == "park.json":
-            return self.reply(200, now["park"], "application/json; charset=utf-8")
+            return self.reply(200 if now["park"] else 503, now["park"], "application/json; charset=utf-8")
         if path == "park.glb":
             return self.reply(200 if now["glb"] else 404, now["glb"], TYPES[".glb"])
         full = os.path.normpath(os.path.join(GAME, path))
@@ -64,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        # (one connection each: a kept one goes on talking to this copy of the add-on after a newer one takes over)
+        self.send_header("Connection", "close")
         self.end_headers()
         try:
             self.wfile.write(body)
