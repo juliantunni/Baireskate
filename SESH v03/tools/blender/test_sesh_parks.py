@@ -78,6 +78,19 @@ scene.collection.objects.link(twin)
 twin.sesh.width = 3
 assert twin.data != q.data and abs(max(v.co.x for v in q.data.vertices) - 4) < 0.1
 
+# A radius: the curve is that circle's arc, and it stays one when stretched.
+q.sesh.radius = 1.0
+run = pieces.run_of(q.sesh)
+assert abs(run - math.sqrt(2 * 0.6 - 0.36)) < 1e-5
+curve = [(v.co.y + (run + q.sesh.deck) / 2, v.co.z) for v in q.data.vertices if abs(v.co.x + 4) < 1e-4 and v.co.z < 0.599][1:]
+assert len(curve) > 10 and all(y > run - 0.045 or abs(math.hypot(y, 1 - z) - 1) < 1e-4 for y, z in curve), curve
+q.scale.y = 2
+floor.tidy(scene)
+assert abs(pieces.run_of(q.sesh) - 2 * run) < 1e-4 and q.sesh.radius > 1
+q.sesh.radius = 0.1
+assert any("vertical" in t for t, _ in texts("WARN")) and abs(pieces.run_of(q.sesh) - math.sqrt(2 * 1.35 * 0.36 - 0.36)) < 1e-4
+q.sesh.radius = 0
+
 # --- What it catches ---
 q.sesh.run = 0.3
 assert any("empinada" in t for t, _ in texts("ERROR"))
@@ -292,7 +305,7 @@ name(new("PLATFORM", (10, 12, 0.6), width=4, length=4, height=0.3), "Bajo")
 # Up a kicker onto a floor in the air, a quarter at its end, all of it resting on nothing.
 name(new("KICKER", (-16, -8, 0), width=4, height=1, run=4), "Subida")
 name(new("PLATFORM", (-16, -3, 0.75), width=4, length=6, height=0.25), "Piso alto")
-name(new("QUARTER", (-16, 1.6, 1), width=4, height=1, run=2.2, deck=1), "Quarter alto")
+name(new("QUARTER", (-16, (math.sqrt(1.8) + 1) / 2, 1), width=4, height=1, radius=1.4, deck=1), "Quarter alto")
 # Sunk in the floor, and two ledges crossed.
 name(new("PLATFORM", (-8, -12, -0.3), width=3, length=3, height=0.6), "Hundida")
 name(new("LEDGE", (-8, -4, 0), width=0.8, length=4, height=0.4), "Cruz A")
@@ -300,6 +313,10 @@ name(new("LEDGE", (-8, -4, 0), math.radians(70), width=0.8, length=4, height=0.3
 # A bridge over a bowl, level with its deck.
 name(new("BOWL", (8, -4, 0), width=12, length=12, depth=1.8, transition=3), "Hoyo")
 name(new("PLATFORM", (8, -4, -0.2), width=2, length=13, height=0.2), "Cruce")
+# Arcs of a circle, as steep as they go at the top.
+name(new("QUARTER", (-16, 13, 0), width=4, height=1.5, radius=2.05, deck=1), "Quarter radio")
+name(new("QUARTER", (-3, 16.5, 0), math.radians(20), width=3, height=1, radius=1.35, deck=0), "Quarter girado")
+name(new("BOWL", (-1, -11, 0), width=7, length=7, depth=1.5, radius=2.05), "Hoyo radio")
 name(new("RAIL", (-8, 4, 1.6), length=4), "Baranda alta")
 name(new("FENCE", (0, 4, 1.8), math.pi / 2, length=4, height=1), "Reja alta")
 name(new("LEDGE", (-8, 12, 1.5), width=0.8, length=4, height=0.3), "Cajon alto")
@@ -339,6 +356,9 @@ start.location = (-20, -16, 0)
 deep_ = name(new("PLATFORM", (-20, 10, -2), width=1, length=1, height=0.5), "Tapada")
 assert any("debajo del piso" in t for t, _ in texts("WARN"))
 bpy.data.objects.remove(deep_)
+gx, gy = np.meshgrid(np.arange(3.3, lay.w, 7.3), np.arange(2.9, lay.h, 7.3))
+with open(os.path.join(OUT, "demo-aire.floor.json"), "w") as f:
+    json.dump([[round(float(a), 2), round(float(b), 2), round(float(c), 3)] for a, b, c in zip(gx.ravel(), gy.ravel(), lay.ground(gx, gy).ravel())], f, separators=(",", ":"))
 park.folder = OUT
 assert bpy.ops.sesh.export() == {"FINISHED"}
 print("air:", sorted(up))

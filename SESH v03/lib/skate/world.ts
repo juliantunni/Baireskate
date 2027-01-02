@@ -216,11 +216,18 @@ function rampAxis(r: RampObstacle, x: number, y: number): { s: number; depth: nu
   }
 }
 
+/** How high an arc of a circle is, `at` from where it leaves the floor, if it goes up `h` in `run`. */
+export function arcHeight(at: number, run: number, h: number): number {
+  const R = (run * run + h * h) / (2 * h || 1);
+  return R - Math.sqrt(Math.max(0, R * R - at * at));
+}
+
 export function rampHeight(r: RampObstacle, x: number, y: number): number {
   const { s, depth } = rampAxis(r, x, y);
   const slopeLength = depth - r.deck;
   const u = clamp(s / slopeLength, 0, 1);
   const base = r.onFloor ? terrainAt(x, y) : r.base;
+  if (r.round) return base + Math.min(r.h - base, arcHeight(u * slopeLength, slopeLength, r.h - base));
   return base + (r.h - base) * (r.curve === "quarter" ? u * u : u);
 }
 
@@ -229,7 +236,8 @@ function rampSlope(r: RampObstacle, x: number, y: number): Vec2 {
   const { s, depth } = rampAxis(r, x, y);
   const run = depth - r.deck;
   if (s < 0 || s >= run) return { x: 0, y: 0 };
-  const k = ((r.h - r.base) / run) * (r.curve === "quarter" ? (2 * s) / run : 1);
+  const R = (run * run + (r.h - r.base) ** 2) / (2 * (r.h - r.base) || 1);
+  const k = r.round ? s / Math.sqrt(Math.max(1e-6, R * R - s * s)) : ((r.h - r.base) / run) * (r.curve === "quarter" ? (2 * s) / run : 1);
   const up = rampUphill(r);
   return { x: up.x * k, y: up.y * k };
 }
@@ -578,6 +586,7 @@ function lobeHeight(l: Lobe, profile: PoolObstacle["profile"], x: number, y: num
     return t >= R ? -D : -V - Math.sqrt(Math.max(0, R * R - (R - t) * (R - t)));
   }
   const u = clamp(1 - (l.r - d) / l.transition, 0, 1);
+  if (l.round) return Math.min(0, arcHeight(u * l.transition, l.transition, l.depth) - l.depth);
   const f = profile === "curve" ? 0.35 * u * u + 0.65 * u * u * u : u;
   return -lobeDepth(l, x, y) * (1 - f);
 }
@@ -780,7 +789,7 @@ export function onVertWall(x: number, y: number, z = -Infinity): boolean {
     if (on && on.top >= heightAt(x, y)) return Math.hypot(on.slope.x, on.slope.y) > 1.5;
   }
   if (vertWallAt(x, y) !== null) return true;
-  if (!MESHES || !onMesh(x, y, heightAt(x, y))) return false;
+  if (!onCurved(x, y, heightAt(x, y))) return false;
   const g = slopeAt(x, y);
   return Math.hypot(g.x, g.y) > 1.5;
 }
@@ -788,6 +797,17 @@ export function onVertWall(x: number, y: number, z = -Infinity): boolean {
 /** A hand-made shape is what you're on here (`h`: the height there). */
 function onMesh(x: number, y: number, h: number): boolean {
   return MESHES !== null && Math.abs(MESHES.top(x, y) - h) < 0.01;
+}
+
+const ANY_ROUND = OBSTACLES.some((o) => (o.kind === "ramp" ? o.round : o.kind === "pool" && o.lobes.some((l) => l.round)));
+/** On something whose slope is to be taken as it comes, however steep: a hand-made shape, or an arc of a circle. */
+function onCurved(x: number, y: number, h: number): boolean {
+  if (onMesh(x, y, h)) return true;
+  if (!ANY_ROUND) return false;
+  return obstaclesNear(x, y).some((o) => {
+    if (o.kind === "ramp") return !!o.round && inside(o, x, y) && Math.abs(rampHeight(o, x, y) - h) < 0.01;
+    return o.kind === "pool" && h < -0.01 && o.lobes.some((l) => l.round && lobeDistance(l, x, y).d < l.r);
+  });
 }
 
 /** On a hand-made shape where it curves up like a transition (a flat bank doesn't). */
@@ -1142,7 +1162,7 @@ export function slopeAt(x: number, y: number): Vec2 {
   const hx = minmod((heightAt(x + e, y) - h) / e, (h - heightAt(x - e, y)) / e);
   const hy = minmod((heightAt(x, y + e) - h) / e, (h - heightAt(x, y - e)) / e);
   // A hand-made shape's faces are as steep as they were modelled, up to where they count as walls.
-  if ((Math.abs(hx) > 2.5 || Math.abs(hy) > 2.5) && onMesh(x, y, h)) {
+  if ((Math.abs(hx) > 2.5 || Math.abs(hy) > 2.5) && onCurved(x, y, h)) {
     const g = Math.hypot(hx, hy);
     const k = g > MESH_CLIFF ? 0 : Math.min(1, VERT_MAX_SLOPE / g);
     return { x: hx * k, y: hy * k };

@@ -241,15 +241,17 @@ class Layout:
                 extra["paint"] = C.LEVEL_PAINT[p.level]
             if not p.coping:
                 extra["noCoping"] = True
+            if pieces.is_round(p):
+                extra["round"] = True
         if k == "BOWL":
             r = min(p.width, p.length) / 2
             half = max(p.width, p.length) / 2 - r
             ends = [(-half, 0), (half, 0)] if p.width > p.length else [(0, -half), (0, half)]
             (ax, ay), (bx, by) = self.local(obj, ends)
-            return shapes.circle_lobe(ax, ay, bx, by, r * U, p.depth * U, p.transition * U, **extra)
+            return shapes.circle_lobe(ax, ay, bx, by, r * U, p.depth * U, pieces.run_of(p) * U, **extra)
         if k == "BOWL_FREE":
             pts = [self.at(q[0], q[1]) for q in curve_points(obj)]
-            return shapes.poly_lobe(pts, p.depth * U, p.transition * U, **extra) if len(pts) >= 3 else None
+            return shapes.poly_lobe(pts, p.depth * U, pieces.run_of(p) * U, **extra) if len(pts) >= 3 else None
         r = p.width / 2
         if k == "BUMP":
             return shapes.circle_lobe(cx, cy, cx, cy, r * U, -p.height * U, r * U, shape="dome")
@@ -346,7 +348,8 @@ class Layout:
             z = self.place(o)[2]
             half = (-p.width / 2, -p.length / 2, p.width / 2, p.length / 2)
             if k in pieces.RAMP_KINDS:
-                d = (p.run + p.deck) / 2
+                d = (pieces.run_of(p) + p.deck) / 2
+                arc = pieces.is_round(p)
                 # (its low edge, then its high one, going round)
                 q = self.local(o, [(-p.width / 2, -d), (p.width / 2, -d), (p.width / 2, d), (-p.width / 2, d)])
                 xs, ys = [c[0] for c in q], [c[1] for c in q]
@@ -356,7 +359,7 @@ class Layout:
                     "kind": "ramp", "id": name, "x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys),
                     "h": (z + p.height) * U, "base": z * U, "dir": "nwse"[round(a / QUARTER_TURN) % 4], "curve": "quarter" if k == "QUARTER" else "kicker",
                     "deck": p.deck * U, "top": look, "side": look,
-                    **({} if self.square(o) else {"up": {"x": -math.sin(a), "y": -math.cos(a)}, "quad": [{"x": c[0], "y": c[1]} for c in q]}),
+                    **({"round": True} if arc else {}), **({} if self.square(o) and not arc else {"up": {"x": -math.sin(a), "y": -math.cos(a)}, "quad": [{"x": c[0], "y": c[1]} for c in q]}),
                 })
             elif k in ("LEDGE", "PLATFORM"):
                 extra = {"metalEdges": True} if p.metal and k == "LEDGE" else {}
@@ -530,6 +533,8 @@ def clean(v):
 def steepness(p):
     """The steepest a sloped piece gets, and the shortest run that would still ride, or None."""
     k = p.kind
+    if pieces.is_round(p):
+        return None
     if k == "QUARTER":
         return 2 * p.height / p.run, 2 * p.height
     if k == "KICKER":
@@ -625,7 +630,7 @@ def check(scene):
         else:
             hx, hy = p.width / 2, p.length / 2
             if k in pieces.RAMP_KINDS:
-                hy = (p.run + p.deck) / 2
+                hy = (pieces.run_of(p) + p.deck) / 2
             elif k == "STAIRS":
                 hy = (p.steps * p.tread + p.deck) / 2
             elif k in ("BUMP", "VOLCANO"):
@@ -646,11 +651,13 @@ def check(scene):
             fix = f" Dale por lo menos {math.ceil(need / C.CLIFF * 20 + 0.2) / 20:.2f} m de {what}." if need else " Dale más transición que altura."
             if steep > C.CLIFF:
                 say("ERROR", "Tan empinada que el juego la toma como un escalón y no se puede subir." + fix, o)
+        if pieces.is_round(p) and p.radius < pieces.radius_min(p) - 1e-4:
+            say("WARN", f"Con ese radio arriba queda vertical, que todavía no se puede: va con {pieces.radius_min(p):.2f} m, el mínimo para su altura.", o)
         if k in pieces.SUNK_KINDS:
             l = lay.lobe(o)
             deep = float(shapes._field(l)[5].max()) if "poly" in l else l["r"]
             if deep < l["transition"] * 0.97:
-                say("WARN", f"Es angosto para esa transición: no llega a los {p.depth:.2f} m. Achicá la transición a {deep / U:.2f} m o agrandalo.", o)
+                say("WARN", f"Es angosto para esa transición: no llega a los {p.depth:.2f} m. " + ("Achicá el radio o agrandalo." if pieces.is_round(p) else f"Achicá la transición a {deep / U:.2f} m o agrandalo."), o)
         if k == "PYRAMID" and min(p.width, p.length) / 2 < p.transition:
             say("WARN", "La transición se come la punta: no llega a su altura.", o)
         if k == "VOLCANO" and p.width / 2 <= p.transition:

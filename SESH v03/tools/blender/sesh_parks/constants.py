@@ -13,6 +13,8 @@ BIG_AREA_M2 = 3600.0
 
 # world.ts slopeAt: anything steeper than this reads as a cliff, not as a slope.
 CLIFF = 2.5
+# An arc of a circle: its radius, at least this many times its height (about 75 degrees at the top: steeper is vert).
+ARC_MIN = 1.35
 # world.ts WALL_RIDE_MIN_H.
 WALLRIDE_MIN_M = 24 / UNITS
 # constants.ts PHYS.step: what you roll up without an ollie.

@@ -64,6 +64,8 @@ export interface RampObstacle extends Rect {
   dir: RampDir;
   /** Quarter pipes curve up (transition); kickers are straight wedges. */
   curve: "quarter" | "kicker";
+  /** A quarter whose curve is an arc of a circle, flat at the foot (left out: a parabola, gentler at the top). */
+  round?: boolean;
   /** Flat platform behind the coping. */
   deck: number;
   top: Material;
@@ -156,6 +158,8 @@ export interface Lobe {
   cut?: { nx: number; ny: number; c: number };
   /** The bowl's rim round it is pool coping (concrete blocks), like a swimming pool's. */
   poolRim?: boolean;
+  /** Its transition is an arc of a circle, flat at the bottom, going up `depth` in `transition`. */
+  round?: boolean;
   /** Vert wall: a circular transition that goes (almost) straight up at the rim, so the edge is sharp. */
   vert?: boolean;
   /** Its painted line is a wide band (a roll-in's edge), drawn even close to other lobes. */

@@ -962,7 +962,10 @@ function turnedRamp(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>, tint
   const q = o.quad!;
   const depth = Math.hypot(q[3]!.x - q[0]!.x, q[3]!.y - q[0]!.y);
   const run = depth - o.deck;
-  const cuts = Array.from({ length: 13 }, (_, k) => (run * k) / 12);
+  const rise = o.h - o.base;
+  const turn = 2 * Math.atan2(rise, run);
+  // (an arc: even steps round it, as it steepens at the top)
+  const cuts = Array.from({ length: 13 }, (_, k) => (o.round ? (run * Math.sin((turn * k) / 12)) / Math.sin(turn) : (run * k) / 12));
   if (o.deck > 0.01) cuts.push(depth);
   const p = (s: number, left: boolean): [number, number, number] => {
     const [a, b] = left ? [q[0]!, q[3]!] : [q[1]!, q[2]!];

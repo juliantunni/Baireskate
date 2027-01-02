@@ -70,7 +70,7 @@ def _signature(scene):
             continue
         if p.kind not in pieces.FLOOR_KINDS and p.fillet <= 0:
             continue
-        sig += [o.name, p.kind, tuple(round(v, 4) for r in o.matrix_world for v in r), p.width, p.length, p.height, p.depth, p.transition, p.fillet, p.coping, p.profile]
+        sig += [o.name, p.kind, tuple(round(v, 4) for r in o.matrix_world for v in r), p.width, p.length, p.height, p.depth, p.transition, p.radius, p.fillet, p.coping, p.profile]
         if o.type == "CURVE":
             sig += [tuple(round(v, 4) for v in pt) for pt in export.curve_points(o)]
     return tuple(sig)

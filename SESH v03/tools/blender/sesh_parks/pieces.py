@@ -17,15 +17,15 @@ from . import mesh, shapes
 
 # kind: (label, icon, group, [properties shown], defaults, material)
 KINDS = {
-    "QUARTER": ("Quarter", "SPHERECURVE", "RAMPAS", ["width", "height", "run", "deck", "wood"], dict(width=4, height=1.2, run=2, deck=1.2), "hormigon"),
+    "QUARTER": ("Quarter", "SPHERECURVE", "RAMPAS", ["width", "height", "radius", "run", "deck", "wood"], dict(width=4, height=1.2, run=2, deck=1.2), "hormigon"),
     "KICKER": ("Rampa recta", "LINCURVE", "RAMPAS", ["width", "height", "run", "deck", "wood"], dict(width=3, height=0.6, run=2, deck=0), "hormigon"),
     "LEDGE": ("Cajón", "MESH_CUBE", "STREET", ["width", "length", "height", "grindable", "metal"], dict(width=0.8, length=3, height=0.4, grindable=True, metal=True), "hormigon"),
     "PLATFORM": ("Plataforma", "MESH_PLANE", "STREET", ["width", "length", "height", "grindable"], dict(width=4, length=3, height=0.6, grindable=False), "hormigon"),
     "STAIRS": ("Escalera", "ALIGN_BOTTOM", "STREET", ["width", "height", "steps", "tread", "deck"], dict(width=3, height=0.8, steps=5, tread=0.35, deck=2), "hormigon"),
     "RAIL": ("Baranda", "IPO_LINEAR", "STREET", ["length", "height", "height_end"], dict(length=4, height=0.45, height_end=0.45), "acero"),
     "HUBBA": ("Hubba", "IPO_EASE_IN", "STREET", ["length", "width", "height", "height_end"], dict(length=3, width=0.5, height=1.2, height_end=0.4), "hormigon"),
-    "BOWL": ("Bowl", "MESH_CIRCLE", "BOWLS", ["width", "length", "depth", "transition", "coping", "profile", "level"], dict(width=9, length=9, depth=1.5, transition=3, coping=True, profile="curve", level="intermedio"), "coping"),
-    "BOWL_FREE": ("Bowl de curva", "CURVE_BEZCIRCLE", "BOWLS", ["depth", "transition", "coping", "profile", "level"], dict(depth=1.5, transition=3, coping=True, profile="curve", level="intermedio"), "coping"),
+    "BOWL": ("Bowl", "MESH_CIRCLE", "BOWLS", ["width", "length", "depth", "radius", "transition", "coping", "profile", "level"], dict(width=9, length=9, depth=1.5, transition=3, coping=True, profile="curve", level="intermedio"), "coping"),
+    "BOWL_FREE": ("Bowl de curva", "CURVE_BEZCIRCLE", "BOWLS", ["depth", "radius", "transition", "coping", "profile", "level"], dict(depth=1.5, transition=3, coping=True, profile="curve", level="intermedio"), "coping"),
     "BUMP": ("Bump", "MESH_UVSPHERE", "BOWLS", ["width", "height"], dict(width=4, height=0.5), "relieve"),
     "PYRAMID": ("Pirámide", "MESH_CONE", "BOWLS", ["width", "length", "height", "transition"], dict(width=6, length=6, height=0.8, transition=2), "relieve"),
     "VOLCANO": ("Volcán", "MESH_CYLINDER", "BOWLS", ["width", "height", "transition"], dict(width=6, height=0.9, transition=2), "relieve"),
@@ -111,6 +111,27 @@ class Builder:
         self.add(rings, faces, slot)
 
 
+def rise(p):
+    return p.height if p.kind == "QUARTER" else p.depth
+
+
+def radius_min(p):
+    return rise(p) * C.ARC_MIN
+
+
+def is_round(p):
+    """Its curve is an arc of a circle: a quarter or a curved bowl with a radius."""
+    return p.radius > 0 and rise(p) > 0.01 and (p.kind == "QUARTER" or p.kind in SUNK_KINDS and p.profile == "curve")
+
+
+def run_of(p):
+    """The floor its curve takes: what its radius gives, or the one it was given."""
+    if is_round(p):
+        R, h = max(p.radius, radius_min(p)), rise(p)
+        return math.sqrt(2 * R * h - h * h)
+    return p.transition if p.kind in SUNK_KINDS else p.run
+
+
 def capsule(p, steps=24, half=None, across=None):
     """The outline of a BOWL (round, or two half circles joined by straights), metres, local."""
     r = min(p.width, p.length) / 2
@@ -133,15 +154,20 @@ def build(p):
     k = p.kind
     w, l, h = p.width, p.length, p.height
     if k in ("QUARTER", "KICKER"):
-        half = (p.run + p.deck) / 2
+        run = run_of(p)
+        half = (run + p.deck) / 2
         steps = 16 if k == "QUARTER" else 1
-        # (the game's quarter is a parabola: flat at the foot, steepest at the coping)
-        curve = [(-half + p.run * i / steps, h * ((i / steps) ** 2 if k == "QUARTER" else i / steps)) for i in range(steps + 1)]
+        if is_round(p):
+            turn = 2 * math.atan2(h, run)
+            curve = [(-half + run * math.sin(turn * i / steps) / math.sin(turn), h * (1 - math.cos(turn * i / steps)) / (1 - math.cos(turn))) for i in range(steps + 1)]
+        else:
+            # (the game's quarter is a parabola: flat at the foot, steepest at the coping)
+            curve = [(-half + run * i / steps, h * ((i / steps) ** 2 if k == "QUARTER" else i / steps)) for i in range(steps + 1)]
         # Clockwise up the slope and back along the floor, so turned round to face out.
         outline = curve + ([(half, h)] if p.deck > 1e-6 else []) + [(half, 0)]
         b.extrude(list(reversed(outline)), w / 2)
         if k == "QUARTER":
-            b.tube([(-w / 2, -half + p.run, h), (w / 2, -half + p.run, h)], 0.04, slot=1)
+            b.tube([(-w / 2, -half + run, h), (w / 2, -half + run, h)], 0.04, slot=1)
     elif k in ("LEDGE", "PLATFORM", "WALL", "COLUMN"):
         b.box(-w / 2, -l / 2, 0, w / 2, l / 2, h)
         if k == "LEDGE" and p.metal:
@@ -251,6 +277,7 @@ def absorb_scale(obj):
         return False
     p = obj.sesh
     sx, sy, sz = (abs(v) or 1.0 for v in s)
+    was = run_of(p)
     with quiet():
         if p.kind in ("BUMP", "VOLCANO"):
             p.width *= max(sx, sy) if max(sx, sy) > 1 else min(sx, sy)
@@ -258,6 +285,10 @@ def absorb_scale(obj):
             p.width *= sx
             p.length *= sy
         p.run *= sy
+        if p.kind == "QUARTER" and is_round(p):
+            # (the radius that gives it the size it was stretched to)
+            run, h = was * sy, p.height * sz
+            p.radius = (run * run + h * h) / (2 * h)
         p.deck *= sy
         p.tread *= sy
         p.height *= sz
@@ -290,6 +321,7 @@ class SESH_PG_piece(bpy.types.PropertyGroup):
     height: _length("Alto", "Altura; en barandas y hubbas, la del arranque", low=0.0)
     height_end: _length("Alto final", "Altura en la otra punta: distinta al alto, queda en bajada", low=0.0)
     run: _length("Recorrido", "Metros de piso que ocupa la subida", low=0.1)
+    radius: FloatProperty(name="Radio", description="Radio de la transición: la curva es un arco de círculo y el recorrido sale solo. Más radio, más suave. En 0 no se usa: la curva sale del recorrido", min=0, max=30, default=0, step=5, precision=2, subtype="DISTANCE", unit="LENGTH", update=_changed)
     deck: _length("Descanso", "Parte plana atrás, arriba", low=0.0)
     tread: _length("Huella", "Profundidad de cada escalón", low=0.1, default=0.35)
     steps: IntProperty(name="Escalones", min=1, max=30, default=5, update=_changed)
@@ -384,14 +416,14 @@ def form(p):
         for f in keep:
             bm.faces.new([vs[at[i]] for i in f])
         if k == "QUARTER":
-            lip = p.run - (p.run + p.deck) / 2
+            lip = run_of(p) - (run_of(p) + p.deck) / 2
             edges = lambda a, c: all(abs(v.co.y - lip) < 1e-4 and abs(v.co.z - p.height) < 1e-4 for v in (a, c))
         elif k == "HUBBA" or p.grindable and k in ("LEDGE", "PLATFORM"):
             edges = lambda a, c: a.co.z > 0.009 and c.co.z > 0.009 and (k != "HUBBA" or abs(a.co.x - c.co.x) < 1e-4)
     elif k in ("BOWL", "BUMP", "VOLCANO"):
-        T = p.width / 2 if k == "BUMP" else min(p.transition, min(p.width, p.length if k == "BOWL" else p.width) / 2 * 0.98)
+        T = p.width / 2 if k == "BUMP" else min(run_of(p) if k == "BOWL" else p.transition, min(p.width, p.length if k == "BOWL" else p.width) / 2 * 0.98)
         steps = 12
-        lobe = {"bx": 0, "by": 0, "ax": 0, "ay": 0, "r": 1e4, "transition": p.width / 2 if k == "BUMP" else p.transition}
+        lobe = {"bx": 0, "by": 0, "ax": 0, "ay": 0, "r": 1e4, "transition": p.width / 2 if k == "BUMP" else run_of(p) if k == "BOWL" else p.transition, "round": is_round(p)}
         lobe["depth"] = p.depth if k == "BOWL" else -p.height
         if k != "BOWL":
             lobe["shape"] = "dome" if k == "BUMP" else "radius"

@@ -108,6 +108,12 @@ def inset(l, x, y):
     return l["r"] - np.hypot(x - l["ax"] - dx * t, y - l["ay"] - dy * t)
 
 
+def arc_height(at, run, h):
+    """world.ts arcHeight."""
+    R = (run * run + h * h) / (2 * h)
+    return R - np.sqrt(np.maximum(0, R * R - at * at))
+
+
 def lobe_height(l, profile, x, y):
     s = inset(l, x, y)
     T = l["transition"]
@@ -122,7 +128,7 @@ def lobe_height(l, profile, x, y):
             h = H * (0.5 - 0.5 * np.cos(np.pi * t) if l.get("shape") == "dome" else t * t * (3 - 2 * t) * 0.5 + t * 0.5)
     else:
         u = np.clip(1 - s / T, 0, 1)
-        h = -l["depth"] * (1 - (0.35 * u * u + 0.65 * u ** 3 if profile == "curve" else u))
+        h = arc_height(u * T, T, l["depth"]) - l["depth"] if l.get("round") else -l["depth"] * (1 - (0.35 * u * u + 0.65 * u ** 3 if profile == "curve" else u))
     return np.where(s > 0, h, 0.0)
 
 

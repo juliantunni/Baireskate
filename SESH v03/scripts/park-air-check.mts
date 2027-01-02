@@ -111,6 +111,34 @@ check("under the rail, the fence and the ledge in the air; the ledge can be grou
   assert.ok(ledge.every((l) => Math.abs(l.h - 1.8 * M) < 0.01));
   assert.equal(W.GRIND_LINES.filter((l) => /^quarter-alto-coping/.test(l.id)).length, 1);
 });
+check("quarters and bowls with a radius: the arc of a circle Blender drew, up it and back", () => {
+  let worst = 0;
+  for (const [x, y, z] of JSON.parse(readFileSync(new URL("./fixtures/demo-aire.floor.json", import.meta.url), "utf8")) as [number, number, number][]) worst = Math.max(worst, Math.abs(W.terrainAt(x, y) - z));
+  assert.ok(worst < 0.15, `${worst}`);
+  const [R, H] = [2.05, 1.5];
+  const run = Math.sqrt(2 * R * H - H * H);
+  const foot = 13 - (run + 1) / 2;
+  for (const t of [0.2, 0.5, 0.8, 0.95]) {
+    const p = at(-16, foot + run * t);
+    assert.ok(Math.abs(W.heightAt(p.x, p.y) / M - (R - Math.sqrt(R * R - (run * t) ** 2))) < 0.005, `${t}`);
+  }
+  const p = at(-16, foot + run * 0.965);
+  const g = W.slopeAt(p.x, p.y);
+  const steep = (run * 0.965) / Math.sqrt(R * R - (run * 0.965) ** 2);
+  assert.ok(steep > 2.5 && Math.abs(Math.hypot(g.x, g.y) - steep) < 0.35, `${Math.hypot(g.x, g.y)} / ${steep}`);
+  for (const speed of [70, 100, 130, 160, 200]) {
+    const r = ride([-16, 7], [-16, 18], speed, 3.2);
+    clean(r);
+    assert.ok(r.y < foot, `${speed}: still at ${r.y}`);
+    assert.ok(speed < 130 || r.top > H, `${speed}: ${r.top}`);
+    const b = ride([-5.5, -11], [4, -11], speed, 2.5);
+    clean(b);
+    assert.ok(b.low < -1.45, `${speed}: ${b.low}`);
+    const a = ride([-16, -3], [-16, 5], speed, 3, 1.2);
+    clean(a);
+    assert.ok(a.y < 0.1 && (speed < 130 || a.top > 2), `in the air, ${speed}: ${a.y} ${a.top}`);
+  }
+});
 check("up a board that leans, and off its end", () => {
   const r = ride([16, 6], [16, 16], 160, 1.5);
   clean(r);

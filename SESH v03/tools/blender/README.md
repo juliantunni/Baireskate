@@ -54,6 +54,7 @@ El juego toma la forma del modelo tal cual.
 
 - En las piezas comunes la física sale de sus medidas: si editás su malla con Tab, el juego no se entera. Para eso, convertila en malla libre. El **Bowl de curva** sí se edita con Tab.
 - Dos bowls que se tocan se unen solos, con su hip y el coping cortado.
+- **Radio** (quarters y bowls de pared curva): la transición es un arco de círculo de ese radio y el piso que ocupa sale solo. Más radio, más suave. El mínimo es 1,35 veces la altura, que arriba llega a unos 75°; con menos sería vert. En 0 no se usa y la curva sale de **Recorrido** o **Transición**, como antes.
 - Todo gira en cualquier ángulo.
 - La bajada de barandas y hubbas se da con **Alto** y **Alto final**.
 - Los bowls, bumps, pirámides y volcanes van siempre a nivel de piso (Z = 0). Para ponerlos en altura, convertilos en malla libre (la pirámide y el bowl de curva no se convierten).

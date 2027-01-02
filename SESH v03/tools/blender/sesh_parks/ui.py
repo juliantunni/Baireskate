@@ -392,8 +392,15 @@ class SESH_PT_piece(NeedsPark, bpy.types.Panel):
         if p.kind != "NONE":
             label, icon, _, shown, _, _ = pieces.KINDS[p.kind]
             col.label(text=label, icon=icon)
+            arc = pieces.is_round(p)
             for name in shown:
+                if name in ("run", "transition") and arc or name == "radius" and p.kind in pieces.SUNK_KINDS and p.profile != "curve":
+                    continue
                 col.prop(p, name)
+                if name == "radius" and arc:
+                    if p.radius < pieces.radius_min(p) - 1e-4:
+                        col.label(text=f"Mínimo para esa altura: {pieces.radius_min(p):.2f} m", icon="INFO")
+                    col.label(text=f"La curva ocupa {pieces.run_of(p):.2f} m de piso")
             if p.kind == "BOWL_FREE":
                 col.label(text="Tab para editar la forma", icon="EDITMODE_HLT")
             if p.kind == mesh.KIND:
