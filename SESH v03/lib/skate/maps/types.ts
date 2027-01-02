@@ -48,6 +48,8 @@ export interface BoxObstacle extends Rect {
   tone?: "bowl";
   /** Steel angle along its free top edges (a ledge's grind edge). Drawn only. */
   metalEdges?: boolean;
+  /** A fence hung up in the air, from `floor` up: drawn only, a FreeMesh is what you bump into. */
+  air?: boolean;
 }
 
 export interface RampObstacle extends Rect {
@@ -259,6 +261,8 @@ export interface Rail {
   material: "steel" | "wood" | "concrete";
   /** A concrete hubba's width (world units), when not the usual. */
   width?: number;
+  /** Up in the air: the height its posts end at, with room to pass under it (left out: they stand on the floor). */
+  foot?: number;
 }
 
 /**
@@ -285,8 +289,17 @@ export interface FreeMesh {
   /** Its colours (0xrrggbb; null: the park's concrete) and which one each triangle has (left out: all concrete). */
   colors?: readonly (number | null)[];
   paint?: readonly number[];
-  /** It comes textured in the park's .glb: not drawn from here. */
+  /** It comes textured in the park's .glb (or something else draws it): not drawn from here. */
   textured?: boolean;
+  /**
+   * It has air under it: you ride on top and pass below where there's room. Each of its closed solids starts at
+   * one of these places in `tris` (the first is 0), its faces turned outwards.
+   */
+  air?: readonly number[];
+  /** Not a wall to ride (a fence). */
+  fence?: boolean;
+  /** Steel angle along its ledges. */
+  metal?: boolean;
   /** What can be ground: runs of edges. A coping caps a transition; `out` points over it, away from the wall, one per stretch. */
   lines: readonly { kind: "coping" | "ledge"; pts: readonly (readonly [number, number, number])[]; closed?: boolean; out?: readonly (readonly [number, number])[] }[];
 }

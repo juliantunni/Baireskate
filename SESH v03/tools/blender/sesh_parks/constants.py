@@ -3,7 +3,7 @@
 # World units per metre.
 UNITS = 15.0
 FORMAT = "sesh-park"
-VERSION = 2
+VERSION = 3
 
 # Online positions reach 1638 units; the 10 m of open ground round the park and its edge go in there too.
 OUTSIDE_M = 10.0
@@ -18,12 +18,17 @@ WALLRIDE_MIN_M = 24 / UNITS
 # constants.ts PHYS.step: what you roll up without an ollie.
 STEP_M = 3 / UNITS
 
+# free-mesh.ts AIR_GAP: less air than this under something and the game takes it as standing there.
+AIR_GAP_M = 3 / UNITS
+
 MESH_TRIS_WARN = 20000
 MESH_TRIS_MAX = 60000
 DECOR_TRIS_WARN = 60000
 DECOR_TRIS_MAX = 200000
 TEXTURE_MAX = 1024
 
+# scenery.ts SURFACE, the ramps' plywood.
+WOOD = 0xD29A5C
 LEVEL_PAINT = {"principiante": 0x3BB1F1, "amateur": 0x4DA673, "intermedio": 0xFAD36B, "profesional": 0xE83C3C}
 
 COLLECTION = "SESH Park"

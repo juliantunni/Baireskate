@@ -1089,27 +1089,29 @@ function fenceAxis(o: Extract<Obstacle, { kind: "box" }>): [FencePoint, FencePoi
 }
 
 /** Stretches whose ends meet (they overlap a little at the corners), joined into runs: one line of posts and mesh. */
-function joinFences(boxes: readonly Extract<Obstacle, { kind: "box" }>[]): { pts: FencePoint[]; h: number }[] {
+function joinFences(boxes: readonly Extract<Obstacle, { kind: "box" }>[]): { pts: FencePoint[]; h: number; foot: number }[] {
   const MEET = 6;
-  const runs: { pts: FencePoint[]; h: number }[] = [];
+  const runs: { pts: FencePoint[]; h: number; foot: number }[] = [];
   for (const o of boxes) {
     const [a, b] = fenceAxis(o);
+    // (one up in the air hangs from its own foot)
+    const foot = o.air ? (o.floor ?? 0) : 0;
     const run = runs[runs.length - 1];
     const tip = run?.pts[run.pts.length - 1];
-    if (run && tip && run.h === o.h && Math.hypot(tip.x - a.x, tip.y - a.y) < MEET) {
+    if (run && tip && run.h === o.h && run.foot === foot && Math.hypot(tip.x - a.x, tip.y - a.y) < MEET) {
       run.pts[run.pts.length - 1] = { x: (tip.x + a.x) / 2, y: (tip.y + a.y) / 2 };
       run.pts.push(b);
-    } else runs.push({ pts: [a, b], h: o.h });
+    } else runs.push({ pts: [a, b], h: o.h, foot });
   }
   return runs;
 }
 
 /** A run of fence: its mesh (one pattern all along), evenly spaced posts, and its top and middle rails. */
-function fenceRun(into: FenceRuns, pts: readonly FencePoint[], h: number): void {
+function fenceRun(into: FenceRuns, pts: readonly FencePoint[], h: number, foot: number): void {
   const SPACING = 22;
   const m = into.mesh;
-  const rv = h / FENCE_DIAMOND;
-  const post = (x: number, y: number) => into.posts.push({ cx: x, cy: y, cz: h / 2, sx: 1.3, sy: 1.3, sz: h });
+  const rv = (h - foot) / FENCE_DIAMOND;
+  const post = (x: number, y: number) => into.posts.push({ cx: x, cy: y, cz: (foot + h) / 2, sx: 1.3, sy: 1.3, sz: h - foot });
   let u = 0;
   // Evenly spaced over each straight stretch between corners.
   let stretch: FencePoint[] = [pts[0]!];
@@ -1133,12 +1135,12 @@ function fenceRun(into: FenceRuns, pts: readonly FencePoint[], h: number): void 
     const yaw = Math.atan2(b.y - a.y, b.x - a.x);
     const base = m.positions.length / 3;
     const u1 = u + len / FENCE_DIAMOND;
-    m.positions.push(a.x, 0, a.y, b.x, 0, b.y, b.x, h, b.y, a.x, h, a.y);
+    m.positions.push(a.x, foot, a.y, b.x, foot, b.y, b.x, h, b.y, a.x, h, a.y);
     m.uvs.push(u, 0, u1, 0, u1, rv, u, rv);
     m.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     u = u1;
     into.posts.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: h, sx: len + 0.4, sy: 1, sz: 1, yaw });
-    into.posts.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: h * 0.5, sx: len, sy: 0.7, sz: 0.7, yaw });
+    into.posts.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, cz: (foot + h) / 2, sx: len, sy: 0.7, sz: 0.7, yaw });
     stretch.push(b);
     const c = pts[i + 1];
     const turn = c ? Math.abs(Math.atan2(Math.sin(Math.atan2(c.y - b.y, c.x - b.x) - yaw), Math.cos(Math.atan2(c.y - b.y, c.x - b.x) - yaw))) : Infinity;
@@ -1233,7 +1235,7 @@ export function buildObstacles(): THREE.Group {
       }
     }
   }
-  for (const run of joinFences(fences)) fenceRun(fenceRuns, run.pts, run.h);
+  for (const run of joinFences(fences)) fenceRun(fenceRuns, run.pts, run.h, run.foot);
   const g = new THREE.Group();
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(solid.positions, 3));
@@ -1295,8 +1297,8 @@ export function buildBars(): THREE.Group {
   const square: Seg[] = [];
   /** Concrete hubbas, by width. */
   const concrete = new Map<number, Seg[]>();
-  const post = (list: Box[], x: number, y: number, top: number) => {
-    const bottom = terrainAt(x, y);
+  const post = (list: Box[], x: number, y: number, top: number, foot?: number) => {
+    const bottom = foot ?? terrainAt(x, y);
     if (top - bottom < 0.5) return;
     list.push({ cx: x, cy: y, cz: (top + bottom) / 2, len: RAIL_POST, w: RAIL_POST, h: top - bottom, angle: 0, pitch: 0 });
   };
@@ -1314,7 +1316,7 @@ export function buildBars(): THREE.Group {
     const n = Math.max(2, Math.round(len / 40) + 1);
     for (let i = 0; i < n; i++) {
       const t = 0.08 + (0.84 * i) / (n - 1);
-      post(posts, rail.ax + (rail.bx - rail.ax) * t, rail.ay + (rail.by - rail.ay) * t, rail.h + (hb - rail.h) * t);
+      post(posts, rail.ax + (rail.bx - rail.ax) * t, rail.ay + (rail.by - rail.ay) * t, rail.h + (hb - rail.h) * t, rail.foot);
     }
   }
   const coping: Seg[] = [];
@@ -1327,6 +1329,16 @@ export function buildBars(): THREE.Group {
   for (const line of GRIND_LINES) {
     // (its top a hair proud of the hubba's, which is at the line: as the cajón's)
     if (line.kind === "ledge" && hubbaEdge.has(line.id)) edges.push({ ax: line.ax, ay: line.ay, az: line.h - 0.8, bx: line.bx, by: line.by, bz: line.hb - 0.8 });
+  }
+  for (const m of ACTIVE_MAP.meshes ?? []) {
+    if (!m.metal) continue;
+    for (const l of m.lines) {
+      if (l.kind !== "ledge") continue;
+      for (let i = 0; i + 1 < l.pts.length; i++) {
+        const [a, b] = [l.pts[i]!, l.pts[i + 1]!];
+        edges.push({ ax: a[0], ay: a[1], az: a[2] - 0.8, bx: b[0], by: b[1], bz: b[2] - 0.8 });
+      }
+    }
   }
   for (const o of OBSTACLES) {
     if (o.kind !== "box" || !o.metalEdges) continue;

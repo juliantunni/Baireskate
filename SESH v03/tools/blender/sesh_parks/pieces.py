@@ -366,12 +366,15 @@ def new_piece(scene, kind, location=(0, 0, 0), yaw=0.0, **measures):
     return obj
 
 
-def to_free(obj, scene):
-    """A piece as a hand-made shape with the same form, its copings and edges marked. False for those that can't."""
-    p = obj.sesh
+# Blocks that can also hang in the air, or lean: then the game takes them as the shape they have.
+SOLID_KINDS = {"QUARTER", "KICKER", "LEDGE", "PLATFORM", "STAIRS", "WALL", "COLUMN", "HUBBA"}
+
+
+def form(p):
+    """A piece's form with its copings and edges marked as seams (a bmesh, its to free), or None for those that have none."""
     k = p.kind
     edges = None
-    if k in ("QUARTER", "KICKER", "LEDGE", "PLATFORM", "STAIRS", "HUBBA"):
+    if k in SOLID_KINDS:
         b = build(p)
         keep = [f for f, s in zip(b.faces, b.slots) if s == 0]
         used = sorted({i for f in keep for i in f})
@@ -403,9 +406,19 @@ def to_free(obj, scene):
         lip = set(loops[0] if k == "BOWL" else loops[-1]) if k != "BUMP" and (k == "VOLCANO" or p.coping) else set()
         edges = lambda a, c: a in lip and c in lip
     else:
-        return False
+        return None
     for e in bm.edges:
         e.seam = bool(edges and edges(*e.verts))
+    return bm
+
+
+def to_free(obj, scene):
+    """A piece as a hand-made shape with the same form, its copings and edges marked. False for those that can't."""
+    p = obj.sesh
+    k = p.kind
+    bm = form(p) if k in FREEABLE else None
+    if bm is None:
+        return False
     wood = k in RAMP_KINDS and p.wood
     data = bpy.data.meshes.new(obj.name)
     bm.to_mesh(data)

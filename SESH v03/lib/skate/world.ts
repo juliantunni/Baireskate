@@ -1,5 +1,5 @@
 import { clamp, type Vec2 } from "./math";
-import { DUG, MESH_CLIFF, buildMeshFloor, type MeshEdge } from "./free-mesh";
+import { DUG, MESH_CLIFF, buildAirFloor, buildMeshFloor, type AirEdge, type AirLayer, type MeshEdge } from "./free-mesh";
 import { ACTIVE_MAP } from "./maps";
 import { WALL_H, type BoxObstacle, type BowlObstacle, type Deck, type DeckRail, type FreeMesh, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
 
@@ -55,7 +55,7 @@ export function outsideBy(x: number, y: number): number {
 export const THEME = ACTIVE_MAP.theme;
 export const OBSTACLES: readonly Obstacle[] = ACTIVE_MAP.obstacles;
 /** Boxes with a transition round their foot (wallride columns). */
-const FENCES: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && o.side === "fence" && !o.hidden);
+const FENCES: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && o.side === "fence" && !o.hidden && !o.air);
 const FILLETS: readonly BoxObstacle[] = OBSTACLES.filter((o): o is BoxObstacle => o.kind === "box" && (o.fillet ?? 0) > 0);
 
 export const RAILS: readonly Rail[] = ACTIVE_MAP.rails;
@@ -91,6 +91,7 @@ const GRID_ROWS = Math.ceil(ACTIVE_MAP.height / GRID_CELL) + 1;
 const GRID: Obstacle[][] = Array.from({ length: GRID_COLS * GRID_ROWS }, () => []);
 const NOTHING: readonly Obstacle[] = [];
 for (const o of ACTIVE_MAP.obstacles) {
+  if (o.kind === "box" && o.air) continue;
   const c0 = Math.max(0, Math.floor((o.x0 - GRID_PAD) / GRID_CELL));
   const c1 = Math.min(GRID_COLS - 1, Math.floor((o.x1 + GRID_PAD) / GRID_CELL));
   const r0 = Math.max(0, Math.floor((o.y0 - GRID_PAD) / GRID_CELL));
@@ -111,7 +112,10 @@ export const AREAS = ACTIVE_MAP.areas ?? [{ id: "spawn", name: "Inicio", ...ACTI
 export const TUBES = ACTIVE_MAP.tubes ?? [];
 export const SHELLS = ACTIVE_MAP.shells ?? [];
 /** The shapes modelled by hand, as floor (null: none in this map). */
-const MESHES = ACTIVE_MAP.meshes?.length ? buildMeshFloor(ACTIVE_MAP.meshes) : null;
+const SHAPES = ACTIVE_MAP.meshes ?? [];
+const MESHES = buildMeshFloor(SHAPES.filter((m) => !m.air));
+/** The ones with air under them: on top of them or below, by how high you are. */
+const AIR = buildAirFloor(SHAPES.filter((m) => m.air));
 /** The edges round what they dig into the ground, in plan. */
 export const MESH_RIM = MESHES?.rim ?? [];
 /** Dug out by a hand-made shape: it's the floor there, the ground isn't drawn. */
@@ -770,7 +774,11 @@ export function inVertBowl(x: number, y: number, margin = 0): boolean {
   return false;
 }
 
-export function onVertWall(x: number, y: number): boolean {
+export function onVertWall(x: number, y: number, z = -Infinity): boolean {
+  if (AIR) {
+    const on = airAt(x, y, z);
+    if (on && on.top >= heightAt(x, y)) return Math.hypot(on.slope.x, on.slope.y) > 1.5;
+  }
   if (vertWallAt(x, y) !== null) return true;
   if (!MESHES || !onMesh(x, y, heightAt(x, y))) return false;
   const g = slopeAt(x, y);
@@ -809,23 +817,115 @@ function edgeNear(e: MeshEdge, x: number, y: number): { d: number; top: number; 
   return { d, top: e.za + (e.zb - e.za) * t, nx: d > 1e-6 ? ox / d : 0, ny: d > 1e-6 ? oy / d : 0 };
 }
 
-/** The side of a hand-made shape you're up against, standing above z by more than a step. */
-function meshWall(x: number, y: number, z: number, reach: number): { nx: number; ny: number; d: number; top: number } | null {
-  if (!MESHES) return null;
+/** The side of a hand-made shape you're up against, standing above z by more than a step (`ride`: to ride on it, so not a fence). */
+function meshWall(x: number, y: number, z: number, reach: number, ride = false): { nx: number; ny: number; d: number; top: number } | null {
   let best: { nx: number; ny: number; d: number; top: number } | null = null;
+  if (AIR) {
+    for (const e of AIR.edges(x, y)) {
+      if ((ride && e.fence) || z >= Math.max(e.za, e.zb) - 3) continue;
+      const c = edgeNear(e, x, y);
+      if (c.d < 1e-6 || c.d > reach || z >= c.top - 3 || (best && c.d >= best.d) || inwards(e, x, y) || z < airLow(e, c, x, y) - 2 || flushEdge(c, x, y, z)) continue;
+      best = c;
+    }
+  }
+  if (!MESHES) return best;
   for (const e of MESHES.edges(x, y)) {
     if (e.lip || z >= Math.max(e.za, e.zb) - 3) continue;
     const c = edgeNear(e, x, y);
-    if (c.d < 1e-6 || c.d > reach || z >= c.top - 3 || (best && c.d >= best.d) || flushEdge(c, x, y)) continue;
+    if (c.d < 1e-6 || c.d > reach || z >= c.top - 3 || (best && c.d >= best.d) || flushEdge(c, x, y, z)) continue;
     best = c;
   }
   return best;
 }
 
 /** The floor runs up level to that edge from this side: nothing to bump into. */
-function flushEdge(c: { d: number; top: number; nx: number; ny: number }, x: number, y: number): boolean {
+function flushEdge(c: { d: number; top: number; nx: number; ny: number }, x: number, y: number, z: number): boolean {
   const k = c.d - 0.3;
-  return heightAt(x - c.nx * k, y - c.ny * k) >= c.top - 1.5;
+  return sideFloor(x - c.nx * k, y - c.ny * k, z) >= c.top - 1.5;
+}
+
+// --- In the air --------------------------------------------------------------------
+
+/** Less air than this under something and it's taken as standing there: nobody passes. */
+const AIR_GAP = 3;
+/** How far below its top you still count as on it: more where it's steep, which climbs faster than you move in a step. */
+const airReach = (l: AirLayer): number => 4 + Math.min(6, 2 * Math.hypot(l.gx, l.gy));
+
+/** The highest of what's in the air that someone at height z is on (or over). */
+function airAt(x: number, y: number, z: number): { top: number; slope: Vec2; layer: AirLayer } | null {
+  let best: AirLayer | null = null;
+  for (const l of AIR?.layers(x, y) ?? []) if (z >= l.top - airReach(l) && (!best || l.top > best.top)) best = l;
+  if (!best) return null;
+  const g = Math.hypot(best.gx, best.gy);
+  const k = g > MESH_CLIFF ? 0 : Math.min(1, VERT_MAX_SLOPE / (g || 1));
+  return { top: best.top, slope: { x: best.gx * k, y: best.gy * k }, layer: best };
+}
+
+/** The ground, or what someone at height z rides up in the air there (what's over their head doesn't count). */
+function sideFloor(x: number, y: number, z: number): number {
+  return Math.max(heightAt(x, y), airAt(x, y, z)?.top ?? -Infinity);
+}
+
+const inwards = (e: AirEdge, x: number, y: number): boolean => (x - e.ax) * e.ix + (y - e.ay) * e.iy > 0;
+
+/** How low the solid goes at the nearest point of its edge (c, from edgeNear). */
+function airLow(e: AirEdge, c: { d: number; top: number; nx: number; ny: number }, x: number, y: number): number {
+  const [px, py] = [x - c.nx * c.d + e.ix * 0.3, y - c.ny * c.d + e.iy * 0.3];
+  let low = -Infinity;
+  let off = Infinity;
+  for (const l of AIR!.layers(px, py)) {
+    if (l.part !== e.part || Math.abs(l.top - c.top) >= off) continue;
+    off = Math.abs(l.top - c.top);
+    low = l.low;
+  }
+  return low === -Infinity ? c.top - 0.5 : low;
+}
+
+/** Something in the air in the way of someone at height z: its side, or no room for them under it. */
+function airBlocks(fx: number, fy: number, x: number, y: number, z: number, radius: number): boolean {
+  const flush = new Set<number>();
+  for (const e of AIR!.edges(x, y)) {
+    if (z >= Math.max(e.za, e.zb) - 3) continue;
+    const from = edgeNear(e, fx, fy);
+    if (from.d < radius + 4 && flushEdge(from, fx, fy, z)) {
+      flush.add(e.part);
+      continue;
+    }
+    // (a lip is ridden up to and over, from its own side)
+    if (e.lip && inwards(e, fx, fy)) continue;
+    const c = edgeNear(e, x, y);
+    if (c.d >= radius || z >= c.top - 3 || c.d >= from.d - 1e-6) continue;
+    if (z + HEADROOM > airLow(e, c, x, y)) return true;
+  }
+  const inTheWay = (l: AirLayer) => l.top > z + 3 && l.low < z + HEADROOM;
+  const over = AIR!.layers(x, y).filter(inTheWay);
+  if (!over.length) return false;
+  const before = AIR!.layers(fx, fy);
+  return over.some((l) => {
+    if (flush.has(l.part)) return false;
+    // (riding up it; or somehow in there already: the way out, where there's more room, is free)
+    return !before.some((b) => b.part === l.part && (z >= b.top - 3 || (inTheWay(b) && l.low >= b.low)));
+  });
+}
+
+/** On something in the air where it curves up like a transition (see onMeshTransition). */
+function onAirTransition(x: number, y: number, z: number): boolean {
+  const on = airAt(x, y, z);
+  const steep = on ? Math.hypot(on.slope.x, on.slope.y) : 0;
+  if (!on || steep < 0.15) return false;
+  const k = 5;
+  const [ux, uy] = [on.slope.x / steep, on.slope.y / steep];
+  for (const back of [0, k]) {
+    const at = (t: number): number => {
+      const d = t * k - back;
+      let best = NaN;
+      for (const l of AIR!.layers(x + ux * d, y + uy * d)) if (l.part === on.layer.part && !(Math.abs(l.top - on.top) >= Math.abs(best - on.top))) best = l.top;
+      return best;
+    };
+    // (NaN past its end: says nothing)
+    if (at(1) + at(-1) - 2 * at(0) > 0.1 * k) return true;
+  }
+  return false;
 }
 
 /** Steepest a vert wall reads to the riding physics (enough to pull you back down it, never a "cliff"). */
@@ -910,7 +1010,7 @@ export function wallAt(x: number, y: number, z: number, reach: number): { id: st
     ny /= l;
     best = { id: o.id, nx, ny, d, top: o.h };
   }
-  const m = meshWall(x, y, z, reach);
+  const m = meshWall(x, y, z, reach, true);
   if (m && (!best || m.d < best.d) && z <= m.top - WALL_RIDE_TOP && m.top - Math.min(heightAt(x, y), heightAt(x + m.nx * 20, y + m.ny * 20)) >= WALL_RIDE_MIN_H) best = { id: "malla", ...m };
   return best;
 }
@@ -1012,7 +1112,10 @@ export function heightAt(x: number, y: number): number {
   if (made > h && made >= 0) h = made;
   // Concrete hubbas are solid blocks: their top is floor you ride up onto (one that comes up out of the
   // deck like a ramp included), not something you pass through.
-  return Math.max(h, hubbaTopAt(x, y));
+  h = Math.max(h, hubbaTopAt(x, y));
+  // What's in the air counts only where it comes down to the ground.
+  if (AIR) for (const l of AIR.layers(x, y)) if (l.low <= h + AIR_GAP && l.top > h) h = l.top;
+  return h;
 }
 
 
@@ -1059,12 +1162,12 @@ export function isSlow(x: number, y: number): boolean {
  * are above the surface. Rails block at ankle height.
  */
 /** Is the ground just outside this box, toward (x, y), level with its top? (a ramp running up to it) */
-function flushSide(o: { x0: number; y0: number; x1: number; y1: number; h: number }, x: number, y: number): boolean {
+function flushSide(o: { x0: number; y0: number; x1: number; y1: number; h: number }, x: number, y: number, z: number): boolean {
   const px = clamp(x, o.x0, o.x1);
   const py = clamp(y, o.y0, o.y1);
   const d = Math.hypot(x - px, y - py);
   if (d < 1e-6) return false;
-  return heightAt(px + ((x - px) / d) * 0.6, py + ((y - py) / d) * 0.6) >= o.h - 1.5;
+  return sideFloor(px + ((x - px) / d) * 0.6, py + ((y - py) / d) * 0.6, z) >= o.h - 1.5;
 }
 
 /** A ramp's side or back in the way (coming at it from outside: see isBlocked). */
@@ -1077,7 +1180,7 @@ function rampBlocks(o: RampObstacle, fx: number, fy: number, x: number, y: numbe
 }
 
 export function isBlocked(fx: number, fy: number, x: number, y: number, z: number, radius = 3): boolean {
-  if (pastEdge(x, y) || deckBlocks(fx, fy, x, y, z)) return true;
+  if (pastEdge(x, y) || deckBlocks(fx, fy, x, y, z) || (AIR && airBlocks(fx, fy, x, y, z, radius))) return true;
   for (const o of obstaclesNear(x, y)) {
     // Bowls and pools are smooth all the way round: you just roll over them.
     if (o.kind === "bowl" || o.kind === "pool") continue;
@@ -1092,7 +1195,7 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
       if (z >= o.h - 3) continue;
       // A box whose side is met flush by the top of a ramp (a quarter with a deck behind it):
       // that side is the ramp's lip, not a wall. Only climbing into the box itself from below blocks.
-      if (to >= 0 && flushSide(o, x, y)) continue;
+      if (to >= 0 && flushSide(o, x, y, z)) continue;
       return true;
     }
     if (rampBlocks(o, fx, fy, x, y, z, radius)) return true;
@@ -1103,12 +1206,12 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
       if (e.lip || z >= Math.max(e.za, e.zb) - 3) continue;
       const c = edgeNear(e, x, y);
       if (c.d >= radius || z >= c.top - 3) continue;
-      if (c.d < edgeNear(e, fx, fy).d - 1e-6 && !flushEdge(edgeNear(e, fx, fy), fx, fy)) return true;
+      if (c.d < edgeNear(e, fx, fy).d - 1e-6 && !flushEdge(edgeNear(e, fx, fy), fx, fy, z)) return true;
     }
   }
   for (const rail of RAILS) {
     if (rail.material === "concrete") continue;
-    if (z >= railHeightAt(rail, x, y) - 2) continue;
+    if (z >= railHeightAt(rail, x, y) - 2 || (rail.foot !== undefined && z + HEADROOM < rail.foot)) continue;
     const before = distanceToRail(rail, fx, fy);
     const after = distanceToRail(rail, x, y);
     if (after < 3 && after < before) return true;
@@ -1442,7 +1545,7 @@ function meshLines(m: FreeMesh): GrindLine[] {
       const [a, b, out] = [l.pts[i]!, l.pts[i + 1]!, l.out?.[i]];
       const next = i < n - 1 || (l.closed && n > 2) ? id(i + 1) : undefined;
       const prev = i > 0 || (l.closed && n > 2) ? id(i - 1) : undefined;
-      return { ...line(id(i), l.kind, a[0], a[1], b[0], b[1], a[2], undefined, b[2]), next, prev, out: out ? { x: out[0], y: out[1] } : undefined };
+      return { ...line(id(i), l.kind, a[0], a[1], b[0], b[1], a[2], undefined, b[2]), next, prev, out: out ? { x: out[0], y: out[1] } : undefined, onDeck: !!m.air };
     });
   });
 }
@@ -1514,8 +1617,8 @@ const nearDecks = (x: number, y: number): boolean => x > DECK_BOUNDS.x0 && x < D
 
 /** The deck someone at height z is on (or over): the highest one there, null if none or the ground is higher. */
 export function deckAt(x: number, y: number, z: number): { top: number; slope: Vec2 } | null {
-  if (!nearDecks(x, y)) return null;
-  let best: { top: number; slope: Vec2 } | null = null;
+  let best: { top: number; slope: Vec2 } | null = AIR ? airAt(x, y, z) : null;
+  if (!nearDecks(x, y)) return best && best.top >= heightAt(x, y) ? best : null;
   for (const d of DECKS) {
     if (x < d.x0 || x > d.x1 || y < d.y0 || y > d.y1) continue;
     const top = deckTop(d, x);
@@ -1542,7 +1645,9 @@ function deckOver(x: number, y: number, z: number, pad = 0): number {
 
 /** How high someone at height z can go before their head meets a deck. */
 export function ceilingAt(x: number, y: number, z: number): number {
-  return nearDecks(x, y) ? deckOver(x, y, z) - HEADROOM : Infinity;
+  let under = nearDecks(x, y) ? deckOver(x, y, z) : Infinity;
+  if (AIR) for (const l of AIR.layers(x, y)) if (z < l.top - airReach(l) && l.low > z) under = Math.min(under, l.low);
+  return under - HEADROOM;
 }
 
 /** How far out from a deck's edge, or from a railing, it stops you. */
@@ -1583,7 +1688,7 @@ export function floorSlope(x: number, y: number, z: number): Vec2 {
 
 /** On a curved transition at height z: a ramp's up on the entrepiso, or the ground's (onTransition). */
 export function transitionAt(x: number, y: number, z: number): boolean {
-  return deckAt(x, y, z) ? DECK_RAMPS.some((r) => r.curve === "quarter" && inside(r, x, y)) : onTransition(x, y);
+  return deckAt(x, y, z) ? DECK_RAMPS.some((r) => r.curve === "quarter" && inside(r, x, y)) || (AIR !== null && onAirTransition(x, y, z)) : onTransition(x, y);
 }
 
 /** How far above a shell's outside a rider still counts as on it (it's 3 thick: never reached from inside). */

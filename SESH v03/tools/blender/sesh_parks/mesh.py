@@ -1,8 +1,8 @@
 """Shapes modelled by hand ("Malla libre"): their triangles as the game's floor, and their marked edges as what you grind.
 
 Any mesh object whose `sesh.kind` is MESH. What counts is how it looks with its modifiers on: the top of it,
-seen from above, is the floor (solid all the way down, so nothing passes under an overhang), and below 0 it digs
-into the ground. Edges marked as seams are ground: as a coping where they cap a transition, as a ledge if not.
+seen from above, is the floor, and below 0 it digs into the ground. What has air under it (a Solid, see
+export.py's Layout) is ridden on top and passed below. Edges marked as seams are ground: as a coping where they cap a transition, as a ledge if not.
 """
 
 import math
@@ -50,6 +50,22 @@ class Shape:
             ev.to_mesh_clear()
         self.tree = BVHTree.FromPolygons(self.verts.tolist(), self.tris.tolist()) if t else None
 
+    @classmethod
+    def made(cls, obj, verts, tris, slots, seams):
+        """The same from arrays."""
+        s = cls.__new__(cls)
+        s.obj, s.verts, s.tris, s.slots, s.seams = obj, verts, tris, slots, seams
+        s.tree = BVHTree.FromPolygons(verts.tolist(), tris.tolist()) if len(tris) else None
+        return s
+
+    def part(self, solids):
+        """Only these solids of it, one after the other, and the marked edges on them."""
+        tris = np.concatenate([p.tris for p in solids])
+        used = set(tris.ravel().tolist())
+        s = Shape.made(self.obj, self.verts, tris, np.concatenate([self.slots[p.index] for p in solids]), [e for e in self.seams if e[0] in used and e[1] in used])
+        s.starts = (np.cumsum([0] + [len(p.tris) for p in solids[:-1]]) * 3).tolist()
+        return s
+
     def signature(self):
         return zlib.crc32(np.round(self.verts, 4).tobytes()), zlib.crc32(self.tris.tobytes()), zlib.crc32(self.slots.tobytes()), hash(tuple(self.seams))
 
@@ -64,6 +80,113 @@ class Shape:
 def shapes_of(scene):
     deps = bpy.context.evaluated_depsgraph_get()
     return [Shape(o, deps) for o in sorted(scene.objects, key=lambda o: o.name) if o.sesh.kind == KIND and o.type == "MESH"]
+
+
+class Solid:
+    """One joined-up piece of a shape: its triangles turned outwards, if it's closed."""
+
+    def __init__(self, verts, tris, index, closed):
+        self.verts, self.tris, self.index, self.closed = verts, tris, index, closed
+        mine = verts[tris.ravel()]
+        self.lo, self.hi = mine.min(axis=0), mine.max(axis=0)
+        used, again = np.unique(tris.ravel(), return_inverse=True)
+        self.tree = BVHTree.FromPolygons(verts[used].tolist(), again.reshape(-1, 3).tolist())
+        a, b, c = (verts[tris[:, i]] for i in range(3))
+        self.mid = (a + b + c) / 3
+        # (twice its area in plan, up or down)
+        self.nz = np.cross(b - a, c - a)[:, 2]
+        self.corners = (a, b, c)
+
+    def over(self, o):
+        """They share some of the plan."""
+        return bool((self.lo[:2] < o.hi[:2]).all() and (o.lo[:2] < self.hi[:2]).all())
+
+    def under_points(self):
+        """Points over its underside, and how much of it (m2) each stands for. One that isn't closed: its corners."""
+        if not self.closed:
+            pts = self.verts[np.unique(self.tris.ravel())]
+            return pts[:: max(1, len(pts) // 200)], None
+        down = np.nonzero(self.nz < -1e-6)[0]
+        down = down[:: max(1, len(down) // 400)]
+        pts, areas = [], []
+        for i in down:
+            a, b, c = (k[i] for k in self.corners)
+            n = int(min(12, max(1, math.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - b), np.linalg.norm(a - c)) / 0.35))))
+            # (the middle of each of the n x n triangles it splits into)
+            for u in range(n):
+                for v in range(n - u):
+                    pts.append(a + (b - a) * (u + 1 / 3) / n + (c - a) * (v + 1 / 3) / n)
+                    areas.append(-self.nz[i] / 2 / (n * (n + 1) / 2))
+        return np.array(pts).reshape(-1, 3), np.array(areas)
+
+    def support(self, x, y, z):
+        """How high it holds something up at (x, y, z): z itself when that's inside it, -inf when it's nowhere under."""
+        if self.closed:
+            hit, normal, i, _ = self.tree.ray_cast(Vector((x, y, z + 0.02)), DOWN)
+            if hit is None:
+                return -math.inf
+            return z if self.nz[i] < 0 else min(z, hit.z)
+        hit = self.tree.ray_cast(Vector((x, y, SKY)), DOWN)[0]
+        return -math.inf if hit is None else min(z, hit.z)
+
+
+_split = {}
+
+
+def solids(shape):
+    """A shape's joined-up pieces. Kept: it's the same until the shape changes."""
+    key = (shape.obj.name, shape.signature()[:2])
+    if key not in _split:
+        if len(_split) > 400:
+            _split.clear()
+        _split[key] = [Solid(shape.verts, *p) for p in _pieces(shape)]
+    return _split[key]
+
+
+def _pieces(shape):
+    def joined(ids):
+        edges = {}
+        for t, (a, b, c) in enumerate(ids):
+            for p, q in ((a, b), (b, c), (c, a)):
+                edges.setdefault((p, q) if p < q else (q, p), []).append((t, p < q))
+        return edges
+
+    ids = shape.tris.tolist()
+    edges = joined(ids)
+    if any(len(e) == 1 for e in edges.values()):
+        # (loose corners in the same place are one: an Edge Split, an import)
+        place = np.unique(np.round(shape.verts, 4), axis=0, return_inverse=True)[1].ravel()
+        welded = place[shape.tris].tolist()
+        by_place = joined(welded)
+        if sum(len(e) == 1 for e in by_place.values()) < sum(len(e) == 1 for e in edges.values()):
+            ids, edges = welded, by_place
+    left = set(range(len(ids)))
+    while left:
+        first = left.pop()
+        turned, todo, closed = {first: False}, [first], True
+        while todo:
+            t = todo.pop()
+            a, b, c = ids[t]
+            for p, q in ((a, b), (b, c), (c, a)):
+                mine = p < q
+                shared = edges[(p, q) if mine else (q, p)]
+                if len(shared) % 2:
+                    closed = False
+                for o, way in shared:
+                    if o not in turned:
+                        # (neighbours that agree go along their shared edge opposite ways)
+                        turned[o] = turned[t] ^ (way == mine)
+                        left.discard(o)
+                        todo.append(o)
+        index = np.array(sorted(turned))
+        tris = shape.tris[index].copy()
+        flip = np.array([turned[i] for i in index])
+        tris[flip] = tris[flip][:, ::-1]
+        a, b, c = (shape.verts[tris[:, i]] - shape.verts[tris[0, 0]] for i in range(3))
+        volume = float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum())
+        if closed and volume < 0 or not closed and float(np.cross(b - a, c - a)[:, 2].sum()) < 0:
+            tris = tris[:, ::-1]
+        yield tris, index, closed and abs(volume) > 1e-6
 
 
 SKY = 1000.0
@@ -98,14 +221,16 @@ def tops(shapes, x, y):
 # --- Marked edges ------------------------------------------------------------------
 
 
-def _falls(shapes, mid, side):
+def _falls(shapes, mid, side, ground=0.0):
     """Going down that side from the edge: (how far down, how far out, how much of it in the first half, slope at the top)."""
     step = 0.05
     zs = [mid.z]
     for i in range(1, 121):
         p = mid + side * (step * i)
         z = top(shapes, p.x, p.y)
-        z = 0.0 if z is None else z
+        z = ground if z is None else z
+        if z is None:
+            break
         if z > zs[-1] - 1e-3:
             break
         zs.append(z)
@@ -117,14 +242,14 @@ def _falls(shapes, mid, side):
     return fall, run, half / fall, (zs[0] - zs[1]) / step
 
 
-def _is_transition(shapes, mid, side):
+def _is_transition(shapes, mid, side, ground=0.0):
     """A wall that eases out down to its foot, like a quarter's (a straight bank or a sheer drop isn't)."""
-    fall, run, half, steep = _falls(shapes, mid, side)
+    fall, run, half, steep = _falls(shapes, mid, side, ground)
     return fall >= 0.25 and run >= 0.35 * fall and half > 0.58 and steep > 0.55
 
 
-def runs(shape, shapes):
-    """The marked edges, chained: [{"kind", "pts", "closed", "out"}], in metres."""
+def runs(shape, shapes, ground=0.0):
+    """The marked edges, chained: [{"kind", "pts", "closed", "out"}], in metres. `ground`: what's round it (None: air)."""
     spot = lambda i: tuple(np.round(shape.verts[i], 3))
     kinds = {"coping": [], "ledge": []}
     done = set()
@@ -137,7 +262,7 @@ def runs(shape, shapes):
         done.add(key)
         mid = (a + b) / 2
         across = Vector((-flat.y, flat.x, 0)).normalized()
-        walls = [s for s in (across, -across) if _is_transition(shapes, mid, s)]
+        walls = [s for s in (across, -across) if _is_transition(shapes, mid, s, ground)]
         for s in walls:
             kinds["coping"].append((a, b, -s))
         if not walls:

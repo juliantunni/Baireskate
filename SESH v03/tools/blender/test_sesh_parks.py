@@ -85,9 +85,9 @@ q.sesh.run = 3
 q.location.x = 30
 assert any("Se sale" in t for t, _ in texts("ERROR"))
 q.location.x = 0
-q.rotation_euler.x = 0.4
+r.rotation_euler.x = 0.4
 assert any("inclinada" in t for t, _ in texts("ERROR"))
-q.rotation_euler.x = 0
+r.rotation_euler.x = 0
 start.location.xy = (0, 0)
 assert any("adentro de otra pieza" in t for t, _ in texts("ERROR"))
 start.location.xy = (0, -15)
@@ -268,6 +268,80 @@ with tempfile.TemporaryDirectory() as tmp:
     bpy.ops.wm.open_mainfile(filepath=blend)
     bpy.context.view_layer.update()
     assert json.dumps(export.Layout(bpy.context.scene).to_dict()) == a
+
+
+# --- Up in the air, buried, one into another: as it looks (scripts/park-air-check.mts rides it) ---
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sesh_parks.unregister()
+sesh_parks.register()
+scene = bpy.context.scene
+park = scene.sesh_park
+park.name, park.width, park.length = "Demo Aire", 44, 36
+bpy.ops.sesh.new_park()
+start = next(o for o in scene.objects if o.sesh.kind == "START")
+start.location = (-20, -16, 0)
+
+
+def name(o, n):
+    o.name = n
+    return o
+
+
+name(new("PLATFORM", (0, 12, 2), width=6, length=4, height=0.3, grindable=True), "Puente")
+name(new("PLATFORM", (10, 12, 0.6), width=4, length=4, height=0.3), "Bajo")
+# Up a kicker onto a floor in the air, a quarter at its end, all of it resting on nothing.
+name(new("KICKER", (-16, -8, 0), width=4, height=1, run=4), "Subida")
+name(new("PLATFORM", (-16, -3, 0.75), width=4, length=6, height=0.25), "Piso alto")
+name(new("QUARTER", (-16, 1.6, 1), width=4, height=1, run=2.2, deck=1), "Quarter alto")
+# Sunk in the floor, and two ledges crossed.
+name(new("PLATFORM", (-8, -12, -0.3), width=3, length=3, height=0.6), "Hundida")
+name(new("LEDGE", (-8, -4, 0), width=0.8, length=4, height=0.4), "Cruz A")
+name(new("LEDGE", (-8, -4, 0), math.radians(70), width=0.8, length=4, height=0.3), "Cruz B")
+# A bridge over a bowl, level with its deck.
+name(new("BOWL", (8, -4, 0), width=12, length=12, depth=1.8, transition=3), "Hoyo")
+name(new("PLATFORM", (8, -4, -0.2), width=2, length=13, height=0.2), "Cruce")
+name(new("RAIL", (-8, 4, 1.6), length=4), "Baranda alta")
+name(new("FENCE", (0, 4, 1.8), math.pi / 2, length=4, height=1), "Reja alta")
+name(new("LEDGE", (-8, 12, 1.5), width=0.8, length=4, height=0.3), "Cajon alto")
+# Leaning: a board from the floor up.
+plank = name(new("PLATFORM", (16, 10, 0.5), width=3, length=6, height=0.1), "Tabla")
+plank.rotation_euler.x = math.atan2(1.2, 6)
+# By hand: an arch (its feet on the floor), and a table in one object.
+arch = bpy.data.objects.new("Arco", bpy.data.meshes.new("Arco"))
+outline = [(3.2 * math.cos(a * math.pi / 24), 2.6 * math.sin(a * math.pi / 24)) for a in range(25)] + [(2.4 * math.cos(a * math.pi / 24), 1.9 * math.sin(a * math.pi / 24)) for a in range(24, -1, -1)]
+b = pieces.Builder()
+b.extrude(outline, 1.5)
+arch.data.from_pydata(b.verts, [], b.faces)
+arch.location = (16, 1, 0)
+scene.collection.objects.link(arch)
+free(arch)
+table = bpy.data.objects.new("Mesa", bpy.data.meshes.new("Mesa"))
+b = pieces.Builder()
+b.box(-2, -1.5, 1.6, 2, 1.5, 1.8)
+for x in (-1.8, 1.8):
+    b.box(x - 0.1, -0.1, 0, x + 0.1, 0.1, 1.6)
+table.data.from_pydata(b.verts, [], b.faces)
+# (inside out, as they often come)
+table.data.flip_normals()
+table.location = (16, -12, 0)
+scene.collection.objects.link(table)
+free(table)
+bpy.context.view_layer.update()
+assert texts("ERROR") == [] and texts("WARN") == [], (texts("ERROR"), texts("WARN"))
+lay = export.Layout(scene)
+up = {o.name for o in lay.air}
+assert up == {"Puente", "Bajo", "Piso alto", "Quarter alto", "Cruce", "Baranda alta", "Reja alta", "Cajon alto", "Tabla", "Arco", "Mesa"}, up
+start.location = (0, 12, 0)
+assert texts("ERROR") == [], "under the bridge there's room"
+start.location = (10, 12, 0)
+assert any("adentro de otra pieza" in t for t, _ in texts("ERROR"))
+start.location = (-20, -16, 0)
+deep_ = name(new("PLATFORM", (-20, 10, -2), width=1, length=1, height=0.5), "Tapada")
+assert any("debajo del piso" in t for t, _ in texts("WARN"))
+bpy.data.objects.remove(deep_)
+park.folder = OUT
+assert bpy.ops.sesh.export() == {"FINISHED"}
+print("air:", sorted(up))
 
 
 # --- The panels, drawn on paper (no window here): every property and operator they name exists ---

@@ -23,13 +23,13 @@ interface ParkFile {
   outside?: number;
   obstacles: (BoxObstacle | RampObstacle | FilePool)[];
   rails: Rail[];
-  /** (version 2) */
+  /** (version 2; 3: with `air`, and rails with a `foot`) */
   meshes?: FreeMesh[];
   areas: { id: string; name: string; x: number; y: number; heading: number }[];
   decor?: ParkDecor;
 }
 
-export const PARK_FILE_VERSION = 2;
+export const PARK_FILE_VERSION = 3;
 /** Positions online reach 1638. */
 const MAX_SIDE = 95 * 15;
 

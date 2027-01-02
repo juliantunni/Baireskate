@@ -77,7 +77,136 @@ class Layout:
                 name, n = f"{base}-{n}", n + 1
             used.add(name)
             self.ids[o] = name
-        self.meshes = mesh.shapes_of(scene)
+        # Hand-made shapes: all of them; what stands on the ground or digs into it; and what has air under it.
+        self.shapes = mesh.shapes_of(scene)
+        self.meshes = self.shapes
+        self.air = {}
+        self.filled = set()
+        self.boxes = {}
+        self._pools = self._fillets = None
+        self._lift()
+
+    # --- Up in the air ---
+
+    def _form(self, o):
+        """A modular block as the shape it has, in the world."""
+        bm = pieces.form(o.sesh)
+        bm.verts.index_update()
+        tris = np.array([[l.vert.index for l in t] for t in bm.calc_loop_triangles()], dtype=np.int32).reshape(-1, 3)
+        m = np.array(o.matrix_world, dtype=np.float64)
+        verts = np.array([v.co[:] for v in bm.verts]) @ m[:3, :3].T + m[:3, 3]
+        seams = [(e.verts[0].index, e.verts[1].index) for e in bm.edges if e.seam]
+        bm.free()
+        return mesh.Shape.made(o, verts, tris, np.zeros(len(tris), dtype=np.int32), seams)
+
+    def _box(self, o, quad, z0, z1, edges=False):
+        """An upright box from its corners in plan."""
+        verts = np.array([(x, y, z) for z in (z0, z1) for x, y in quad], dtype=np.float64)
+        b = pieces.Builder()
+        b.box(0, 0, 0, 1, 1, 1)
+        tris = np.array([t for f in b.faces for t in ((f[0], f[1], f[2]), (f[0], f[2], f[3]))], dtype=np.int32)
+        return mesh.Shape.made(o, verts, tris, np.zeros(len(tris), dtype=np.int32), [(4, 5), (5, 6), (6, 7), (7, 4)] if edges else [])
+
+    def _lift(self):
+        """Sorts out what has air under it, going by what you see: not the floor, nor anything standing on it."""
+        units = []  # (object, its shape, the solids that go together, holds others up)
+        for s in self.shapes:
+            units += [(s.obj, s, [p], True) for p in mesh.solids(s)] if len(s.tris) else []
+        for o in self.objs:
+            if o.type != "MESH" or not len(o.data.vertices):
+                continue
+            k = o.sesh.kind
+            if k in pieces.SOLID_KINDS:
+                s = self._form(o)
+            elif k in ("RAIL", "FENCE"):
+                half = (2.5 / U if k == "FENCE" else 0.05, o.sesh.length / 2)
+                x, y, z, a = self.place(o)
+                c, n = math.cos(a), math.sin(a)
+                quad = [(x + px * c - py * n, y + px * n + py * c) for px, py in pieces.rectangle(2 * half[0], 2 * half[1])]
+                s = self._box(o, quad, z, z + max(o.sesh.height, 0.01))
+            else:
+                continue
+            units.append((o, s, mesh.solids(s), k in pieces.SOLID_KINDS))
+        for o in self.decor():
+            box = self.decor_corners(o) if o.sesh.solid else None
+            if box:
+                s = self._box(o, *box, edges=o.sesh.grind_top)
+                units.append((o, s, mesh.solids(s), True))
+        up = set()
+        for i, (o, _, _, _) in enumerate(units):
+            if o.sesh.kind in pieces.SOLID_KINDS and self.leans(o):
+                up.add(i)
+        todo = [i for i in range(len(units)) if i not in up]
+        while todo:
+            standing = [p for i, u in enumerate(units) if i not in up and u[3] for p in u[2]]
+            lifted = [i for i in todo if any(self._floats(p, [q for q in standing if q is not p and q.over(p) and not any(q is m for m in units[i][2])]) for p in units[i][2])]
+            lifted = [i for i in lifted if not self._digs(units[i])]
+            up.update(lifted)
+            # (only what stood on those can change)
+            gone = [p for i in lifted for p in units[i][2]]
+            todo = [i for i in todo if i not in up and any(p.over(g) for p in units[i][2] for g in gone)]
+        self._solids = [p for u in units if u[3] for p in u[2]]
+        self.meshes = []
+        for s in self.shapes:
+            mine = [(i, u[2][0]) for i, u in enumerate(units) if u[1] is s]
+            high, low = [p for i, p in mine if i in up], [p for i, p in mine if i not in up]
+            if high:
+                self.air[s.obj] = s.part(high)
+            if low or not high:
+                self.meshes.append(s.part(low) if high else s)
+        for i in up:
+            o, s, parts, _ = units[i]
+            if o.sesh.kind != mesh.KIND:
+                self.air[o] = s.part(parts)
+        self._fillets = None
+
+    def taken(self, x, y, g):
+        """No room for a skater standing there (g: the ground)."""
+        return any(p.support(x, y, g + 1) > g + 0.05 for p in self._solids if p.closed or p.lo[2] < g + 1)
+
+    def leans(self, obj):
+        e = obj.matrix_world.decompose()[1].to_euler("XYZ")
+        return abs(e.x) > 0.01 or abs(e.y) > 0.01
+
+    def _floor_under(self, pts, others):
+        """The ground under points (metres), bowls and what others dig included."""
+        if self._pools is None:
+            self._pools = self.pools()
+        x, y = pts[:, 0], pts[:, 1]
+        h = shapes.terrain(self._pools, [], x * U + self.w / 2, self.h / 2 - y * U) / U
+        for q in others:
+            if q.lo[2] < -0.01:
+                for i in range(len(pts)):
+                    hit = q.tree.ray_cast(Vector((x[i], y[i], mesh.SKY)), mesh.DOWN)[0]
+                    if hit is not None and hit.z < 0 and h[i] <= 0:
+                        h[i] = min(h[i], hit.z)
+        return h
+
+    def _floats(self, p, others):
+        pts, areas = p.under_points()
+        if not len(pts):
+            return False
+        gap = pts[:, 2] - self._floor_under(pts, others)
+        for i in np.nonzero(gap > C.AIR_GAP_M)[0]:
+            for q in others:
+                gap[i] = min(gap[i], pts[i, 2] - q.support(*pts[i]))
+                if gap[i] <= C.AIR_GAP_M:
+                    break
+        high = gap > C.AIR_GAP_M
+        # (one that isn't closed below is filled down to the ground, unless all of it is up in the air)
+        return bool(high.all()) if areas is None else float(areas[high].sum()) > 0.03
+
+    def _digs(self, unit):
+        """A hand-made shape that's also a hole in the ground: that one stays the floor."""
+        o, _, (p, *_), _ = unit
+        if o.sesh.kind != mesh.KIND or p.lo[2] > -0.05:
+            return False
+        tops = p.mid[p.nz > 1e-6]
+        tops = tops[tops[:, 2] < -0.05]
+        digs = bool(len(tops)) and bool((tops[:, 2] < self._floor_under(tops, []) - 0.1).any())
+        if digs:
+            self.filled.add(o)
+        return digs
 
     # --- Places ---
 
@@ -179,7 +308,7 @@ class Layout:
         out = []
         for o in self.objs:
             p = o.sesh
-            if p.kind in ("WALL", "COLUMN") and p.fillet > 0:
+            if p.kind in ("WALL", "COLUMN") and p.fillet > 0 and o not in self.air:
                 x, y, _, a = self.place(o)
                 out.append((*self.at(x, y), p.width / 2 * U, p.length / 2 * U, -a, p.fillet * U))
         return out
@@ -212,6 +341,8 @@ class Layout:
         for o in self.objs:
             p, name = o.sesh, self.ids[o]
             k = p.kind
+            if o in self.air and k != "FENCE":
+                continue
             z = self.place(o)[2]
             half = (-p.width / 2, -p.length / 2, p.width / 2, p.length / 2)
             if k in pieces.RAMP_KINDS:
@@ -238,9 +369,10 @@ class Layout:
                 out.append(self.block(o, name, half, z, z + p.height, side="pillar" if k == "COLUMN" else "concrete", **extra))
             elif k == "FENCE":
                 t = 2.5 / U
-                out.append(self.block(o, name, (-t, -p.length / 2, t, p.length / 2), z, z + p.height, "fence", "fence", quad=True))
+                out.append(self.block(o, name, (-t, -p.length / 2, t, p.length / 2), z, z + p.height, "fence", "fence", quad=True, **({"floor": z * U, "air": True} if o in self.air else {})))
         for i, o in enumerate(o for o in self.decor() if o.sesh.solid):
-            box = self.decor_box(o, f"decorado-{i + 1}-{slug(o.name)}")
+            self.boxes[o] = f"decorado-{i + 1}-{slug(o.name)}"
+            box = self.decor_box(o, self.boxes[o]) if o not in self.air else None
             if box:
                 out.append(box)
         return out
@@ -249,30 +381,47 @@ class Layout:
         out = []
         for o in self.objs:
             p = o.sesh
-            if p.kind not in ("RAIL", "HUBBA"):
+            if p.kind not in ("RAIL", "HUBBA") or p.kind == "HUBBA" and o in self.air:
                 continue
             z = self.place(o)[2]
             (ax, ay), (bx, by) = self.local(o, [(0, -p.length / 2), (0, p.length / 2)])
             r = {"id": self.ids[o], "ax": ax, "ay": ay, "bx": bx, "by": by, "h": (z + p.height) * U, "hb": (z + p.height_end) * U, "material": "steel"}
             if p.kind == "HUBBA":
                 r.update(material="concrete", width=p.width * U)
+            elif o in self.air:
+                r["foot"] = z * U
             out.append(r)
         return out
 
     def free_meshes(self):
         out = []
-        for s in self.meshes:
+        both = [(s, False) for s in self.meshes] + [(s, True) for o, s in self.air.items() if o.sesh.kind != "RAIL"]
+        standing = {s.obj for s in self.meshes}
+        for s, high in both:
             if not len(s.tris):
                 continue
+            o, k = s.obj, s.obj.sesh.kind
             # (only the corners in use, each place once)
             places, index = np.unique(np.round(np.stack([s.verts[:, 0] * U + self.w / 2, self.h / 2 - s.verts[:, 1] * U, s.verts[:, 2] * U], axis=1), 2), axis=0, return_inverse=True)
-            m = {"id": self.ids[s.obj], "verts": places.ravel().tolist(), "tris": index.ravel()[s.tris].ravel().tolist(), "lines": []}
-            colors = mesh.colors(s.obj)
+            m = {"id": self.boxes.get(o) or self.ids[o] + ("-aire" if high and o in standing else ""), "verts": places.ravel().tolist(), "tris": index.ravel()[s.tris].ravel().tolist(), "lines": []}
+            if high:
+                m["air"] = s.starts
+            if k == "FENCE":
+                m["fence"] = True
+            if k == "HUBBA" or k == "LEDGE" and o.sesh.metal:
+                m["metal"] = True
+            colors = mesh.colors(o) if k == mesh.KIND else [C.WOOD if k in pieces.RAMP_KINDS and o.sesh.wood else None]
             if any(c is not None for c in colors):
                 m.update(colors=colors, paint=np.clip(s.slots, 0, len(colors) - 1).tolist())
-            if mesh.textured(s.obj):
+            if k in ("NONE", "FENCE") or k == mesh.KIND and mesh.textured(o):
                 m["textured"] = True
-            for r in mesh.runs(s, self.meshes):
+            if k == "QUARTER":
+                # (its coping, whatever the size of it)
+                a, b = (Vector(s.verts[i]) for i in s.seams[0])
+                lines = [{"kind": "coping", "pts": [a, b], "closed": False, "out": [o.matrix_world.to_3x3().col[1].to_2d().normalized()]}]
+            else:
+                lines = mesh.runs(s, [s], None) if high else mesh.runs(s, self.meshes)
+            for r in lines:
                 line = {"kind": r["kind"], "pts": [[*self.at(p.x, p.y), p.z * U] for p in r["pts"]]}
                 if r["closed"]:
                     line["closed"] = True
@@ -300,10 +449,10 @@ class Layout:
 
     def in_file(self):
         """What goes in the .glb: the decoration, and the hand-made shapes with a picture on."""
-        return self.decor() + [s.obj for s in self.meshes if len(s.tris) and mesh.textured(s.obj)]
+        return self.decor() + [s.obj for s in self.shapes if len(s.tris) and mesh.textured(s.obj)]
 
-    def decor_box(self, obj, name):
-        """The invisible box round a solid thing: turned with it if it stands straight, square to the map if not."""
+    def decor_corners(self, obj):
+        """The box round a solid thing, turned with it if it stands straight, square to the map if not: (plan, from, to)."""
         m = obj.matrix_world
         corners = [m @ Vector(c) for c in obj.bound_box]
         z0, z1 = min(c.z for c in corners), max(c.z for c in corners)
@@ -315,7 +464,17 @@ class Layout:
             quad = [Vector((x, y, 0)) for x, y in ((min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys)))]
         if (quad[1] - quad[0]).to_2d().length < 0.02 or (quad[3] - quad[0]).to_2d().length < 0.02 or z1 <= 0.01:
             return None
-        q = [self.at(c.x, c.y) for c in quad]
+        flat = [(c.x, c.y) for c in quad]
+        turn = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(flat, flat[1:] + flat[:1]))
+        return flat if turn > 0 else flat[::-1], z0, z1
+
+    def decor_box(self, obj, name):
+        """The same, invisible, as the game has it."""
+        box = self.decor_corners(obj)
+        if not box:
+            return None
+        quad, z0, z1 = box
+        q = [self.at(*c) for c in quad]
         xs, ys = [p[0] for p in q], [p[1] for p in q]
         return {"kind": "box", "id": name, "x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys), "h": z1 * U, "top": "concrete", "side": "concrete",
                 "grindable": obj.sesh.grind_top, "hidden": True, "quad": [{"x": a, "y": b} for a, b in q], **({"floor": z0 * U} if z0 < 0 else {})}
@@ -342,8 +501,9 @@ class Layout:
             "width": self.w, "height": self.h, "outside": C.OUTSIDE_M * U,
             "obstacles": self.obstacles(), "rails": self.rails(), "areas": areas,
         }
-        if self.meshes:
-            out["meshes"] = self.free_meshes()
+        made = self.free_meshes()
+        if made:
+            out["meshes"] = made
         if decor:
             out["decor"] = decor
         return clean(out)
@@ -388,7 +548,7 @@ def steepness(p):
 
 
 def check_mesh(lay, o, say):
-    s = next(s for s in lay.meshes if s.obj == o)
+    s = next(s for s in lay.shapes if s.obj == o)
     if not len(s.tris):
         return say("ERROR", "La malla no tiene caras.", o)
     if len(s.tris) > C.MESH_TRIS_MAX:
@@ -400,14 +560,8 @@ def check_mesh(lay, o, say):
         say("ERROR", "Se sale del terreno.", o)
     if lo[2] < -6:
         say("ERROR", "Baja más de 6 m: es demasiado hondo.", o)
-    # Overhangs: an underside well above the floor with nothing but air below.
-    a, b, c = (s.verts[s.tris[:, i]] for i in range(3))
-    n = np.cross(b - a, c - a)
-    size = np.linalg.norm(n, axis=1)
-    mid = (a + b + c) / 3
-    under = (n[:, 2] < -0.5 * np.maximum(size, 1e-9)) & (mid[:, 2] > max(lo[2], 0) + 0.3) & (size > 0.02)
-    if under.any():
-        say("WARN", "Tiene partes que quedan en el aire: el juego las rellena hasta el piso, no se puede pasar por debajo.", o)
+    if o in lay.filled:
+        say("WARN", "Cava un pozo y además tiene partes en el aire, todo en la misma pieza: el juego rellena lo de abajo. Separala en dos (Tab, L, P) y se pasa por debajo.", o)
 
 
 def check(scene):
@@ -440,7 +594,6 @@ def check(scene):
     def ground(x, y):
         return float(lay.ground(np.array([x]), np.array([y]), pools, fillets)[0]) / U
 
-    solid = []
     for o in lay.objs:
         p = o.sesh
         k = p.kind
@@ -448,8 +601,8 @@ def check(scene):
         _, rot, scale = o.matrix_world.decompose()
         e = rot.to_euler("XYZ")
         if k not in ("BOWL_FREE", mesh.KIND):
-            if abs(e.x) > 0.01 or abs(e.y) > 0.01:
-                say("ERROR", "Está inclinada: las piezas solo giran sobre el eje vertical. La pendiente va en sus medidas.", o)
+            if (abs(e.x) > 0.01 or abs(e.y) > 0.01) and k not in pieces.SOLID_KINDS:
+                say("ERROR", "Está inclinada: esta pieza solo gira sobre el eje vertical. La pendiente va en sus medidas.", o)
             if any(abs(v - 1) > 1e-3 for v in scale):
                 say("ERROR", "Quedó escalada (¿por un objeto padre?): sacale el padre y cambiá sus medidas.", o)
         if o.library or o.type not in ("MESH", "CURVE"):
@@ -482,8 +635,6 @@ def check(scene):
             elif k == "START":
                 hx = hy = 0.1
             corners = lay.local(o, pieces.rectangle(2 * hx, 2 * hy))
-            if k in ("LEDGE", "PLATFORM", "STAIRS", "WALL", "COLUMN", *pieces.RAMP_KINDS):
-                solid.append((o, x, y, a, hx, hy, z))
         if any(cx < -0.01 or cy < -0.01 or cx > lay.w + 0.01 or cy > lay.h + 0.01 for cx, cy in corners):
             say("ERROR", "Se sale del terreno.", o)
 
@@ -513,37 +664,24 @@ def check(scene):
         if k in ("QUARTER", "KICKER", "LEDGE", "PLATFORM", "STAIRS", "WALL", "COLUMN", "FENCE", "BUMP", "PYRAMID", "VOLCANO") and p.height <= 0.01:
             say("ERROR", "No tiene altura.", o)
         if k in pieces.FLOOR_KINDS and abs(z) > 0.02:
-            say("WARN", "Es parte del piso: el juego ignora su altura (Z). Dejala en 0.", o)
-
-    # Standing on something.
-    def top_under(x, y, skip):
-        best = -math.inf
-        for o, cx, cy, a, hx, hy, z in solid:
-            if o == skip:
-                continue
-            dx, dy = x - cx, y - cy
-            c, s = math.cos(a), math.sin(a)
-            if abs(dx * c + dy * s) < hx and abs(-dx * s + dy * c) < hy:
-                best = max(best, z + o.sesh.height)
-        return best
+            say("WARN", "Es parte del piso: el juego ignora su altura (Z). Dejala en 0, o convertila en malla libre para ponerla en altura.", o)
 
     for o in lay.objs:
-        k = o.sesh.kind
+        p, k = o.sesh, o.sesh.kind
         if k in pieces.FLOOR_KINDS or k == mesh.KIND:
             continue
         x, y, z, _ = lay.place(o)
         g = ground(*lay.at(x, y))
-        under = max(top_under(x, y, o), mesh.top(lay.meshes, x, y) or -math.inf)
         if k == "START":
-            if under > 0.05:
+            if lay.taken(x, y, g):
                 say("ERROR", "El inicio cae adentro de otra pieza.", o)
             elif g < -0.1:
                 say("WARN", "El inicio está adentro de un bowl.", o)
+            elif z > 0.3:
+                say("WARN", "Se arranca siempre en el piso: el juego ignora la altura del inicio.", o)
             continue
-        if z > max(g, under) + 0.1:
-            say("WARN", f"Está flotando a {z - max(g, under):.2f} m: el juego la rellena hasta el piso.", o)
-        elif z < g - 0.1:
-            say("WARN", "Está enterrada en el piso.", o)
+        if z + max(p.height, p.height_end if k in ("RAIL", "HUBBA") else 0) < g - 0.01 and not lay.leans(o):
+            say("WARN", "Quedó toda debajo del piso: no se ve ni se patina.", o)
 
     # Decoration.
     decor = lay.decor()
@@ -557,10 +695,6 @@ def check(scene):
         for slot in o.material_slots:
             tree = slot.material.node_tree if slot.material else None
             images |= {n.image for n in tree.nodes if n.type == "TEX_IMAGE" and n.image} if tree else set()
-        if o.sesh.solid:
-            zs = [(o.matrix_world @ Vector(c)).z for c in o.bound_box]
-            if min(zs) > 0.5:
-                say("WARN", "Se choca, pero está en el aire: el juego tapa también lo de abajo. Si querés pasar por debajo, destildá «Se choca».", o)
     for i in images:
         if max(i.size) > C.TEXTURE_MAX:
             say("WARN", f"La textura {i.name} mide {i.size[0]}×{i.size[1]}: con {C.TEXTURE_MAX} px alcanza.")

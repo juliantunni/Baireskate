@@ -50,7 +50,7 @@ check("broken files say what's wrong", () => {
 
 check("the floor is the one Blender showed", () => {
   // (with the shapes modelled by hand on it, which the game takes as floor)
-  const made = buildMeshFloor(ACTIVE_MAP.meshes!)!;
+  const made = buildMeshFloor(ACTIVE_MAP.meshes!.filter((m) => !m.air))!;
   const floor = (x: number, y: number) => Math.max(W.terrainAt(x, y), made.top(x, y) >= 0 ? made.top(x, y) : -Infinity);
   let worst = 0;
   let where = "";

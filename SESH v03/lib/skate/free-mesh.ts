@@ -137,3 +137,131 @@ export function buildMeshFloor(meshes: readonly FreeMesh[]): MeshFloor | null {
   }
   return { top, edges: (x, y) => edgeCells.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? NO_EDGES, rim };
 }
+
+/** What's in the air over a point: a solid from `low` up to `top`, and how its top slopes. */
+export interface AirLayer {
+  part: number;
+  top: number;
+  low: number;
+  gx: number;
+  gy: number;
+  fence: boolean;
+}
+
+/** An edge of a solid's top; (ix, iy) points in, over the solid. */
+export interface AirEdge extends MeshEdge {
+  part: number;
+  ix: number;
+  iy: number;
+  fence: boolean;
+}
+
+export interface AirFloor {
+  layers(x: number, y: number): readonly AirLayer[];
+  /** Edges that may be within 8 units of a point. */
+  edges(x: number, y: number): readonly AirEdge[];
+}
+
+const NO_LAYERS: readonly AirLayer[] = [];
+const NO_AIR_EDGES: readonly AirEdge[] = [];
+
+/** The shapes with air under them: solids you ride on top of and pass below. */
+export function buildAirFloor(meshes: readonly FreeMesh[]): AirFloor | null {
+  interface Face {
+    part: number;
+    up: boolean;
+    a: number;
+    b: number;
+    c: number;
+    lo: number;
+    hi: number;
+    sides: number[];
+  }
+  const cells = new Map<number, Face[]>();
+  const edgeCells = new Map<number, AirEdge[]>();
+  const key = (cx: number, cy: number) => (cy + 4096) * 16384 + cx + 4096;
+  const put = <T>(into: Map<number, T[]>, x0: number, y0: number, x1: number, y1: number, item: T) => {
+    for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
+      for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) {
+        const list = into.get(key(cx, cy));
+        if (list) list.push(item);
+        else into.set(key(cx, cy), [item]);
+      }
+    }
+  };
+  type Spot = readonly [number, number, number];
+  const spot = (p: Spot) => `${Math.round(p[0] * 20)},${Math.round(p[1] * 20)},${Math.round(p[2] * 20)}`;
+  const side = (p: Spot, q: Spot) => {
+    const [s, t] = [spot(p), spot(q)];
+    return s < t ? `${s}|${t}` : `${t}|${s}`;
+  };
+  /** Each part's lowest point: where one that isn't closed below ends. */
+  const foot: number[] = [];
+  const fences: boolean[] = [];
+  for (const m of meshes) {
+    const at = (i: number): Spot => [m.verts[i * 3]!, m.verts[i * 3 + 1]!, m.verts[i * 3 + 2]!];
+    const lips = new Set<string>();
+    for (const l of m.lines) if (l.kind === "coping") for (let i = 0; i + 1 < l.pts.length; i++) lips.add(side(l.pts[i]!, l.pts[i + 1]!));
+    const starts = m.air ?? [];
+    starts.forEach((from, n) => {
+      const part = foot.length;
+      let low = Infinity;
+      const open = new Map<string, { a: Spot; b: Spot; ix: number; iy: number } | null>();
+      for (let t = from; t + 2 < (starts[n + 1] ?? m.tris.length); t += 3) {
+        const p = at(m.tris[t]!);
+        let q = at(m.tris[t + 1]!);
+        let r = at(m.tris[t + 2]!);
+        low = Math.min(low, p[2], q[2], r[2]);
+        let area = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        if (!(Math.abs(area) > 1e-3)) continue;
+        // (the plan's y runs down: seen from above, what faces up goes round the other way)
+        const up = area < 0;
+        if (up) {
+          [q, r] = [r, q];
+          area = -area;
+        }
+        const a = ((q[2] - p[2]) * (r[1] - p[1]) - (r[2] - p[2]) * (q[1] - p[1])) / area;
+        const b = ((r[2] - p[2]) * (q[0] - p[0]) - (q[2] - p[2]) * (r[0] - p[0])) / area;
+        const sides: number[] = [];
+        for (const [s, e] of [[p, q], [q, r], [r, p]] as const) {
+          const len = Math.hypot(e[0] - s[0], e[1] - s[1]) || 1;
+          const [nx, ny] = [-(e[1] - s[1]) / len, (e[0] - s[0]) / len];
+          sides.push(nx, ny, -(nx * s[0] + ny * s[1]));
+          if (!up || Math.hypot(a, b) > MESH_CLIFF) continue;
+          const k = side(s, e);
+          open.set(k, open.has(k) ? null : { a: s, b: e, ix: nx, iy: ny });
+        }
+        const face = { part, up, a, b, c: p[2] - a * p[0] - b * p[1], lo: Math.min(p[2], q[2], r[2]), hi: Math.max(p[2], q[2], r[2]), sides };
+        put(cells, Math.min(p[0], q[0], r[0]) - SEAM, Math.min(p[1], q[1], r[1]) - SEAM, Math.max(p[0], q[0], r[0]) + SEAM, Math.max(p[1], q[1], r[1]) + SEAM, face);
+      }
+      for (const [k, e] of open) {
+        if (!e) continue;
+        const edge: AirEdge = { ax: e.a[0], ay: e.a[1], za: e.a[2], bx: e.b[0], by: e.b[1], zb: e.b[2], lip: lips.has(k), part, ix: e.ix, iy: e.iy, fence: !!m.fence };
+        put(edgeCells, Math.min(edge.ax, edge.bx) - CELL, Math.min(edge.ay, edge.by) - CELL, Math.max(edge.ax, edge.bx) + CELL, Math.max(edge.ay, edge.by) + CELL, edge);
+      }
+      foot.push(low);
+      fences.push(!!m.fence);
+    });
+  }
+  if (!cells.size) return null;
+  const layers = (x: number, y: number): readonly AirLayer[] => {
+    const list = cells.get(key(Math.floor(x / CELL), Math.floor(y / CELL)));
+    if (!list) return NO_LAYERS;
+    const tops: AirLayer[] = [];
+    const unders: number[] = [];
+    for (const f of list) {
+      const s = f.sides;
+      if (s[0]! * x + s[1]! * y + s[2]! < -SEAM || s[3]! * x + s[4]! * y + s[5]! < -SEAM || s[6]! * x + s[7]! * y + s[8]! < -SEAM) continue;
+      const z = Math.min(f.hi, Math.max(f.lo, f.a * x + f.b * y + f.c));
+      if (f.up) tops.push({ part: f.part, top: z, low: -Infinity, gx: f.a, gy: f.b, fence: fences[f.part]! });
+      else unders.push(f.part, z);
+    }
+    for (const t of tops) {
+      for (let i = 0; i < unders.length; i += 2) if (unders[i] === t.part && unders[i + 1]! < t.top - 0.01) t.low = Math.max(t.low, unders[i + 1]!);
+      // (open below: as deep as the shape goes, or a sheet)
+      if (t.low === -Infinity) t.low = Math.min(foot[t.part]!, t.top - 0.5);
+    }
+    return tops.length > 1 ? tops.sort((a, b) => a.low - b.low) : tops;
+  };
+  return { layers, edges: (x, y) => edgeCells.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? NO_AIR_EDGES };
+}

@@ -970,7 +970,7 @@ export class SkaterSim {
     // Up against a wall the ground stops rising because you stopped, not because you passed a lip.
     if (impact > 0) s.groundVz = Math.min(s.groundVz, 0);
     // Down a vert wall the ground falls away steeply but it's one surface: follow it (rolling up it is handled at the lip).
-    const vertWall = onVertWall(prevX, prevY) && onVertWall(s.x, s.y) && ground < s.z;
+    const vertWall = onVertWall(prevX, prevY, s.z) && onVertWall(s.x, s.y, s.z) && ground < s.z;
     if (!vertWall && (ground < s.z - PHYS.step || (s.groundVz > 35 && ground < predicted - 1.2))) {
       // Rolled off an edge or a kicker lip.
       this.enterAir(clamp(s.groundVz * 0.95 * PHYS.launchScale, 0, PHYS.maxLaunch));
@@ -1011,8 +1011,10 @@ export class SkaterSim {
   private transitionLip(prevX: number, prevY: number, acceptInput: boolean): boolean {
     const s = this.s;
     const aloft = this.onDeck();
+    // (a lip with nothing behind it: over it, what you were on is already behind you)
+    const wasAloft = aloft || deckAt(prevX, prevY, s.z) !== null;
     for (const line of GRIND_LINES) {
-      if (line.kind !== "coping" || line.bowlId || !line.out || !!line.onDeck !== aloft) continue;
+      if (line.kind !== "coping" || line.bowlId || !line.out || (line.onDeck ? !wasAloft : aloft)) continue;
       const up = line.out;
       const along = (x: number, y: number) => (x - line.ax) * up.x + (y - line.ay) * up.y;
       const before = along(prevX, prevY);
@@ -1494,7 +1496,7 @@ export class SkaterSim {
     const z = s.z;
     // The side that's lower (the floor, not the hubba's top), and clear to stand on.
     const sides = [1, -1]
-      .map((k) => ({ x: nx * k, y: ny * k, h: heightAt(s.x + nx * k * EDGE_STEP, s.y + ny * k * EDGE_STEP) }))
+      .map((k) => ({ x: nx * k, y: ny * k, h: floorAt(s.x + nx * k * EDGE_STEP, s.y + ny * k * EDGE_STEP, z) }))
       .sort((a, b) => a.h - b.h);
     const side = sides.find((o) => !isBlocked(s.x, s.y, s.x + o.x * EDGE_STEP, s.y + o.y * EDGE_STEP, Math.max(o.h, z))) ?? sides[0]!;
     s.x += side.x * EDGE_STEP;

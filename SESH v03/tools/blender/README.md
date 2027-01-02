@@ -36,21 +36,32 @@ El juego toma la forma del modelo tal cual.
 - Un borde marcado arriba de una transición curva es coping: se sale volando derecho para arriba y se vuelve a caer en la pared. Los demás son borde de cajón.
 - Las curvas con pocas caras se sienten a los saltos: conviene una cara cada 20 a 30 cm.
 - Más de 80° cuenta como pared.
-- No se puede pasar por debajo de nada: lo que queda en el aire, el juego lo rellena hasta el piso.
+- Una forma hueca o con arcos tiene que ser cerrada (con caras también abajo) para que se pueda pasar por el hueco. Una superficie suelta apoyada en el piso cuenta como maciza.
+- Una misma pieza no puede cavar un pozo y tener un techo encima: separalas en dos.
 - Se ve con el color de su material. Con una textura de imagen, sale con la textura.
+
+## En el aire, enterradas y mezcladas
+
+- Lo que ves es lo que hay: una pieza en el aire flota, se patina arriba y se pasa por debajo si queda **1 m libre o más**. Con menos, te frena.
+- Con menos de 20 cm de aire abajo, el juego la toma como apoyada.
+- Se pueden enterrar y superponer. Manda siempre la superficie de más arriba.
+- Cajones, plataformas, escaleras, rampas, hubbas, paredes y columnas también pueden ir inclinadas.
+- Un puente sobre un bowl sirve: se cruza por arriba y se patina por abajo.
+- Lo que se apoya en algo que flota también flota.
+- El **Inicio** arranca siempre en el piso, no arriba de una pieza.
 
 ## Qué hay que saber
 
 - En las piezas comunes la física sale de sus medidas: si editás su malla con Tab, el juego no se entera. Para eso, convertila en malla libre. El **Bowl de curva** sí se edita con Tab.
 - Dos bowls que se tocan se unen solos, con su hip y el coping cortado.
 - Todo gira en cualquier ángulo.
-- Las piezas no van inclinadas. La bajada de barandas y hubbas se da con **Alto** y **Alto final**.
-- Los bowls de medidas van siempre a nivel de piso (Z = 0).
-- Todavía no hay: tubo, cradle, vert, entrepisos, techos, piletones inclinados, ni luces de noche.
+- La bajada de barandas y hubbas se da con **Alto** y **Alto final**.
+- Los bowls, bumps, pirámides y volcanes van siempre a nivel de piso (Z = 0). Para ponerlos en altura, convertilos en malla libre (la pirámide y el bowl de curva no se convierten).
+- Todavía no hay: tubo, cradle, vert, piletones inclinados, ni luces de noche.
 
 ## Para desarrollo
 
 - `sesh_parks/` es el add-on. El .zip se arma con `python3 build.py`, que también empaqueta el juego local (`game/`): hay que rearmarlo cuando cambia la física o el dibujo del juego.
-- `test_sesh_parks.py` lo prueba sin ventana y regenera `scripts/fixtures/`. Después: `npx tsx scripts/park-file-check.mts`.
+- `test_sesh_parks.py` lo prueba sin ventana y regenera `scripts/fixtures/`. Después: `npx tsx scripts/park-file-check.mts` y `npx tsx scripts/park-air-check.mts`.
 - El juego lee el archivo con `lib/skate/maps/park-file.ts`. Las mallas libres son `lib/skate/free-mesh.ts`. Si cambia el piso en `world.ts` o `types.ts`, hay que cambiar igual `sesh_parks/shapes.py`: el check los compara.
 - Para sumar un park al juego falta el selector de mapas: NPCs, misiones, retos, récords y online están atados a Villa Luro.
