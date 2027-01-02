@@ -5,10 +5,11 @@ import numpy as np
 from bpy.app.handlers import persistent
 
 from . import constants as C
-from . import export, pieces, shapes
+from . import export, mesh, pieces, play
 
 NAME = "SESH Piso"
 WAIT_S = 0.25
+PULSE_S = 0.4
 
 
 def update(scene):
@@ -19,7 +20,10 @@ def update(scene):
     nx, ny = max(2, round(park.width / step)) + 1, max(2, round(park.length / step)) + 1
     xs, ys = np.linspace(0, game.w, nx), np.linspace(0, game.h, ny)
     gx, gy = np.meshgrid(xs, ys)
-    z = shapes.terrain(game.pools(), game.fillets(), gx, gy) / C.UNITS
+    z = game.ground(gx, gy) / C.UNITS
+    # (a hand-made shape is seen, not the ground under it)
+    made = mesh.tops(game.meshes, (gx - game.w / 2) / C.UNITS, (game.h / 2 - gy) / C.UNITS)
+    z = np.where((made > -np.inf) & (made < 0.01), np.minimum(z, made) - 0.02, z)
     co = np.empty((nx * ny, 3), dtype=np.float32)
     co[:, 0] = (gx.ravel() - game.w / 2) / C.UNITS
     co[:, 1] = (game.h / 2 - gy.ravel()) / C.UNITS
@@ -57,9 +61,13 @@ _last = {}
 
 def _signature(scene):
     park = scene.sesh_park
+    game = {s.obj.name: s.signature() for s in mesh.shapes_of(scene)}
     sig = [park.width, park.length, park.floor_step]
     for o in pieces.pieces(scene):
         p = o.sesh
+        if p.kind == mesh.KIND and o.type == "MESH":
+            sig.append((o.name, game[o.name]))
+            continue
         if p.kind not in pieces.FLOOR_KINDS and p.fillet <= 0:
             continue
         sig += [o.name, p.kind, tuple(round(v, 4) for r in o.matrix_world for v in r), p.width, p.length, p.height, p.depth, p.transition, p.fillet, p.coping, p.profile]
@@ -78,16 +86,11 @@ def _transforming():
 
 
 def tidy(scene):
-    """What S and R leave: scale into measurements, ramps square to the map."""
+    """What S leaves: scale into measurements."""
     for o in pieces.pieces(scene):
         if o.mode != "OBJECT":
             continue
         pieces.absorb_scale(o)
-        if o.sesh.kind in pieces.SQUARE_KINDS and o.parent is None and o.rotation_mode == "XYZ":
-            q = np.pi / 2
-            want = round(o.rotation_euler.z / q) * q
-            if abs(o.rotation_euler.z - want) > 1e-5:
-                o.rotation_euler.z = want
 
 
 def _tick():
@@ -108,9 +111,30 @@ def _tick():
     return None
 
 
+def _pulse():
+    """While the local game is open: hands it the park whenever it changed."""
+    if not play.running():
+        return None
+    scene = bpy.context.scene
+    if play.pending and scene and scene.sesh_park.active and scene.sesh_park.follow and play.playing() and not _transforming():
+        try:
+            bpy.context.view_layer.update()
+            play.refresh(scene)
+        except Exception as e:
+            play.pending = False
+            print("SESH Parks: no se pudo pasar el cambio al juego:", e)
+    return PULSE_S
+
+
+def follow():
+    if not bpy.app.timers.is_registered(_pulse):
+        bpy.app.timers.register(_pulse, first_interval=PULSE_S, persistent=True)
+
+
 @persistent
 def _on_change(scene, _depsgraph=None):
     park = getattr(scene, "sesh_park", None)
+    play.pending = True
     if park and park.active and park.live and not bpy.app.timers.is_registered(_tick):
         bpy.app.timers.register(_tick, first_interval=WAIT_S)
 
@@ -118,6 +142,7 @@ def _on_change(scene, _depsgraph=None):
 @persistent
 def _on_load(*_):
     _last.clear()
+    play.dirty_decor()
 
 
 HANDLERS = ((bpy.app.handlers.depsgraph_update_post, _on_change), (bpy.app.handlers.undo_post, _on_change),
@@ -130,6 +155,9 @@ def register():
 
 
 def unregister():
+    play.stop()
+    if bpy.app.timers.is_registered(_pulse):
+        bpy.app.timers.unregister(_pulse)
     if bpy.app.timers.is_registered(_tick):
         bpy.app.timers.unregister(_tick)
     for where, fn in HANDLERS:

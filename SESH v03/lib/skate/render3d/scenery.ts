@@ -1,11 +1,12 @@
 import { RIDER_SIZE } from "./rider-size";
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, mulberry32 } from "../math";
-import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, OBSTACLES, OUTSIDE, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, heightAt, hoodPlane, lobeDistance, moundExtent, outsideBy, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, pipeInset, poolOutlines, terrainAt } from "../world";
+import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, MESH_RIM, OBSTACLES, OUTSIDE, RAILS, SHELLS, THEME, WORLD_H, WORLD_W, dugAt, heightAt, hoodPlane, lobeDistance, moundExtent, outsideBy, quadDistance, VERT_LIP, obstacleFloor, obstacleHeight, pipeInset, poolOutlines, terrainAt } from "../world";
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
-import type { Obstacle, Material as SurfaceMaterial } from "../maps/types";
+import { ACTIVE_MAP } from "../maps";
+import type { FreeMesh, Obstacle, Material as SurfaceMaterial } from "../maps/types";
 import { PLAIN_CELL, WHITE_CELL, cellUV, drawPiece, drawTag, graffitiAtlas, paintConcrete } from "./graffiti";
 import { mergeStatic } from "./merge-static";
 import { concreteGrain } from "./concrete-grain";
@@ -565,7 +566,37 @@ function rimPoint(x: number, y: number, reach: number): { x: number; y: number }
       best = p;
     }
   }
+  for (const e of meshRim(x, y)) {
+    const dx = e.bx - e.ax;
+    const dy = e.by - e.ay;
+    const t = clamp(((x - e.ax) * dx + (y - e.ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    const p = { x: e.ax + dx * t, y: e.ay + dy * t };
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d >= near) continue;
+    near = d;
+    best = p;
+  }
   return best;
+}
+
+const RIM_CELL = 8;
+let rimCells: Map<string, (typeof MESH_RIM)[number][]> | null = null;
+/** The edges of what hand-made shapes dig out, near a point. */
+function meshRim(x: number, y: number): readonly (typeof MESH_RIM)[number][] {
+  if (!MESH_RIM.length) return [];
+  if (!rimCells) {
+    rimCells = new Map();
+    const cell = (v: number) => Math.floor(v / RIM_CELL);
+    for (const e of MESH_RIM) {
+      for (let r = cell(Math.min(e.ay, e.by) - 3); r <= cell(Math.max(e.ay, e.by) + 3); r++) {
+        for (let c = cell(Math.min(e.ax, e.bx) - 3); c <= cell(Math.max(e.ax, e.bx) + 3); c++) {
+          const k = `${c},${r}`;
+          rimCells.set(k, [...(rimCells.get(k) ?? []), e]);
+        }
+      }
+    }
+  }
+  return rimCells.get(`${Math.floor(x / RIM_CELL)},${Math.floor(y / RIM_CELL)}`) ?? [];
 }
 
 /** Wallride columns with a transition round their foot. */
@@ -685,6 +716,11 @@ export function groundGeometry(): THREE.BufferGeometry {
     const ch = hs.reduce((a, h) => a + h, 0) / hs.length;
     return Math.abs(terrainAt(cx, cy) - ch) > CLIFF_GAP;
   };
+  // (what a hand-made shape digs out is drawn by the shape itself)
+  const keep = (i: number, j: number, k: number) => {
+    const mid = (n: number) => ((positions[i * 3 + n] ?? 0) + (positions[j * 3 + n] ?? 0) + (positions[k * 3 + n] ?? 0)) / 3;
+    if (!MESH_RIM.length || !dugAt(mid(0), mid(2))) indices.push(i, j, k);
+  };
   const indices: number[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -694,8 +730,13 @@ export function groundGeometry(): THREE.BufferGeometry {
       const e = d + 1;
       if ((verts.length || cradles.length || fillets.length) && covered(a) && covered(b) && covered(d) && covered(e) && !cliffCell(a, b, d, e)) continue;
       // (split along the rim where it crosses the cell corner to corner)
-      if (snapped[a] && snapped[e] && !(snapped[b] && snapped[d])) indices.push(a, d, e, a, e, b);
-      else indices.push(a, d, b, b, d, e);
+      if (snapped[a] && snapped[e] && !(snapped[b] && snapped[d])) {
+        keep(a, d, e);
+        keep(a, e, b);
+      } else {
+        keep(a, d, b);
+        keep(b, d, e);
+      }
     }
   }
   // The grid stops at the edge of those patches: where they overlapped, the floor's dirt (drawn over it) went
@@ -903,6 +944,31 @@ function boxMesh(into: MeshData, o: Extract<Obstacle, { kind: "box" }>): void {
   });
 }
 
+/** The same, turned to any angle: from its low edge (corners 0-1) up to its high one (3-2). */
+function turnedRamp(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>, tint: THREE.Color, plain: ReturnType<typeof cellUV>, floor: number, tone: number | undefined): void {
+  const q = o.quad!;
+  const depth = Math.hypot(q[3]!.x - q[0]!.x, q[3]!.y - q[0]!.y);
+  const run = depth - o.deck;
+  const cuts = Array.from({ length: 13 }, (_, k) => (run * k) / 12);
+  if (o.deck > 0.01) cuts.push(depth);
+  const p = (s: number, left: boolean): [number, number, number] => {
+    const [a, b] = left ? [q[0]!, q[3]!] : [q[1]!, q[2]!];
+    const x = a.x + ((b.x - a.x) * s) / depth;
+    const y = a.y + ((b.y - a.y) * s) / depth;
+    return [x, y, obstacleHeight(o, x, y)];
+  };
+  const uv: [number, number][] = [[plain.u0, plain.v0], [plain.u1, plain.v0], [plain.u1, plain.v1], [plain.u0, plain.v1]];
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const [a, b] = [cuts[k]!, cuts[k + 1]!];
+    pushQuad(into, [p(a, true), p(b, true), p(b, false), p(a, false)], tint, uv);
+    for (const left of [true, false]) {
+      const [s, e] = [p(a, left), p(b, left)];
+      pushQuad(into, [[s[0], s[1], floor], [e[0], e[1], floor], e, s], tint, uv);
+    }
+  }
+  wallFace(into, q[2]!.x, q[2]!.y, q[3]!.x, q[3]!.y, floor, o.h, false, o.side, 0, 0, tone);
+}
+
 /** A quarter pipe or kicker: its surface in strips up the slope, its two sides and its back. */
 function rampMesh(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>): void {
   const STEPS = 14;
@@ -911,6 +977,7 @@ function rampMesh(into: MeshData, o: Extract<Obstacle, { kind: "ramp" }>): void 
   const tone = o.tone === "bowl" && isConcreteMap ? BOWL_TONE : undefined;
   const tint = new THREE.Color(tone ?? (concrete ? 0xf0efec : (SURFACE[o.top]?.[0] ?? 0xdddddd)));
   const plain = cellUV(concrete ? PLAIN_CELL : WHITE_CELL);
+  if (o.up && o.quad) return turnedRamp(into, o, tint, plain, floor, tone);
   const alongX = o.dir === "e" || o.dir === "w";
   const [s0, s1] = alongX ? [o.x0, o.x1] : [o.y0, o.y1];
   const [w0, w1] = alongX ? [o.y0, o.y1] : [o.x0, o.x1];
@@ -1062,6 +1129,33 @@ function fenceRun(into: FenceRuns, pts: readonly FencePoint[], h: number): void 
   }
 }
 
+/** The park's concrete on hand-made shapes (untextured), to read as the ramps' does. */
+const MADE_TONE = 0xbcbab6;
+/** A shape modelled by hand: its own triangles, smooth where it curves and sharp at its corners. */
+function freeMesh(m: FreeMesh): THREE.Mesh {
+  const positions = new Float32Array(m.tris.length * 3);
+  const colors = new Float32Array(m.tris.length * 3);
+  const tint = new THREE.Color();
+  m.tris.forEach((v, i) => {
+    positions.set([m.verts[v * 3]!, m.verts[v * 3 + 2]!, m.verts[v * 3 + 1]!], i * 3);
+    tint.setHex(m.colors?.[m.paint?.[Math.floor(i / 3)] ?? 0] ?? MADE_TONE);
+    tint.toArray(colors, i * 3);
+  });
+  const flat = new THREE.BufferGeometry();
+  flat.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  flat.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const geometry = toCreasedNormals(flat, Math.PI / 6);
+  const material = concreteGrain(toonMaterial(0xffffff, { vertexColors: true, side: THREE.DoubleSide }));
+  // (level with the ground, it's what you see)
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = -1;
+  material.polygonOffsetUnits = -2;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 /**
  * Every obstacle except sunken pools (the ground carves those): solid ones in
  * one mesh, the chain-link fence in another (see-through).
@@ -1151,6 +1245,7 @@ export function buildObstacles(): THREE.Group {
       g.add(fadeable(mesh, glass));
     }
   }
+  for (const m of ACTIVE_MAP.meshes ?? []) if (!m.textured && m.tris.length) g.add(freeMesh(m));
   if (fenceRuns.mesh.indices.length > 0) g.add(fenceMeshes(fenceRuns));
   if (fence.indices.length > 0) {
     const fg = new THREE.BufferGeometry();

@@ -7,10 +7,13 @@ Every piece's origin is the middle of its foot. Ramps rise towards local +Y; bar
 
 import math
 
+import bmesh
 import bpy
+import numpy as np
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty
 
 from . import constants as C
+from . import mesh, shapes
 
 # kind: (label, icon, group, [properties shown], defaults, material)
 KINDS = {
@@ -26,17 +29,19 @@ KINDS = {
     "BUMP": ("Bump", "MESH_UVSPHERE", "BOWLS", ["width", "height"], dict(width=4, height=0.5), "relieve"),
     "PYRAMID": ("Pirámide", "MESH_CONE", "BOWLS", ["width", "length", "height", "transition"], dict(width=6, length=6, height=0.8, transition=2), "relieve"),
     "VOLCANO": ("Volcán", "MESH_CYLINDER", "BOWLS", ["width", "height", "transition"], dict(width=6, height=0.9, transition=2), "relieve"),
+    "MESH": ("Malla libre", "SCULPTMODE_HLT", "LIBRE", [], dict(width=4, length=4, height=0.5), "hormigon"),
     "WALL": ("Pared", "SNAP_FACE", "ENTORNO", ["width", "length", "height", "fillet"], dict(width=6, length=0.5, height=3, fillet=0), "pared"),
     "COLUMN": ("Columna", "EMPTY_SINGLE_ARROW", "ENTORNO", ["width", "length", "height", "fillet"], dict(width=1.9, length=0.75, height=6, fillet=0), "pared"),
     "FENCE": ("Reja", "MESH_GRID", "ENTORNO", ["length", "height"], dict(length=8, height=2.4), "reja"),
     "START": ("Inicio", "PLAY", "ENTORNO", ["start_level"], dict(), "inicio"),
 }
-GROUPS = (("RAMPAS", "Rampas"), ("STREET", "Street"), ("BOWLS", "Bowls y piso"), ("ENTORNO", "Entorno"))
+GROUPS = (("RAMPAS", "Rampas"), ("LIBRE", "Forma libre"), ("STREET", "Street"), ("BOWLS", "Bowls y piso"), ("ENTORNO", "Entorno"))
 # Part of the floor itself: drawn as an outline, the floor's mesh shows the shape.
 FLOOR_KINDS = {"BOWL", "BOWL_FREE", "BUMP", "PYRAMID", "VOLCANO"}
 SUNK_KINDS = {"BOWL", "BOWL_FREE"}
-# The game's ramps only face the map's four sides.
-SQUARE_KINDS = {"QUARTER", "KICKER"}
+RAMP_KINDS = {"QUARTER", "KICKER"}
+# What can become a hand-made shape (to_free).
+FREEABLE = {"QUARTER", "KICKER", "LEDGE", "PLATFORM", "STAIRS", "HUBBA", "BOWL", "BUMP", "VOLCANO"}
 
 COLORS = {
     "hormigon": (0.60, 0.59, 0.56), "madera": (0.64, 0.33, 0.11), "acero": (0.10, 0.11, 0.13), "coping": (0.45, 0.50, 0.58),
@@ -106,16 +111,17 @@ class Builder:
         self.add(rings, faces, slot)
 
 
-def capsule(p, steps=24):
+def capsule(p, steps=24, half=None, across=None):
     """The outline of a BOWL (round, or two half circles joined by straights), metres, local."""
     r = min(p.width, p.length) / 2
-    half = max(p.width, p.length) / 2 - r
+    if half is None:
+        half = max(p.width, p.length) / 2 - r
     pts = []
     for end in (1, -1):
         for i in range(steps + (1 if half > 1e-6 else 0)):
             a = math.pi * i / steps + (0 if end > 0 else math.pi)
             pts.append((r * math.cos(a), end * half + r * math.sin(a)))
-    return [(-y, x) for x, y in pts] if p.width > p.length else pts
+    return [(-y, x) for x, y in pts] if (p.width > p.length if across is None else across) else pts
 
 
 def rectangle(w, l):
@@ -210,10 +216,11 @@ class quiet:
 
 def rebuild(obj):
     p = obj.sesh
-    if p.kind == "NONE":
+    # (a hand-made shape is its own)
+    if p.kind in ("NONE", "MESH"):
         return
     names = [KINDS[p.kind][5], "acero"]
-    if p.kind in SQUARE_KINDS and p.wood:
+    if p.kind in RAMP_KINDS and p.wood:
         names[0] = "madera"
     if obj.type == "CURVE":
         obj.data.bevel_depth = 0.045 if p.coping else 0.025
@@ -240,7 +247,7 @@ def rebuild(obj):
 def absorb_scale(obj):
     """A piece stretched with S: its scale turned into measurements. True if there was any."""
     s = obj.scale
-    if all(abs(v - 1) < 1e-5 for v in s) or obj.type == "CURVE":
+    if all(abs(v - 1) < 1e-5 for v in s) or obj.type == "CURVE" or obj.sesh.kind == "MESH":
         return False
     p = obj.sesh
     sx, sy, sz = (abs(v) or 1.0 for v in s)
@@ -350,8 +357,64 @@ def new_piece(scene, kind, location=(0, 0, 0), yaw=0.0, **measures):
             setattr(obj.sesh, k, v)
     obj.location = location
     obj.rotation_euler = (0, 0, yaw)
+    if kind == "MESH":
+        bm = mesh.grid(obj.sesh.width, obj.sesh.length, obj.sesh.height)
+        bm.to_mesh(data)
+        bm.free()
+        data.materials.append(material("hormigon"))
     rebuild(obj)
     return obj
+
+
+def to_free(obj, scene):
+    """A piece as a hand-made shape with the same form, its copings and edges marked. False for those that can't."""
+    p = obj.sesh
+    k = p.kind
+    edges = None
+    if k in ("QUARTER", "KICKER", "LEDGE", "PLATFORM", "STAIRS", "HUBBA"):
+        b = build(p)
+        keep = [f for f, s in zip(b.faces, b.slots) if s == 0]
+        used = sorted({i for f in keep for i in f})
+        at = {v: i for i, v in enumerate(used)}
+        bm = bmesh.new()
+        vs = [bm.verts.new(b.verts[i]) for i in used]
+        for f in keep:
+            bm.faces.new([vs[at[i]] for i in f])
+        if k == "QUARTER":
+            lip = p.run - (p.run + p.deck) / 2
+            edges = lambda a, c: all(abs(v.co.y - lip) < 1e-4 and abs(v.co.z - p.height) < 1e-4 for v in (a, c))
+        elif k == "HUBBA" or p.grindable and k in ("LEDGE", "PLATFORM"):
+            edges = lambda a, c: a.co.z > 0.009 and c.co.z > 0.009 and (k != "HUBBA" or abs(a.co.x - c.co.x) < 1e-4)
+    elif k in ("BOWL", "BUMP", "VOLCANO"):
+        T = p.width / 2 if k == "BUMP" else min(p.transition, min(p.width, p.length if k == "BOWL" else p.width) / 2 * 0.98)
+        steps = 12
+        lobe = {"bx": 0, "by": 0, "ax": 0, "ay": 0, "r": 1e4, "transition": p.width / 2 if k == "BUMP" else p.transition}
+        lobe["depth"] = p.depth if k == "BOWL" else -p.height
+        if k != "BOWL":
+            lobe["shape"] = "dome" if k == "BUMP" else "radius"
+        insets = [min(T * i / steps, T - 0.02 if k == "BUMP" else T) for i in range(steps + 1)]
+        outlines, heights = [], []
+        for s in insets:
+            size = type("Size", (), {"width": (p.width) - 2 * s, "length": (p.length if k == "BOWL" else p.width) - 2 * s})
+            outlines.append(capsule(size, half=abs(p.width - p.length) / 2 if k == "BOWL" else 0, across=p.width > p.length and k == "BOWL"))
+            z = float(shapes.lobe_height(lobe, p.profile if k == "BOWL" else "bank", np.array([1e4 - max(s, 1e-6)]), np.array([0.0]))[0])
+            heights.append(0.0 if s == 0 else z)
+        bm, loops = mesh.rings(outlines, heights)
+        lip = set(loops[0] if k == "BOWL" else loops[-1]) if k != "BUMP" and (k == "VOLCANO" or p.coping) else set()
+        edges = lambda a, c: a in lip and c in lip
+    else:
+        return False
+    for e in bm.edges:
+        e.seam = bool(edges and edges(*e.verts))
+    wood = k in RAMP_KINDS and p.wood
+    data = bpy.data.meshes.new(obj.name)
+    bm.to_mesh(data)
+    bm.free()
+    data.materials.append(material("madera" if wood else "hormigon"))
+    obj.data = data
+    with quiet():
+        p.kind = "MESH"
+    return True
 
 
 def pieces(scene):

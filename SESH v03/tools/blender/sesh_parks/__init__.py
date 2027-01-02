@@ -4,7 +4,7 @@
 bl_info = {
     "name": "SESH Parks",
     "author": "Art Potions",
-    "version": (1, 0, 0),
+    "version": (2, 0, 0),
     "blender": (4, 0, 0),
     "location": "Vista 3D > barra lateral (N) > SESH Parks",
     "description": "Skateparks modulares para SESH, listos para el juego",

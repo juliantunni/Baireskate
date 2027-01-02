@@ -1012,14 +1012,16 @@ export class SkaterSim {
     const s = this.s;
     const aloft = this.onDeck();
     for (const line of GRIND_LINES) {
-      if (line.kind !== "coping" || !line.rampDir || !line.out || !!line.onDeck !== aloft) continue;
+      if (line.kind !== "coping" || line.bowlId || !line.out || !!line.onDeck !== aloft) continue;
       const up = line.out;
       const along = (x: number, y: number) => (x - line.ax) * up.x + (y - line.ay) * up.y;
       const before = along(prevX, prevY);
       const after = along(s.x, s.y);
       if (!(before < 0 && after >= 0)) continue;
       const proj = projectOnSegment(s.x, s.y, line.ax, line.ay, line.bx, line.by);
-      if (proj.t <= 0 || proj.t >= 1) continue;
+      // (round a bend, the sliver between two stretches belongs to both)
+      const over = Math.abs((s.x - line.ax) * line.dx + (s.y - line.ay) * line.dy - line.length / 2) - line.length / 2;
+      if (over > (line.next || line.prev ? 1 : 0)) continue;
       const uphill = s.vx * up.x + s.vy * up.y;
       if (acceptInput && controls.exitIntent()) return this.flyOut(up, uphill, lineHeight(line, proj.t * line.length), line.id);
       // Back just inside the coping.

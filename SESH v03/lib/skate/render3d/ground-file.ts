@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { MeshoptDecoder } from "meshoptimizer";
+import { ACTIVE_MAP } from "../maps";
 import { OBSTACLES, OUTSIDE, SHELLS, THEME, WORLD_H, WORLD_W } from "../world";
 
 /**
@@ -31,7 +32,7 @@ export function parkStamp(): ParkStamp {
   let words = 0x811c9dc5;
   let sum = 0;
   let count = 0;
-  JSON.stringify([WORLD_W, WORLD_H, OUTSIDE, THEME, OBSTACLES, SHELLS], (key, value: unknown) => {
+  JSON.stringify([WORLD_W, WORLD_H, OUTSIDE, THEME, OBSTACLES, SHELLS, ACTIVE_MAP.meshes ?? []], (key, value: unknown) => {
     // (each number weighs its own, so two that swap places show)
     if (typeof value === "number") sum += value * (1 + ((count++ * 0.6180339887) % 1));
     const text = typeof value === "object" ? `${key}{` : typeof value === "number" ? key : `${key}:${String(value)}`;

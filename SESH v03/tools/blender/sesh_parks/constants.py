@@ -3,7 +3,7 @@
 # World units per metre.
 UNITS = 15.0
 FORMAT = "sesh-park"
-VERSION = 1
+VERSION = 2
 
 # Online positions reach 1638 units; the 10 m of open ground round the park and its edge go in there too.
 OUTSIDE_M = 10.0
@@ -18,6 +18,8 @@ WALLRIDE_MIN_M = 24 / UNITS
 # constants.ts PHYS.step: what you roll up without an ollie.
 STEP_M = 3 / UNITS
 
+MESH_TRIS_WARN = 20000
+MESH_TRIS_MAX = 60000
 DECOR_TRIS_WARN = 60000
 DECOR_TRIS_MAX = 200000
 TEXTURE_MAX = 1024
@@ -30,4 +32,3 @@ DECOR = "SESH Decorado"
 FLOOR = "SESH Piso"
 REFERENCE = "SESH Referencia"
 
-PREVIEW_URL = "https://villaluroskate-git-v04-juliantunni-8085.vercel.app/parks"

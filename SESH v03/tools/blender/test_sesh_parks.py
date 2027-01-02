@@ -13,10 +13,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import bpy  # noqa: E402
+import bmesh  # noqa: E402
 import numpy as np  # noqa: E402
 
 import sesh_parks  # noqa: E402
-from sesh_parks import export, floor, pieces, shapes, ui  # noqa: E402
+from sesh_parks import export, floor, mesh, pieces, play, ui  # noqa: E402
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 OUT = args[0] if args else os.path.join(HERE, "..", "..", "scripts", "fixtures")
@@ -60,13 +61,13 @@ for combo in pieces.COMBOS:
     for o in set(scene.objects) - before:
         bpy.data.objects.remove(o)
 
-# --- S and R: into measurements, ramps square ---
+# --- S and R: into measurements, any angle ---
 q = new("QUARTER", (0, 0, 0))
 q.scale = (2, 1.5, 0.5)
 q.rotation_euler.z = math.radians(80)
 floor.tidy(scene)
 assert abs(q.sesh.width - 8) < 1e-4 and abs(q.sesh.run - 3) < 1e-4 and abs(q.sesh.height - 0.6) < 1e-4
-assert abs(q.rotation_euler.z - math.pi / 2) < 1e-4 and tuple(q.scale) == (1, 1, 1)
+assert abs(q.rotation_euler.z - math.radians(80)) < 1e-4 and tuple(q.scale) == (1, 1, 1)
 r = new("RAIL", (0, 0, 0), height=0.3, height_end=0.9)
 r.scale.y = -1
 floor.tidy(scene)
@@ -101,7 +102,8 @@ assert texts("ERROR") == [], texts("ERROR")
 for y, yaw in ((16.3, 0), (-16.3, math.pi)):
     new("QUARTER", (-14, y, 0), yaw, width=8, height=1.2, run=2.2, deck=1.2, wood=y > 0)
 new("QUARTER", (-23.3, 0, 0), math.pi / 2, width=8, height=1.5, run=2.6, deck=0.8)
-new("KICKER", (-14, -4, 0), 0, width=3, height=0.6, run=2)
+new("QUARTER", (19, -14, 0), math.radians(-130), width=5, height=1.2, run=2.2, deck=0.8)
+new("KICKER", (-14, -4, 0), math.radians(35), width=3, height=0.6, run=2)
 pieces.combo_funbox(scene, (-14, 4, 0))
 pieces.combo_gap(scene, (-5, 8, 0))
 new("LEDGE", (-6, -6, 0), math.radians(30))
@@ -117,6 +119,40 @@ new("COLUMN", (21, -3, 0), math.radians(15), fillet=1.2)
 new("WALL", (23, 9, 0), math.pi / 2, width=8, height=3, fillet=0)
 new("FENCE", (24.5, -10, 0), 0, length=12)
 new("FENCE", (20, -17.5, 0), math.radians(90), length=9)
+
+# Hand-made shapes: a quarter turned into one and bent, a bowl dug by one, a block pushed up by hand, a loose cylinder.
+def free(o):
+    for x in bpy.context.view_layer.objects:
+        x.select_set(False)
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    assert bpy.ops.sesh.to_mesh() == {"FINISHED"} and o.sesh.kind == "MESH"
+    return o
+
+
+curved = free(new("QUARTER", (-20, 11, 0), math.radians(50), width=4, height=1.3, run=2.2, deck=1))
+assert sum(e.use_seam for e in curved.data.edges) == 1
+curved.name = "Libre quarter"
+dug = free(new("BOWL", (-20, -13.2, 0), width=6, length=6, depth=1.1, transition=2.2))
+assert sum(e.use_seam for e in dug.data.edges) == 48
+dug.name = "Libre bowl"
+made = new("MESH", (5.5, -2.5, 0))
+for v in made.data.vertices:
+    r = math.hypot(v.co.x, v.co.y)
+    if v.co.z > 0.1 and r < 1.5:
+        v.co.z += 0.4 * (1 + math.cos(math.pi * r / 1.5)) / 2
+bpy.context.view_layer.objects.active = made
+assert bpy.ops.sesh.mark() == {"FINISHED"} and sum(e.use_seam for e in made.data.edges) == 64
+assert bpy.ops.sesh.mark(clear=True) == {"FINISHED"} and not any(e.use_seam for e in made.data.edges)
+bpy.ops.sesh.mark()
+made.modifiers.new("Subdivision", "SUBSURF").subdivision_type = "SIMPLE"
+pill = bpy.data.objects.new("Cilindro", bpy.data.meshes.new("Cilindro"))
+bm = bmesh.new()
+bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=1, radius2=1, depth=0.8)
+bm.to_mesh(pill.data)
+pill.location, pill.rotation_euler.z, pill.scale.x = (-9, -14, 0.4), 0.5, 1.5
+scene.collection.objects.link(pill)
+free(pill)
 
 # Decoration: a textured solid bench, a mirrored see-through sign, one left out of the render.
 decor = pieces.collection(scene, "SESH Decorado")
@@ -168,7 +204,13 @@ assert sel == [o.name for o in bpy.context.view_layer.objects if o.select_get()]
 # The floor as Blender shows it, for the game to compare: a point every 0.4 m and a bit.
 data = json.load(open(os.path.join(OUT, "demo-nandu.park.json"), encoding="utf-8"))
 gx, gy = np.meshgrid(np.arange(3.3, data["width"], 11.3), np.arange(2.9, data["height"], 11.3))
-z = shapes.terrain(lay.pools(), lay.fillets(), gx, gy)
+z = lay.ground(gx, gy)
+made_z = mesh.tops(lay.meshes, (gx - lay.w / 2) / 15, (lay.h / 2 - gy) / 15) * 15
+z = np.maximum(z, np.where(made_z >= 0, made_z, -np.inf))
+found = {m["id"]: {k: sum(r["kind"] == k for r in m["lines"]) for k in ("coping", "ledge")} for m in data["meshes"]}
+assert found["libre-quarter"] == {"coping": 1, "ledge": 0} and found["libre-bowl"] == {"coping": 1, "ledge": 0}, found
+assert found["malla-libre"] == {"coping": 0, "ledge": 4}, found
+assert next(m for m in data["meshes"] if m["id"] == "libre-bowl")["lines"][0].get("closed")
 with open(os.path.join(OUT, "demo-nandu.floor.json"), "w") as f:
     json.dump([[round(float(a), 2), round(float(b), 2), round(float(c), 3)] for a, b, c in zip(gx.ravel(), gy.ravel(), z.ravel())], f, separators=(",", ":"))
 
@@ -182,6 +224,37 @@ floor._tick()
 after = np.empty_like(before)
 park.floor.data.vertices.foreach_get("co", after)
 assert before.min() < -1.7 and abs(after - before).max() > 0.5
+
+# --- The local game: served, and following along ---
+import urllib.request  # noqa: E402
+
+
+def get(path, host=None):
+    req = urllib.request.Request(play.url() + path, headers={"Host": host} if host else {})
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req).read()
+
+
+play.start()
+assert play.refresh(scene, now=True) and not play.refresh(scene)
+v = get("version")
+assert play.playing() and json.loads(get("park.json"))["name"] == "Demo Ñandú" and get("park.glb")[:4] == b"glTF"
+bpy.context.view_layer.objects.active = made
+bpy.ops.object.mode_set(mode="EDIT")
+bm = bmesh.from_edit_mesh(made.data)
+bm.verts.ensure_lookup_table()
+bm.verts[0].co.z += 0.3
+bmesh.update_edit_mesh(made.data)
+play.pending = True
+floor._pulse()
+assert get("version") != v and not play.pending and bpy.context.mode == "EDIT_MESH"
+bpy.ops.object.mode_set(mode="OBJECT")
+for bad, host in (("../__init__.py", None), ("%2e%2e/play.py", None), ("version", "evil.example")):
+    try:
+        get(bad, host)
+        raise AssertionError(bad)
+    except urllib.error.HTTPError as e:
+        assert e.code in (403, 404)
+play.stop()
 
 # Whole park in one file, and a saved scene comes back the same.
 import tempfile  # noqa: E402
@@ -241,16 +314,17 @@ seen = set()
 class Ctx:
     region = None
 
-    def __init__(self, obj):
-        self.scene, self.object = scene, obj
+    def __init__(self, obj, mode="OBJECT"):
+        self.scene, self.object, self.mode = scene, obj, mode
 
 
 for o in [None, *scene.objects]:
     if o and not o.hide_get():
         o.select_set(True)
     for panel in (ui.SESH_PT_park, ui.SESH_PT_piece, ui.SESH_PT_add, ui.SESH_PT_export):
-        panel.draw(type("P", (), {"layout": Paper(seen)})(), Ctx(o))
-assert {"sesh.add_piece", "sesh.add_combo", "sesh.check", "sesh.export", "sesh.plan"} <= seen, seen
+        for mode in ("OBJECT", "EDIT_MESH"):
+            panel.draw(type("P", (), {"layout": Paper(seen)})(), Ctx(o, mode))
+assert {"sesh.add_piece", "sesh.add_combo", "sesh.check", "sesh.export", "sesh.plan", "sesh.play", "sesh.mark", "sesh.to_mesh"} <= seen, seen
 
 sesh_parks.unregister()
 sesh_parks.register()

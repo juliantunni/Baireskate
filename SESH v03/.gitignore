@@ -9,3 +9,4 @@ next-env.d.ts
 AGENTS.md
 __pycache__
 tools/blender/sesh_parks.zip
+tools/blender/sesh_parks/game

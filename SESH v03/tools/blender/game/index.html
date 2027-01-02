@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SESH · Probar park</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #14151a; color: #fff; font: 15px/1.5 system-ui, sans-serif; overflow: hidden; user-select: none; }
+  #box { position: absolute; inset: 0; }
+  .card { position: absolute; top: 16px; left: 16px; padding: 10px 16px; border-radius: 14px; background: rgba(0, 0, 0, .6); pointer-events: none; }
+  #name { font-size: 18px; font-weight: 700; }
+  #trick { position: absolute; inset: 90px 0 auto; text-align: center; font-size: 40px; font-weight: 900; text-shadow: 0 2px 8px #000; pointer-events: none; }
+  #who { position: absolute; top: 16px; right: 16px; display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 14px; background: rgba(0, 0, 0, .6); font-weight: 700; }
+  button { font: inherit; width: 40px; height: 40px; border: 0; border-radius: 10px; background: #fff; color: #000; cursor: pointer; }
+  #keys { position: absolute; inset: auto 16px 14px; text-align: center; font-size: 13px; text-shadow: 0 1px 4px #000; pointer-events: none; }
+  #error { position: absolute; inset: auto 16px 60px; margin: auto; max-width: 620px; padding: 12px 20px; border-radius: 14px; background: #c62828; text-align: center; font-weight: 700; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="box"></div>
+<div class="card"><div id="name">Armando el park…</div><div id="at"></div></div>
+<div id="who"><button id="prev" title="Personaje anterior">‹</button><span id="n">Personaje</span><button id="next" title="Personaje siguiente">›</button></div>
+<div id="trick"></div>
+<div id="keys">WASD: andar · Clic izquierdo y arrastrar: trucos y grinds · B: bajarse de la tabla · V: cámara · C: personaje · R: volver al inicio · 1 a 4: otros inicios · También con joystick</div>
+<div id="error" role="alert" hidden></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
