@@ -114,6 +114,8 @@ jobs:
         run: npx tsx scripts/weekly-check.mts
       - name: admin-check (bloqueo de /admin y token de métricas)
         run: npx tsx scripts/admin-check.mts
+      - name: levels-check (niveles de /admin: permisos y archivos)
+        run: npx tsx scripts/levels-check.mts
       # defrag-check needs a recorded clip as input (scripts/defrag-check.mts <in> <out>): run it by hand.
       - name: Build
         run: pnpm build

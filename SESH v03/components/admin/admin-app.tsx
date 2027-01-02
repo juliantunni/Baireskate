@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { GraffitiStroke, ParkSync } from "@/lib/legacy/types";
 import { PARK, VILLA_LURO } from "@/lib/skate/maps/villa-luro";
 import { cn } from "@/lib/utils";
+import { LevelsPanel } from "./levels-panel";
 import { MetricsPanel } from "./metrics-panel";
 import { ReportsPanel } from "./reports-panel";
 import { RenamesPanel } from "./renames-panel";
@@ -363,6 +364,7 @@ export function AdminApp({ tools = false }: { tools?: boolean }) {
             Salir
           </PixelButton>
         </header>
+        <LevelsPanel onLoggedOut={() => setStatus("login")} />
         {tools ? (
           <>
             <SeshBoardPanel />
