@@ -1,7 +1,7 @@
 import { clamp, type Vec2 } from "./math";
 import { DUG, MESH_CLIFF, buildAirFloor, buildMeshFloor, type AirEdge, type AirLayer, type MeshEdge } from "./free-mesh";
 import { ACTIVE_MAP } from "./maps";
-import { WALL_H, type BoxObstacle, type BowlObstacle, type Deck, type DeckRail, type FreeMesh, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
+import { WALL_H, type BoxObstacle, type BowlObstacle, type Deck, type DeckRail, type EdgeFinish, type FreeMesh, type Lobe, type Obstacle, type PoolObstacle, type RampDir, type RampObstacle, type Rail, type Rect, type Shell } from "./maps/types";
 
 export type { BoxObstacle, BowlObstacle, Lobe, Material, MapDef, Obstacle, PoolObstacle, Rail, RampDir, RampObstacle } from "./maps/types";
 
@@ -32,6 +32,8 @@ export interface GrindLine {
   bar: boolean;
   /** Pool coping: rounded concrete blocks along the rim instead of a steel bar (still grindable). */
   pool?: boolean;
+  /** On a hand-made shape: what this stretch has on it. However it looks, `kind` is how it's ridden. */
+  finish?: EdgeFinish;
   /** Coping only: horizontal direction out of the transition (toward the deck). */
   out?: Vec2;
   /** Coping only: the bowl it rims, if any. */
@@ -1234,7 +1236,7 @@ export function isBlocked(fx: number, fy: number, x: number, y: number, z: numbe
     if (z >= railHeightAt(rail, x, y) - 2 || (rail.foot !== undefined && z + HEADROOM < rail.foot)) continue;
     const before = distanceToRail(rail, fx, fy);
     const after = distanceToRail(rail, x, y);
-    if (after < 3 && after < before) return true;
+    if (after < Math.max(3, (rail.bar?.w ?? 0) / 2 + 0.5) && after < before) return true;
   }
   // A concrete hubba is a block: a step up onto it you can roll (its low end, coming up out of the deck),
   // a face you can't; riding along its top onto the next piece is fine.
@@ -1565,7 +1567,8 @@ function meshLines(m: FreeMesh): GrindLine[] {
       const [a, b, out] = [l.pts[i]!, l.pts[i + 1]!, l.out?.[i]];
       const next = i < n - 1 || (l.closed && n > 2) ? id(i + 1) : undefined;
       const prev = i > 0 || (l.closed && n > 2) ? id(i - 1) : undefined;
-      return { ...line(id(i), l.kind, a[0], a[1], b[0], b[1], a[2], undefined, b[2]), next, prev, out: out ? { x: out[0], y: out[1] } : undefined, onDeck: !!m.air };
+      const finish = l.finish?.[i] ?? (l.kind === "coping" ? "coping" : m.metal ? "metal" : undefined);
+      return { ...line(id(i), l.kind, a[0], a[1], b[0], b[1], a[2], undefined, b[2]), next, prev, out: out ? { x: out[0], y: out[1] } : undefined, onDeck: !!m.air, bar: finish === "coping", finish };
     });
   });
 }

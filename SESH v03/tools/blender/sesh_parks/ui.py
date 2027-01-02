@@ -164,22 +164,36 @@ class SESH_OT_to_mesh(bpy.types.Operator):
 class SESH_OT_mark(bpy.types.Operator):
     bl_idname = "sesh.mark"
     bl_label = "Marcar bordes para grindear"
-    bl_description = "Los bordes marcados (en rojo, en modo edición) se grindean. Arriba de una transición son coping; los demás, borde de cajón"
+    bl_description = "Los bordes marcados (en rojo, en modo edición) se grindean"
     bl_options = {"REGISTER", "UNDO"}
     clear: BoolProperty(name="Desmarcar", default=False)
+    finish: EnumProperty(
+        name="Qué lleva el borde",
+        items=[("auto", "Automático", "Busca los bordes que se grindean y los marca, sin nada arriba"), ("none", "Nada", "Se grindea el borde tal cual, sin nada arriba"), ("coping", "Coping", "Un caño redondo a lo largo del borde"), ("metal", "Metal", "Un ángulo de metal sobre el borde")],
+        default="auto",
+    )
+
+    @classmethod
+    def description(cls, context, properties):
+        if properties.clear:
+            return "Los bordes dejan de grindearse"
+        what = {"none": "sin nada arriba", "coping": "con un caño redondo (coping)", "metal": "con un ángulo de metal"}.get(properties.finish)
+        if what is None:
+            return cls.bl_description if context.mode == "EDIT_MESH" else "Busca los bordes que se grindean y los marca, sin nada arriba. Los que ya estaban marcados quedan como están"
+        return ("Marca los bordes elegidos para grindear, " if context.mode == "EDIT_MESH" else "Deja todos los bordes marcados ") + what
 
     @classmethod
     def poll(cls, context):
         return _has_park(context) and context.object is not None and context.object.sesh.kind == mesh.KIND
 
     def execute(self, context):
-        if context.mode == "EDIT_MESH":
-            bpy.ops.mesh.mark_seam(clear=self.clear)
-            return {"FINISHED"}
         o = context.object
-        if self.clear:
-            o.data.edges.foreach_set("use_seam", [False] * len(o.data.edges))
-            o.data.update()
+        editing = context.mode == "EDIT_MESH"
+        if editing or self.clear or self.finish != "auto":
+            name = None if self.clear else "none" if self.finish == "auto" else self.finish
+            if not mesh.set_finish(o, name, chosen=editing):
+                self.report({"WARNING"}, "Elegí primero los bordes" if editing else "No hay bordes marcados")
+                return {"CANCELLED"}
             return {"FINISHED"}
         n = mesh.mark_edges(o)
         self.report({"INFO"}, f"{n} borde(s) marcados" if n else "No encontré bordes para grindear")
@@ -371,12 +385,19 @@ class SESH_PT_park(Tab, bpy.types.Panel):
 def mesh_panel(layout, context):
     col = layout.column(align=True)
     if context.mode == "EDIT_MESH":
-        col.label(text="Elegí los bordes y marcalos", icon="EDGESEL")
-        col.operator("sesh.mark", text="Marcar para grindear").clear = False
+        col.label(text="Elegí bordes y marcalos para grindear:", icon="EDGESEL")
     else:
         col.label(text="Tab para modelar la forma", icon="EDITMODE_HLT")
-        col.operator("sesh.mark", text="Marcar bordes automático").clear = False
+        col.operator("sesh.mark", text="Marcar bordes automático").finish = "auto"
+        col.label(text="Todos los bordes marcados, con:")
+    row = col.row(align=True)
+    for name, text in (("none", "Nada"), ("coping", "Coping"), ("metal", "Metal")):
+        row.operator("sesh.mark", text=text).finish = name
     col.operator("sesh.mark", text="Desmarcar" if context.mode == "EDIT_MESH" else "Desmarcar todos").clear = True
+
+
+# (the rail's sizes that only one of its forms has)
+BAR_ONLY = {"diameter": "round", "bar_width": "square", "bar_height": "square"}
 
 
 class SESH_PT_piece(NeedsPark, bpy.types.Panel):
@@ -395,6 +416,8 @@ class SESH_PT_piece(NeedsPark, bpy.types.Panel):
             arc = pieces.is_round(p)
             for name in shown:
                 if name in ("run", "transition") and arc or name == "radius" and p.kind in pieces.SUNK_KINDS and p.profile != "curve":
+                    continue
+                if name in BAR_ONLY and p.bar != BAR_ONLY[name] or name == "posts" and p.posts_auto:
                     continue
                 col.prop(p, name)
                 if name == "radius" and arc:

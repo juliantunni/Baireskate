@@ -1304,7 +1304,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const listenDir = new THREE.Vector3();
   // The grind in progress is on concrete (gradas, the deep end's pool coping): its own in, loop and out.
   let concreteGrind = false;
-  const onConcrete = (line: { id: string; pool?: boolean }) => line.pool === true || line.id.startsWith("gradas");
+  const onConcrete = (line: { id: string; pool?: boolean; finish?: string }) => line.pool === true || line.finish === "none" || line.id.startsWith("gradas");
   /** S.K.A.T.E: flat ground (no ramp, bank or bowl under you). */
   const flatGround = (x: number, y: number) => {
     const g = slopeAt(x, y);

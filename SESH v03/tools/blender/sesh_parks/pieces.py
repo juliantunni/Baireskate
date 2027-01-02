@@ -22,7 +22,7 @@ KINDS = {
     "LEDGE": ("Cajón", "MESH_CUBE", "STREET", ["width", "length", "height", "grindable", "metal"], dict(width=0.8, length=3, height=0.4, grindable=True, metal=True), "hormigon"),
     "PLATFORM": ("Plataforma", "MESH_PLANE", "STREET", ["width", "length", "height", "grindable"], dict(width=4, length=3, height=0.6, grindable=False), "hormigon"),
     "STAIRS": ("Escalera", "ALIGN_BOTTOM", "STREET", ["width", "height", "steps", "tread", "deck"], dict(width=3, height=0.8, steps=5, tread=0.35, deck=2), "hormigon"),
-    "RAIL": ("Baranda", "IPO_LINEAR", "STREET", ["length", "height", "height_end"], dict(length=4, height=0.45, height_end=0.45), "acero"),
+    "RAIL": ("Baranda", "IPO_LINEAR", "STREET", ["length", "height", "height_end", "bar", "diameter", "bar_width", "bar_height", "posts_auto", "posts"], dict(length=4, height=0.45, height_end=0.45), "acero"),
     "HUBBA": ("Hubba", "IPO_EASE_IN", "STREET", ["length", "width", "height", "height_end"], dict(length=3, width=0.5, height=1.2, height_end=0.4), "hormigon"),
     "BOWL": ("Bowl", "MESH_CIRCLE", "BOWLS", ["width", "length", "depth", "radius", "transition", "coping", "profile", "level"], dict(width=9, length=9, depth=1.5, transition=3, coping=True, profile="curve", level="intermedio"), "coping"),
     "BOWL_FREE": ("Bowl de curva", "CURVE_BEZCIRCLE", "BOWLS", ["depth", "radius", "transition", "coping", "profile", "level"], dict(depth=1.5, transition=3, coping=True, profile="curve", level="intermedio"), "coping"),
@@ -111,6 +111,21 @@ class Builder:
         self.add(rings, faces, slot)
 
 
+# A rail's bar stands this far over its height (half the usual pipe), and its posts are this wide.
+BAR_TOP = 0.036
+POST = 0.056
+
+
+def bar_size(p):
+    """A rail's bar: how tall and how wide."""
+    return (p.bar_height, p.bar_width) if p.bar == "square" else (p.diameter, p.diameter)
+
+
+def posts_of(p):
+    """How many posts hold a rail up: as picked, or one every 2.7 m or so."""
+    return max(2, math.floor(p.length * 15 / 40 + 0.5) + 1) if p.posts_auto else p.posts
+
+
 def rise(p):
     return p.height if p.kind == "QUARTER" else p.depth
 
@@ -180,12 +195,19 @@ def build(p):
             b.box(-w / 2, x0, 0, w / 2, x1, top)
     elif k == "RAIL":
         he = p.height_end
-        b.tube([(0, -l / 2, h), (0, l / 2, he)], 0.035)
-        n = max(2, int(l / 1.8) + 1)
+        # (its top where the game has it, whatever its size: scenery.ts buildBars, and its posts)
+        high, wide = bar_size(p)
+        up = BAR_TOP - high / 2
+        if p.bar == "square":
+            b.extrude([(-l / 2, h + BAR_TOP - high), (l / 2, he + BAR_TOP - high), (l / 2, he + BAR_TOP), (-l / 2, h + BAR_TOP)], wide / 2)
+        else:
+            b.tube([(0, -l / 2, h + up), (0, l / 2, he + up)], wide / 2, sides=12)
+        n, half = posts_of(p), min(POST, wide) / 2
         for i in range(n):
-            t = (0.15 + (l - 0.3) * i / (n - 1)) / l if l > 0.6 else i / (n - 1)
-            y = -l / 2 + l * t
-            b.box(-0.025, y - 0.025, 0, 0.025, y + 0.025, h + (he - h) * t)
+            t = 0.08 + 0.84 * i / (n - 1) if n > 1 else 0.5
+            y, top = -l / 2 + l * t, h + (he - h) * t + up
+            if top > 0.01:
+                b.box(-half, y - half, 0, half, y + half, top)
     elif k == "HUBBA":
         b.extrude([(-l / 2, 0), (l / 2, 0), (l / 2, max(0.01, p.height_end)), (-l / 2, max(0.01, h))], w / 2)
         for x in (-w / 2, w / 2):
@@ -329,6 +351,12 @@ class SESH_PG_piece(bpy.types.PropertyGroup):
     transition: _length("Transición", "Metros de piso que ocupa la curva, del borde al fondo (o a la cima)", low=0.2)
     fillet: _length("Transición al pie", "Curva alrededor del pie para hacer wallride (0 = sin curva)", low=0.0, high=4)
     coping: BoolProperty(name="Coping", description="Caño en el borde, grindeable", default=True, update=_changed)
+    bar: EnumProperty(name="Forma", description="La forma del caño de la baranda", items=[("round", "Circular", "Caño redondo"), ("square", "Cuadrada", "Caño cuadrado o rectangular")], default="round", update=_changed)
+    diameter: _length("Diámetro", "Grosor del caño redondo", low=0.02, high=0.4, default=0.07)
+    bar_width: _length("Ancho del caño", "De lado a lado, la parte de arriba que se grindea", low=0.02, high=0.4, default=0.07)
+    bar_height: _length("Alto del caño", "De arriba a abajo del caño", low=0.02, high=0.6, default=0.07)
+    posts_auto: BoolProperty(name="Divisiones automáticas", description="Los palos que van al piso salen del largo", default=True, update=_changed)
+    posts: IntProperty(name="Divisiones", description="Cuántos palos van de la baranda al piso", min=0, max=60, default=3, update=_changed)
     wood: BoolProperty(name="De madera", default=False, update=_changed)
     grindable: BoolProperty(name="Bordes grindeables", default=False, update=_changed)
     metal: BoolProperty(name="Ángulo de metal", description="Dibuja el fierro en los bordes", default=False, update=_changed)
@@ -444,6 +472,13 @@ def form(p):
     return bm
 
 
+def edge_finish(p):
+    """What a piece has on the edges you grind."""
+    if p.kind in ("QUARTER", "BOWL", "VOLCANO"):
+        return "coping"
+    return "metal" if p.kind == "HUBBA" or p.kind == "LEDGE" and p.metal else "none"
+
+
 def to_free(obj, scene):
     """A piece as a hand-made shape with the same form, its copings and edges marked. False for those that can't."""
     p = obj.sesh
@@ -452,6 +487,10 @@ def to_free(obj, scene):
     if bm is None:
         return False
     wood = k in RAMP_KINDS and p.wood
+    layer = mesh.finish_layer(bm)
+    for e in bm.edges:
+        if e.seam:
+            e[layer] = mesh.finish_of(edge_finish(p))
     data = bpy.data.meshes.new(obj.name)
     bm.to_mesh(data)
     bm.free()

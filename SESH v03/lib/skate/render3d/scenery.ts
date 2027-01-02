@@ -6,7 +6,7 @@ import { CONCRETE_HUBBA_W, ENTREPISOS, GRIND_LINES, MESH_RIM, OBSTACLES, OUTSIDE
 import { obstacleQuads } from "../render/obstacle-mesh";
 import { GROUND_MARGIN } from "../render/park-art";
 import { ACTIVE_MAP } from "../maps";
-import type { FreeMesh, Obstacle, Material as SurfaceMaterial } from "../maps/types";
+import type { FreeMesh, Obstacle, Rail, Material as SurfaceMaterial } from "../maps/types";
 import { PLAIN_CELL, WHITE_CELL, cellUV, drawPiece, drawTag, graffitiAtlas, paintConcrete } from "./graffiti";
 import { mergeStatic } from "./merge-static";
 import { concreteGrain } from "./concrete-grain";
@@ -1300,10 +1300,12 @@ export function buildBars(): THREE.Group {
   const square: Seg[] = [];
   /** Concrete hubbas, by width. */
   const concrete = new Map<number, Seg[]>();
-  const post = (list: Box[], x: number, y: number, top: number, foot?: number) => {
+  /** Bars with a size of their own, by section. */
+  const sized = new Map<string, { bar: NonNullable<Rail["bar"]>; segs: Seg[] }>();
+  const post = (list: Box[], x: number, y: number, top: number, foot?: number, wide = RAIL_POST) => {
     const bottom = foot ?? terrainAt(x, y);
     if (top - bottom < 0.5) return;
-    list.push({ cx: x, cy: y, cz: (top + bottom) / 2, len: RAIL_POST, w: RAIL_POST, h: top - bottom, angle: 0, pitch: 0 });
+    list.push({ cx: x, cy: y, cz: (top + bottom) / 2, len: wide, w: wide, h: top - bottom, angle: 0, pitch: 0 });
   };
   for (const rail of RAILS) {
     const hb = rail.hb ?? rail.h;
@@ -1313,17 +1315,24 @@ export function buildBars(): THREE.Group {
       concrete.set(w, [...(concrete.get(w) ?? []), seg]);
       continue;
     }
-    (rail.id.includes("cuadrada") ? square : rail.material === "wood" ? wood : steel).push(seg);
+    const { bar } = rail;
+    // (from the line to its middle: its top stays where the usual pipe's is)
+    const middle = bar ? COPING_RADIUS - bar.h / 2 : 0;
+    if (bar) {
+      const key = `${bar.shape} ${bar.w} ${bar.h}`;
+      if (!sized.has(key)) sized.set(key, { bar, segs: [] });
+      sized.get(key)!.segs.push(seg);
+    } else (rail.id.includes("cuadrada") ? square : rail.material === "wood" ? wood : steel).push(seg);
     const posts = rail.material === "wood" ? woodPosts : steelPosts;
     const len = Math.hypot(rail.bx - rail.ax, rail.by - rail.ay);
-    const n = Math.max(2, Math.round(len / 40) + 1);
+    const n = rail.posts ?? Math.max(2, Math.round(len / 40) + 1);
     for (let i = 0; i < n; i++) {
-      const t = 0.08 + (0.84 * i) / (n - 1);
-      post(posts, rail.ax + (rail.bx - rail.ax) * t, rail.ay + (rail.by - rail.ay) * t, rail.h + (hb - rail.h) * t, rail.foot);
+      const t = n > 1 ? 0.08 + (0.84 * i) / (n - 1) : 0.5;
+      post(posts, rail.ax + (rail.bx - rail.ax) * t, rail.ay + (rail.by - rail.ay) * t, rail.h + (hb - rail.h) * t + middle, rail.foot, bar ? Math.min(RAIL_POST, bar.w) : RAIL_POST);
     }
   }
   const coping: Seg[] = [];
-  for (const line of GRIND_LINES) if (line.kind === "coping" && line.bar) coping.push({ ax: line.ax, ay: line.ay, az: line.h, bx: line.bx, by: line.by, bz: line.hb });
+  for (const line of GRIND_LINES) if (line.bar && line.kind !== "rail") coping.push({ ax: line.ax, ay: line.ay, az: line.h, bx: line.bx, by: line.by, bz: line.hb });
 
   // Steel angle along the grind edges of the hubbas and of boxes that have it (the cajón): a strip just
   // proud of the top, half over the edge.
@@ -1331,17 +1340,7 @@ export function buildBars(): THREE.Group {
   const hubbaEdge = new Set(RAILS.filter((r) => r.material === "concrete").flatMap((r) => [`${r.id}-l`, `${r.id}-r`]));
   for (const line of GRIND_LINES) {
     // (its top a hair proud of the hubba's, which is at the line: as the cajón's)
-    if (line.kind === "ledge" && hubbaEdge.has(line.id)) edges.push({ ax: line.ax, ay: line.ay, az: line.h - 0.8, bx: line.bx, by: line.by, bz: line.hb - 0.8 });
-  }
-  for (const m of ACTIVE_MAP.meshes ?? []) {
-    if (!m.metal) continue;
-    for (const l of m.lines) {
-      if (l.kind !== "ledge") continue;
-      for (let i = 0; i + 1 < l.pts.length; i++) {
-        const [a, b] = [l.pts[i]!, l.pts[i + 1]!];
-        edges.push({ ax: a[0], ay: a[1], az: a[2] - 0.8, bx: b[0], by: b[1], bz: b[2] - 0.8 });
-      }
-    }
+    if ((line.kind === "ledge" && hubbaEdge.has(line.id)) || line.finish === "metal") edges.push({ ax: line.ax, ay: line.ay, az: line.h - 0.8, bx: line.bx, by: line.by, bz: line.hb - 0.8 });
   }
   for (const o of OBSTACLES) {
     if (o.kind !== "box" || !o.metalEdges) continue;
@@ -1378,6 +1377,14 @@ export function buildBars(): THREE.Group {
   const rails = [...steel, ...wood];
   if (rails.length > 0) {
     const mesh = new THREE.Mesh(sweepPipe(chainSegments(rails), COPING_RADIUS), toonMaterial(RAIL_TONE));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  for (const { bar, segs } of sized.values()) {
+    const drop = COPING_RADIUS - bar.h / 2;
+    const shape = bar.shape === "square" ? sweepBars(chainSegments(segs), bar.w, bar.h, false, COPING_RADIUS) : sweepPipe(chainSegments(segs.map((s) => ({ ...s, az: s.az + drop, bz: s.bz + drop }))), bar.w / 2);
+    const mesh = new THREE.Mesh(shape, toonMaterial(RAIL_TONE));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);

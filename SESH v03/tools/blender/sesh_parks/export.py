@@ -119,7 +119,7 @@ class Layout:
             if k in pieces.SOLID_KINDS:
                 s = self._form(o)
             elif k in ("RAIL", "FENCE"):
-                half = (2.5 / U if k == "FENCE" else 0.05, o.sesh.length / 2)
+                half = (2.5 / U if k == "FENCE" else max(0.05, pieces.bar_size(o.sesh)[1] / 2), o.sesh.length / 2)
                 x, y, z, a = self.place(o)
                 c, n = math.cos(a), math.sin(a)
                 quad = [(x + px * c - py * n, y + px * n + py * c) for px, py in pieces.rectangle(2 * half[0], 2 * half[1])]
@@ -391,8 +391,12 @@ class Layout:
             r = {"id": self.ids[o], "ax": ax, "ay": ay, "bx": bx, "by": by, "h": (z + p.height) * U, "hb": (z + p.height_end) * U, "material": "steel"}
             if p.kind == "HUBBA":
                 r.update(material="concrete", width=p.width * U)
-            elif o in self.air:
-                r["foot"] = z * U
+            else:
+                high, wide = pieces.bar_size(p)
+                r["bar"] = {"shape": p.bar, "w": wide * U, "h": high * U}
+                r["posts"] = pieces.posts_of(p)
+                if o in self.air:
+                    r["foot"] = z * U
             out.append(r)
         return out
 
@@ -428,6 +432,9 @@ class Layout:
                 line = {"kind": r["kind"], "pts": [[*self.at(p.x, p.y), p.z * U] for p in r["pts"]]}
                 if r["closed"]:
                     line["closed"] = True
+                # (the other pieces' follow from what they are: a quarter's pipe, `metal`)
+                if k == mesh.KIND:
+                    line["finish"] = r["finish"]
                 if r["out"]:
                     line["out"] = [[v.x, -v.y] for v in r["out"]]
                 m["lines"].append(line)
@@ -636,7 +643,7 @@ def check(scene):
             elif k in ("BUMP", "VOLCANO"):
                 hy = hx
             elif k in ("RAIL", "FENCE"):
-                hx = 0.05
+                hx = max(0.05, pieces.bar_size(p)[1] / 2) if k == "RAIL" else 0.05
             elif k == "START":
                 hx = hy = 0.1
             corners = lay.local(o, pieces.rectangle(2 * hx, 2 * hy))

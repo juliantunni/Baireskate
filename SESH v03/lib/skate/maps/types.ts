@@ -263,6 +263,10 @@ export interface Rail {
   hb?: number;
   /** Steel or wooden bar, or a concrete hubba ledge. */
   material: "steel" | "wood" | "concrete";
+  /** A bar's own section (`w` across, `h` tall: a round one's are its diameter), its top where the usual one's is. Left out: the usual pipe. */
+  bar?: { shape: "round" | "square"; w: number; h: number };
+  /** How many posts hold it up (left out: as its length asks for). */
+  posts?: number;
   /** A concrete hubba's width (world units), when not the usual. */
   width?: number;
   /** Up in the air: the height its posts end at, with room to pass under it (left out: they stand on the floor). */
@@ -285,6 +289,9 @@ export type Shell =
  * A shape modelled by hand (made in Blender): the top of its triangles is the floor there (see free-mesh.ts),
  * and below 0 it digs into the ground.
  */
+/** On an edge you grind: nothing (bare concrete), a round pipe, or a steel angle. */
+export type EdgeFinish = "none" | "coping" | "metal";
+
 export interface FreeMesh {
   id: string;
   /** x, y, height of each vertex. */
@@ -304,8 +311,11 @@ export interface FreeMesh {
   fence?: boolean;
   /** Steel angle along its ledges. */
   metal?: boolean;
-  /** What can be ground: runs of edges. A coping caps a transition; `out` points over it, away from the wall, one per stretch. */
-  lines: readonly { kind: "coping" | "ledge"; pts: readonly (readonly [number, number, number])[]; closed?: boolean; out?: readonly (readonly [number, number])[] }[];
+  /**
+   * What can be ground: runs of edges. A coping caps a transition; `out` points over it, away from the wall, one per stretch.
+   * `finish`: what each stretch has on it (left out: a pipe on copings; on ledges, steel angle if it's `metal`).
+   */
+  lines: readonly { kind: "coping" | "ledge"; pts: readonly (readonly [number, number, number])[]; closed?: boolean; out?: readonly (readonly [number, number])[]; finish?: readonly EdgeFinish[] }[];
 }
 
 /** A short full pipe over a channel, its axis from (ax, ay) to (bx, by), centre height cz. Drawn only (the channel below is what you ride). */

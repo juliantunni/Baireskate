@@ -144,7 +144,11 @@ def free(o):
 
 
 curved = free(new("QUARTER", (-20, 11, 0), math.radians(50), width=4, height=1.3, run=2.2, deck=1))
-assert sum(e.use_seam for e in curved.data.edges) == 1
+def finishes(o):
+    return sorted(o.data.attributes[mesh.FINISH].data[e.index].value for e in o.data.edges if e.use_seam)
+
+
+assert sum(e.use_seam for e in curved.data.edges) == 1 and finishes(curved) == [2]
 curved.name = "Libre quarter"
 dug = free(new("BOWL", (-20, -13.2, 0), width=6, length=6, depth=1.1, transition=2.2))
 assert sum(e.use_seam for e in dug.data.edges) == 48
@@ -156,8 +160,22 @@ for v in made.data.vertices:
         v.co.z += 0.4 * (1 + math.cos(math.pi * r / 1.5)) / 2
 bpy.context.view_layer.objects.active = made
 assert bpy.ops.sesh.mark() == {"FINISHED"} and sum(e.use_seam for e in made.data.edges) == 64
+assert finishes(made) == [1] * 64
 assert bpy.ops.sesh.mark(clear=True) == {"FINISHED"} and not any(e.use_seam for e in made.data.edges)
 bpy.ops.sesh.mark()
+# (what each edge has on it: all of them, then one side picked by hand; marking again leaves it)
+assert bpy.ops.sesh.mark(finish="coping") == {"FINISHED"} and finishes(made) == [2] * 64
+side = [e.index for e in made.data.edges if e.use_seam and all(made.data.vertices[v].co.y < -1.9 for v in e.vertices)]
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="DESELECT")
+bpy.ops.mesh.select_mode(type="EDGE")
+bm = bmesh.from_edit_mesh(made.data)
+bm.edges.ensure_lookup_table()
+for i in side:
+    bm.edges[i].select = True
+assert bpy.ops.sesh.mark(finish="metal") == {"FINISHED"}
+bpy.ops.object.mode_set(mode="OBJECT")
+assert bpy.ops.sesh.mark() == {"FINISHED"} and finishes(made) == [2] * (64 - len(side)) + [3] * len(side) and len(side) == 16, finishes(made)
 made.modifiers.new("Subdivision", "SUBSURF").subdivision_type = "SIMPLE"
 pill = bpy.data.objects.new("Cilindro", bpy.data.meshes.new("Cilindro"))
 bm = bmesh.new()
@@ -224,6 +242,9 @@ found = {m["id"]: {k: sum(r["kind"] == k for r in m["lines"]) for k in ("coping"
 assert found["libre-quarter"] == {"coping": 1, "ledge": 0} and found["libre-bowl"] == {"coping": 1, "ledge": 0}, found
 assert found["malla-libre"] == {"coping": 0, "ledge": 4}, found
 assert next(m for m in data["meshes"] if m["id"] == "libre-bowl")["lines"][0].get("closed")
+# (with its Subdivision on: each half as its edge was)
+on = [sorted(set(r["finish"])) for r in next(m for m in data["meshes"] if m["id"] == "malla-libre")["lines"]]
+assert sorted(on) == [["coping"]] * 3 + [["metal"]], on
 with open(os.path.join(OUT, "demo-nandu.floor.json"), "w") as f:
     json.dump([[round(float(a), 2), round(float(b), 2), round(float(c), 3)] for a, b, c in zip(gx.ravel(), gy.ravel(), z.ravel())], f, separators=(",", ":"))
 
@@ -318,6 +339,8 @@ name(new("QUARTER", (-16, 13, 0), width=4, height=1.5, radius=2.05, deck=1), "Qu
 name(new("QUARTER", (-3, 16.5, 0), math.radians(20), width=3, height=1, radius=1.35, deck=0), "Quarter girado")
 name(new("BOWL", (-1, -11, 0), width=7, length=7, depth=1.5, radius=2.05), "Hoyo radio")
 name(new("RAIL", (-8, 4, 1.6), length=4), "Baranda alta")
+name(new("RAIL", (6, -14, 0), length=4, bar="square", bar_width=0.2, bar_height=0.1, posts_auto=False, posts=4), "Baranda cuadrada")
+name(new("RAIL", (8, -14, 0), length=4, height_end=0.9, diameter=0.16, posts_auto=False, posts=1), "Baranda gorda")
 name(new("FENCE", (0, 4, 1.8), math.pi / 2, length=4, height=1), "Reja alta")
 name(new("LEDGE", (-8, 12, 1.5), width=0.8, length=4, height=0.3), "Cajon alto")
 # Leaning: a board from the floor up.

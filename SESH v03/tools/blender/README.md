@@ -34,8 +34,9 @@ El juego toma la forma del modelo tal cual.
 - Cómo se crea: **Agregar > Malla libre**, o con una pieza o un modelo tuyo elegido, **Convertir en malla libre**. Una pieza convertida pierde sus medidas.
 - Se edita con Tab, se esculpe y acepta modificadores (Mirror, Subdivision, Array...). Cuenta cómo se ve con los modificadores puestos.
 - Lo que baja de Z = 0 cava el piso.
-- **Marcar bordes automático** elige los bordes que se grindean. A mano: Tab, elegir los bordes, **Marcar para grindear** (quedan en rojo, son los seams de Blender).
-- Un borde marcado arriba de una transición curva es coping: se sale volando derecho para arriba y se vuelve a caer en la pared. Los demás son borde de cajón.
+- **Marcar bordes automático** elige los bordes que se grindean. A mano: Tab, elegir los bordes y marcarlos con uno de los tres botones (quedan en rojo, son los seams de Blender).
+- Cada borde lleva lo que elijas: **Nada** (el borde tal cual), **Coping** (caño redondo) o **Metal** (ángulo de metal). Para cambiarlo, elegir el borde y apretar otro botón. Fuera de Tab, los botones cambian todos los marcados. Se ve en "Probar en el juego"; en Blender todos se ven rojos.
+- Lo que lleva el borde no cambia cómo se patina: arriba de una transición curva se sale volando derecho para arriba y se vuelve a caer en la pared. Los demás son borde de cajón.
 - Las curvas con pocas caras se sienten a los saltos: conviene una cara cada 20 a 30 cm.
 - Más de 80° cuenta como pared.
 - Una forma hueca o con arcos tiene que ser cerrada (con caras también abajo) para que se pueda pasar por el hueco. Una superficie suelta apoyada en el piso cuenta como maciza.
@@ -59,6 +60,7 @@ El juego toma la forma del modelo tal cual.
 - **Radio** (quarters y bowls de pared curva): la transición es un arco de círculo de ese radio y el piso que ocupa sale solo. Más radio, más suave. El mínimo es 1,35 veces la altura, que arriba llega a unos 75°; con menos sería vert. En 0 no se usa y la curva sale de **Recorrido** o **Transición**, como antes.
 - Todo gira en cualquier ángulo.
 - La bajada de barandas y hubbas se da con **Alto** y **Alto final**.
+- Barandas: **Forma** circular (con **Diámetro**) o cuadrada (con **Ancho del caño** y **Alto del caño**). La parte de arriba queda siempre a la misma altura. Las **Divisiones** son los palos que van al piso: salen solas del largo, o sin el tilde las ponés vos (0 = ninguna).
 - Los bowls, bumps, pirámides y volcanes van siempre a nivel de piso (Z = 0). Para ponerlos en altura, convertilos en malla libre (la pirámide y el bowl de curva no se convierten).
 - Todavía no hay: tubo, cradle, vert, piletones inclinados, ni luces de noche.
 

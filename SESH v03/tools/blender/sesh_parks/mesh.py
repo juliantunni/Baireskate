@@ -3,6 +3,7 @@
 Any mesh object whose `sesh.kind` is MESH. What counts is how it looks with its modifiers on: the top of it,
 seen from above, is the floor, and below 0 it digs into the ground. What has air under it (a Solid, see
 export.py's Layout) is ridden on top and passed below. Edges marked as seams are ground: as a coping where they cap a transition, as a ledge if not.
+What's on them (a pipe, a steel angle or nothing) is each edge's own, kept in an attribute of the mesh: FINISH.
 """
 
 import math
@@ -21,6 +22,14 @@ KIND = "MESH"
 CLIFF = 6.0
 # Two marked edges meeting at less than this turn are one run: a grind goes on round it.
 BEND = math.radians(50)
+# What a marked edge has on it, as kept in the mesh. 0, never picked (marked before there was a choice, or as a plain seam): a pipe on transitions.
+FINISH = "sesh_borde"
+FINISHES = ("none", "coping", "metal")
+
+
+def finish_of(name):
+    """As kept in the mesh."""
+    return FINISHES.index(name) + 1
 
 
 class Shape:
@@ -46,15 +55,18 @@ class Shape:
             me.loop_triangles.foreach_get("material_index", slots)
             self.slots = slots
             self.seams = [tuple(e.vertices) for e in me.edges if e.use_seam]
+            kept = me.attributes.get(FINISH)
+            kept = kept.data if kept and kept.domain == "EDGE" and kept.data_type == "INT" else None
+            self.finish = {tuple(e.vertices): kept[e.index].value for e in me.edges if e.use_seam} if kept else {}
         finally:
             ev.to_mesh_clear()
         self.tree = BVHTree.FromPolygons(self.verts.tolist(), self.tris.tolist()) if t else None
 
     @classmethod
-    def made(cls, obj, verts, tris, slots, seams):
+    def made(cls, obj, verts, tris, slots, seams, finish=None):
         """The same from arrays."""
         s = cls.__new__(cls)
-        s.obj, s.verts, s.tris, s.slots, s.seams = obj, verts, tris, slots, seams
+        s.obj, s.verts, s.tris, s.slots, s.seams, s.finish = obj, verts, tris, slots, seams, finish or {}
         s.tree = BVHTree.FromPolygons(verts.tolist(), tris.tolist()) if len(tris) else None
         return s
 
@@ -62,12 +74,12 @@ class Shape:
         """Only these solids of it, one after the other, and the marked edges on them."""
         tris = np.concatenate([p.tris for p in solids])
         used = set(tris.ravel().tolist())
-        s = Shape.made(self.obj, self.verts, tris, np.concatenate([self.slots[p.index] for p in solids]), [e for e in self.seams if e[0] in used and e[1] in used])
+        s = Shape.made(self.obj, self.verts, tris, np.concatenate([self.slots[p.index] for p in solids]), [e for e in self.seams if e[0] in used and e[1] in used], self.finish)
         s.starts = (np.cumsum([0] + [len(p.tris) for p in solids[:-1]]) * 3).tolist()
         return s
 
     def signature(self):
-        return zlib.crc32(np.round(self.verts, 4).tobytes()), zlib.crc32(self.tris.tobytes()), zlib.crc32(self.slots.tobytes()), hash(tuple(self.seams))
+        return zlib.crc32(np.round(self.verts, 4).tobytes()), zlib.crc32(self.tris.tobytes()), zlib.crc32(self.slots.tobytes()), hash((tuple(self.seams), tuple(self.finish.values())))
 
     def steepness(self):
         """Per triangle: how steep, and its area in plan."""
@@ -249,7 +261,7 @@ def _is_transition(shapes, mid, side, ground=0.0):
 
 
 def runs(shape, shapes, ground=0.0):
-    """The marked edges, chained: [{"kind", "pts", "closed", "out"}], in metres. `ground`: what's round it (None: air)."""
+    """The marked edges, chained: [{"kind", "pts", "closed", "out", "finish"}], in metres. `ground`: what's round it (None: air)."""
     spot = lambda i: tuple(np.round(shape.verts[i], 3))
     kinds = {"coping": [], "ledge": []}
     done = set()
@@ -260,19 +272,21 @@ def runs(shape, shapes, ground=0.0):
         if flat.length < 0.01 or key in done:
             continue
         done.add(key)
+        kept = shape.finish.get((i, j), 0)
+        finish = FINISHES[kept - 1] if 1 <= kept <= len(FINISHES) else None
         mid = (a + b) / 2
         across = Vector((-flat.y, flat.x, 0)).normalized()
         walls = [s for s in (across, -across) if _is_transition(shapes, mid, s, ground)]
         for s in walls:
-            kinds["coping"].append((a, b, -s))
+            kinds["coping"].append((a, b, -s, finish or "coping"))
         if not walls:
-            kinds["ledge"].append((a, b, None))
+            kinds["ledge"].append((a, b, None, finish or "none"))
     return [r for kind, edges in kinds.items() for r in _chain(kind, edges)]
 
 
 def _chain(kind, edges):
     at = {}
-    for n, (a, b, _) in enumerate(edges):
+    for n, (a, b, _, _) in enumerate(edges):
         for p in (a, b):
             at.setdefault(tuple(p), []).append(n)
     left = set(range(len(edges)))
@@ -283,7 +297,7 @@ def _chain(kind, edges):
         for n in at[tuple(p)]:
             if n not in left:
                 continue
-            a, b, o = edges[n]
+            a, b, o, _ = edges[n]
             q = b if (a - p).length < 1e-6 else a
             turn = d.angle((q - p).to_2d(), math.pi)
             if turn < BEND and (out is None or out.dot(o) > 0.5) and (best is None or turn < best[0]):
@@ -294,8 +308,8 @@ def _chain(kind, edges):
     while left:
         n = min(left)
         left.discard(n)
-        a, b, out = edges[n]
-        pts, outs = [a, b], [out]
+        a, b, out, finish = edges[n]
+        pts, outs, on = [a, b], [out], [finish]
         for end in (False, True):
             while True:
                 p, prev = (pts[-1], pts[-2]) if end else (pts[0], pts[1])
@@ -306,18 +320,44 @@ def _chain(kind, edges):
                 if end:
                     pts.append(go[2])
                     outs.append(edges[go[1]][2])
+                    on.append(edges[go[1]][3])
                 else:
                     pts.insert(0, go[2])
                     outs.insert(0, edges[go[1]][2])
+                    on.insert(0, edges[go[1]][3])
         closed = len(pts) > 3 and (pts[0] - pts[-1]).length < 1e-6
-        made.append({"kind": kind, "pts": pts, "closed": closed, "out": outs if kind == "coping" else None})
+        made.append({"kind": kind, "pts": pts, "closed": closed, "out": outs if kind == "coping" else None, "finish": on})
     return made
 
 
+def finish_layer(bm):
+    return bm.edges.layers.int.get(FINISH) or bm.edges.layers.int.new(FINISH)
+
+
+def set_finish(obj, name, chosen=False):
+    """Puts that on the marked edges; `chosen` (editing it): on the picked ones, marking them. None unmarks. How many."""
+    bm = bmesh.from_edit_mesh(obj.data) if chosen else bmesh.new()
+    if not chosen:
+        bm.from_mesh(obj.data)
+    layer, count = finish_layer(bm), 0
+    for e in bm.edges:
+        if e.select if chosen else e.seam:
+            e.seam, e[layer] = name is not None, finish_of(name) if name else 0
+            count += 1
+    if chosen:
+        bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
+    else:
+        bm.to_mesh(obj.data)
+        bm.free()
+        obj.data.update()
+    return count
+
+
 def mark_edges(obj):
-    """Marks what a skater would grind: level-ish edges where the top turns into a wall or ends. How many."""
+    """Marks what a skater would grind: level-ish edges where the top turns into a wall or ends. How many. Those marked already keep what they have on."""
     bm = bmesh.new()
     bm.from_mesh(obj.data)
+    layer = finish_layer(bm)
     turn = obj.matrix_world.to_3x3()
     normal = turn.inverted().transposed()
     count = 0
@@ -335,7 +375,8 @@ def mark_edges(obj):
                 walls.append(mid)
         rim = len(e.link_faces) == 1 and walls
         if (tops_ and walls) or rim:
-            e.seam = True
+            if not e.seam:
+                e.seam, e[layer] = True, finish_of("none")
             count += 1
     bm.to_mesh(obj.data)
     bm.free()
