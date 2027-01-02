@@ -5,6 +5,7 @@ import path from "node:path";
 import type { GraffitiStroke } from "../lib/legacy/types";
 import { authorTag } from "../lib/server/park-rules";
 import { flatten, pieceImage } from "../lib/server/graffiti-image";
+import { heart, line, penis, swastika, wall } from "../lib/server/graffiti-samples";
 
 /**
  * The automatic graffiti check (lib/server/graffiti-check.ts): pieces drawn flat, erased and reported when
@@ -24,30 +25,6 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
 }
 
 const ME = "p_graffiticheck01";
-let n = 0;
-/** A stroke on the wall at x=100 facing +x, from (u, v) points (v up), in world units. */
-const wall = (author: string, uv: [number, number][], at = Date.now() + n * 10): GraffitiStroke => ({
-  id: `g-${++n}-${Math.random().toString(36).slice(2, 8)}`,
-  author,
-  tool: "spray",
-  color: "#ff3366",
-  width: 3,
-  pts: uv.flatMap(([u, v]) => [100, 30 + v, 200 - u, 1, 0, 0]),
-  breaks: [],
-  at,
-});
-const line = (a: [number, number], b: [number, number], steps = 8): [number, number][] => Array.from({ length: steps + 1 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps]);
-const circle = (cx: number, cy: number, r: number): [number, number][] => Array.from({ length: 25 }, (_, i) => [cx + r * Math.cos((i / 24) * 2 * Math.PI), cy + r * Math.sin((i / 24) * 2 * Math.PI)]);
-
-const swastika = (author: string) => [
-  wall(author, [...line([0, 40], [0, -40]), ...line([0, -40], [30, -40])]),
-  wall(author, [...line([-40, 0], [40, 0]), ...line([40, 0], [40, 30])]),
-  wall(author, line([0, 40], [-30, 40])),
-  wall(author, line([-40, 0], [-40, -30])),
-];
-const penis = (author: string) => [wall(author, circle(-12, 0, 12)), wall(author, circle(12, 0, 12)), wall(author, [...line([-8, 10], [-8, 70]), ...circle(0, 70, 8).slice(12), ...line([8, 70], [8, 10])])];
-const heart = (author: string) => [wall(author, Array.from({ length: 41 }, (_, i) => { const t = (i / 40) * 2 * Math.PI; return [16 * Math.sin(t) ** 3 * 2.5, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 2.5] as [number, number]; }))];
-
 console.log("La pieza como imagen");
 await check("junta los trazos cercanos en la misma pared y deja afuera los lejanos y los del piso", () => {
   const piece = swastika(ME);
