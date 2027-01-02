@@ -8,6 +8,8 @@ import { legacy } from "@/lib/legacy/client";
 import { parkClock } from "@/lib/skate/clock";
 import { TIMES } from "@/lib/skate/prefs";
 import { GRAPHICS, graphics, graphicsChoices } from "@/lib/skate/graphics";
+import { LEVEL } from "@/lib/skate/level";
+import { LevelPause } from "./level-pause";
 import { cn } from "@/lib/utils";
 import { session } from "@/lib/skate/session";
 import { haptics } from "@/lib/skate/haptics";
@@ -106,9 +108,9 @@ export function PauseMenu() {
             <CloseButton onClick={() => session.resume()} disabled={wiping} label={L("Cerrar la pausa y seguir", "Close the pause and keep playing")} className="size-11 disabled:opacity-50" />
           </div>
         </div>
-        {main ? <GuestCoins /> : null}
-        {main ? <WeeklyCard /> : null}
-        {main ? <DailyCard /> : null}
+        {main && !LEVEL ? <GuestCoins /> : null}
+        {main && !LEVEL ? <WeeklyCard /> : null}
+        {main && !LEVEL ? <DailyCard /> : null}
         {main ? (
           // MODO NITRO / MODO CHILL (Julián 28-dic): between the day's goals and Seguir; its notice comes on resuming.
           <div className="grid shrink-0 grid-cols-2 gap-2" role="group" aria-label={L("Modo de juego", "Game mode")}>
@@ -229,48 +231,58 @@ export function PauseMenu() {
             <PixelButton autoFocus onClick={() => session.resume()} className="col-span-2 py-3.5 short:col-span-1 short:py-2.5">
               {L("Seguir", "Resume")}
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setProgreso(true)}>
-              {L("Progreso", "Progress")}
-            </PixelButton>
-            <PixelButton
-              tone="paper"
-              onClick={() => {
-                session.resume();
-                tanda.start();
-              }}
-            >
-              {L("Tanda (2 min)", "Run (2 min)")}
-            </PixelButton>
-            <PixelButton tone="paper" onClick={() => setInvite(true)} className="col-span-2 short:col-span-1">
-              {L(`Invitar (+$${INVITE_COINS})`, `Invite (+$${INVITE_COINS})`)}
-            </PixelButton>
-            <PixelButton tone="paper" onClick={() => setTrucos(true)} className="relative">
-              {L("Trucos", "Tricks")}
-              <NewsDot spot="truco" />
-            </PixelButton>
-            <PixelButton tone="paper" onClick={() => setLogros(true)} className="relative">
-              {L("Logros", "Achievements")}
-              <NewsDot spot="logro" />
-            </PixelButton>
+            {LEVEL ? (
+              <LevelPause />
+            ) : (
+              <>
+                <PixelButton tone="paper" onClick={() => setProgreso(true)}>
+                  {L("Progreso", "Progress")}
+                </PixelButton>
+                <PixelButton
+                  tone="paper"
+                  onClick={() => {
+                    session.resume();
+                    tanda.start();
+                  }}
+                >
+                  {L("Tanda (2 min)", "Run (2 min)")}
+                </PixelButton>
+                <PixelButton tone="paper" onClick={() => setInvite(true)} className="col-span-2 short:col-span-1">
+                  {L(`Invitar (+$${INVITE_COINS})`, `Invite (+$${INVITE_COINS})`)}
+                </PixelButton>
+                <PixelButton tone="paper" onClick={() => setTrucos(true)} className="relative">
+                  {L("Trucos", "Tricks")}
+                  <NewsDot spot="truco" />
+                </PixelButton>
+                <PixelButton tone="paper" onClick={() => setLogros(true)} className="relative">
+                  {L("Logros", "Achievements")}
+                  <NewsDot spot="logro" />
+                </PixelButton>
+              </>
+            )}
             <PixelButton tone="paper" onClick={() => setHelp(true)}>
               {L("Cómo jugar", "How to play")}
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => glossary.openList()}>
-              {L("Diccionario", "Dictionary")}
-            </PixelButton>
-            {admin ? (
-              // Moderators: its words and pictures, in the park itself.
-              <PixelButton tone="paper" onClick={() => glossaryEditor.open()} className="col-span-2 short:col-span-1">
-                Editar diccionario
-              </PixelButton>
-            ) : null}
-            <PixelButton tone="paper" onClick={() => setCleaning(true)} className="col-span-2 short:col-span-1">
-              {shared ? L("Borrar mis graffitis", "Erase my graffiti") : L("Limpiar el parque", "Clean the park")}
-            </PixelButton>
+            {LEVEL ? null : (
+              <>
+                <PixelButton tone="paper" onClick={() => glossary.openList()}>
+                  {L("Diccionario", "Dictionary")}
+                </PixelButton>
+                {admin ? (
+                  // Moderators: its words and pictures, in the park itself.
+                  <PixelButton tone="paper" onClick={() => glossaryEditor.open()} className="col-span-2 short:col-span-1">
+                    Editar diccionario
+                  </PixelButton>
+                ) : null}
+                <PixelButton tone="paper" onClick={() => setCleaning(true)} className="col-span-2 short:col-span-1">
+                  {shared ? L("Borrar mis graffitis", "Erase my graffiti") : L("Limpiar el parque", "Clean the park")}
+                </PixelButton>
+              </>
+            )}
             <PixelButton tone="paper" onClick={() => setPad(true)}>
               Joystick
             </PixelButton>
-            <PixelButton tone="paper" onClick={() => setGfx(true)}>
+            <PixelButton tone="paper" onClick={() => setGfx(true)} className={LEVEL ? "col-span-2" : undefined}>
               {L("Gráficos", "Graphics")}
             </PixelButton>
             {/* The game's language (lib/i18n.ts): picked from the browser's, changed here (it starts again in it). */}
@@ -288,7 +300,7 @@ export function PauseMenu() {
                 </button>
               ))}
             </div>
-            {admin ? <SeshHost /> : null}
+            {admin && !LEVEL ? <SeshHost /> : null}
             {admin ? (
               // Moderators: the park's light by hand (it follows the clock where you are otherwise).
               <div className="flex flex-col gap-1.5 rounded-lg border-2 border-dashed border-ink/40 p-2 col-span-2" role="group" aria-label="Momento del día (moderación)">
@@ -326,9 +338,9 @@ export function PauseMenu() {
               {L("Reiniciar", "Restart")}
             </PixelButton>
             <PixelButton tone="paper" onClick={() => session.quit()}>
-              {L("Menú", "Menu")}
+              {LEVEL ? "Salir" : L("Menú", "Menu")}
             </PixelButton>
-            <div className="col-span-2 mt-1 flex justify-center gap-3 text-[11px] text-muted-foreground">
+            <div className={cn("col-span-2 mt-1 flex justify-center gap-3 text-[11px] text-muted-foreground", LEVEL && "hidden")}>
               <a href="/legal" target="_blank" rel="noopener" className="underline">
                 {L("Privacidad y términos", "Privacy and terms")}
               </a>
@@ -340,7 +352,7 @@ export function PauseMenu() {
         )}
       </GbcPanel>
       {/* (always at the bottom, over whatever the menu shows) */}
-      <PauseChat />
+      {LEVEL ? null : <PauseChat />}
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
       {invite ? <InvitePanel onClose={closeInvite} /> : null}
       {pad ? <GamepadSettings onClose={() => setPad(false)} /> : null}

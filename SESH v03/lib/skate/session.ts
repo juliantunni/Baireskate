@@ -6,6 +6,7 @@ import { controls } from "./input";
 import { spectate } from "./spectate";
 import { photo, type Photo } from "./photo";
 import { clips } from "./clip";
+import { LEVEL } from "./level";
 
 /** The dictionary's word a photo is being taken for (its editor), if any. */
 let forDictionary: Photo["dictionary"] = null;
@@ -98,6 +99,8 @@ export const session = {
     sfx.setPauseMusic(false);
     sfx.silenceLoops();
     sfx.setAmbient(false);
+    // (a level has no start screen: back to the list)
+    if (LEVEL) return window.location.assign("/admin");
     resetRequested = true;
     hud.reset("intro");
   },

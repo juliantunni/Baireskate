@@ -28,6 +28,8 @@ import { ORBIT_DIST, flyFree, focusDistance, focusSlider, photo } from "../photo
 import { by } from "../device-words";
 import { forDevice } from "../input-device";
 import { WALL_H } from "../maps/types";
+import { LEVEL, levelStart } from "../level";
+import { loadParkDecor } from "./park-decor";
 import { whereStore } from "../where";
 import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, deckAt, floorAt, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
@@ -135,8 +137,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   THREE.ColorManagement.enabled = false;
   // The riders made in Blender: only who can skate right away; the rest come once the park's up (below).
   // (and Christian: he's at the entrance, the first one you see)
-  const bakedFloor = diagFlag("nosimplify") ? Promise.resolve(null) : loadGroundFile();
-  await Promise.all([loadFirstRiders(pickedRider()), loadNpcModel("christian")]);
+  const bakedFloor = LEVEL || diagFlag("nosimplify") ? Promise.resolve(null) : loadGroundFile();
+  await Promise.all([loadFirstRiders(pickedRider()), LEVEL ? null : loadNpcModel("christian")]);
   loadTimes.riders = Math.round(performance.now());
   // WebGL: as fast as it gets; if that's refused (an old phone, an in-app browser, no hardware
   // acceleration), the lightest it can be, and the game at its lowest graphics.
@@ -184,10 +186,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const obstacles = buildObstacles();
   const bars = buildBars();
   const scenery = buildScenery();
-  scene.add(obstacles, bars, scenery, buildFountains(), buildDrainPipe());
+  scene.add(obstacles, bars, scenery);
+  // (Villa Luro's own)
+  if (!LEVEL) scene.add(buildFountains(), buildDrainPipe());
+  const decor = LEVEL?.decor ? await loadParkDecor(LEVEL.decor, WORLD_W, WORLD_H) : null;
+  if (decor) scene.add(decor);
   // Water round the fountains, and the wet marks you leave after riding through it.
-  const puddles = new Puddles();
-  scene.add(puddles.group);
+  const puddles = LEVEL ? null : new Puddles();
+  if (puddles) scene.add(puddles.group);
   // Legacy: the floor wears with use and the park can be painted; both kept on the park server.
   const wear = new WearLayer(ground);
   // (in tiles, so the half of the park behind the camera isn't drawn)
@@ -199,7 +205,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   scene.add(lamps);
   // The SESH's night (sesh-night.ts): its stage while it's on, and its fire (the ring, the barrels) until dawn.
   const night = buildSeshNight();
-  scene.add(night.group);
+  if (!LEVEL) scene.add(night.group);
   let seshLit = false;
   const fog = scene.fog as THREE.Fog;
   const background = scene.background as THREE.Color;
@@ -289,7 +295,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const makeRig = (kind: CharacterId) => testRider?.build() ?? buildSkater(kind);
 
   // Christian at the entrance (no collision: he never gets in the way), and the quest markers.
-  quests.start();
+  if (!LEVEL) quests.start();
   // The park's regulars (lib/quests/npc.ts): Christian, the rat, the fly, the pigeon.
   const settle = (def: (typeof NPCS)[number]) => {
     const rig = buildNpc(def.id);
@@ -308,15 +314,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     return { def, rig, facing: def.heading, look: 0 };
   };
   // (one whose model is on its way comes in with it, below)
-  const people = NPCS.filter((def) => npcReady(def.id)).map(settle);
+  const regulars = LEVEL ? [] : NPCS;
+  const people = regulars.filter((def) => npcReady(def.id)).map(settle);
   // The monthly podiums' Polaroids, on the fence by the entrance.
   // (nothing there until the first month closes)
   const podiumWall = buildPodiumWall();
   podiumWall.visible = false;
   scene.add(podiumWall);
-  podiums.start();
+  if (!LEVEL) podiums.start();
   // The next meet-up's sign, on the railing of the entrepiso's stairs.
-  const seshSign = SESH_TIMES.length ? buildSeshBoard(markerFont()) : null;
+  const seshSign = SESH_TIMES.length && !LEVEL ? buildSeshBoard(markerFont()) : null;
   if (seshSign) scene.add(seshSign.group);
   let seshNow = false;
   let seshNowAt = -Infinity;
@@ -431,7 +438,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   // (a ghost to beat, see-through)
   const ghostSkaters = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF, ghost: true });
   const botSkaters = new RemoteSkaters(scene, { skaterScale: SKATER_SCALE, boardScale: BOARD_SCALE, headHeight: SKATER_HEIGHT * SKATER_SCALE + STANDOFF });
-  net.start();
+  if (!LEVEL) net.start();
   const camera = new Camera();
   const camera3 = new THREE.PerspectiveCamera(50, 1, 3, 4000);
   camera3.layers.enable(NO_INK_LAYER);
@@ -947,7 +954,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const observer = new ResizeObserver(resize);
   observer.observe(container);
 
-  const painter = new GraffitiPainter({ scene, canvas, camera: camera3, targets: [obstacles, bars, scenery], wear });
+  const painter = new GraffitiPainter({ scene, canvas, camera: camera3, targets: [obstacles, bars, scenery, ...(decor ? [decor] : [])], wear });
   scene.add(painter.group);
   setting.add(painter.group);
   let painting = false;
@@ -1050,6 +1057,13 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       return;
     }
     if (phase !== "playing") return;
+    // (a level's other starts)
+    const nth = LEVEL && /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) - 1 : -1;
+    if (AREAS[nth]) {
+      levelStart.index = nth;
+      session.start();
+      return;
+    }
     // M (Acciones on the pad): the menu round your skater.
     if (event.code === "KeyM" && !event.repeat) {
       radialMenu.toggle();
@@ -1345,7 +1359,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   const unsubscribeBoost = hud.subscribe(() => nitro.combo(hud.getSnapshot().combo?.names.length ?? 0));
   const handle = (event: SkateEvent) => {
     combo.handle(event);
-    if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
+    if (!LEVEL && hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
     const s = sim.s;
     switch (event.type) {
       case "pop":
@@ -1450,7 +1464,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     sim.reset();
     quests.resetRun();
     // Start in the area picked on the start screen, standing on its floor.
-    const area = AREAS.find((a) => a.id === prefs.get().area) ?? AREAS[0];
+    const area = (LEVEL ? AREAS[levelStart.index] : AREAS.find((a) => a.id === prefs.get().area)) ?? AREAS[0];
     if (area) {
       const at = startPoint(area);
       sim.s.x = at.x;
@@ -1614,7 +1628,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // The SESH's fire: on (or off) every few seconds; through the ring, the nitro's top speed and flames off the board.
     if (elapsed - fireCheckAt > 3) {
       fireCheckAt = elapsed;
-      night.fire(!menuLight && (sesh.get().on || seshFireOn()));
+      night.fire(!LEVEL && !menuLight && (sesh.get().on || seshFireOn()));
     }
     if (night.crossed(ringFrom.x, ringFrom.y, ringFrom.z, sim.s.x, sim.s.y, sim.s.z) && sim.s.mode !== "bail" && hud.getSnapshot().phase === "playing") {
       sim.comboBoost(1.4, PHYS.nitroTopSpeed - PHYS.pushTopSpeed, 220, PHYS.nitroTopSpeed);
@@ -1783,7 +1797,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         }
         for (const event of sim.drain()) handle(event);
         combo.tick(STEP, sim.s.mode);
-        if (playing) quests.step(questSample(), STEP);
+        if (playing && !LEVEL) quests.step(questSample(), STEP);
         accumulator -= STEP;
       }
       if (playing && !npc.talking) tanda.tick(dtMs / 1000);
@@ -1810,10 +1824,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (playing) wear.track(s, horizontalSpeed(s), dtMs / 1000);
     if (playing) {
-      puddles.update(s, dtMs / 1000);
+      puddles?.update(s, dtMs / 1000);
       // Through a puddle at some speed: drops off the wheels (a little at a cruise, a spray when flying).
       const v = horizontalSpeed(s) / PHYS.pushTopSpeed;
-      if (v > 0.4 && puddles.inPuddle(s)) {
+      if (v > 0.4 && puddles?.inPuddle(s)) {
         const fast = v > 0.85;
         const n = (fast ? 6 : 2) * (dtMs / 16.7);
         const count = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
@@ -2014,7 +2028,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
 
     // The regulars: who you're next to; they turn to face you when you come over.
-    if (playing) npc.update(s.x, s.y);
+    if (playing && !LEVEL) npc.update(s.x, s.y);
     else npc.close();
     // (someone to talk to goes first)
     podiumWall.visible = podiums.any;
@@ -2024,7 +2038,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     if (playing) Object.assign(glossary.here, { x: s.x, y: s.y });
     seshBoard.setNear(!!seshSign && playing && !npc.get().near && !podiums.get().near && s.x > SESH_BOARD.x && toBoard < SESH_BOARD_RANGE);
     if (!playing) seshBoard.close();
-    if (elapsed - seshNowAt > 30) {
+    if (!LEVEL && elapsed - seshNowAt > 30) {
       seshNowAt = elapsed;
       seshNow = nextSesh() === "ahora";
       seshSign?.refresh();
@@ -2187,7 +2201,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   raf = requestAnimationFrame(frame);
   // The park's up: the other riders now (your friends', the home's), each shown as its model comes in.
   void loadRiderModels();
-  for (const def of NPCS) {
+  for (const def of regulars) {
     if (npcReady(def.id)) continue;
     void loadNpcModel(def.id).then(() => {
       if (!disposed) people.push(settle(def));

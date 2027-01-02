@@ -70,12 +70,6 @@ export interface ParkTest {
   rider(step: number): void;
   /** The next time of day. */
   time(): void;
-  /** Back to the start. */
-  restart(): void;
-  /** The other camera. */
-  view(): void;
-  /** Off the board, and on again. */
-  foot(): void;
 }
 
 /** (they have no name in the game: here they're only a number; the cats first) */
@@ -166,10 +160,6 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
     camera.tune = appliedLook;
     camera.setBlend(high ? 1 : 0);
   };
-  const view = () => {
-    high = !high;
-    setView();
-  };
   resize();
   const watcher = new ResizeObserver(resize);
   watcher.observe(container);
@@ -211,7 +201,8 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
     else if (e.code === "KeyC" && !e.repeat) rider(e.shiftKey ? -1 : 1);
     else if (e.code === "KeyT" && !e.repeat) time();
     else if (e.code === "KeyV" && !e.repeat) {
-      view();
+      high = !high;
+      setView();
     } else if (/^Digit[1-4]$/.test(e.code)) {
       const i = Number(e.code.slice(5)) - 1;
       if (AREAS[i]) start(i);
@@ -395,5 +386,5 @@ export async function runParkTest(container: HTMLElement, decor: ArrayBuffer | n
     canvas.remove();
     overlay.canvas.remove();
   };
-  return { stop, rider, time, restart: () => start(), view, foot: () => controls.toggleFoot(), place: () => ({ x: sim.s.x, y: sim.s.y, heading: sim.s.heading, high, rider: who, time: TIMES[hour]!.id }) };
+  return { stop, rider, time, place: () => ({ x: sim.s.x, y: sim.s.y, heading: sim.s.heading, high, rider: who, time: TIMES[hour]!.id }) };
 }

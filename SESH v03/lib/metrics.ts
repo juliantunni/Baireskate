@@ -1,6 +1,7 @@
 import { legacy } from "./legacy/client";
 import { SRC, sourceOf } from "./source";
 import { hud } from "./skate/hud-store";
+import { LEVEL } from "./skate/level";
 import { METRICS_OFF_KEY } from "./metrics-off";
 import { LOGIN_EVENT_KEY } from "./account";
 
@@ -56,6 +57,7 @@ export type MetricKind =
 
 /** Robots and automated browsers (tests, previews of the link) aren't players. */
 function uncounted(): boolean {
+  if (LEVEL) return true;
   try {
     if (navigator.webdriver) return true;
     if (/bot|crawl|spider|headless|lighthouse|preview/i.test(navigator.userAgent)) return true;

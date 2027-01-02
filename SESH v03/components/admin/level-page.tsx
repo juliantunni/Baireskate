@@ -1,16 +1,17 @@
 "use client";
 
 import { type ComponentType, useEffect, useState } from "react";
+import type { Level } from "@/lib/skate/level";
 
 const API = "/api/admin/levels";
 
 /**
- * Gets a level's files and only then brings in the game's code: the map is built as that code loads
- * (lib/skate/maps/index.ts), so nothing imported here may touch it.
+ * Gets a level's files and only then brings in the game: the map is built as its code loads (lib/skate/maps/index.ts,
+ * lib/skate/level.ts), so nothing imported here may touch it.
  */
 export function LevelPage({ id }: { id: string }) {
   const [error, setError] = useState("");
-  const [ready, setReady] = useState<{ Ride: ComponentType<{ id: string; name: string; decor: ArrayBuffer | null; onError: (e: string) => void }>; name: string; decor: ArrayBuffer | null } | null>(null);
+  const [game, setGame] = useState<{ App: ComponentType } | null>(null);
   useEffect(() => {
     let gone = false;
     void (async () => {
@@ -23,20 +24,19 @@ export function LevelPage({ id }: { id: string }) {
       const { map, decor } = readPark(text);
       const glb = decor ? await from("glb") : null;
       if (glb && !glb.ok) throw new Error("No se pudo cargar el decorado del nivel. Probá de nuevo.");
-      const bytes = glb ? await glb.arrayBuffer() : null;
+      const level: Level = { id, name: map.name, decor: glb ? await glb.arrayBuffer() : null };
       if (gone) return;
-      (window as { __seshPark?: string }).__seshPark = text;
-      const { LevelRide } = await import("./level-ride");
-      if (!gone) setReady({ Ride: LevelRide, name: map.name, decor: bytes });
+      Object.assign(window, { __seshPark: text, __seshLevel: level });
+      const { LevelApp } = await import("@/components/sesh/level-app");
+      if (!gone) setGame({ App: LevelApp });
     })().catch((e: Error) => setError(e.message));
     return () => {
       gone = true;
     };
   }, [id]);
+  if (game) return <game.App />;
   return (
     <main className="fixed inset-0 overflow-hidden bg-ink font-sans text-white">
-      {ready ? <ready.Ride id={id} name={ready.name} decor={ready.decor} onError={setError} /> : null}
-      {!ready && !error ? <p className="absolute inset-0 grid place-items-center text-lg font-bold">Cargando el nivel…</p> : null}
       {error ? (
         <div role="alert" className="absolute inset-x-6 top-1/3 mx-auto flex max-w-xl flex-col items-center gap-4 rounded-2xl bg-red-600 px-5 py-4 text-center text-lg font-bold">
           {error}
@@ -44,7 +44,9 @@ export function LevelPage({ id }: { id: string }) {
             Volver a los niveles
           </a>
         </div>
-      ) : null}
+      ) : (
+        <p className="absolute inset-0 grid place-items-center text-lg font-bold">Cargando el nivel…</p>
+      )}
     </main>
   );
 }

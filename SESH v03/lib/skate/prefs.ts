@@ -4,6 +4,7 @@
  * (morning, sunset or night under the park's lights), and where in the park
  * to start, and the name the other players see. Kept on the device.
  */
+import { LEVEL } from "./level";
 import { AREAS } from "./world";
 /**
  * The riders: the cats (made in Blender, public/models/riders) for players signed in with
@@ -111,7 +112,8 @@ export const prefs = {
   set(patch: Partial<Prefs>): void {
     current = { ...current, ...patch, ...(patch.name === undefined ? {} : { name: cleanName(patch.name) }) };
     try {
-      window.localStorage.setItem(KEY, JSON.stringify(current));
+      // (what's picked on a level is for the level: its starts aren't Villa Luro's)
+      if (!LEVEL) window.localStorage.setItem(KEY, JSON.stringify(current));
     } catch {
       // Not saved; still applies now.
     }

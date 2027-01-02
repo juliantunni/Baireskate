@@ -5,6 +5,7 @@ import { legacy } from "@/lib/legacy/client";
 import { crew } from "@/lib/multiplayer/crew";
 import { dm } from "@/lib/multiplayer/dm";
 import { net } from "@/lib/multiplayer/net";
+import { LEVEL } from "@/lib/skate/level";
 import { learned } from "@/lib/progress/learned";
 import { usePendingHighlights } from "./quest-ui";
 import { useHud } from "./use-hud";
@@ -30,6 +31,6 @@ export function useHudStage(): { coins: boolean; people: boolean; tools: boolean
     coins: (park.coins ?? 0) > 0 || park.pending > 0 || park.sessionCoins > 0,
     // (a full park says so; a mission about the chat, or your crew's, needs it)
     people: hadCompany || live.status === "full" || live.log.length > 0 || dms.chats.length > 0 || !!mine.crew || pending.has("chat") || phase === "watching",
-    tools: tricks.length > 0 || park.bestCombo > 0 || pending.has("camera") || pending.has("photo"),
+    tools: LEVEL !== null || tricks.length > 0 || park.bestCombo > 0 || pending.has("camera") || pending.has("photo"),
   };
 }

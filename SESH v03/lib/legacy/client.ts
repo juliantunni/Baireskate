@@ -3,8 +3,9 @@ import { decodeOutfit, encodeOutfit, type Outfit } from "../outfit/types";
 import { account } from "@/lib/account";
 import type { LineReport } from "@/lib/skate/line";
 import { hud } from "../skate/hud-store";
+import { LEVEL, LEVEL_NO_COUNT } from "../skate/level";
 import { prefs, toWire } from "../skate/prefs";
-import { colorIdOf, paintOf, strokeInk } from "./paint";
+import { CAN_INK, colorIdOf, paintOf, strokeInk } from "./paint";
 import { simplifyStroke } from "./simplify";
 import { DAILY_COIN_CAP, coinDayKey, coinsFor } from "./unlocks";
 import { dayNumber } from "../quests/daily-picks";
@@ -112,7 +113,11 @@ class Refused extends Error {}
 /** A request the browser still delivers after the page is gone carries at most 64 KB. */
 const KEEPALIVE_BYTES = 60_000;
 
+/** All a level may ask of the server: who you are, what you wear and your boards (never coins, records nor Villa Luro's floor). */
+const ON_A_LEVEL: readonly ParkOp["op"][] = ["profile", "outfit", "boardSave", "boardSelect", "boardPublic"];
+
 async function post<T>(op: ParkOp, keepalive = false): Promise<T> {
+  if (LEVEL && !ON_A_LEVEL.includes(op.op)) throw new Refused(LEVEL_NO_COUNT);
   const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op), keepalive });
   if (res.status === 400) throw new Refused(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "no");
   if (!res.ok) throw new Error(`park ${res.status}`);
@@ -194,9 +199,11 @@ class LegacyClient {
     this.started = true;
     this.loadCachedBoards();
     this.loadCachedOutfit();
-    void this.poll(true);
     void this.loadProfile();
     void this.checkAdmin();
+    // (the rest is Villa Luro's: its graffiti and floor, and the coins)
+    if (LEVEL) return this.set({ online: true });
+    void this.poll(true);
     // (not while the tab is hidden: a phone with the game left open shouldn't keep asking the database)
     this.timers.push(
       setInterval(() => {
@@ -266,8 +273,10 @@ class LegacyClient {
     const stroke = simplifyStroke(painted);
     // Out of the can now (the server keeps the real count and answers with it).
     const color = colorIdOf(stroke.color, this.view.customColor);
-    if (color) this.set({ paint: { ...this.view.paint, [color]: Math.max(0, (this.view.paint[color] ?? 0) - strokeInk(stroke)) } });
+    if (color && !LEVEL) this.set({ paint: { ...this.view.paint, [color]: Math.max(0, (this.view.paint[color] ?? 0) - strokeInk(stroke)) } });
     this.strokes.set(stroke.id, stroke);
+    // (on a level it's just here, while it's open)
+    if (LEVEL) return this.emitStrokes();
     this.unsentStrokes.set(stroke.id, stroke);
     this.emitStrokes();
     this.relay.stroke?.(stroke);
@@ -311,6 +320,7 @@ class LegacyClient {
 
   /** Paint left in the can of this colour (CSS hex), in world units². */
   paintLeft(hex: string): number {
+    if (LEVEL) return CAN_INK;
     const id = colorIdOf(hex, this.view.customColor);
     return id ? (this.view.paint[id] ?? 0) : 0;
   }
@@ -333,6 +343,7 @@ class LegacyClient {
       this.unsentStrokes.delete(id);
     }
     this.emitStrokes();
+    if (LEVEL) return;
     // A moderator's erase goes through the admin route (anyone's graffiti); everyone else's, their own only.
     if (this.view.admin) {
       void fetch("/api/admin/erase", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) }).catch(() => this.set({ online: false }));
@@ -363,6 +374,7 @@ class LegacyClient {
 
   /** A mark the renderer has already drawn here; it goes to the server with the next batch. */
   addMark(mark: Omit<WearMark, "seq">): void {
+    if (LEVEL) return;
     this.pending.push(mark);
     if (this.pending.length === FLUSH_FULL) void this.flush();
   }
@@ -890,6 +902,8 @@ class LegacyClient {
   }
 
   async buy(item: string, hex?: string): Promise<string | null> {
+    // (a clip's or a photo's filter, free there; nothing else is for sale)
+    if (LEVEL) return item.startsWith("filter:") ? null : LEVEL_NO_COUNT;
     if (!account.earns()) return GUEST;
     try {
       const { profile } = await post<{ profile?: PlayerProfile }>({ op: "buy", player: this.player, item, ...(hex ? { hex } : {}) });

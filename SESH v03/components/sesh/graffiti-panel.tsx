@@ -1,5 +1,6 @@
 "use client";
 
+import { LEVEL } from "@/lib/skate/level";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Brush, Check, Eraser, Flag, Lock, Move, ScanEye, Undo2 } from "lucide-react";
 import { CoinIcon } from "./coin-icon";
@@ -160,7 +161,8 @@ export function GraffitiPanel() {
   // The shop's colours, and your own can's (the rat's present) first, if you have it.
   const palette = [...(view.customColor ? [{ id: CUSTOM_COLOR, hex: view.customColor, name: "Tu color" }] : []), ...COLORS];
   const selectedColor = palette.find((c) => c.hex === settings.color) ?? COLORS[0]!;
-  const level = (id: string) => Math.max(0, Math.min(1, (view.paint[id] ?? 0) / CAN_INK));
+  // (on a level everything's there to use, and never runs out)
+  const level = (id: string) => LEVEL ? 1 : Math.max(0, Math.min(1, (view.paint[id] ?? 0) / CAN_INK));
   const selectedLevel = level(selectedColor.id);
 
   const buy = async (item: ShopItem) => {
@@ -202,14 +204,20 @@ export function GraffitiPanel() {
             Misión: {step.label}
           </span>
         ) : null}
-        <span className="flex items-center gap-1 font-display text-[13px] leading-none tabular-nums">
-          <CoinIcon className="size-3.5" />
-          {view.coins === null ? "…" : formatPoints(coins)}
-          <span className="sr-only">monedas</span>
-        </span>
-        <span className="font-display text-[11px] leading-tight text-muted-foreground">
-          Los combos de 2.000 o más dan monedas: hasta {DAILY_COIN_CAP} por día ({formatPoints(view.sessionCoins)} ganadas hoy).
-        </span>
+        {LEVEL ? (
+          <span className="font-display text-[11px] leading-tight text-muted-foreground">Acá lo que pintás dura hasta que salís del nivel.</span>
+        ) : (
+          <>
+            <span className="flex items-center gap-1 font-display text-[13px] leading-none tabular-nums">
+              <CoinIcon className="size-3.5" />
+              {view.coins === null ? "…" : formatPoints(coins)}
+              <span className="sr-only">monedas</span>
+            </span>
+            <span className="font-display text-[11px] leading-tight text-muted-foreground">
+              Los combos de 2.000 o más dan monedas: hasta {DAILY_COIN_CAP} por día ({formatPoints(view.sessionCoins)} ganadas hoy).
+            </span>
+          </>
+        )}
         {view.admin ? null : <span className="font-display text-[11px] leading-tight text-muted-foreground">Pintás solo dentro del recuadro, a tu alrededor.</span>}
         {!view.online ? <span className="font-display text-[11px] leading-tight text-primary">Sin conexión: se guarda al volver</span> : null}
         {view.admin ? (
@@ -281,7 +289,7 @@ export function GraffitiPanel() {
             {refused}
           </p>
         ) : null}
-        {!offer && selectedLevel < 1 && view.coins !== null ? (
+        {!LEVEL && !offer && selectedLevel < 1 && view.coins !== null ? (
           <div className="pointer-events-auto flex items-center gap-2 rounded-lg border-2 border-ink bg-card px-2 py-1 text-card-foreground">
             <span className="font-display text-[11px] uppercase leading-none">
               {selectedColor.name}: {selectedLevel <= 0 ? "lata vacía" : `queda ${Math.round(selectedLevel * 100)}%`}
@@ -326,7 +334,7 @@ export function GraffitiPanel() {
           {palette.map((c) => {
             const full = level(c.id);
             // Never bought: shown in its colour, with a lock. Bought and used up: an empty can.
-            const locked = view.paint[c.id] === undefined;
+            const locked = !LEVEL && view.paint[c.id] === undefined;
             const empty = full <= 0;
             const selected = settings.color === c.hex;
             const pick = () => graffitiMode.set({ color: c.hex });
@@ -361,7 +369,7 @@ export function GraffitiPanel() {
         </div>
         <div className="pointer-events-auto flex max-w-full gap-1.5 overflow-x-auto rounded-lg border-[3px] border-ink bg-card p-1.5 shadow-[3px_3px_0_0_var(--ink)]" role="radiogroup" aria-label="Herramienta y grosor">
           {BRUSHES.map((b) => {
-            const locked = !owns(view.owned, b);
+            const locked = !LEVEL && !owns(view.owned, b);
             const selected = settings.brush === b.id;
             const pick = () => graffitiMode.set({ brush: b.id, action: "paint" });
             return (

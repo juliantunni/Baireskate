@@ -1,3 +1,4 @@
+import { LEVEL } from "../skate/level";
 import { ACHIEVEMENT_BY_ID, CATEGORY_ACHIEVEMENTS } from "../achievements-rewards";
 import { legacy } from "../legacy/client";
 import { track } from "../metrics";
@@ -115,7 +116,7 @@ class Achievements {
   /** Unlocked (once): the notice (unless `quiet`), the metric, and the server pays. */
   unlock(id: string, quiet = false): void {
     const info = ACHIEVEMENT_BY_ID.get(id);
-    if (!info || this.done[id]) return;
+    if (!info || this.done[id] || LEVEL) return;
     this.done = { ...this.done, [id]: Date.now() };
     this.persist();
     if (!quiet) {

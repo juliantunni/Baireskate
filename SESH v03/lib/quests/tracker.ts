@@ -1,3 +1,4 @@
+import { LEVEL } from "../skate/level";
 import { legacy } from "../legacy/client";
 import { hud } from "../skate/hud-store";
 import { QUESTS, QUEST_BY_ID } from "./quests";
@@ -159,6 +160,7 @@ class QuestTracker {
 
   /** Something done on screen (see QuestAction). */
   action(action: QuestAction): void {
+    if (LEVEL) return;
     achievements.feed({ kind: "action", action });
     this.feedAll({ kind: "action", action });
   }

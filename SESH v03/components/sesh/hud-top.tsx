@@ -26,6 +26,7 @@ import { CrewButton } from "./crew-ui";
 import { GoalsButton } from "./goals-ui";
 
 import { legacy } from "@/lib/legacy/client";
+import { LEVEL } from "@/lib/skate/level";
 import { net } from "@/lib/multiplayer/net";
 import { chatPanel } from "./chat-box";
 import { sfx } from "@/lib/skate/audio/sfx";
@@ -210,7 +211,7 @@ export function HudButtons() {
           </button>
         </>
       ) : null}
-      <GoalsButton className={SQUARE_BUTTON} />
+      {LEVEL ? null : <GoalsButton className={SQUARE_BUTTON} />}
       <ClipRecording pulse={pending.has("clip")} />
     </div>
   );
@@ -337,7 +338,7 @@ export function RadialMenu() {
       ),
     },
     // Your ghost: a line to send as a challenge.
-    { key: "ghost", node: <GhostButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
+    ...(LEVEL ? [] : [{ key: "ghost", node: <GhostButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> }]),
     // The clothes shop (the game pauses while it's open).
     {
       key: "shop",
@@ -357,7 +358,7 @@ export function RadialMenu() {
       ),
     },
     // Your crew (its chat, inviting, filming a mate).
-    { key: "crew", node: <CrewButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> },
+    ...(LEVEL ? [] : [{ key: "crew", node: <CrewButton className={ROUND_BUTTON} onPick={() => radialMenu.set(false)} /> }]),
     ...(online ? [{ key: "voice", node: <VoiceToggle className={ROUND_BUTTON} /> }] : []),
     ...(online
       ? [

@@ -116,6 +116,8 @@ jobs:
         run: npx tsx scripts/admin-check.mts
       - name: levels-check (niveles de /admin: permisos y archivos)
         run: npx tsx scripts/levels-check.mts
+      - name: level-quiet-check (en un nivel de prueba nada cuenta)
+        run: npx tsx scripts/level-quiet-check.mts
       # defrag-check needs a recorded clip as input (scripts/defrag-check.mts <in> <out>): run it by hand.
       - name: Build
         run: pnpm build

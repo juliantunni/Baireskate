@@ -3,6 +3,7 @@
 import { L, english } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-lang";
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
+import { LEVEL } from "@/lib/skate/level";
 import { learned } from "@/lib/progress/learned";
 import { npc } from "@/lib/quests/npc";
 import { quests } from "@/lib/quests/tracker";
@@ -140,7 +141,8 @@ export function GestureZone({ active }: { active: boolean }) {
     pushHint.set(hint);
     return () => pushHint.set(false);
   }, [hint]);
-  const trickHint = active && phase === "playing" && !hint && !origin && !onFoot && !following && !talking && tricks.length === 0;
+  // (on a level nothing learned is kept: it would never go)
+  const trickHint = !LEVEL && active && phase === "playing" && !hint && !origin && !onFoot && !following && !talking && tricks.length === 0;
 
   return (
     <div
