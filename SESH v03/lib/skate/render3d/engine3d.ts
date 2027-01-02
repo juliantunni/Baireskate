@@ -16,7 +16,7 @@ import { pickedRider, prefs, type CharacterId, type TimeOfDay } from "../prefs";
 import { hud } from "../hud-store";
 import { controls } from "../input";
 import { clamp } from "../math";
-import { SkaterSim, boardPose, horizontalSpeed, stallKind, type SkateEvent } from "../physics";
+import { SkaterSim, horizontalSpeed, type SkateEvent } from "../physics";
 import { ComboTracker } from "../score";
 import { session } from "../session";
 import { spectate } from "../spectate";
@@ -29,7 +29,7 @@ import { by } from "../device-words";
 import { forDevice } from "../input-device";
 import { WALL_H } from "../maps/types";
 import { whereStore } from "../where";
-import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, deckAt, floorAt, floorSlope, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
+import { AREAS, OUTSIDE, SHELLS, WORLD_H, WORLD_W, deckAt, floorAt, heightAt, inVertBowl, isBlocked, isSlow, outsideBy, slopeAt } from "../world";
 import { Camera } from "../render/camera";
 import { LOOK_ON_PHONE, look, type Look } from "../look";
 import { Overlay2D, PAPER, WARN, type Projector } from "./overlay";
@@ -41,13 +41,16 @@ import { glossary } from "../../glossary/store";
 import { PodiumStudio } from "./podium-studio";
 import { markerFont } from "./podium-photo";
 import { podiums } from "../../legacy/podiums";
-import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, ceilingVisible, groundGeometry, setCeilingVisible, updateShellOcclusion } from "./scenery";
-import { TRICKS } from "../tricks";
-import { WALK_STANDOFF, boardOffset, buildSkater, carryBoard, isUnseenRider, poseSkater } from "./skater3d";
+import { ATMOSPHERE, buildBars, buildGround, buildObstacles, buildParkLamps, buildScenery, ceilingVisible, groundGeometry, setCeilingVisible } from "./scenery";
+import { buildSkater, isUnseenRider } from "./skater3d";
 import { applyOutfit } from "./outfit3d";
+import { ComboNitro } from "../combo-nitro";
+import { applyDaylight } from "./daylight";
+import { BOARD_SCALE, BOARD_STANDOFF, createRiderView } from "./rider-view";
+import { SpeedView } from "./speed-view";
 import { loadFirstRiders, loadRiderModels, onRiderModel, riderModelsReady, riderReady } from "./rider-models";
 import { testRiderForGame, type CustomRider } from "./custom-rider";
-import { grindBoardTurn, grindFamily, loadTriedPostures } from "../poses";
+import { loadTriedPostures } from "../poses";
 import { encodeOutfit } from "../../outfit/types";
 import { NO_INK_LAYER, ToonPost, addToonLights, toonMaterial } from "./toon";
 import { WearLayer } from "./wear";
@@ -60,7 +63,7 @@ import { RACE_RINGS, ringOfPass, throughRing } from "../../comp/course";
 import { buildRace } from "./race3d";
 import { net } from "../../multiplayer/net";
 import { playerMenu } from "../../multiplayer/player-menu";
-import { RemoteSkaters, encodeState, type PoseState, type RemoteTag } from "./remote-skaters";
+import { RemoteSkaters, encodeState, type RemoteTag } from "./remote-skaters";
 import { DIOGENES_BUBBLE, NPCS, NPC_BY_ID, npc } from "../../quests/npc";
 import type { NpcId } from "../../quests/types";
 import { LINES_PER_SPOT } from "../../home-lines";
@@ -78,8 +81,6 @@ import { mergeJoints, tileForCulling } from "./merge-static";
 import { buildFountains } from "./fountains";
 import { buildDrainPipe } from "./drain-pipe";
 import { Puddles } from "./puddles";
-import { ComicImpacts } from "./comic-impact";
-import { blendFromSnapshot, Ragdoll, snapshotRig } from "./ragdoll";
 import { animateNpc, animateProfe, watchFrom } from "./npc3d";
 import { buildSeshNight } from "./sesh-night";
 import { sesh } from "../../multiplayer/sesh";
@@ -100,41 +101,10 @@ const LOOK_AHEAD_S = 0.22;
 /** The bubbles over whoever (or whatever) you're next to. */
 const TO_TALK = by("PRESIONÁ PARA HABLAR", "CLICK O E PARA HABLAR", "%interact% PARA HABLAR");
 const TO_LOOK = L(by("PRESIONÁ PARA VER", "CLICK O E PARA VER", "%interact% PARA VER"), by("PRESS TO LOOK", "CLICK OR E TO LOOK", "%interact% TO LOOK"));
-/** The feet stand this far above the floor (board + wheels). */
-const BOARD_STANDOFF = 3;
-/** The board's centre above the floor (model units): its wheels (bottom at -1.9) sink in just a little. */
-const BOARD_RIDE = 1.8;
-/** On a rail, ledge or coping the trucks sit on it (the axle at -1.3), as before. */
-const BOARD_GRIND = 1.3;
-/** Grinds (on the trucks, not a slide on the deck): a touch higher, the trucks resting on the edge, not sunk in it. */
-const BOARD_TRUCKS = 1.8;
-/** Seconds getting up takes, from where the fall left you back into the posture. */
-const RAGDOLL_OUT_S = 0.35;
-/**
- * Speed (share of the top push speed), each camera with its own amounts (lib/skate/look.ts): from the look's
- * speedFrom the camera moves, the lens opens wider and bends more (full SPEED_SPAN later); from LINES_FROM
- * the speed lines come in. Easing in and out (ms).
- */
-const SPEED_SPAN = 0.5;
-const LINES_FROM = 0.92;
-const LINES_SPAN = 0.25;
-const SPEED_IN_MS = 500;
-const SPEED_OUT_MS = 350;
-const smooth01 = (t: number) => {
-  const k = Math.max(0, Math.min(1, t));
-  return k * k * (3 - 2 * k);
-};
-/** Where the rider's feet go: on the deck, raised with the board. */
-const deckStand = (ride: number) => BOARD_STANDOFF - 1.2 + (ride - BOARD_GRIND);
-
 export interface SkateEngine {
   destroy(): void;
 }
 
-/** The combo nitro: from this many tricks within NITRO_WINDOW_S, and only rolling at NITRO_MIN_SPEED or more. */
-const NITRO_TRICKS = 3;
-const NITRO_WINDOW_S = 5;
-const NITRO_MIN_SPEED = 20;
 /** The NPCs' size (Christian and the rest): as built. */
 const NPC_SCALE = 1;
 /** Skater figure size (the park is in real scale; this keeps the rider small next to it). */
@@ -145,11 +115,6 @@ const STANDOFF = BOARD_STANDOFF * RIDER_SIZE;
 const SKATER_HEIGHT = 12.5;
 /** The bubble over the fence's Polaroids, this far above their middle. */
 const WALL_BUBBLE = 10;
-/** Board size relative to its full 12-unit (80 cm) length. */
-const BOARD_SCALE = 0.85 * RIDER_SIZE;
-/** Seconds the landing posture takes to ease back into rolling. */
-const LAND_S = 0.4;
-
 /** How much the world outside the park is blurred while you play (1 = as much as the pause). */
 const OUTSIDE_BLUR = 0.75;
 /** The longest side (px) a dictionary shot may be drawn at (photo.shotRatio): phones cope with this. */
@@ -259,40 +224,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       lights.sun.intensity = Math.PI * 0.12;
       lights.sunDir.set(0.4, 0.9, -0.3).normalize();
       lamps.visible = false;
-    } else if (time === "atardecer") {
-      background.setHex(0xf2a77a);
-      fog.color.setHex(0xe9b08e);
-      lights.ambient.color.setHex(0xb79ec8);
-      lights.ambient.intensity = Math.PI * 0.5;
-      lights.fill.color.setHex(0x8f8ce0);
-      lights.fill.intensity = Math.PI * 0.2;
-      lights.sun.color.setHex(0xffa25a);
-      lights.sun.intensity = Math.PI * 0.66;
-      lights.sunDir.set(-0.92, 0.6, 0.3).normalize();
-      lamps.visible = false;
-    } else if (time === "noche") {
-      background.setHex(0x121830);
-      fog.color.setHex(0x161c34);
-      lights.ambient.color.setHex(0x55608c);
-      lights.ambient.intensity = Math.PI * 0.32;
-      lights.fill.color.setHex(0x3c58a0);
-      lights.fill.intensity = Math.PI * 0.1;
-      lights.sun.color.setHex(0xa8b8ff);
-      lights.sun.intensity = Math.PI * 0.12;
-      lights.sunDir.set(0.4, 0.9, -0.3).normalize();
-      lamps.visible = true;
-    } else {
-      background.setHex(ATMOSPHERE.background);
-      fog.color.setHex(ATMOSPHERE.fog);
-      lights.ambient.color.setHex(0xcfd0da);
-      lights.ambient.intensity = Math.PI * 0.56;
-      lights.fill.color.setHex(0xc4d2ff);
-      lights.fill.intensity = Math.PI * 0.2;
-      lights.sun.color.setHex(0xfff4e6);
-      lights.sun.intensity = Math.PI * 0.5;
-      lights.sunDir.set(-0.62, 1.15, 0.45).normalize();
-      lamps.visible = false;
-    }
+    } else applyDaylight(time, { lights, background, fog, lamps });
   };
 
   // What's always in the park, before anyone comes in: all the podium photos show besides the podium.
@@ -505,6 +437,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   camera3.layers.enable(NO_INK_LAYER);
   const post = new ToonPost({ fxaa: !diagFlag("nofxaa") });
   post.map.set(WORLD_W, WORLD_H, OUTSIDE);
+  const speedView = new SpeedView(camera, camera3, post);
   let viewW = 1;
   let viewH = 1;
   const resize = () => {
@@ -1379,6 +1312,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   };
   /** Not up on the entrepiso: the marks are the ground's. */
   const onGround = () => deckAt(sim.s.x, sim.s.y, sim.s.z) === null;
+  const nitro = new ComboNitro(sim, () => elapsed, () => comp.skating);
   // A big combo banked: the crew cheers.
   let lastBank = hud.getSnapshot().banked?.id ?? -1;
   const unsubscribeCheer = hud.subscribe(() => {
@@ -1392,24 +1326,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Landing it: a last boost up to the combo top speed (200), a shake, a burst of speed lines and
     // sparks under the board; the bigger the combo, the stronger the shake and the burst.
     // (only after a nitro got going: 3 tricks within 5 s, rolling, not in a S.K.A.T.E)
-    if (sim.s.mode === "bail" || banked.points <= 0 || !nitroOn || chill.on()) return;
-    nitroOn = false;
-    if (comp.skating || Math.hypot(sim.s.vx, sim.s.vy) < NITRO_MIN_SPEED) return;
-    // (barely anything for a small one; only a combo of 180.000 or more takes you all the way to 200)
-    const k = Math.min(1, Math.max(0, Math.log10(banked.points / 300) / Math.log10(PHYS.comboFull / 300)));
-    sim.comboBoost(0.9, (PHYS.comboTopSpeed - PHYS.pushTopSpeed) * k * k, 60 + 120 * k, PHYS.comboTopSpeed);
-    boostFx = { at: elapsed, k };
+    const k = nitro.landed(banked.points);
+    if (k === null) return;
     overlay.sparks(sim.s.x, sim.s.y, sim.s.z, Math.cos(sim.s.heading), Math.sin(sim.s.heading), Math.round(8 + 16 * k));
   });
   // The game's core (Julián, 23-dic; races too, no nitro bar): every trick added to a combo speeds you
   // up a little more, up to the top speed; landing the combo (above) gives the last boost.
   // It gets going only from the 3rd trick within 5 s, already rolling (an ollie standing still doesn't
   // move you), and never in a S.K.A.T.E (Julián, 23-dic).
-  let comboTricks = 0;
-  /** When the recent tricks were landed in the combo (elapsed s). */
-  let trickTimes: number[] = [];
-  /** This combo's nitro got going (so landing it gives the last boost). */
-  let nitroOn = false;
   // (the SESH starting or ending: its light)
   const unsubscribeSesh = sesh.subscribe(() => {
     if (sesh.get().on !== seshLit && !menuLight) applyTime(prefs.get().time);
@@ -1418,25 +1342,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let flamesUntil = -1;
   let fireCheckAt = -10;
   const ringFrom = { x: 0, y: 0, z: 0 };
-  const unsubscribeBoost = hud.subscribe(() => {
-    const n = hud.getSnapshot().combo?.names.length ?? 0;
-    if (n === 0 && comboTricks > 0) {
-      trickTimes = [];
-      nitroOn = false;
-    }
-    if (n > comboTricks && sim.s.mode !== "bail") {
-      trickTimes = [...trickTimes.filter((t) => elapsed - t <= NITRO_WINDOW_S), elapsed];
-      const moving = Math.hypot(sim.s.vx, sim.s.vy) >= NITRO_MIN_SPEED;
-      // (not in "modo chill": no nitro at all)
-      if (trickTimes.length >= NITRO_TRICKS && moving && !comp.skating && !chill.on()) {
-        nitroOn = true;
-        sim.comboBoost(1.2, PHYS.comboTrickBoost, 90);
-      }
-    }
-    comboTricks = n;
-  });
-  /** The last landed combo's kick (comboBoost): when and how strong, for the shake and the speed lines. */
-  let boostFx = { at: -10, k: 0 };
+  const unsubscribeBoost = hud.subscribe(() => nitro.combo(hud.getSnapshot().combo?.names.length ?? 0));
   const handle = (event: SkateEvent) => {
     combo.handle(event);
     if (hud.getSnapshot().phase === "playing") quests.event({ kind: "event", e: event, s: questSample() });
@@ -1457,7 +1363,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
         pendingNames.push({ text: event.trick.name, color: PAPER });
         break;
       case "land":
-        landedAt = elapsed;
+        riderView.landedAt = elapsed;
         comp.ground("land", flatGround(s.x, s.y), s.z);
         endAir();
         // A clean one rings brighter, one you barely saved duller (landClean: Julián's, once it's recorded).
@@ -1587,223 +1493,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     return { x: ((lens.x + 1) / 2) * viewW, y: ((1 - lens.y) / 2) * viewH, scale };
   };
 
-  const shellFwd = new THREE.Vector3();
-  const shellUp = new THREE.Vector3();
-  const shellSide = new THREE.Vector3();
-  const shellBasis = new THREE.Matrix4();
-  const shellQuat = new THREE.Quaternion();
-  // Rolling on a slope (a bowl's wall, the deep end, a quarter): the rider leans with the surface.
-  // The tilt (world up onto the surface's up) is eased so grid seams don't twitch it.
-  const UP = new THREE.Vector3(0, 1, 0);
-  const surfaceUp = new THREE.Vector3();
-  const tiltTarget = new THREE.Quaternion();
-  const tilt = new THREE.Quaternion();
-  const pivot = new THREE.Vector3();
-  const offset = new THREE.Vector3();
-  const riderAt = new THREE.Vector3();
-  const riderUp = new THREE.Vector3(0, 1, 0);
-  let bailStarted = 0;
-  /** When the rider last touched down (the landing posture eases out from there). */
-  let landedAt = -10;
-  let wasBailing = false;
-  /** Falls with physics (ragdoll.ts): the one going now, the speed you had before it, and the ease back out. */
-  let ragdoll: Ragdoll | null = null;
-  let ragdollT = 0;
-  const preBailVel = new THREE.Vector3();
-  const boardLast = new THREE.Object3D();
-  /** The comic book hits where a fall lands. */
-  const comics = new ComicImpacts(scene);
-  let comicsT = 0;
-  const comicRider = new THREE.Vector3();
-  let ragdollLast: ReturnType<typeof snapshotRig> | null = null;
-  let ragdollOut: { snap: ReturnType<typeof snapshotRig>; at: number } | null = null;
-  /** This frame's pose, also sent to the other players. */
-  let lastPose: PoseState | null = null;
-  /** The powerslide posture: how far in (eased), the side it's on (FS +1, BS -1, the rider's frame), and when last eased. */
-  let slideMix = 0;
-  let slidePosture = 1;
-  let slideAt = 0;
-
-  const updateSkater = () => {
-    const s = sim.s;
-    const pose = boardPose(s, prefs.goofy());
-    // (the board's shifts and lifts are for a full-size board: smaller riders, smaller shifts)
-    pose.along *= RIDER_SIZE;
-    pose.lift *= RIDER_SIZE;
-    const stall = stallKind(s);
-    const bailing = s.mode === "bail";
-    if (bailing && !wasBailing) bailStarted = elapsed;
-    const bailBegan = bailing && !wasBailing;
-    wasBailing = bailing;
-    if (!bailing) preBailVel.set(s.vx, s.vz, s.vy);
-
-    // Powersliding: its FS or BS posture, eased in and out (the side kept while it eases out).
-    const sliding = s.powerslide && !s.onFoot && s.mode !== "air" && s.mode !== "grind" && s.mode !== "bail";
-    if (sliding) slidePosture = s.slideSide * (s.switchStance !== prefs.goofy() ? -1 : 1) >= 0 ? 1 : -1;
-    slideMix = clamp(slideMix + (sliding ? 1 : -1) * Math.min(0.1, elapsed - slideAt) / 0.12, 0, 1);
-    slideAt = elapsed;
-    const input = {
-        x: s.x + Math.cos(pose.yaw) * pose.along,
-        y: s.y + Math.sin(pose.yaw) * pose.along,
-        z: s.z,
-        // (plus the board still swinging round after a turnaround from fakie; grinding fakie the rider
-        // stands the board's way round, going backwards, while the sim's heading follows the travel)
-        heading:
-          s.heading +
-          s.turnLag +
-          ((s.mode === "grind" && s.grind?.fakie && s.grind.style !== "stall") || stall === "noseblunt" ? Math.PI : 0),
-        // Goofy riders stand the other way round (mirrored), like riding switch for a regular.
-        switchStance: s.switchStance !== prefs.goofy(),
-        crouch: s.crouch,
-        pushing: s.mode === "ride" && s.pushing && !s.manual,
-        pushClock: s.pushClock,
-        lean: s.mode === "ride" ? controls.steer() : 0,
-        grabbing: s.grab !== null,
-        airborne: s.mode === "air",
-        bail: bailing ? elapsed - bailStarted : null,
-        lift: stall === "invert" ? 0 : stall === "tail" || stall === "blunt" ? pose.lift : pose.lift * 0.4,
-        stall,
-        speed: s.shell ? Math.hypot(s.vx, s.vy, s.vz) : horizontalSpeed(s),
-        ticTac: s.mode === "ride" && s.ticTacNose,
-        powerslide: slideMix * slidePosture,
-        grind: s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null,
-        // (a turning grind: the FS posture when the board turns the FS way, in the rider's own frame,
-        // mirrored itself riding switch or goofy, and without the half turn of a fakie)
-        grindFS: (() => {
-          const f = s.mode === "grind" && s.grind && s.grind.style !== "stall" ? grindFamily(s.grind.name) : null;
-          if (!f || !s.grind) return false;
-          const off = s.grind.boardOffset - (s.grind.fakie ? Math.PI : 0);
-          const got = Math.sign(Math.sin(off)) * (s.switchStance !== prefs.goofy() ? -1 : 1);
-          return got !== 0 && got === grindBoardTurn(f, true);
-        })(),
-        grabName: s.grab?.name ?? null,
-        landing: s.mode === "ride" ? Math.max(0, 1 - (elapsed - landedAt) / LAND_S) ** 2 : 0,
-        manual: s.mode === "ride" && s.manual ? (s.manual.nose ? ("nose" as const) : ("tail" as const)) : null,
-        trick:
-          s.trick && s.trick.def.duration > 0 && s.trick.def.id in TRICKS && s.mode === "air"
-            ? { id: s.trick.def.id, t: s.trick.t / s.trick.def.duration }
-            : null,
-        walking: s.onFoot,
-        time: elapsed,
-      };
-    if (s.onFoot) {
-      // On foot: standing on the ground, the board under the arm.
-      Object.assign(input, { x: s.x, y: s.y, crouch: 0, pushing: false, lean: 0, lift: 0, stall: null, ticTac: false, powerslide: 0, manual: null, trick: null, landing: 0, grind: null, grabName: null, heading: s.heading, airborne: s.z > floorAt(s.x, s.y, s.z) + 0.3 });
-    }
-    lastPose = input;
-    const ride = s.grind ? (s.grind.style === "grind" || s.grind.style === "crooked" ? BOARD_TRUCKS : BOARD_GRIND) : BOARD_RIDE;
-    poseSkater(rig, input, s.onFoot ? WALK_STANDOFF * RIDER_SIZE : deckStand(ride) * BOARD_SCALE, SKATER_SCALE);
-
-    const ax = Math.cos(pose.yaw) * pose.along;
-    const ay = Math.sin(pose.yaw) * pose.along;
-    board.position.set(s.x + ax, s.z + ride * BOARD_SCALE + pose.lift, s.y + ay);
-    board.rotation.set(0, -pose.yaw, 0);
-    // Roll around the board's long axis (kickflips): the deck's length runs along local x.
-    board.rotateX(pose.roll);
-    // Manuals: nose (local +x) up, or tail up for a nose manual.
-    if (pose.pitch !== 0) board.rotateZ(pose.pitch * 0.32);
-    // The posture's own change to the board (lib/skate/poses.ts: the postures editor).
-    if (!s.onFoot && !bailing && !s.frame) boardOffset(rig, board, input.switchStance, stall === "noseblunt");
-    if (bailing && !ragdoll && !bailBegan) {
-      board.rotation.set(Math.PI, -s.heading, 0);
-      board.position.y = s.z + 1;
-    }
-    if (s.onFoot) {
-      // Carried at the side, then moved as the walking postures say (the postures editor).
-      carryBoard(board, s.x, s.y, s.z, s.heading, s.pushClock, SKATER_SCALE);
-      boardOffset(rig, board, false);
-    }
-    // On a slope: tilt rider and board about where the wheels touch, so they stand square to it.
-    if (s.mode === "ride" && !bailing && !s.frame && !s.onFoot) {
-      const g = floorSlope(s.x, s.y, s.z);
-      surfaceUp.set(-g.x, 1, -g.y).normalize();
-      tiltTarget.setFromUnitVectors(UP, surfaceUp);
-    } else if (s.mode === "grind" && s.grind && s.grind.style !== "stall" && !bailing && s.grind.line.hb !== s.grind.line.h) {
-      // Grinding down (or up) a sloped rail or hubba: rider and board pitched along it, the wheels on it.
-      const l = s.grind.line;
-      const k = (l.hb - l.h) / (l.length || 1);
-      surfaceUp.set(-l.dx * k, 1, -l.dy * k).normalize();
-      tiltTarget.setFromUnitVectors(UP, surfaceUp);
-    } else {
-      tiltTarget.identity();
-    }
-    tilt.slerp(tiltTarget, 0.35);
-    if (Math.abs(tilt.w) < 0.99999) {
-      pivot.set(s.x, s.z, s.y);
-      for (const obj of [rig.root, board]) {
-        offset.copy(obj.position).sub(pivot).applyQuaternion(tilt);
-        obj.position.copy(pivot).add(offset);
-        obj.quaternion.premultiply(tilt);
-      }
-    }
-    // Bailing: the body falls with physics from the pose it had (the board flies off on its own); up
-    // again, it eases back into the posture.
-    if (bailBegan && !s.onFoot) {
-      ragdoll = new Ragdoll(rig, preBailVel, board);
-      ragdollT = elapsed;
-      ragdollOut = null;
-    }
-    if (ragdoll && !bailing) {
-      ragdoll = null;
-      if (ragdollLast) ragdollOut = { snap: ragdollLast, at: elapsed };
-      ragdollLast = null;
-    }
-    comicRider.set(s.x, s.z, s.y);
-    comics.update(elapsed - comicsT, comicRider);
-    comicsT = elapsed;
-    if (ragdoll) {
-      const dt = elapsed - ragdollT;
-      ragdollT = elapsed;
-      const hit = ragdoll.step(dt, { x: s.x, z: s.y, vx: s.vx, vz: s.vy }, floorAt, board);
-      if (hit) {
-        comics.spawn(hit.at, hit.strength, comicRider);
-        overlay.dust(hit.at.x, hit.at.z, hit.at.y - 1.5, Math.round(8 + 10 * hit.strength), 0.8 + hit.strength);
-      }
-      ragdollLast = snapshotRig(rig);
-      boardLast.position.copy(board.position);
-      boardLast.quaternion.copy(board.quaternion);
-    } else if (ragdollOut) {
-      const k = (elapsed - ragdollOut.at) / RAGDOLL_OUT_S;
-      if (k >= 1 || bailing) ragdollOut = null;
-      else {
-        const e = k * k * (3 - 2 * k);
-        blendFromSnapshot(rig, ragdollOut.snap, e);
-        // (the board comes back to your feet as you get up)
-        board.position.lerpVectors(boardLast.position, board.position, e);
-        board.quaternion.slerpQuaternions(boardLast.quaternion, board.quaternion.clone(), e);
-      }
-    }
-    // On a shell (the pipe, the cradle): stand on its wall, whichever way up that is.
-    // Only what stands between the camera and the rider goes see-through.
-    // (nobody there in the menu's empty park: nothing to see through)
-    if (hud.getSnapshot().phase === "intro" && menuView.stage() === "park") riderAt.copy(camera3.position);
-    else if (s.frame && !bailing) riderAt.set(s.x + s.frame.ux * 5, s.z + s.frame.uz * 5, s.y + s.frame.uy * 5);
-    else riderAt.set(s.x, s.z + 5, s.y);
-    // (on a shell's wall, over the rider is along its up, not the world's)
-    if (s.frame && !bailing) riderUp.set(s.frame.ux, s.frame.uz, s.frame.uy);
-    else riderUp.set(0, 1, 0);
-    updateShellOcclusion(camera3.position, riderAt, riderUp);
-    painter.syncFade();
-    if (s.frame && !bailing) {
-      const f = s.frame;
-      // World (x, y, h) is three (x, h, y).
-      shellFwd.set(f.fx, f.fz, f.fy);
-      shellUp.set(f.ux, f.uz, f.uy);
-      shellSide.crossVectors(shellFwd, shellUp);
-      shellBasis.makeBasis(shellFwd, shellUp, shellSide);
-      shellQuat.setFromRotationMatrix(shellBasis);
-      const lift = deckStand(BOARD_RIDE) * BOARD_SCALE + pose.lift * 0.4;
-      rig.root.quaternion.copy(shellQuat);
-      rig.root.position.set(s.x + f.ux * lift, s.z + f.uz * lift, s.y + f.uy * lift);
-      board.quaternion.copy(shellQuat);
-      // Powersliding round the wall: the board goes sideways.
-      if (s.powerslide) board.rotateY(Math.PI / 2);
-      board.rotateX(pose.roll);
-      const up = BOARD_RIDE * BOARD_SCALE + pose.lift;
-      board.position.set(s.x + f.ux * up, s.z + f.uz * up, s.y + f.uy * up);
-      boardOffset(rig, board, input.switchStance, stall === "noseblunt");
-    }
-  };
+  const riderView = createRiderView(scene, sim, { rig: () => rig, board: () => board, dust: (x, y, z, n, power) => overlay.dust(x, y, z, n, power) });
 
   let last = performance.now();
   let raf = 0;
@@ -1812,13 +1502,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
   let camBlend = cameraMode.get() === "alta" ? 1 : 0;
   /** What the top of that is: the high view (0), or the low camera's own view of the deep end (1). */
   let deepTop = 0;
-  /** How much of the speed effects (0..1) and of the speed lines is on, eased: the low camera's, the high one's. */
-  let speedFx = 0;
-  let speedFxHigh = 0;
-  let linesFx = 0;
-  let linesFxHigh = 0;
-  /** Extra angle (degrees) the low camera takes to see you over the concrete behind you (a wall, a ramp), eased. */
-  let overWall = 0;
   let appliedBlend = -1;
   let appliedDeep = -1;
   let appliedLook: Look | null = null;
@@ -1850,24 +1533,6 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // (the hood's half: towards where it faces)
     return Math.hypot(dx, dy) < CRADLE_RIM + margin && dx * CRADLE.dx + dy * CRADLE.dy > -margin;
   };
-  /** The concrete is out of the way between you and the camera (its eye now). */
-  const seesOver = (x: number, y: number, z: number): boolean => {
-    const eye = camera.eye();
-    for (let t = 0.25; t <= 1; t += 0.125) {
-      const ground = heightAt(x + (eye.x - x) * t, y + (eye.y - y) * t);
-      // (not the map's end, where there's nothing, nor the highway's columns)
-      if (ground !== WALL_H && ground < CEILING_VIEW && ground + WALL_CLEAR > z + (eye.z - z) * t) return false;
-    }
-    return true;
-  };
-  /** How far over the concrete that has to pass. */
-  const WALL_CLEAR = 3;
-  /** Flat out, looking ahead of you, the low camera still stays this far behind. */
-  const MIN_BEHIND = 10;
-  /** And you never go lower than this much of the way from the middle of the screen to its bottom. */
-  const IN_VIEW = 0.6;
-  /** From your feet up to your head, roughly: what it has to see. */
-  const HEAD = 12;
   /** Below this height the highway's underside stays in view. */
   const CEILING_VIEW = 100;
   let wasShown = false;
@@ -1953,7 +1618,7 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     }
     if (night.crossed(ringFrom.x, ringFrom.y, ringFrom.z, sim.s.x, sim.s.y, sim.s.z) && sim.s.mode !== "bail" && hud.getSnapshot().phase === "playing") {
       sim.comboBoost(1.4, PHYS.nitroTopSpeed - PHYS.pushTopSpeed, 220, PHYS.nitroTopSpeed);
-      boostFx = { at: elapsed, k: 1 };
+      nitro.boost = { at: elapsed, k: 1 };
       flamesUntil = elapsed + 3;
       haptics.play("bigCombo");
       hit("comboDone", { gain: 1 });
@@ -2221,29 +1886,10 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
       const camZ = inDeep ? Math.max(s.z, DEEP_CAM_FLOOR) : s.z;
       camera.follow(s.x + s.vx * LOOK_AHEAD_S, s.y + s.vy * LOOK_AHEAD_S, camZ, s.mode === "air" || s.mode === "bail");
     }
-    // The look panel (lib/skate/look.ts), and closing in on you with speed (chase cams).
     const L = look.get();
-    const ofAll = (low: number, high: number, deep: number) => low + (high + (deep - high) * camera.deep - low) * camera.blend;
-    const atSpeed = (low: number, high: number) => low * speedFx + high * speedFxHigh;
-    camera.zoom = ofAll(L.distance, L.distanceHigh, L.distanceDeep) * (1 - atSpeed(L.speedZoom, L.speedZoomHigh));
-    const extraPitch = atSpeed(L.speedPitch, L.speedPitchHigh);
-    const extraLift = atSpeed(L.speedLift, L.speedLiftHigh);
-    // The low camera, coming down a wall or a ramp, would be inside the concrete behind you: it tips up just
-    // enough to see you over it, and settles back.
+    // The look panel, closing in on you with speed, and over the concrete behind you (speed-view.ts).
     const lowCam = view !== "alta" && camBlend === 0 && playing && !watching;
-    const tip = (more: number) => {
-      camera.nudge(extraPitch + more, extraLift);
-      if (lowCam) camera.keepInView(s.x, s.y, s.z + HEAD / 2, MIN_BEHIND, ((camera3.fov * Math.PI) / 360) * IN_VIEW);
-    };
-    let over = 0;
-    if (lowCam) {
-      for (; over < 72; over += 6) {
-        tip(over);
-        if (seesOver(s.x, s.y, s.z + HEAD)) break;
-      }
-    }
-    overWall += (over - overWall) * (1 - Math.exp(-dtMs / (over > overWall ? 90 : 350)));
-    tip(overWall);
+    speedView.aim(s, L, lowCam, dtMs);
     post.inkScale = inkBase * L.ink;
     post.setGrade(L);
     post.setFog(L.fogNear * 15, L.fogFar * 15, L.fogAmount * (1 + (L.fogHigh - 1) * camera.blend));
@@ -2268,7 +1914,8 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
           y: CRADLE.cy - CRADLE.dy * out + CRADLE.dx * side * L.cradleSide,
           z: L.cradleUp,
         };
-        const aim = { x: s.x, y: s.y, z: s.z + HEAD / 2 };
+        // (at about your middle)
+        const aim = { x: s.x, y: s.y, z: s.z + 6 };
         eye = { x: eye.x + (at.x - eye.x) * k, y: eye.y + (at.y - eye.y) * k, z: eye.z + (at.z - eye.z) * k };
         focus = { x: focus.x + (aim.x - focus.x) * k, y: focus.y + (aim.y - focus.y) * k, z: focus.z + (aim.z - focus.z) * k };
       }
@@ -2281,35 +1928,14 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     // Speed: picking it up the camera moves, the lens opens wider and bends more; flat out, white lines rush
     // in from the edges. Each camera has its own amounts (none in the deep end's view).
     const inRun = playing && !watching && !painting && !photoing;
-    const going = s.mode !== "bail" && !s.onFoot ? Math.hypot(s.vx, s.vy, s.vz) / PHYS.pushTopSpeed : 0;
-    const fast = showing === "speed" ? LINES_FROM + SPEED_SPAN + LINES_SPAN + 1 : going;
-    const fastLow = inRun && view !== "alta" && camBlend < 0.5 ? fast : 0;
-    const fastHigh = inRun && view === "alta" ? fast : 0;
-    const ease = (to: number, from: number) => from + (to - from) * (1 - Math.exp(-dtMs / (to > from ? SPEED_IN_MS : SPEED_OUT_MS)));
-    speedFx = ease(smooth01((fastLow - L.speedFrom) / SPEED_SPAN), speedFx);
-    speedFxHigh = ease(smooth01((fastHigh - L.speedFromHigh) / SPEED_SPAN), speedFxHigh);
-    linesFx = ease(smooth01((fastLow - LINES_FROM) / LINES_SPAN), linesFx);
-    linesFxHigh = ease(smooth01((fastHigh - LINES_FROM) / LINES_SPAN), linesFxHigh);
+    speedView.rush(s, L, inRun && view !== "alta" && camBlend < 0.5, inRun && view === "alta", showing === "speed", dtMs);
     // (/camara's filmer places itself last: its own lens)
     if (filming && placeFilmerCamera(dtMs / 1000, clipFilmer ? { id: "self", x: s.x, y: s.y, feet: s.z, heading: s.fakie ? s.heading + Math.PI : s.heading, side: prefs.goofy() ? -1 : 1 } : filmedRider())) setCeilingVisible(camera3.position.y < CEILING_VIEW);
     else if (!menu && !painting && !photoing) {
-      const fov = camera.fovYDegrees + ofAll(L.fov, L.fovHigh, L.fovDeep) + atSpeed(L.speedFov, L.speedFovHigh) + L.cradleFov * cradleCam;
-      if (Math.abs(camera3.fov - fov) > 0.01) {
-        camera3.fov = fov;
-        camera3.updateProjectionMatrix();
-      }
-      if (currentView) post.setFisheye(ofAll(L.fisheye, L.fisheyeHigh, L.fisheyeDeep) + atSpeed(L.speedBend, L.speedBendHigh));
+      speedView.lens(L, L.cradleFov * cradleCam, currentView !== null);
     }
     // A landed combo's kick: strong speed lines fading over its second, and a short shake.
-    const sinceBoost = elapsed - boostFx.at;
-    const boostLines = sinceBoost < 1.2 ? (1 - sinceBoost / 1.2) * (0.5 + 0.5 * boostFx.k) : 0;
-    post.setSpeedLines(Math.max(linesFx * L.speedLines + linesFxHigh * L.speedLinesHigh, boostLines), elapsed);
-    if (sinceBoost < 0.35 && inRun && !photoing) {
-      const amp = (1 - sinceBoost / 0.35) * (0.25 + 0.9 * boostFx.k);
-      camera3.position.x += (Math.random() - 0.5) * amp;
-      camera3.position.y += (Math.random() - 0.5) * amp;
-      camera3.position.z += (Math.random() - 0.5) * amp;
-    }
+    speedView.kick(L, nitro.boost, elapsed, inRun);
     camera3.updateMatrixWorld();
     if (painting) {
       painter.updateCamera();
@@ -2332,7 +1958,9 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
 
     if (menu) placeMenuCamera();
 
-    updateSkater();
+    // (nobody there in the menu's empty park: nothing to see through)
+    riderView.update(elapsed, camera3.position, hud.getSnapshot().phase !== "intro" || menuView.stage() !== "park");
+    painter.syncFade();
     // A picture for the dictionary may leave out people and graffiti.
     const hides = photo.hides;
     remotes.hidden = ghostSkaters.hidden = botSkaters.hidden = hides.others;
@@ -2346,16 +1974,16 @@ export async function createSkateEngine3D(container: HTMLElement, fontFamily: st
     const sg = sim.s.mode === "grind" ? sim.s.grind : null;
     const grindSound = !sg || sg.style === "stall" ? 0 : sg.style === "slide" ? 3 : onConcrete(sg.line) ? 2 : 1;
     const sound = { grind: grindSound, powerslide: wasPowerslide, stallConcrete: sg !== null && sg.style === "stall" && onConcrete(sg.line) } as const;
-    if (lastPose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, lastPose, shown, sound), shown !== wasShown);
+    if (riderView.pose && (shown || wasShown)) net.sendState(now, encodeState(rig.root, board, riderView.pose, shown, sound), shown !== wasShown);
     wasShown = shown;
     if (botTool && playing) {
       homeBots.here = { x: sim.s.x, y: sim.s.y, heading: sim.s.heading };
-      const pose = lastPose;
+      const pose = riderView.pose;
       if (pose) homeBots.feed(now, () => encodeState(rig.root, board, pose, true, sound));
     }
     if (playing) {
       ghostRun.here = { x: sim.s.x, y: sim.s.y, heading: sim.s.heading };
-      const pose = lastPose;
+      const pose = riderView.pose;
       if (pose) ghostRun.frame(now, () => encodeState(rig.root, board, pose, true, sound));
     }
     const ghostTags = ghostSkaters.update(ghostRun.players, now, elapsed);

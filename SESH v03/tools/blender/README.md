@@ -22,7 +22,9 @@ Funciona en Blender 4.2 o más nuevo (probado en 4.2 y 5.3). En 4.0 y 4.1 deber�
 
 - **Probar en el juego** corre en tu compu, adentro del add-on: no usa internet, ni el repo, ni Vercel. Blender tiene que quedar abierto.
 - Con **Actualizar solo**, cada cambio en Blender aparece en el juego en uno o dos segundos y seguís parado donde estabas.
-- Teclas: WASD andar, clic izquierdo y arrastrar para trucos, C cambia de personaje, V cámara, R vuelve al inicio, 1 a 4 otros inicios. También con joystick.
+- Se juega como el juego: misma física, escala de los personajes, luz, cámaras, filtros, combos, nitro (3 trucos en 5 segundos) y caídas. Arranca con un gato. Falta el sonido.
+- Teclas: WASD andar, clic izquierdo y arrastrar para trucos, B bajarse de la tabla, V cámara, C cambia de personaje, T hora del día, R vuelve al inicio, 1 a 4 otros inicios.
+- Joystick: enchufalo y apretá un botón. Palanca izquierda andar, derecha trucos y grinds, RT empujar, LB cámara, LT centrar la cámara, Back bajarse de la tabla, Start volver al inicio, cruceta para los botones de la pantalla.
 - Mientras editás con Tab se actualizan las mallas libres. El decorado se actualiza al salir de Tab.
 
 ## Malla libre

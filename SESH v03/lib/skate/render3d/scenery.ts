@@ -2826,7 +2826,16 @@ export const ATMOSPHERE =
  */
 export function buildParkLamps(): THREE.Group {
   const g = new THREE.Group();
-  if (THEME !== "underpass") return g;
+  if (THEME !== "underpass") {
+    // (any other park has no highway to hang them from: two floodlights over it, reaching it all)
+    for (const k of [1 / 4, 3 / 4]) {
+      const light = new THREE.PointLight(0xffdca8, Math.PI * 0.24, 0, 0);
+      light.position.set(WORLD_W * k, 160, WORLD_H * k);
+      g.add(light);
+    }
+    g.visible = false;
+    return g;
+  }
   const spots = ([
     [150, 170],
     [330, 390],

@@ -111,9 +111,14 @@ function Ride({ text, onChange, onError }: { text: string; onChange: () => void;
       <button type="button" onClick={onChange} className="absolute right-4 top-4 rounded-2xl bg-white px-4 py-2 font-bold text-black">
         Cambiar de park
       </button>
-      {state?.trick ? <p className="pointer-events-none absolute inset-x-0 top-24 text-center text-4xl font-black drop-shadow-lg">{state.trick}</p> : null}
+      {state?.combo ? (
+        <p className="pointer-events-none absolute inset-x-0 top-24 text-center text-3xl font-black drop-shadow-lg">
+          {(state.combo.base * state.combo.multiplier).toLocaleString("es-AR")}
+          <span className="block text-base font-bold">{state.combo.names.slice(-4).join(" + ")}</span>
+        </p>
+      ) : null}
       <p className="pointer-events-none absolute inset-x-0 bottom-4 text-center text-sm text-white drop-shadow">
-        WASD: andar · Clic izquierdo y arrastrar: trucos y grinds · B: bajarse de la tabla · V: cámara · C: personaje · R: volver al inicio · 1 a 4: otros inicios
+        WASD: andar · Clic izquierdo y arrastrar: trucos y grinds · B: bajarse de la tabla · V: cámara · C: personaje · T: hora del día · R: volver al inicio · 1 a 4: otros inicios
       </p>
     </>
   );

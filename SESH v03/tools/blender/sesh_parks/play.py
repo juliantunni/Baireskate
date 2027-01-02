@@ -19,7 +19,7 @@ from . import export, mesh, pieces
 GAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "game")
 # (always the same one if it's free: the page keeps its place in the tab)
 PORT = 38115
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".glb": "model/gltf-binary", ".png": "image/png"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".glb": "model/gltf-binary", ".png": "image/png", ".svg": "image/svg+xml"}
 # The page asks every half a second: quiet for this long, nobody's playing.
 IDLE_S = 6.0
 

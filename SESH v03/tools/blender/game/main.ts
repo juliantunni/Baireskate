@@ -5,7 +5,7 @@
  */
 import type { ParkPlace, ParkTest } from "@/lib/skate/render3d/park-test";
 
-const PLACE = "sesh-local-place";
+const PLACE = "sesh-local-place-2";
 const POLL_MS = 500;
 const el = (id: string) => document.getElementById(id)!;
 const say = (text: string) => {
@@ -58,7 +58,14 @@ async function start(): Promise<void> {
     file?.ok ? await file.arrayBuffer() : null,
     (s) => {
       el("at").textContent = `X ${m(s.x)} · Y ${m(s.y)} · alto ${m(s.z)} m`;
-      el("trick").textContent = s.trick;
+      el("points").textContent = s.combo ? `${s.combo.base.toLocaleString("es-AR")} × ${s.combo.multiplier}` : "";
+      el("combo").textContent = s.combo ? s.combo.names.slice(-4).join(" + ") : "";
+      el("trick").className = s.combo?.done ? "done" : "";
+      el("nitro").hidden = !s.nitro;
+      el("time").textContent = s.time;
+      el("pad").textContent = s.pad ? `Joystick: ${s.pad}` : "Joystick: enchufalo y apretá un botón";
+      el("keys").hidden = s.pad !== "";
+      el("buttons").hidden = s.pad === "";
       shown();
     },
     kept(),
@@ -69,6 +76,10 @@ async function start(): Promise<void> {
       game?.rider(step);
       (document.activeElement as HTMLElement | null)?.blur();
     });
+  el("time").addEventListener("click", () => {
+    game?.time();
+    el("time").blur();
+  });
 }
 
 start().catch((e: Error) => {
